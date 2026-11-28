@@ -445,7 +445,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 					{wide && studySyncSupported && mediaId && (
 						<Button {...bar.tab('panel')} variant="ghost" size="icon" aria-label={tr('Marks panel', 'Painel de marcações')} aria-expanded={panelOpen} onClick={() => setPanelOpen(!panelOpen)}><PanelRight /></Button>
 					)}
-					<DropdownMenu>
+					{wide && <DropdownMenu>
 						<DropdownMenuTrigger render={<Button {...bar.tab('theme')} variant="ghost" size="icon" aria-label={tr('Reading theme', 'Tema de leitura')} />}>{theme === 'night' ? <Moon /> : <Sun />}</DropdownMenuTrigger>
 						<DropdownMenuContent align="end" className="w-44">
 							<DropdownMenuRadioGroup value={theme} onValueChange={(value) => save({ pdfTheme: value as PdfTheme })}>
@@ -454,7 +454,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 								<DropdownMenuRadioItem value="night">{tr('Night', 'Noturno')}</DropdownMenuRadioItem>
 							</DropdownMenuRadioGroup>
 						</DropdownMenuContent>
-					</DropdownMenu>
+					</DropdownMenu>}
 					{wide && (
 						<Button {...bar.tab('help')} variant="ghost" size="icon" aria-label={tr('Keyboard shortcuts', 'Atalhos de teclado')} aria-keyshortcuts="?" onClick={() => setHelp(true)}><Keyboard /></Button>
 					)}
@@ -470,6 +470,11 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 								{load.state === 'ready' && <DropdownMenuItem onClick={() => setContentsOpen(!contentsOpen)}><ListTree />{tr('Contents', 'Conteúdo')}</DropdownMenuItem>}
 								{studySyncSupported && mediaId && <DropdownMenuItem onClick={() => setPanelOpen(!panelOpen)}><PanelRight />{tr('Marks panel', 'Painel de marcações')}</DropdownMenuItem>}
 								<DropdownMenuItem onClick={() => setHelp(true)}><Keyboard />{tr('Keyboard shortcuts', 'Atalhos de teclado')}</DropdownMenuItem>
+								<DropdownMenuRadioGroup aria-label={tr('Reading theme', 'Tema de leitura')} value={theme} onValueChange={(value) => save({ pdfTheme: value as PdfTheme })}>
+									<DropdownMenuRadioItem value="paper">{tr('Paper theme', 'Tema papel')}</DropdownMenuRadioItem>
+									<DropdownMenuRadioItem value="sepia">{tr('Sepia theme', 'Tema sépia')}</DropdownMenuRadioItem>
+									<DropdownMenuRadioItem value="night">{tr('Night theme', 'Tema noturno')}</DropdownMenuRadioItem>
+								</DropdownMenuRadioGroup>
 							</DropdownMenuContent>
 						</DropdownMenu>
 					)}
