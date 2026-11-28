@@ -238,10 +238,16 @@ test('the Portuguese library keeps its active navigation in both Lamplight theme
 			await page.setViewportSize({ width, height: 900 });
 			const nav = page.getByRole('navigation', { name: width === 390 ? 'Seções' : 'Principal', exact: true });
 			await expect(nav.locator('a[aria-current="page"]')).toHaveText(/Biblioteca|Meu aprendizado/);
-			const filters = page.getByRole('group', { name: 'Mostrar', exact: true });
-			for (const filter of await filters.getByRole('button').all()) {
-				await expect(filter).toBeInViewport({ ratio: 1 });
+			if (width === 390) {
+				await page.getByRole('combobox', { name: 'Status do curso' }).click();
+				const statuses = page.getByRole('listbox', { name: 'Status do curso' });
+				await expectNoAxeViolations(page, `library status picker pt-BR ${theme}`);
+				await statuses.getByRole('option', { name: 'Favoritos', exact: true }).click();
+			} else {
+				await page.getByRole('group', { name: 'Mostrar', exact: true }).getByRole('button', { name: 'Favoritos' }).press('Enter');
 			}
+			await expect(page.getByRole('heading', { name: 'Nenhum curso favorito ainda' })).toBeVisible();
+			await page.getByRole('button', { name: 'Mostrar todos os cursos' }).click();
 			await expectNoAxeViolations(page, `library pt-BR ${theme} ${width}`);
 			await page.screenshot({ path: testInfo.outputPath(`library-pt-${theme}-${width}.png`) });
 		}

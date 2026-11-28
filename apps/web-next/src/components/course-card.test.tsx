@@ -43,7 +43,7 @@ describe('CourseCard variants', () => {
 		expect(screen.getByRole('button', { name: 'Add Rust from Zero to favorites' }).getAttribute('aria-pressed')).toBe('false');
 	});
 
-	it('grid is a borderless cover with lesson count, done count, segments and the favorite toggle', () => {
+	it('grid shows lesson count, done count, segments and the favorite toggle', () => {
 		show('grid');
 		expect(screen.getAllByText('4 lessons')).toHaveLength(1);
 		expect(screen.getAllByText('Rust from Zero')).toHaveLength(1);

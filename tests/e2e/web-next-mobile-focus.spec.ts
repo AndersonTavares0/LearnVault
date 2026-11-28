@@ -94,17 +94,17 @@ test('mobile bottom navigation does not obscure focused course controls (issue #
 test('narrow library keeps the view controls beside sorting and can reach the last filter', async ({ page, origin }) => {
 	await page.setViewportSize({ width: 320, height: 700 });
 	await signIn(page, origin);
-	const filters = page.getByRole('group', { name: 'Show' });
-	const favorites = filters.getByRole('button', { name: 'Favorites' });
+	const status = page.getByRole('combobox', { name: 'Course status' });
 	const shelf = page.getByRole('button', { name: 'Shelf' });
 	const sort = page.getByRole('combobox', { name: 'Sort' });
 	await expect(shelf).toBeVisible();
 	const sortBox = await sort.boundingBox();
 	const shelfBox = await shelf.boundingBox();
 	expect(Math.abs(sortBox!.y - shelfBox!.y)).toBeLessThanOrEqual(1);
-	await favorites.focus();
+	await status.press('Enter');
+	await expect(page.getByRole('listbox', { name: 'Course status' }).getByRole('option', { name: 'Favorites' })).toBeVisible();
+	await page.keyboard.press('End');
 	await page.keyboard.press('Enter');
-	await expect(favorites).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.getByText('No favorite courses yet')).toBeVisible();
 	await page.getByRole('button', { name: 'Show all courses' }).click();
 	await shelf.click();

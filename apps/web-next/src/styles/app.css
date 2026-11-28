@@ -240,6 +240,34 @@
   --cover-rule: oklch(0.90 0.02 var(--cover-hue) / 0.16);
 }
 
+/* Grid covers share a binding rule; larger plates give the monogram room to breathe. */
+.library-bookplate .cover-plate::before {
+  position: absolute;
+  inset: 8px;
+  border: 1px solid var(--cover-rule);
+  border-radius: calc(var(--radius) / 2);
+  content: "";
+}
+.library-bookplate .cover-plate > span {
+  font-family: var(--font-sans);
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+@container (width >= 12rem) {
+  .library-bookplate .cover-plate > span {
+    justify-items: start;
+    padding-inline-start: 12%;
+    font-size: 2.5rem;
+  }
+  .library-bookplate .cover-plate::after {
+    position: absolute;
+    inset-block: 31%;
+    inset-inline: 62% 12%;
+    border-block: 1px solid var(--cover-rule);
+    content: "";
+  }
+}
+
 /* Headings use lining figures so counts line up with titles. */
 .font-heading, h1, h2, h3 { font-variant-numeric: lining-nums; }
 

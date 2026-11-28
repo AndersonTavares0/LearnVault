@@ -1,4 +1,4 @@
-import { Star } from 'lucide-react';
+import { ChevronRight, Star } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { CourseCover } from '@/components/course-cover';
@@ -117,40 +117,42 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 		const current = entry.status === 'in_progress' && entry.next ? lessonPaths(entry.course).indexOf(entry.next.path) : -1;
 		const doneLabel = entry.done > 0 ? tr(`${entry.done} done`, `${entry.done} ${entry.done === 1 ? 'concluída' : 'concluídas'}`) : entry.status === 'in_progress' ? tr('Started', 'Iniciado') : tr('Not started', 'Não iniciado');
 		return (
-			<li className="group/card relative grid min-w-0 grid-cols-[4.25rem_minmax(0,1fr)] items-start gap-3.5 border-t border-[var(--study-rule)] py-3.5 has-focus-visible:rounded-[var(--radius-lg)] has-focus-visible:ring-3 has-focus-visible:ring-ring/50 sm:grid-cols-[4.5rem_minmax(0,1fr)]">
-				<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} compact className="aspect-square w-full rounded-[var(--radius)] border border-[var(--study-rule)] ring-0" />
-				<div className="flex min-h-[4.5rem] min-w-0 flex-col justify-between gap-2">
-					<div className="flex min-h-[2.4rem] items-start gap-1">
-						<h3 className="line-clamp-2 min-w-0 flex-1 text-base leading-snug font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">
-							<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:underline focus-visible:outline-none">{entry.course.title}</Link>
-						</h3>
+			<li className="study-surface group/card relative grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] items-start gap-3 p-3 has-focus-visible:ring-3 has-focus-visible:ring-ring/50 sm:flex sm:flex-col sm:gap-0 sm:p-0">
+				<CourseCover course={entry.course} profile={profile} compact className="library-bookplate aspect-square w-full rounded-md ring-0 sm:aspect-[3/1] sm:rounded-b-none sm:rounded-t-[var(--radius-lg)]" />
+				<div className="flex min-w-0 flex-col gap-2 sm:w-full sm:flex-1 sm:p-4">
+					<h3 className="text-base leading-snug font-semibold tracking-tight sm:text-lg">
+						<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="flex items-start justify-between gap-2 after:absolute after:inset-0 after:rounded-[var(--radius-lg)] after:content-[''] hover:underline focus-visible:underline focus-visible:outline-none">
+							<span className="line-clamp-3 min-w-0 wrap-anywhere">{entry.course.title}</span>
+							<ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+						</Link>
+					</h3>
+					<div className="flex flex-wrap items-end gap-x-2 sm:mt-auto">
+						{entry.total > 0 ? (
+							<div className="flex min-h-11 grow basis-18 flex-col justify-center gap-1.5 sm:basis-32">
+								<p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
+									<span>{formatCount(entry.total, tr('lesson', 'aula'), tr('lessons', 'aulas'))}</span>
+									<span className={entry.status === 'completed' ? 'font-medium text-primary' : undefined}>{doneLabel}</span>
+								</p>
+								{(entry.done > 0 || current >= 0) && (look.showProgress || entry.done > 0) && (
+									<LessonSegments done={entry.done} total={entry.total} current={current >= 0 ? current : undefined} />
+								)}
+							</div>
+						) : (
+							<p className="flex min-h-11 grow basis-18 items-center text-xs text-muted-foreground sm:basis-32">{tr('No lessons found', 'Sem aulas')}</p>
+						)}
 						{(studySyncSupported || manageable) && (
-							<div className="relative z-10 -mt-1.5 -mr-1.5 flex shrink-0 items-center text-muted-foreground">
+							<div className="relative z-10 ml-auto flex shrink-0 items-center text-muted-foreground">
 								{studySyncSupported && (
 									<Button variant="ghost" size="icon" aria-pressed={entry.favorite} disabled={toggle.isPending} onClick={() => toggle.mutate({ courseId: entry.courseId, favorite: !entry.favorite })}
 										aria-label={entry.favorite ? tr(`Remove ${entry.course.title} from favorites`, `Remover ${entry.course.title} dos favoritos`) : tr(`Add ${entry.course.title} to favorites`, `Adicionar ${entry.course.title} aos favoritos`)}
-										className="opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 aria-pressed:text-primary aria-pressed:opacity-100 [@media(hover:none)]:opacity-100">
+										className="aria-pressed:text-primary">
 										<Star className={cn(entry.favorite && 'fill-current')} aria-hidden="true" />
 									</Button>
 								)}
-								{manageable && <CourseManagement course={entry.course} courseId={entry.courseId} lessons={entry.total} compact className="opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100" />}
+								{manageable && <CourseManagement course={entry.course} courseId={entry.courseId} lessons={entry.total} compact />}
 							</div>
 						)}
 					</div>
-					{entry.total > 0 ? (
-						<div className="space-y-1.5">
-							<p className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
-								<span>{formatCount(entry.total, tr('lesson', 'aula'), tr('lessons', 'aulas'))}</span>
-								<span aria-hidden="true">·</span>
-								<span className={entry.status === 'completed' ? 'font-medium text-primary' : undefined}>{doneLabel}</span>
-							</p>
-							{(entry.done > 0 || current >= 0) && (look.showProgress || entry.done > 0) && (
-								<LessonSegments done={entry.done} total={entry.total} current={current >= 0 ? current : undefined} />
-							)}
-						</div>
-					) : (
-						<p className="text-[12.5px] text-muted-foreground">{tr('No lessons found', 'Sem aulas')}</p>
-					)}
 					{favoriteError}
 				</div>
 			</li>
