@@ -107,7 +107,8 @@ pub(crate) fn record_position_on(
 ) -> Result<StudyProgress> {
     validate_owner(owner_id)?;
 
-    if position_seconds < 0 {
+    // 24 h, the same bound the sync path clamps to.
+    if !(0..=86_400).contains(&position_seconds) {
         return Err(Error::InvalidStudyPosition { position_seconds });
     }
 
@@ -674,7 +675,7 @@ pub(crate) fn create_study_note_on(
     content: &str,
 ) -> Result<StudyNote> {
     validate_owner(owner_id)?;
-    if position_seconds < 0 {
+    if !(0..=86_400).contains(&position_seconds) {
         return Err(Error::InvalidStudyPosition { position_seconds });
     }
     let trimmed = content.trim();
@@ -966,7 +967,7 @@ pub(crate) fn create_flashcard_on(
     let front_trimmed = validate_card_text(front)?;
     let back_trimmed = validate_card_text(back)?;
     if let Some(position) = position_seconds
-        && position < 0
+        && !(0..=86_400).contains(&position)
     {
         return Err(Error::InvalidStudyPosition {
             position_seconds: position,
@@ -1190,21 +1191,26 @@ pub(crate) fn review_flashcard_timed_on(
     let now = now_unix_seconds();
 
     // Looks up the current card to get the previous interval_days
-    let current_interval: Option<i64> = conn
+    let current: Option<(i64, i64)> = conn
         .query_row(
-            "SELECT interval_days FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
+            "SELECT interval_days, next_due FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
             rusqlite::params![owner_id, card_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
 
-    let Some(prev_interval) = current_interval else {
+    let Some((prev_interval, prev_due)) = current else {
         return Err(Error::FlashcardNotFound {
             card_id: card_id.to_owned(),
         });
     };
 
-    let (new_interval, next_due) = schedule_review(prev_interval, rating, now);
+    // A card that is not due yet keeps its schedule; only "again" may reset it.
+    let (new_interval, next_due) = if prev_due > now && rating != ReviewRating::Again {
+        (prev_interval, prev_due)
+    } else {
+        schedule_review(prev_interval, rating, now)
+    };
 
     let updated = conn.query_row(
         "UPDATE flashcard
@@ -1421,7 +1427,7 @@ pub(crate) fn create_media_bookmark_on(
     label: &str,
 ) -> Result<MediaBookmark> {
     validate_owner(owner_id)?;
-    if position_seconds < 0 {
+    if !(0..=86_400).contains(&position_seconds) {
         return Err(Error::InvalidStudyPosition { position_seconds });
     }
     let trimmed = label.trim();

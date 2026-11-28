@@ -864,11 +864,42 @@ ALTER TABLE flashcard ADD COLUMN text_updated_at INTEGER NOT NULL DEFAULT 0;
 UPDATE flashcard SET text_updated_at = updated_at;
 ";
 
+/// Version 24: only focus sessions with at least five minutes of actual focus grant XP, so
+/// client-supplied one-second sessions cannot farm rewards.
+const V24: &str = "
+DROP TRIGGER IF EXISTS focus_session_rewards_after_insert;
+CREATE TRIGGER focus_session_rewards_after_insert
+AFTER INSERT ON focus_session
+WHEN NEW.kind = 'focus' AND NEW.completed = 1 AND NEW.actual_seconds >= 300
+BEGIN
+    INSERT INTO study_day (owner_id, day, last_at)
+    VALUES (NEW.owner_id, date(NEW.ended_at, 'unixepoch', 'localtime'), NEW.ended_at)
+    ON CONFLICT(owner_id, day) DO UPDATE SET last_at = MAX(study_day.last_at, excluded.last_at);
+    INSERT INTO xp_event (owner_id, event_key, source, source_id, amount, created_at)
+    VALUES (NEW.owner_id, 'focus:' || NEW.session_id, 'focus', NEW.session_id, 20, NEW.ended_at);
+    INSERT OR IGNORE INTO xp_event (owner_id, event_key, source, source_id, amount, created_at)
+    SELECT NEW.owner_id,
+           'weekly:' || date(d.day, '-' || ((CAST(strftime('%w', d.day) AS INTEGER) + 6) % 7) || ' days'),
+           'weekly_goal',
+           date(d.day, '-' || ((CAST(strftime('%w', d.day) AS INTEGER) + 6) % 7) || ' days'),
+           50,
+           NEW.ended_at
+    FROM (SELECT date(NEW.ended_at, 'unixepoch', 'localtime') AS day) d
+    WHERE (SELECT COUNT(*) FROM study_day s
+           WHERE s.owner_id = NEW.owner_id
+             AND s.day BETWEEN date(d.day, '-' || ((CAST(strftime('%w', d.day) AS INTEGER) + 6) % 7) || ' days')
+                           AND date(date(d.day, '-' || ((CAST(strftime('%w', d.day) AS INTEGER) + 6) % 7) || ' days'), '+6 days'))
+          >= COALESCE((SELECT weekly_goal FROM gamification_settings WHERE owner_id = NEW.owner_id), 3)
+      AND NOT EXISTS (SELECT 1 FROM xp_event e WHERE e.owner_id = NEW.owner_id
+                      AND e.event_key = 'weekly:' || date(d.day, '-' || ((CAST(strftime('%w', d.day) AS INTEGER) + 6) % 7) || ' days'));
+END;
+";
+
 /// Migration chain applied by [`crate::db::Database`]; index `n` takes the database from
 /// version `n` to `n + 1`.
 pub(crate) const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23,
+    V22, V23, V24,
 ];
 
 /// Schema version stored in `PRAGMA user_version` (0 when never migrated).

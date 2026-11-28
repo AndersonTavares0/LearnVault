@@ -445,6 +445,7 @@ pub(crate) async fn import(
         Ok(Err(ImportFailure::Duplicate)) => {
             json_error(StatusCode::BAD_REQUEST, "course_already_registered")
         }
+        Ok(Err(ImportFailure::Overlap)) => json_error(StatusCode::CONFLICT, "overlapping_course"),
         Ok(Err(ImportFailure::WriteFailed)) | Err(_) => {
             internal_error("course_registry_unavailable")
         }
@@ -499,6 +500,7 @@ pub(crate) async fn remove(
 enum ImportFailure {
     InvalidPath,
     Duplicate,
+    Overlap,
     WriteFailed,
 }
 
@@ -522,6 +524,13 @@ fn import_course(
     let mut guard = courses.write().map_err(|_| ImportFailure::WriteFailed)?;
     if guard.iter().any(|registered| registered.id == course.id) {
         return Err(ImportFailure::Duplicate);
+    }
+    // A parent or child of a registered course would give the same files two media ids.
+    if guard.iter().any(|registered| {
+        let (a, b) = (registered.root.as_path(), course.root.as_path());
+        a.starts_with(b) || b.starts_with(a)
+    }) {
+        return Err(ImportFailure::Overlap);
     }
     let mut next = guard.clone();
     next.push(course.clone());
@@ -729,6 +738,16 @@ mod tests {
         import_course(&courses, &registry, course.to_str().unwrap()).unwrap();
         let duplicate = import_course(&courses, &registry, course.to_str().unwrap());
         assert!(matches!(duplicate, Err(ImportFailure::Duplicate)));
+        let child = course.join("sub");
+        std::fs::create_dir(&child).unwrap();
+        let overlap = import_course(&courses, &registry, child.to_str().unwrap());
+        assert!(matches!(overlap, Err(ImportFailure::Overlap)));
+        let parent = import_course(
+            &courses,
+            &registry,
+            course.parent().unwrap().to_str().unwrap(),
+        );
+        assert!(matches!(parent, Err(ImportFailure::Overlap)));
     }
 
     #[test]

@@ -126,6 +126,14 @@ fn flashcard_crud_and_isolation_flow() -> TestResult {
     Ok(())
 }
 
+/// Reviews only schedule a card that is due, so tests make it due between reviews.
+fn make_due(db: &Database, card_id: &str) -> rusqlite::Result<usize> {
+    db.connection().execute(
+        "UPDATE flashcard SET next_due = 0 WHERE card_id = ?1",
+        [card_id],
+    )
+}
+
 #[test]
 fn flashcard_spaced_repetition_scheduling_rules() -> TestResult {
     let db = library_db()?;
@@ -141,23 +149,27 @@ fn flashcard_spaced_repetition_scheduling_rules() -> TestResult {
 
     // 2. Subsequent 'Good' review (interval_days == 1):
     // Must double the interval to 2 days
+    make_due(&db, &card.card_id)?;
     let rev2 = review_flashcard(&db, OWNER, &card.card_id, ReviewRating::Good)?;
     assert_eq!(rev2.interval_days, 2);
     assert!(rev2.next_due >= rev2.updated_at + 2 * 86400 - 2);
 
     // 3. Subsequent 'Good' review (interval_days == 2):
     // Must double to 4 days
+    make_due(&db, &card.card_id)?;
     let rev3 = review_flashcard(&db, OWNER, &card.card_id, ReviewRating::Good)?;
     assert_eq!(rev3.interval_days, 4);
 
     // 4. 'Again' review on a card with an interval:
     // Must reset the interval to 0 and be due in 10 minutes (600s)
+    make_due(&db, &card.card_id)?;
     let rev_again = review_flashcard(&db, OWNER, &card.card_id, ReviewRating::Again)?;
     assert_eq!(rev_again.interval_days, 0, "Again zera o intervalo");
     assert!(rev_again.next_due >= rev_again.updated_at + 600 - 2);
     assert!(rev_again.next_due <= rev_again.updated_at + 600 + 5);
 
     // 5. A new 'Good' after 'Again' starts again at 1 day
+    make_due(&db, &card.card_id)?;
     let rev_good_after_again = review_flashcard(&db, OWNER, &card.card_id, ReviewRating::Good)?;
     assert_eq!(rev_good_after_again.interval_days, 1);
 
@@ -167,6 +179,7 @@ fn flashcard_spaced_repetition_scheduling_rules() -> TestResult {
         "UPDATE flashcard SET interval_days = 200 WHERE card_id = ?1",
         [&card.card_id],
     )?;
+    make_due(&db, &card.card_id)?;
     let rev_capped = review_flashcard(&db, OWNER, &card.card_id, ReviewRating::Good)?;
     assert_eq!(
         rev_capped.interval_days, 365,
@@ -174,6 +187,7 @@ fn flashcard_spaced_repetition_scheduling_rules() -> TestResult {
     );
 
     // Good after 365 stays at 365
+    make_due(&db, &card.card_id)?;
     let rev_capped_again = review_flashcard(&db, OWNER, &card.card_id, ReviewRating::Good)?;
     assert_eq!(rev_capped_again.interval_days, 365);
 
@@ -387,12 +401,15 @@ fn hard_and_easy_ratings_scale_intervals_and_persist_history() -> TestResult {
     assert_eq!(after_hard_zero.interval_days, 0);
     assert!(after_hard_zero.next_due > after_hard_zero.updated_at);
 
+    make_due(&db, &card.card_id)?;
     let after_easy_zero = review_flashcard(&db, OWNER, &card.card_id, ReviewRating::Easy)?;
     assert_eq!(after_easy_zero.interval_days, 4);
 
+    make_due(&db, &card.card_id)?;
     let after_hard_four = review_flashcard(&db, OWNER, &card.card_id, ReviewRating::Hard)?;
     assert_eq!(after_hard_four.interval_days, 4);
 
+    make_due(&db, &card.card_id)?;
     let after_easy_four = review_flashcard(&db, OWNER, &card.card_id, ReviewRating::Easy)?;
     assert_eq!(after_easy_four.interval_days, 12);
 
@@ -424,5 +441,30 @@ fn removed_media_cards_leave_global_list_and_due_count_without_deletion() -> Tes
         list_flashcards(&db, OWNER, MEDIA_A)?[0].card_id,
         card_a.card_id
     );
+    Ok(())
+}
+
+#[test]
+fn reviewing_a_card_that_is_not_due_does_not_compound_the_interval() -> TestResult {
+    let db = library_db()?;
+    let card = create_flashcard(&db, OWNER, MEDIA_A, "q", "a", None)?;
+    let first = review_flashcard(&db, OWNER, &card.card_id, ReviewRating::Good)?;
+    assert_eq!(first.interval_days, 1);
+    for _ in 0..10 {
+        let again = review_flashcard(&db, OWNER, &card.card_id, ReviewRating::Good)?;
+        assert_eq!(again.interval_days, 1);
+        assert_eq!(again.next_due, first.next_due);
+    }
+    let reset = review_flashcard(&db, OWNER, &card.card_id, ReviewRating::Again)?;
+    assert_eq!(reset.interval_days, 0);
+    assert_eq!(count_flashcard_reviews(&db, OWNER, &card.card_id)?, 12);
+    Ok(())
+}
+
+#[test]
+fn flashcard_position_above_a_day_is_rejected() -> TestResult {
+    let db = library_db()?;
+    let result = create_flashcard(&db, OWNER, MEDIA_A, "q", "a", Some(86_401));
+    assert!(matches!(result, Err(Error::InvalidStudyPosition { .. })));
     Ok(())
 }

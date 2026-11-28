@@ -1450,6 +1450,7 @@ pub(crate) async fn list_flashcards(
     let owner = user.user_id;
     let admin = user.is_admin;
     let media_id = query.media_id.filter(|id| !id.trim().is_empty());
+    let registry = state.clone();
     match run_study(&state, move |db| match media_id {
         Some(media_id) => {
             require_media_access(db, &owner, admin, &media_id)?;
@@ -1458,9 +1459,16 @@ pub(crate) async fn list_flashcards(
         None => {
             // Every card of the owner, but only for lessons they may still open.
             let cards = learnvault_core::list_all_flashcards(db, &owner)?;
+            let registered = registered_library_ids(db, &registry)?;
             Ok(cards
                 .into_iter()
-                .filter(|card| require_media_access(db, &owner, admin, &card.media_id).is_ok())
+                .filter(|card| {
+                    learnvault_core::find_media_library_id(db, &card.media_id)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|library| registered.contains(&library))
+                        && require_media_access(db, &owner, admin, &card.media_id).is_ok()
+                })
                 .collect::<Vec<_>>())
         }
     })
@@ -1813,6 +1821,26 @@ pub(crate) fn require_media_access(
             media_id: media_id.to_owned(),
         })
     }
+}
+
+/// Library ids still registered: local courses, remote sources and their roots. Cards, notes
+/// and the like of an unregistered course stay in the database but must not be served.
+pub(crate) fn registered_library_ids(
+    db: &Database,
+    state: &AppState,
+) -> learnvault_core::Result<std::collections::HashSet<String>> {
+    let mut ids: std::collections::HashSet<String> = state
+        .courses_snapshot()
+        .into_iter()
+        .map(|course| course.id)
+        .collect();
+    for source in state.sources_snapshot() {
+        for root in learnvault_core::list_roots(db, &source.id)? {
+            ids.insert(root.library_id);
+        }
+        ids.insert(source.id);
+    }
+    Ok(ids)
 }
 
 /// Runs a core operation over the database, off the Tokio threads.

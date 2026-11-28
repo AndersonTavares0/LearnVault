@@ -376,7 +376,8 @@ fn last_segment(path: &str) -> &str {
 /// Shared with the course registry, which derives the card's title from the folder name,
 /// and with the file lesson, which cleans the file name before stripping the extension.
 pub fn clean_title(name: &str) -> String {
-    name.trim_start_matches(|character: char| "0123456789._- •\t".contains(character))
+    // `|`, the full-width `｜` and long dashes are ordering separators too ("4. ｜Guia", "02 — Intro").
+    name.trim_start_matches(|character: char| "0123456789._- •\t|｜–—".contains(character))
         .trim()
         .to_owned()
 }
@@ -649,4 +650,23 @@ fn media_rows(db: &Database, library_id: &str) -> Result<Vec<MediaRow>> {
         result.push(row?);
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::{clean_node_title, clean_title};
+
+    #[test]
+    fn ordering_separators_from_real_course_folders_are_removed() {
+        assert_eq!(clean_title("4. ｜Gere o seu Guia"), "Gere o seu Guia");
+        assert_eq!(clean_title("7. ｜ Simulados ENEM"), "Simulados ENEM");
+        assert_eq!(clean_title("02 — Introdução"), "Introdução");
+        assert_eq!(clean_title("03 | Vetores"), "Vetores");
+        // A code before the separator is part of the name and stays.
+        assert_eq!(
+            clean_title("A01｜Introdução à Cinemática"),
+            "A01｜Introdução à Cinemática"
+        );
+        assert_eq!(clean_node_title("｜"), "｜");
+    }
 }

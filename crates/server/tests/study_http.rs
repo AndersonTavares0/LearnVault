@@ -1093,8 +1093,8 @@ async fn focus_and_reward_endpoints_persist_idempotent_sessions_and_weekly_goal(
         .unwrap()
         .as_secs() as i64;
     let payload = format!(
-        r#"{{"id":"focus-http-1","kind":"focus","planned_seconds":60,"actual_seconds":60,"completed":true,"started_at":{},"ended_at":{}}}"#,
-        now - 60,
+        r#"{{"id":"focus-http-1","kind":"focus","planned_seconds":300,"actual_seconds":300,"completed":true,"started_at":{},"ended_at":{}}}"#,
+        now - 300,
         now
     );
 
@@ -1114,7 +1114,7 @@ async fn focus_and_reward_endpoints_persist_idempotent_sessions_and_weekly_goal(
         .unwrap();
     let focus = json_body(focus).await;
     assert_eq!(focus["total_sessions"], 1, "retry não duplica sessão");
-    assert_eq!(focus["today_minutes"], 1);
+    assert_eq!(focus["today_minutes"], 5);
 
     let list_res = app
         .clone()
