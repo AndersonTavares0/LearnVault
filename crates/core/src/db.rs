@@ -2,6 +2,7 @@
 
 use std::{
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -103,6 +104,19 @@ impl Database {
             if found != 1 {
                 return Ok(false);
             }
+        }
+        let virtual_count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_list WHERE schema = 'main' AND type = 'virtual'",
+            [],
+            |row| row.get(0),
+        )?;
+        let view_count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'view'",
+            [],
+            |row| row.get(0),
+        )?;
+        if virtual_count != REQUIRED_FTS_TABLES.len() as i64 || view_count != 0 {
+            return Ok(false);
         }
 
         for definition in REQUIRED_TABLES {
@@ -318,9 +332,14 @@ impl Database {
         backup_path: impl AsRef<Path>,
         target_path: impl AsRef<Path>,
     ) -> Result<()> {
-        let backup_path = backup_path.as_ref();
-        let target_path = target_path.as_ref();
+        Self::restore_from_inner(backup_path.as_ref(), target_path.as_ref(), None)
+    }
 
+    fn restore_from_inner(
+        backup_path: &Path,
+        target_path: &Path,
+        rollback_path_override: Option<&Path>,
+    ) -> Result<()> {
         if !backup_path.is_file() {
             return Err(Error::BackupFileNotFound(backup_path.to_path_buf()));
         }
@@ -332,6 +351,7 @@ impl Database {
                     source,
                 })?;
         backup_conn.busy_timeout(Duration::from_secs(5))?;
+        backup_conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
 
         let integrity: String =
             backup_conn.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
@@ -350,7 +370,7 @@ impl Database {
                 known: SCHEMA_VERSION,
             });
         }
-        validate_restore_schema(&backup_conn, found)?;
+        validate_restore_schema(&backup_conn, found, target_path)?;
 
         if let Some(parent) = target_path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent).map_err(|source| Error::BackupIo {
@@ -361,11 +381,10 @@ impl Database {
         }
 
         if target_path.exists() {
-            let timestamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            let copy_path = target_path.with_extension(format!("rollback.{timestamp}.bak"));
+            let copy_path = match rollback_path_override {
+                Some(path) => path.to_path_buf(),
+                None => unique_rollback_path(target_path),
+            };
             let (_directory, copy) = private_staging_file(&copy_path)?;
             let copy_temp_path = copy.path().to_path_buf();
             let mut copy_conn =
@@ -417,6 +436,7 @@ impl Database {
                 source,
             })?;
         dest_conn.busy_timeout(Duration::from_secs(5))?;
+        dest_conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
         dest_conn.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
 
         let backup_job = rusqlite::backup::Backup::new(&backup_conn, &mut dest_conn)?;
@@ -464,9 +484,37 @@ impl Database {
     }
 }
 
+static ROLLBACK_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+fn unique_rollback_path(target_path: &Path) -> PathBuf {
+    let elapsed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let sequence = ROLLBACK_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    target_path.with_extension(format!(
+        "rollback.{}.{}-{sequence}.bak",
+        elapsed.as_secs(),
+        elapsed.subsec_nanos()
+    ))
+}
+
+/// Exposes `restore_from` with a deterministic rollback destination for symlink-collision tests.
+#[doc(hidden)]
+pub fn restore_from_with_rollback_path_for_test(
+    backup_path: impl AsRef<Path>,
+    target_path: impl AsRef<Path>,
+    rollback_path: impl AsRef<Path>,
+) -> Result<()> {
+    Database::restore_from_inner(
+        backup_path.as_ref(),
+        target_path.as_ref(),
+        Some(rollback_path.as_ref()),
+    )
+}
+
 /// Checks the staged backup without changing it. Testing a migrated copy means that an older
 /// valid schema remains restorable while incomplete or unrelated files are refused.
-fn validate_restore_schema(conn: &Connection, version: usize) -> Result<()> {
+fn validate_restore_schema(conn: &Connection, version: usize, target_path: &Path) -> Result<()> {
     if version == 0 || version > SCHEMA_VERSION {
         return Err(Error::RestoreInvalidSchema);
     }
@@ -480,33 +528,52 @@ fn validate_restore_schema(conn: &Connection, version: usize) -> Result<()> {
         return Err(Error::RestoreInvalidSchema);
     }
 
-    let mut validation_copy = Connection::open_in_memory()?;
+    let staging_anchor = if target_path
+        .parent()
+        .is_none_or(|parent| parent.as_os_str().is_empty() || parent.exists())
+    {
+        target_path.to_path_buf()
+    } else {
+        std::env::temp_dir().join("learnvault-validate.sqlite")
+    };
+    let (_staging_dir, staging_file) = private_staging_file(&staging_anchor)?;
+    let mut validation_copy =
+        Connection::open(staging_file.path()).map_err(|source| Error::OpenDatabase {
+            path: staging_file.path().to_path_buf(),
+            source,
+        })?;
+    validation_copy.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
+    validation_copy.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_FKEY, true)?;
     backup_connection(conn, &mut validation_copy)?;
+    validation_copy.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
+    validation_copy.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_FKEY, true)?;
     migrate_to_latest(&mut validation_copy).map_err(|_| Error::RestoreInvalidSchema)?;
-    if !restore_has_required_schema(&validation_copy)? {
+    let schema_ok = {
+        let db = Database {
+            conn: validation_copy,
+        };
+        db.has_current_schema()? && canonical_triggers_match(db.connection())?
+    };
+    if !schema_ok {
         return Err(Error::RestoreInvalidSchema);
     }
     Ok(())
 }
 
-fn restore_has_required_schema(conn: &Connection) -> Result<bool> {
-    for definition in REQUIRED_TABLES {
-        if !definition_matches(conn, definition)? {
-            return Ok(false);
-        }
-    }
-    for table in REQUIRED_FTS_TABLES {
-        let found: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM pragma_table_list
-             WHERE schema = 'main' AND type = 'virtual' AND name = ?1",
-            [table],
-            |row| row.get(0),
-        )?;
-        if found != 1 {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+fn database_triggers(conn: &Connection) -> Result<Vec<(String, String, Option<String>)>> {
+    let mut statement = conn.prepare(
+        "SELECT name, tbl_name, sql FROM sqlite_master
+         WHERE type = 'trigger'
+         ORDER BY name ASC",
+    )?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    rows.collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(Into::into)
+}
+
+fn canonical_triggers_match(candidate: &Connection) -> Result<bool> {
+    let canonical = Database::open_in_memory()?;
+    Ok(database_triggers(candidate)? == database_triggers(canonical.connection())?)
 }
 
 /// Copies a live SQLite connection with the online backup API, including committed WAL pages.
@@ -1284,8 +1351,23 @@ pub(crate) fn now_unix_seconds() -> i64 {
     }
 }
 
+/// Private (`0700` on Unix) temporary directory that deletes its contents when dropped.
+pub type PrivateTempDir = tempfile::TempDir;
+
+/// Creates a private (`0700` on Unix) temporary directory inside `parent` with the given prefix.
+pub fn private_staging_dir(parent: &Path, prefix: &str) -> Result<PrivateTempDir> {
+    tempfile::Builder::new()
+        .prefix(prefix)
+        .tempdir_in(parent)
+        .map_err(|source| Error::BackupIo {
+            operation: "create private database staging directory".to_owned(),
+            path: parent.to_path_buf(),
+            source,
+        })
+}
+
 /// Keep SQLite staging and sidecars private until atomic promotion to the destination.
-fn private_staging_file(
+pub fn private_staging_file(
     destination: &Path,
 ) -> Result<(tempfile::TempDir, tempfile::NamedTempFile)> {
     let parent = destination
@@ -1294,7 +1376,7 @@ fn private_staging_file(
         .unwrap_or(Path::new("."));
     let staging = (|| -> std::io::Result<_> {
         let directory = tempfile::Builder::new()
-            .prefix(".learnvault-")
+            .prefix(".learnvault-staging-")
             .tempdir_in(parent)?;
         let file = tempfile::NamedTempFile::new_in(directory.path())?;
         Ok((directory, file))
