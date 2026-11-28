@@ -14,7 +14,15 @@ set -eu
 
 CONTAINER="${LEARNVAULT_CONTAINER:-learnvault}"
 DATABASE_PATH="/data/learnvault.sqlite"
-state_dir="${DATA_DIR:-/data}"
+state_dir="${LEARNVAULT_UPDATE_STATE_DIR:-${DATA_DIR:-}}"
+if [ -z "$state_dir" ]; then
+    # The host shell does not inherit DATA_DIR from the Compose project's .env file.
+    state_dir=$(docker inspect --format='{{range .Mounts}}{{if and (eq .Destination "/data") (eq .Type "bind")}}{{.Source}}{{end}}{{end}}' "$CONTAINER")
+    if [ -z "$state_dir" ] || [ ! -d "$state_dir" ]; then
+        printf '%s\n' 'Could not locate the local /data bind mount; update aborted.' >&2
+        exit 1
+    fi
+fi
 case "$state_dir" in
     /*) ;;
     *) state_dir="$(pwd -P)/$state_dir" ;;
@@ -61,18 +69,19 @@ record_history() {
     msg="$4"
     timestamp=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
     
-    mkdir -p "$(dirname "$HISTORY_FILE")"
     entry="{\"timestamp\":\"${timestamp}\",\"status\":\"${status}\",\"from\":\"${from_ver}\",\"to\":\"${to_ver}\",\"message\":\"${msg}\"}"
-    
-    if [ ! -f "$HISTORY_FILE" ] || [ ! -s "$HISTORY_FILE" ]; then
-        printf "[\n  %s\n]\n" "$entry" > "$HISTORY_FILE"
-    else
-        tmp_history=$(mktemp)
-        # Remove the last line, which closes the array ']'
+
+    tmp_history=$(mktemp "$state_dir/.update-history.XXXXXX")
+    if [ -s "$HISTORY_FILE" ]; then
+        # Remove the closing bracket before appending the new entry.
         sed '$d' "$HISTORY_FILE" > "$tmp_history"
-        printf "  ,%s\n]\n" "$entry" >> "$tmp_history"
-        mv "$tmp_history" "$HISTORY_FILE"
+        printf '  ,%s\n]\n' "$entry" >> "$tmp_history"
+    else
+        printf '[\n  %s\n]\n' "$entry" > "$tmp_history"
     fi
+    # The application's unprivileged user reads this file via the admin API.
+    chmod 0644 "$tmp_history"
+    mv -f "$tmp_history" "$HISTORY_FILE"
 }
 
 log "Starting the LearnVault update check..."
@@ -92,12 +101,17 @@ if ! docker compose config --quiet; then
     exit 1
 fi
 
-# 1. Look up the current version
-current_health=$(docker compose exec -T "$CONTAINER" wget -q -O - http://127.0.0.1:8090/api/healthz 2>/dev/null || true)
-CURRENT_VERSION=$(printf "%s" "$current_health" | grep -o '"version":"[^"]*"' | cut -d'"' -f4 || echo "unknown")
+read_service_endpoint() {
+    docker compose exec -T "$CONTAINER" sh -c 'wget -q -O - "http://127.0.0.1:${PORT:-8090}/api/$1"' sh "$1"
+}
+
+# 1. Look up the current version before making changes to the service or database.
+current_health=$(read_service_endpoint healthz 2>/dev/null || true)
+CURRENT_VERSION=$(printf "%s" "$current_health" | grep -o '"version":"[^"]*"' | cut -d'"' -f4)
 
 if [ -z "$CURRENT_VERSION" ] || [ "$CURRENT_VERSION" = "unknown" ]; then
-    log "Could not read the current version of the running container."
+    log "Could not read the current version of the running container; update aborted."
+    exit 1
 fi
 
 log "Installed version: ${CURRENT_VERSION}"
@@ -108,7 +122,7 @@ if [ -z "$TARGET_VERSION" ]; then
     REPO="${LEARNVAULT_GITHUB_REPO:-AndersonTavares0/LearnVault}"
     if [ "$CHANNEL" = "stable" ]; then
         # The server only reports published stable releases, which is exactly this channel.
-        update_info=$(docker compose exec -T "$CONTAINER" wget -q -O - http://127.0.0.1:8090/api/update 2>/dev/null || true)
+        update_info=$(read_service_endpoint update 2>/dev/null || true)
         if [ -n "$update_info" ]; then
             TARGET_VERSION=$(printf "%s" "$update_info" | grep -o '"latest": *"[^"]*"' | cut -d'"' -f4 | sed 's/^v//' || true)
         fi
@@ -310,7 +324,7 @@ while [ "$started" -eq 1 ] && [ "$attempts" -lt "$max_attempts" ]; do
 done
 
 if [ "$healthy" -eq 1 ]; then
-    new_health=$(docker compose exec -T "$CONTAINER" wget -q -O - http://127.0.0.1:8090/api/healthz 2>/dev/null || true)
+    new_health=$(read_service_endpoint healthz 2>/dev/null || true)
     NEW_ACTIVE_VERSION=$(printf "%s" "$new_health" | grep -o '"version":"[^"]*"' | cut -d'"' -f4 || true)
     NEW_ACTIVE_VERSION=${NEW_ACTIVE_VERSION#v}
     [ "$NEW_ACTIVE_VERSION" = "$TARGET_VERSION" ] || healthy=0

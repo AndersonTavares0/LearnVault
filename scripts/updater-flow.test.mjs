@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -33,17 +33,14 @@ function fixture(t, settings = {}) {
 printf '%s|%s\\n' "\${LEARNVAULT_IMAGE:-}" "$*" >> "$TEST_LOG"
 case "$1" in compose) printf '%s|%s|%s|%s\\n' "$COMPOSE_PROJECT_NAME" "$COMPOSE_FILE" "$COMPOSE_PATH_SEPARATOR" "$*" >> "$TEST_COMPOSE_LOG";; esac
 case "$*" in
-  'compose exec -T learnvault wget'*)
-    if [ ! -f "$TEST_COUNTER" ]; then
-      touch "$TEST_COUNTER"
-      printf '{"version":"v1.0.0"}'
-    else
-      printf '{"version":"%s"}' "$TEST_ACTIVE_VERSION"
-    fi ;;
+  'compose exec -T learnvault wget'*|'compose exec -T learnvault sh -c '*)
+    shift 4
+    PORT="$TEST_CONTAINER_PORT" exec "$@" ;;
   'compose exec -T learnvault /app/learnvault-server backup'*) exit "$TEST_BACKUP_EXIT" ;;
   'pull '*) exit "$TEST_PULL_EXIT" ;;
   'inspect --format={{.Image}} learnvault') printf 'sha256:previous' ;;
   'inspect --format={{.Config.Image}} learnvault') printf 'sha256:running' ;;
+  *'.Destination "/data"'*) printf '%s' "$TEST_DATA_MOUNT" ;;
   *com.docker.compose.project.config_files*) printf '%s' "$TEST_COMPOSE_FILES" ;;
   *com.docker.compose.project.working_dir*) printf '%s' "$HOME" ;;
   *com.docker.compose.project*) printf 'study-live' ;;
@@ -53,6 +50,15 @@ case "$*" in
   'inspect --format='*) printf 'healthy' ;;
   'compose up -d --no-build '*) exit "$TEST_START_EXIT" ;;
 esac
+`, { mode: 0o700 });
+    writeFileSync(join(bin, 'wget'), `#!/bin/sh
+[ "$4" = "http://127.0.0.1:$TEST_CONTAINER_PORT/api/healthz" ] || exit 1
+if [ ! -f "$TEST_COUNTER" ]; then
+  touch "$TEST_COUNTER"
+  printf '{"version":"%s"}' "$TEST_INSTALLED_VERSION"
+else
+  printf '{"version":"%s"}' "$TEST_ACTIVE_VERSION"
+fi
 `, { mode: 0o700 });
     writeFileSync(join(bin, 'sleep'), '#!/bin/sh\nexit 99\n', { mode: 0o700 });
     // A stand-in for cosign: it records how it was called and exits with TEST_COSIGN_EXIT.
@@ -69,11 +75,46 @@ esac
         TEST_COSIGN_LOG: cosignLog, TEST_COSIGN_EXIT: '0', TEST_COSIGN_DIGEST: 'a'.repeat(64),
         TEST_COMPOSE_LOG: composeLog, TEST_COMPOSE_FILES: `${directory}/compose.yaml`,
         TEST_COMPOSE_HASH: 'running-hash',
+        TEST_CONTAINER_PORT: '8090', TEST_INSTALLED_VERSION: 'v1.0.0', TEST_DATA_MOUNT: directory,
         TEST_ACTIVE_VERSION: 'v1.0.1', TEST_START_EXIT: '0', TEST_PULL_EXIT: '0', TEST_BACKUP_EXIT: '0',
         ...settings,
     };
     return { env, log, directory, cosignLog, composeLog };
 }
+
+test('update reads both versions through the port configured in the service', t => {
+    const f = fixture(t, { PORT: '8090', TEST_CONTAINER_PORT: '18096' });
+    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
+        env: f.env, encoding: 'utf8', timeout: 2000,
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /Installed version: v1\.0\.0/);
+    assert.match(result.stdout, /updated to version 1\.0\.1 and validated/);
+});
+
+test('an unreadable installed version leaves the service and database untouched', t => {
+    const f = fixture(t, { TEST_INSTALLED_VERSION: '' });
+    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
+        env: f.env, encoding: 'utf8', timeout: 2000,
+    });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.doesNotMatch(readFileSync(f.log, 'utf8'), /backup|pull |compose up|compose stop/);
+});
+
+test('a standalone update records readable history in the running service data mount', t => {
+    const f = fixture(t);
+    delete f.env.DATA_DIR;
+    const history = join(f.directory, 'update-history.json');
+    for (let attempt = 0; attempt < 2; attempt++) {
+        rmSync(f.env.TEST_COUNTER, { force: true });
+        const result = spawnSync('sh', ['-c', 'umask 077; exec sh "$@"', 'test', join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
+            env: f.env, encoding: 'utf8', timeout: 2000,
+        });
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+    }
+    assert.deepEqual(JSON.parse(readFileSync(history, 'utf8')).map(entry => entry.status), ['success', 'success']);
+    assert.equal(statSync(history).mode & 0o777, 0o644);
+});
 
 for (const settings of [
     { AUTO_UPDATE_WINDOW: '25:00-01:00' },

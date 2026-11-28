@@ -110,8 +110,10 @@ The command performs the online backup through the SQLite API and runs `PRAGMA i
 
 ```sh
 # With the script (integrity is validated first, and the swap is atomic)
-../../deploy/scripts/restore.sh /path/to/my-backup.sqlite
+../../deploy/scripts/restore.sh /data/backups/my-backup.sqlite
 ```
+
+Use the path inside the container. A backup stored elsewhere on the host must first be placed in the configured data directory, which Compose mounts at `/data`.
 
 ---
 
@@ -161,6 +163,6 @@ The companion updater container runs in isolation, queries the API and applies u
 
 Automatic updates remain opt-in. Maintenance windows use the updater container's local clock, include their start minute, and exclude their end minute. Overnight windows such as `23:30-01:15` are supported. Equal endpoints and malformed clock values are rejected. `CHECK_INTERVAL_SECONDS` must contain at most ten decimal digits and represent a value from 1 to 2147483647; leading zeros are accepted.
 
-An update requires a successful backup and target image download before restarting the service. A healthy container is accepted only when its reported version matches the requested stable version. Startup failure or a version mismatch enters rollback using the previous immutable image ID for database restoration and service restart. A failed restore or restart stops recovery and leaves a nonzero exit status; it is never reported as success.
+An update requires a readable installed version, a successful backup, and a target image download before restarting the service. Version checks use the running service's `PORT`. A healthy container is accepted only when its reported version matches the requested version. Startup failure or a version mismatch enters rollback using the previous immutable image ID for database restoration and service restart. A failed restore or restart stops recovery and leaves a nonzero exit status; it is never reported as success.
 
-An atomic lock directory in `DATA_DIR/.update.lock` prevents simultaneous attempts against the same data directory. A process crash can leave a stale lock: after confirming that no updater is running, the operator must remove the empty lock directory before retrying. Do not remove an active updater's lock.
+The standalone updater uses the running service's `/data` bind mount for history and locking. Run it on the Docker host with write access to that directory. An atomic `.update.lock` directory prevents simultaneous attempts against the same data directory. A process crash can leave a stale lock: after confirming that no updater is running, the operator must remove the empty lock directory before retrying. Do not remove an active updater's lock.
