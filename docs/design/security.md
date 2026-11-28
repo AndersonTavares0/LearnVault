@@ -95,7 +95,7 @@ described below. The desktop application is single-user and has no accounts.
   device (`crates/core`, `pull_operations_for_user`).
 - Admin-only operations: listing, creating, and deleting users, setting course access, catalog
   rescan, course import and removal, covers, manual ordering, media impact and removal, and database
-  backup download. These check the admin role in the handler.
+  backup download, encrypted backup and restore. These check the admin role in the handler.
 - The update status requires a valid session. Only administrators can force a refresh or read the update
   history, and the SPA hides the update surface from non-admins.
 
@@ -212,7 +212,17 @@ described below. The desktop application is single-user and has no accounts.
 - There is no analytics, telemetry, or crash reporting. The server contacts GitHub only for the release
   check, and the desktop only for its update manifest and, if configured, its sync server.
 - All study data lives in the local SQLite database. Nothing is uploaded anywhere by default.
-- Backups are generated on demand and downloadable by an admin only.
+- Backups are generated on demand and downloadable by an admin only. An admin can also download a
+  passphrase-encrypted `.lvbackup` (Argon2id 64 MiB/3/1 into ChaCha20-Poly1305, header as AAD; format in
+  `docs/reference/api.md`) and restore a plain or encrypted backup into the running server.
+- Threat model: encryption protects a backup file that is copied, synced or stored outside the server; it does not
+  protect against someone who already is an admin or who has the passphrase, and the passphrase is never stored or logged.
+- Restore is admin-only and same-origin, spools the upload and decrypted stage to a private `0700`/`0600` temp area
+  in the data directory (never `/tmp`), validates integrity, full schema, administrator presence, and
+  non-loopback credential rules before committing, keeps an atomic safety copy, coordinates readers/health
+  checks while swapping, and clears all sessions. A restored backup carries the accounts and password hashes of that moment.
+- The restore passphrase travels in the `X-Backup-Passphrase` request header. The server never logs it, but a reverse
+  proxy configured to log headers would; serve over HTTPS and do not log that header.
 
 ## 11. Accepted risks and known gaps
 

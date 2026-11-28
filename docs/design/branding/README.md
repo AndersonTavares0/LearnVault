@@ -53,11 +53,11 @@ In the app, the stone follows the text colour (`text-foreground`) and the door f
 
 ## Mottos
 
-*Sapere aude* ("dare to know", Horace, *Epistles*) is the motto of the project. It sits beside the mark on the sign-in page and never inside it, apart from the seal's ring. A few other lines from antiquity appear in context, one per screen:
+*Sapere aude* ("dare to know", Horace, *Epistles*) is the motto of the project. In the web interface it sits in Settings > About alongside its translation (with a `lang="la"` tag) and inside the seal's ring. A few other lines from antiquity appear in context, one per screen:
 
 | Where | Line | English | Portuguese |
 | --- | --- | --- | --- |
-| Sign in | *Sapere aude* | Dare to know | Ouse saber |
+| Settings > About | *Sapere aude* | Dare to know | Ouse saber |
 | Progress | *Nulla dies sine linea* | Not a day without a line | Nenhum dia sem uma linha |
 | Import a course | *Ad fontes* | Back to the sources | De volta às fontes |
 | Empty library | *ἀρχὴ ἥμισυ παντός* | The beginning is half of the whole | O começo é metade do todo |
