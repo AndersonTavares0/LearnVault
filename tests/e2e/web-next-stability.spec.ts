@@ -138,7 +138,8 @@ test('progress links to watch history, player shortcuts respect focus scope, and
 	await page.getByRole('link', { name: 'Progress', exact: true }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible();
 	await expectNoAxeViolations(page, 'progress with history link');
-	await page.getByRole('link', { name: 'Watch history' }).click();
+	await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Watch history' })).toBeVisible();
+	await page.getByRole('main').getByRole('link', { name: 'Watch history' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Watch history' })).toBeVisible();
 
 	// Lesson: create a flashcard, verify .vtt is hidden by default behind minor materials, and ? shortcut scoping.

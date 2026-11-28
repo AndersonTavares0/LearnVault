@@ -109,6 +109,8 @@ test('narrow library keeps the view controls beside sorting and can reach the la
 	await page.getByRole('button', { name: 'Show all courses' }).click();
 	await shelf.click();
 	await expect(page.getByRole('link', { name: LONG_COURSE_TITLE, exact: true })).toBeVisible();
+	await page.getByRole('main').getByRole('link', { name: 'Watch history' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Watch history' })).toBeVisible();
 });
 
 test('phone search opens focused, keeps Tab inside, and returns focus on dismissal', async ({ page, origin }) => {

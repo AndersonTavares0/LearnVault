@@ -201,7 +201,7 @@ export function AppShell() {
 						{!locked && <GlobalSearch collapsed={collapsed} shortcut={searchShortcut()} />}
 						{!locked && (
 							<nav id="app-sidebar-nav" aria-label={tr('Main', 'Principal')} className={cn('hidden flex-col gap-1 lg:mt-2 lg:flex', collapsed && 'lg:w-full lg:items-center')}>
-								{navItems().map((item) => (
+								{[...navItems(), { to: '/history', label: tr('Watch history', 'Histórico de aulas'), icon: History, end: true }].map((item) => (
 									<NavLink
 										key={item.to}
 										to={item.to}

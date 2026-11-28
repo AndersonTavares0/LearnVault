@@ -129,6 +129,7 @@ export function HomePage() {
 			<div className="space-y-2">
 				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
 					<h1 className="study-page-title study-editorial-title">{tr('My learning', 'Meu aprendizado')}</h1>
+					<Link to="/history" className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-muted-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring lg:hidden">{tr('Watch history', 'Histórico de aulas')}</Link>
 					{user?.isAdmin && library.entries.length > 0 && (
 						<div className="flex items-center gap-2">
 							<LibraryActions onMessage={setMessage} onDiscovered={setDiscovered} />
