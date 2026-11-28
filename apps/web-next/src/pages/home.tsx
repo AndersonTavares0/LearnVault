@@ -5,6 +5,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { CourseCard, routerPath } from '@/components/course-card';
 import { lessonMediaId } from '@/components/curriculum';
 import { LessonSegments } from '@/components/lesson-segments';
+import { QueryFailure } from '@/components/query-failure';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -105,7 +106,7 @@ export function HomePage() {
 	}, [library.visible, sort]);
 
 	if (catalog.isPending) return <p role="status" className="text-muted-foreground">{tr('Loading your courses…', 'Carregando seus cursos…')}</p>;
-	if (catalog.isError) return <p role="alert" className="text-destructive">{catalog.error.message}</p>;
+	if (catalog.isError && !catalog.data) return <QueryFailure message={tr('Could not load your library.', 'Não foi possível carregar sua biblioteca.')} retry={() => void catalog.refetch()} />;
 
 	const profile = user?.userId ?? '';
 	const filtered = Boolean(query || filter !== 'all' || category);
