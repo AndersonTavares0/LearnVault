@@ -31,7 +31,7 @@ const surfaceNames = (): Record<(typeof SURFACES)[number], string> => ({
 function Swatch({ name, selected, color, edge, square = false, onClick }: { name: string; selected: boolean; color: string; edge?: string; square?: boolean; onClick: () => void }) {
 	return (
 		<button type="button" aria-pressed={selected} aria-label={name} title={name} onClick={onClick} className="grid size-11 place-items-center rounded-full focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none">
-			<span aria-hidden="true" className={cn('grid size-7 place-items-center border text-brand-foreground transition-shadow', square ? 'rounded-md' : 'rounded-full', selected ? 'ring-2 ring-foreground ring-offset-2 ring-offset-background' : 'ring-1 ring-border')} style={{ backgroundColor: color, borderColor: edge ?? color }}>
+			<span aria-hidden="true" className={cn('grid size-7 place-items-center border transition-shadow', square ? 'rounded-md text-foreground' : 'rounded-full text-brand-foreground', selected ? 'ring-2 ring-foreground ring-offset-2 ring-offset-background' : 'ring-1 ring-border')} style={{ backgroundColor: color, borderColor: edge ?? color }}>
 				{selected && <Check className="size-3.5" />}
 			</span>
 		</button>

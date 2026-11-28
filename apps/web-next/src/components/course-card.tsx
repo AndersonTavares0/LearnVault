@@ -96,7 +96,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 	}
 	if (listed) {
 		return (
-			<li data-row className="group/row relative -mx-3 flex items-center gap-4 rounded-xl border-b px-3 py-3 transition-colors duration-150 first:border-t hover:bg-panel/45 has-focus-visible:ring-3 has-focus-visible:ring-ring">
+			<li data-row className="group/row relative -mx-3 flex items-center gap-4 border-b px-3 py-3 transition-colors duration-150 first:border-t hover:bg-panel/45 has-focus-visible:rounded-xl has-focus-visible:ring-3 has-focus-visible:ring-ring">
 				<div className="w-11 shrink-0"><CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} compact className="aspect-square rounded-md ring-1 ring-border/75" /></div>
 				<div className="min-w-0 flex-1">
 					<h3 className="text-base font-semibold">
@@ -117,7 +117,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 		const current = entry.status === 'in_progress' && entry.next ? lessonPaths(entry.course).indexOf(entry.next.path) : -1;
 		const doneLabel = entry.done > 0 ? tr(`${entry.done} done`, `${entry.done} ${entry.done === 1 ? 'concluída' : 'concluídas'}`) : entry.status === 'in_progress' ? tr('Started', 'Iniciado') : tr('Not started', 'Não iniciado');
 		return (
-			<li className="group/card relative grid min-w-0 grid-cols-[4.25rem_minmax(0,1fr)] items-start gap-3.5 rounded-[var(--radius-lg)] border-t border-[var(--study-rule)] py-3.5 has-focus-visible:ring-3 has-focus-visible:ring-ring/50 sm:grid-cols-[4.5rem_minmax(0,1fr)]">
+			<li className="group/card relative grid min-w-0 grid-cols-[4.25rem_minmax(0,1fr)] items-start gap-3.5 border-t border-[var(--study-rule)] py-3.5 has-focus-visible:rounded-[var(--radius-lg)] has-focus-visible:ring-3 has-focus-visible:ring-ring/50 sm:grid-cols-[4.5rem_minmax(0,1fr)]">
 				<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} compact className="aspect-square w-full rounded-[var(--radius)] border border-[var(--study-rule)] ring-0" />
 				<div className="flex min-h-[4.5rem] min-w-0 flex-col justify-between gap-2">
 					<div className="flex min-h-[2.4rem] items-start gap-1">
@@ -144,7 +144,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 								<span aria-hidden="true">·</span>
 								<span className={entry.status === 'completed' ? 'font-medium text-primary' : undefined}>{doneLabel}</span>
 							</p>
-							{(look.showProgress || entry.done > 0) && (
+							{(entry.done > 0 || current >= 0) && (look.showProgress || entry.done > 0) && (
 								<LessonSegments done={entry.done} total={entry.total} current={current >= 0 ? current : undefined} />
 							)}
 						</div>
