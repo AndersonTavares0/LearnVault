@@ -125,7 +125,7 @@ export function HomePage() {
 
 	return (
 		<div className="flex flex-col gap-5 sm:gap-8">
-			<header className="flex flex-col gap-2">
+			<div className="flex flex-col gap-2">
 				<div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
 					<h1 className="study-page-title">{tr('My learning', 'Meu aprendizado')}</h1>
 					<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -134,7 +134,7 @@ export function HomePage() {
 					</div>
 				</div>
 				<p role="status" aria-live="polite" className="text-xs font-medium text-muted-foreground empty:hidden">{message}</p>
-			</header>
+			</div>
 			{user?.isAdmin && discovered.length > 0 && (
 				<section aria-label={tr('New course folders found', 'Novas pastas de cursos encontradas')} className="study-surface flex flex-col gap-3 p-4">
 					<div className="flex items-start justify-between gap-3">

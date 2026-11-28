@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, Download, NotebookPen, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { GONE } from '@/components/course-picker';
 import { ConfirmDelete } from '@/components/confirm-delete';
@@ -58,9 +58,17 @@ function Notebook({ courseId }: { courseId: string | null }) {
 	const [view, setView] = useState<'lesson' | 'date'>('lesson');
 	const [editing, setEditing] = useState<{ id: string; content: string } | null>(null);
 	const [deleting, setDeleting] = useState<StudyNote | null>(null);
+	const editForm = useRef<HTMLFormElement>(null);
+	const editTrigger = useRef<HTMLElement>(null);
+	const closeEdit = (noteId: string) => {
+		if (editing?.id !== noteId) return;
+		const active = document.activeElement;
+		if (active === document.body || editForm.current?.contains(active)) editTrigger.current?.focus();
+		setEditing(null);
+	};
 	const firstCourse = catalog.data?.nodes.find((node) => node.role === 'course');
 	const refresh = () => client.invalidateQueries({ queryKey: ['notes'] });
-	const update = useMutation({ mutationFn: ({ id, content }: { id: string; content: string }) => transport.updateNote(id, content), onSuccess: () => { setEditing(null); return refresh(); } });
+	const update = useMutation({ mutationFn: ({ id, content }: { id: string; content: string }) => transport.updateNote(id, content), onSuccess: (_, note) => { closeEdit(note.id); return refresh(); } });
 	const remove = useMutation({ mutationFn: (id: string) => transport.deleteNote(id), onSuccess: () => { setDeleting(null); return refresh(); } });
 
 	const { groups, matches, courseTitle, courses, inScope, totalNotes } = useMemo(() => {
@@ -146,11 +154,11 @@ function Notebook({ courseId }: { courseId: string | null }) {
 			</div>
 			<div className="min-w-0 space-y-1">
 				{editing?.id === note.noteId ? (
-					<form className="space-y-2" onSubmit={(event) => { event.preventDefault(); if (editing.content.trim()) update.mutate({ id: editing.id, content: editing.content.trim() }); }}>
+					<form ref={editForm} className="space-y-2" onSubmit={(event) => { event.preventDefault(); if (!update.isPending && editing.content.trim()) update.mutate({ id: editing.id, content: editing.content.trim() }); }}>
 						<label htmlFor={`edit-${note.noteId}`} className="sr-only">{tr('Note text', 'Texto da nota')}</label>
 						<NoteEditor id={`edit-${note.noteId}`} focusOnOpen rows={3} value={editing.content} onChange={(content) => setEditing({ ...editing, content })} />
 						<div className="flex justify-end gap-2">
-							<Button type="button" variant="outline" onClick={() => setEditing(null)}>{tr('Cancel', 'Cancelar')}</Button>
+							<Button type="button" variant="outline" onClick={() => closeEdit(note.noteId)} disabled={update.isPending}>{tr('Cancel', 'Cancelar')}</Button>
 							<Button type="submit" disabled={update.isPending || !editing.content.trim()}>{tr('Save', 'Salvar')}</Button>
 						</div>
 					</form>
@@ -160,7 +168,10 @@ function Notebook({ courseId }: { courseId: string | null }) {
 			</div>
 			<div className="col-start-2 flex flex-wrap items-center gap-x-2 text-[12.5px] text-muted-foreground xl:col-start-auto">
 				<time dateTime={new Date(note.updatedAt * 1000).toISOString()} className="whitespace-nowrap tabular-nums">{new Date(note.updatedAt * 1000).toLocaleDateString(getLocale(), { dateStyle: 'medium' })}</time>
-				<Button variant="ghost" size="xs" className="min-w-11 px-1.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground" onClick={() => setEditing({ id: note.noteId, content: note.content })} aria-label={tr('Edit note', 'Editar nota')}>{tr('Edit', 'Editar')}</Button>
+				<Button variant="ghost" size="xs" className="min-w-11 px-1.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground" onClick={(event) => {
+					editTrigger.current = event.currentTarget;
+					setEditing({ id: note.noteId, content: note.content });
+				}} aria-label={tr('Edit note', 'Editar nota')}>{tr('Edit', 'Editar')}</Button>
 				<Button variant="ghost" size="xs" className="min-w-11 px-1.5 text-[12.5px] font-medium text-muted-foreground hover:text-destructive" disabled={remove.isPending} onClick={() => setDeleting(note)} aria-label={tr('Delete note', 'Excluir nota')}>{tr('Delete', 'Excluir')}</Button>
 			</div>
 		</li>

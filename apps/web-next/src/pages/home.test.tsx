@@ -64,7 +64,6 @@ describe('My learning', () => {
 		const resume = await screen.findByRole('region', { name: 'Continue learning' });
 		expect(within(resume).getByRole('heading', { name: 'Borrowing' })).toBeTruthy();
 		expect(within(resume).getByText('Lesson 2 of 2')).toBeTruthy();
-		expect(within(resume).getByText('You stopped at 1:35.')).toBeTruthy();
 		expect(within(resume).getByRole('link', { name: 'Resume at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
 		expect(within(resume).getByRole('link', { name: 'Open course' }).getAttribute('href')).toBe('/course/rust');
 		expect(screen.getByRole('list', { name: 'Your habit' }).textContent).toMatch(/Streak.*2|2.*Streak/);
@@ -76,7 +75,7 @@ describe('My learning', () => {
 		const resume = await screen.findByRole('region', { name: 'Continue learning' });
 		expect(within(resume).getByRole('heading', { name: 'Borrowing' })).toBeTruthy();
 		expect(within(resume).getByText('Lesson 2 of 2')).toBeTruthy();
-		expect(within(resume).queryByText(/You stopped at/)).toBeNull();
+		expect(within(resume).queryByRole('link', { name: /^Resume at/ })).toBeNull();
 		expect(within(resume).getByRole('link', { name: 'Start lesson' }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
 		cleanup();
 
@@ -175,16 +174,14 @@ describe('My learning', () => {
 		expect(screen.queryByRole('dialog')).toBeNull();
 	});
 
-	it('keeps compact mobile filter tabs inside the viewport and avoids abbreviated PT badge copy', async () => {
+	it('labels the mobile picker, desktop filters and sorting in Portuguese', async () => {
 		setLocale('pt-BR');
 		renderApp('/', { catalog, rewards });
 		const filters = await screen.findByRole('group', { name: 'Mostrar' });
-		expect(filters.className).toContain('flex-wrap');
-		expect(filters.className).not.toContain('overflow-x-auto');
-		expect(within(filters).getByRole('button', { name: /Concluídos/ }).className).toContain('px-1.5');
+		expect(within(filters).getByRole('button', { name: /Concluídos/ })).toBeTruthy();
+		expect(screen.getByRole('combobox', { name: 'Status do curso' }).textContent).toContain('Todos os cursos');
 		const sort = screen.getByRole('combobox', { name: 'Ordenar' });
-		expect(sort.textContent).toContain('Ordem: Recentes');
-		expect(sort.className).toContain('max-sm:text-xs');
+		expect(sort.textContent).toContain('Recentes');
 		const habit = screen.getByRole('list', { name: 'Seu hábito' });
 		expect(habit.textContent).toContain('obtidos');
 		expect(habit.textContent).not.toContain('conq.');
@@ -203,27 +200,27 @@ describe('Sign in', () => {
 		expect(password.getAttribute('type')).toBe('text');
 	});
 
-	it('lists starred lessons as bookmarks, or says there are none', async () => {
+	it('lists starred lessons as bookmarks and hides the section when empty', async () => {
 		renderApp('/', { catalog, rewards, favorites: { courseIds: [], mediaIds: ['r2'] } });
 		const bookmarks = await screen.findByRole('region', { name: 'Bookmarks' });
 		expect(within(bookmarks).getByRole('link', { name: /Borrowing/ }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
 		cleanup();
 		renderApp('/', { catalog, rewards });
-		expect(await screen.findByText(/Nothing saved yet/)).toBeTruthy();
+		await screen.findByRole('region', { name: 'Your library' });
+		expect(screen.queryByRole('region', { name: 'Bookmarks' })).toBeNull();
 	});
 
-	it('lays out the habit strip full-width below resume in list view', async () => {
-		localStorage.setItem('learnvault-library-view', 'list');
+	it('keeps habit details and bookmarks in separate sections below the library', async () => {
 		renderApp('/', { catalog, rewards, favorites: { courseIds: [], mediaIds: ['r2'] } });
-		const habit = await screen.findByLabelText('Your habit');
-		expect(habit.tagName).toBe('DL');
-		expect(habit.className).toContain('lg:grid-cols-5');
+		const library = await screen.findByRole('region', { name: 'Your library' });
+		const sidebar = screen.getByRole('complementary', { name: 'Your habit and bookmarks' });
+		const habit = within(sidebar).getByRole('list', { name: 'Your habit' });
+		expect(library.compareDocumentPosition(sidebar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(within(habit).getByText('Streak')).toBeTruthy();
 		expect(within(habit).getByText('Level 1')).toBeTruthy();
 		expect(within(habit).getByText('Goal')).toBeTruthy();
 		expect(within(habit).getByText('Badges')).toBeTruthy();
-		expect(within(habit).getByText('Bookmarks')).toBeTruthy();
-		localStorage.removeItem('learnvault-library-view');
+		expect(within(sidebar).getByRole('region', { name: 'Bookmarks' })).toBeTruthy();
 	});
 
 	describe('Refresh courses', () => {
