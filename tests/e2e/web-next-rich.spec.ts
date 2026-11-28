@@ -104,8 +104,10 @@ test('the player settings menu opens inside the fullscreen player', async ({ pag
 test('every lesson tool fits without horizontal scrolling at narrow widths', async ({ page, origin }) => {
 	await openVideoLesson(page, origin);
 	const tools = page.getByRole('tablist', { name: 'Lesson tools' });
-	// This lesson has a subtitle but no cards: the rail offers Notes, Cards and Contents.
-	await expect(tools.getByRole('tab')).toHaveText(['Notes', 'Cards', 'Contents']);
+	// Desktop keeps the outline in its own column, so only Notes and Cards are tabs; phones add Contents.
+	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/]);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, 'Contents']);
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
 	for (const theme of ['light', 'dark'] as const) {
 		await setTheme(page, theme);
@@ -124,7 +126,7 @@ test('every lesson tool fits without horizontal scrolling at narrow widths', asy
 test('notes take formatting, show it, and are found from the course card', async ({ page, origin }) => {
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await openVideoLesson(page, origin);
-	await page.getByRole('tab', { name: 'Notes' }).click();
+	await page.getByRole('tab', { name: /^Notes/ }).click();
 	await page.getByRole('button', { name: /Write a note at/ }).click();
 	const field = page.getByLabel(/Note at/);
 	// The editor opens focused, so typing goes straight in.
@@ -230,7 +232,7 @@ test('the Portuguese library keeps its active navigation in both Lamplight theme
 	await page.getByRole('button', { name: 'Português (Brasil)' }).click();
 	await page.goto(`${origin}/#/`);
 	for (const theme of ['dark', 'light']) {
-		if (theme === 'light') await page.getByRole('button', { name: /tema claro/i }).click();
+		await page.emulateMedia({ colorScheme: theme === 'dark' ? 'dark' : 'light' });
 		await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 		for (const width of [390, 1440]) {
 			await page.setViewportSize({ width, height: 900 });
@@ -275,16 +277,17 @@ test('a module row opens to show its lessons and closes again', async ({ page, o
 	await expect(lesson).toBeHidden();
 });
 
-test('the chosen theme is applied before the app starts, from a script the CSP allows', async ({ page, origin }) => {
+test('the chosen theme and palette are applied before the app starts, from a script the CSP allows', async ({ page, origin }) => {
 	const violations = collectCspViolations(page);
 	const script = await page.request.get(`${origin}/theme-init.js`);
 	expect(script.status()).toBe(200);
 	expect(script.headers()['content-type']).toMatch(/javascript/);
-	await page.addInitScript(() => localStorage.setItem('learnvault-appearance', JSON.stringify({ theme: 'dark' })));
+	await page.addInitScript(() => localStorage.setItem('learnvault-appearance', JSON.stringify({ theme: 'dark', surface: 'sage' })));
 	// With the app's own script blocked, only theme-init.js can have set the theme.
 	await page.route('**/_app/**', (route) => route.abort());
 	await page.goto(`${origin}/#/login`);
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+	await expect(page.locator('html')).toHaveAttribute('data-surface', 'sage');
 	expect(violations).toEqual([]);
 });
 
@@ -355,7 +358,7 @@ test('a note with HTML, a script and a javascript link renders as text and runs 
 	const dialogs: string[] = [];
 	page.on('dialog', (dialog) => { dialogs.push(dialog.message()); void dialog.dismiss(); });
 	await openVideoLesson(page, origin);
-	await page.getByRole('tab', { name: 'Notes' }).click();
+	await page.getByRole('tab', { name: /^Notes/ }).click();
 	await page.getByRole('button', { name: /Write a note at/ }).click();
 	const hostile = '<img src=x onerror="window.pwned=1"> <script>window.pwned=2</script> [click](javascript:window.pwned=3) **bold** and snake__case__name';
 	await page.getByLabel(/Note at/).fill(hostile);
@@ -425,7 +428,7 @@ test('the player shortcuts mute, change the volume and the speed, and play and p
 	await expect.poll(async () => (await state()).paused).toBe(true);
 
 	// A shortcut typed into a field is text, not a command.
-	await page.getByRole('tab', { name: 'Notes' }).click();
+	await page.getByRole('tab', { name: /^Notes/ }).click();
 	await page.getByRole('button', { name: /Write a note at/ }).click();
 	await page.getByLabel(/Note at/).fill('m] k');
 	expect((await state()).muted).toBe(false);

@@ -18,7 +18,7 @@ export async function signIn(page: Page, origin: string) {
 	await expect(page.getByRole('heading', { name: 'My learning' })).toBeVisible();
 }
 
-/** Sets the app theme whatever it starts as (the default is dark), through the header's theme toggle. */
+/** Sets the app theme regardless of the current or system theme. */
 export async function setTheme(page: Page, theme: 'light' | 'dark') {
 	const html = page.locator('html');
 	if ((await html.getAttribute('data-theme')) !== theme) {

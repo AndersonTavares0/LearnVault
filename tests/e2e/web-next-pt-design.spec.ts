@@ -26,7 +26,7 @@ test('Portuguese study screens reflow in light and dark themes', async ({ page, 
 	await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
 
 	for (const theme of ['dark', 'light']) {
-		if (theme === 'light') await page.getByRole('button', { name: /tema claro/i }).click();
+		await page.emulateMedia({ colorScheme: theme === 'dark' ? 'dark' : 'light' });
 		await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 		for (const width of [1440, 375]) {
 			await page.setViewportSize({ width, height: 900 });

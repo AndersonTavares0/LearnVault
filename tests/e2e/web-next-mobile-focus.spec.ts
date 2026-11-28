@@ -91,6 +91,26 @@ test('mobile bottom navigation does not obscure focused course controls (issue #
 	expect([...seen]).toEqual(targets);
 });
 
+test('narrow library keeps the view controls beside sorting and can reach the last filter', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 320, height: 700 });
+	await signIn(page, origin);
+	const filters = page.getByRole('group', { name: 'Show' });
+	const favorites = filters.getByRole('button', { name: 'Favorites' });
+	const shelf = page.getByRole('button', { name: 'Shelf' });
+	const sort = page.getByRole('combobox', { name: 'Sort' });
+	await expect(shelf).toBeVisible();
+	const sortBox = await sort.boundingBox();
+	const shelfBox = await shelf.boundingBox();
+	expect(Math.abs(sortBox!.y - shelfBox!.y)).toBeLessThanOrEqual(1);
+	await favorites.focus();
+	await page.keyboard.press('Enter');
+	await expect(favorites).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByText('No favorite courses yet')).toBeVisible();
+	await page.getByRole('button', { name: 'Show all courses' }).click();
+	await shelf.click();
+	await expect(page.getByRole('link', { name: LONG_COURSE_TITLE, exact: true })).toBeVisible();
+});
+
 test('phone search opens focused, keeps Tab inside, and returns focus on dismissal', async ({ page, origin }) => {
 	await page.setViewportSize({ width: 390, height: 760 });
 	await page.emulateMedia({ reducedMotion: 'reduce' });

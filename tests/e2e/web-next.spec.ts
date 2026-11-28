@@ -42,8 +42,8 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 	await expect(page.getByRole('heading', { level: 1, name: 'Ownership' })).toBeVisible();
 	// The fixture bytes are not a real video, so the player shows its recovery state.
 	await expect(page.getByRole('alert').filter({ hasText: /media/i })).toBeVisible();
-	await expect(page.getByRole('tab', { name: 'Contents' })).toBeVisible();
-	await page.getByRole('tab', { name: 'Notes' }).click();
+	await expect(page.getByRole('complementary', { name: 'Course outline' })).toBeVisible();
+	await page.getByRole('tab', { name: /^Notes/ }).click();
 	await page.getByRole('button', { name: /Write a note at/ }).click();
 	await page.getByLabel(/Note at/).fill('Ownership moves values.');
 	await page.getByRole('button', { name: 'Save note' }).click();
@@ -51,7 +51,7 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 	await expectNoAxeViolations(page, 'lesson');
 
 	await page.goto(`${origin}/#/progress`);
-	await expect(page.getByLabel('At a glance').getByText('Active days')).toBeVisible();
+	await expect(page.getByRole('region', { name: 'This week' }).getByText(/^\d+ of \d+ days$/)).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Badges' })).toBeVisible();
 	await expectNoAxeViolations(page, 'progress');
 
@@ -156,14 +156,15 @@ test('customizing the look passes axe for every accent and breaks no CSP rule', 
 	for (const theme of ['Light', 'Dark']) {
 		await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: theme }).click();
 		await expect(page.locator('html')).toHaveAttribute('data-theme', theme.toLowerCase());
-		for (const accent of ['Ink', 'Brown', 'Amber', 'Forest', 'Terracotta', 'Navy', 'Plum', 'Teal', 'Slate']) {
+		for (const accent of ['Petrol', 'Ink', 'Brown', 'Amber', 'Forest', 'Terracotta', 'Navy', 'Plum', 'Teal', 'Slate']) {
 			await page.getByRole('group', { name: 'Accent color' }).getByRole('button', { name: accent }).click();
 			brand.add(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()));
 			await expectNoAxeViolations(page, `settings/${theme}/${accent}`);
 		}
 	}
-	expect(brand.size).toBe(18);
+	expect(brand.size).toBe(20);
 	await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light' }).click();
+	await page.getByText('Advanced', { exact: true }).click();
 	for (const choice of [['Corners', 'Round'], ['Density', 'Compact'], ['Text size', 'Large'], ['Font', 'System font']]) {
 		await page.getByRole('group', { name: choice[0] }).getByRole('button', { name: choice[1] }).click();
 	}
@@ -184,7 +185,7 @@ test('every surface palette passes axe on the light and the dark page', async ({
 	await page.goto(`${origin}/#/settings`);
 	await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 
-	const surfaces = [['Warm paper', 'warm'], ['Cool stone', 'stone'], ['Crisp contrast', 'crisp'], ['Kindle sepia', 'sepia'], ['Forest mist', 'sage'], ['Nord frost', 'nord'], ['Rosé pine', 'rose'], ['Solarized', 'solarized']];
+	const surfaces = [['Reading room', 'paper'], ['Lamplight', 'lamplight'], ['Warm paper', 'warm'], ['Cool stone', 'stone'], ['Crisp contrast', 'crisp'], ['Kindle sepia', 'sepia'], ['Forest mist', 'sage'], ['Nord frost', 'nord'], ['Rosé pine', 'rose'], ['Solarized', 'solarized']];
 	for (const theme of ['Light', 'Dark']) {
 		await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: theme }).click();
 		await expect(page.locator('html')).toHaveAttribute('data-theme', theme.toLowerCase());
@@ -290,22 +291,54 @@ test('admin settings pass axe and new accounts start with no course access', asy
 	expect(violations).toEqual([]);
 });
 
-test('the sign-in page shows the LearnVault wordmark and the Sapere aude motto in both languages', async ({ page, origin }) => {
+test('the sign-in page shows the LearnVault wordmark and switches language', async ({ page, origin }) => {
 	await page.goto(`${origin}/#/login`);
-	const motto = page.locator('[lang="la"]', { hasText: 'Sapere aude' });
-	await expect(motto).toBeVisible();
-	await expect(page.getByText('Dare to know')).toBeVisible();
 	await expect(page.getByText('LearnVault', { exact: true })).toBeVisible();
+	const language = page.getByRole('group', { name: 'Language' });
+	await expect(language.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
 
-	await page.getByRole('button', { name: /Switch language to/ }).click();
-	await expect(page.getByText('Ouse saber')).toBeVisible();
-	// The Latin quotation is not translated and keeps its language tag.
-	await expect(motto).toBeVisible();
+	await language.getByRole('button', { name: 'Português (Brasil)' }).click();
+	await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+	await expect(page.getByRole('group', { name: 'Idioma' }).getByRole('button', { name: 'Português (Brasil)' })).toHaveAttribute('aria-pressed', 'true');
 	await expectNoAxeViolations(page, 'login pt-BR');
 
 	// The choice survives a reload.
 	await page.reload();
-	await expect(page.getByText('Ouse saber')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+});
+
+test('the account menu opens appearance after sign-in and keeps the chosen palette', async ({ page, origin }, testInfo) => {
+	await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+	await page.setViewportSize({ width: 375, height: 812 });
+	await page.goto(`${origin}/#/login`);
+	await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+	await expect(page.getByLabel('Surface palette')).toHaveCount(0);
+	const root = page.locator('html');
+	await expect(root).toHaveAttribute('data-theme', 'light');
+	await expect(root).toHaveAttribute('data-surface', 'paper');
+
+	await signIn(page, origin);
+	await page.getByRole('button', { name: 'Account: admin' }).click();
+	const appearance = page.getByRole('menuitem', { name: 'Appearance' });
+	await expect(appearance).toBeVisible();
+	await page.screenshot({ path: testInfo.outputPath('account-appearance-375.png') });
+	await appearance.click();
+	await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible();
+
+	await page.emulateMedia({ colorScheme: 'dark' });
+	await expect(root).toHaveAttribute('data-theme', 'dark');
+	await expect(root).toHaveCSS('--background', /^#17181b$/i);
+	await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#17181B');
+	await page.screenshot({ path: testInfo.outputPath('account-graphite-default-375.png') });
+	await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark', exact: true }).click();
+	await page.getByRole('group', { name: 'Surface palette' }).getByRole('button', { name: 'Forest mist' }).click();
+	await page.emulateMedia({ colorScheme: 'light' });
+	await page.reload();
+	await expect(root).toHaveAttribute('data-theme', 'dark');
+	await expect(root).toHaveAttribute('data-surface', 'sage');
+	await page.getByRole('group', { name: 'Surface palette' }).getByRole('button', { name: 'Forest mist' }).focus();
+	await expectNoAxeViolations(page, 'account appearance/Forest mist/dark');
+	await page.screenshot({ path: testInfo.outputPath('account-palette-375.png') });
 });
 
 test('the sign-in form works from the keyboard alone', async ({ page, origin }) => {
@@ -342,9 +375,9 @@ test('an expired session sends the visitor back to sign in and returns them to t
 	await expect(notice).toBeVisible();
 	await page.setViewportSize({ width: 375, height: 640 });
 	await expectNoAxeViolations(page, 'expired session sign-in');
-	await page.getByRole('button', { name: 'Switch language to Português (Brasil)' }).click();
+	await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'Português (Brasil)' }).click();
 	await expect(page.getByRole('status').filter({ hasText: 'Sua sessão expirou. Entre novamente para continuar.' })).toBeVisible();
-	await page.getByRole('button', { name: 'Mudar idioma para English' }).click();
+	await page.getByRole('group', { name: 'Idioma' }).getByRole('button', { name: 'English' }).click();
 	// One check answers the question; a loop of checks was the bug.
 	expect(sessionChecks).toBeLessThanOrEqual(2);
 	await page.getByLabel('Username').fill('admin');
