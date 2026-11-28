@@ -1,15 +1,20 @@
-import { Award, ChevronRight, Flame, FolderPlus, Play, RefreshCw, Search, Sparkles, Star, Target, X } from 'lucide-react';
+import { Award, BookOpen, ChevronRight, Flame, FolderPlus, LayoutGrid, List, Play, RefreshCw, Rows3, Search, Sparkles, Star, Target, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { CourseCover } from '@/components/course-cover';
 import { CourseCard, routerPath } from '@/components/course-card';
 import { lessonMediaId } from '@/components/curriculum';
 import { LessonSegments } from '@/components/lesson-segments';
+import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { CourseCover } from '@/components/course-cover';
 import { displayLessonTitle, isLessonMissing } from '@/lib/catalog';
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
@@ -72,6 +77,16 @@ export function HomePage() {
 		else next.delete(key);
 		setParams(next, { replace: true });
 	};
+	// The field keeps its own text: the URL updates a render later, and reading it back while typing
+	// fast drops letters. It follows the URL only when something else changes it (Clear filters).
+	const [queryText, setQueryText] = useState(query);
+	const sentQuery = useRef(query);
+	useEffect(() => {
+		if (query !== sentQuery.current) {
+			sentQuery.current = query;
+			setQueryText(query);
+		}
+	}, [query]);
 	const changeView = (next: LibraryView) => {
 		setView(next);
 		persistLibraryView(safeStorage(), next);
@@ -101,27 +116,26 @@ export function HomePage() {
 	const resume = !filtered && studySyncSupported && library.entries.length > 0 ? <ResumeCard next={upNext(catalog.data, recent.data ?? [])} profile={profile} /> : null;
 	const pills = library.entries.length > 0 ? <FilterTabs counts={library.counts} filter={filter} onFilter={(value) => setParam('filter', value === 'all' ? null : value)} /> : null;
 	const search = (
-		<div role="search" className="relative min-w-0 flex-[1_1_15rem]">
+		<div role="search" className="relative w-full min-w-0 sm:w-auto sm:flex-[1_1_15rem]">
 			<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-			<Input type="search" value={query} onChange={(event) => setParam('q', event.target.value || null)} placeholder={tr('Search courses and lessons', 'Buscar cursos e aulas')} aria-label={tr('Search courses', 'Buscar cursos')} className="pl-9" />
+			<Input type="search" value={queryText} onChange={(event) => { const text = event.target.value; setQueryText(text); sentQuery.current = text; setParam('q', text || null); }} placeholder={tr('Search courses and lessons', 'Buscar cursos e aulas')} aria-label={tr('Search courses', 'Buscar cursos')} className="h-11 pl-9" />
 		</div>
 	);
 	const tools = <Filters categories={library.categories} category={category} onCategory={(value) => setParam('category', value)} view={view} onView={changeView} sort={sort} onSort={changeSort} />;
 
 	return (
-		<div className="space-y-7 sm:space-y-8">
-			<div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-3">
-				<h1 className="study-page-title study-editorial-title">{tr('My learning', 'Meu aprendizado')}</h1>
-				{user?.isAdmin && library.entries.length > 0 && (
-					<div className="flex flex-wrap items-center justify-end gap-2">
-						<p role="status" aria-live="polite" className="order-last w-full text-right text-xs font-medium text-muted-foreground empty:hidden sm:order-first sm:w-auto sm:text-left">{message}</p>
-						<LibraryActions onMessage={setMessage} onDiscovered={setDiscovered} />
-					</div>
-				)}
+		<div className="space-y-6 sm:space-y-8">
+			<div className="space-y-2">
+				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+					<h1 className="study-page-title study-editorial-title">{tr('My learning', 'Meu aprendizado')}</h1>
+					{user?.isAdmin && library.entries.length > 0 && (
+						<div className="flex items-center gap-2">
+							<LibraryActions onMessage={setMessage} onDiscovered={setDiscovered} />
+						</div>
+					)}
+				</div>
+				<p role="status" aria-live="polite" className="text-xs font-medium text-muted-foreground empty:hidden">{message}</p>
 			</div>
-			{(!user?.isAdmin || library.entries.length === 0) && (
-				<p role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{message}</p>
-			)}
 			{user?.isAdmin && discovered.length > 0 && (
 				<section aria-label={tr('New course folders found', 'Novas pastas de cursos encontradas')} className="study-surface flex flex-col gap-3 p-4">
 					<div className="flex items-start justify-between gap-3">
@@ -170,16 +184,16 @@ export function HomePage() {
 
 			<section aria-labelledby="courses-heading" className="space-y-4">
 				<div className="flex flex-wrap items-baseline justify-between gap-2">
-					<h2 id="courses-heading" className={library.entries.length ? 'text-lg font-semibold tracking-tight' : 'sr-only'}>{filtered ? tr('Results', 'Resultados') : tr('Your library', 'Sua biblioteca')}</h2>
+					<h2 id="courses-heading" className={library.entries.length && filtered ? 'text-lg font-semibold' : 'sr-only'}>{filtered ? tr('Results', 'Resultados') : tr('Your library', 'Sua biblioteca')}</h2>
 					{filtered && library.visible.length > 0 && (
 						<div className="flex items-center gap-2 text-xs text-muted-foreground">
-							<span className="tabular-nums">{tr(`${sorted.length} shown`, `${sorted.length} exibidos`)}</span>
+							<Badge variant="outline" className="tabular-nums">{tr(`${sorted.length} shown`, `${sorted.length} exibidos`)}</Badge>
 							<Button type="button" variant="ghost" size="xs" onClick={() => setParams({}, { replace: true })}>{tr('Clear filters', 'Limpar filtros')}</Button>
 						</div>
 					)}
 				</div>
 				{pills}
-				{library.entries.length > 0 && <div className="flex flex-wrap items-center gap-2">{search}{tools}</div>}
+				{library.entries.length > 0 && <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">{search}{tools}</div>}
 				{library.entries.length === 0 ? (
 					<EmptyLibrary isAdmin={Boolean(user?.isAdmin)} onMessage={setMessage} onDiscovered={setDiscovered} />
 				) : library.visible.length === 0 ? (
@@ -219,7 +233,7 @@ export function HomePage() {
 	);
 }
 
-/** Status filters stay on a single clean horizontal baseline without wrapping on mobile. */
+/** Keep mobile filter tabs inside the viewport without horizontal overflow while keeping buttons compact enough to avoid stray single-item wraps where space allows. */
 function FilterTabs({ counts, filter, onFilter }: { counts: Record<LibraryFilter, number>; filter: LibraryFilter; onFilter: (value: LibraryFilter) => void }) {
 	const options: [LibraryFilter, string, string][] = [
 		['all', tr('All courses', 'Todos os cursos'), tr('All', 'Todos')],
@@ -229,7 +243,7 @@ function FilterTabs({ counts, filter, onFilter }: { counts: Record<LibraryFilter
 		...(studySyncSupported ? [['favorites', tr('Favorites', 'Favoritos'), tr('Favorites', 'Favoritos')] as [LibraryFilter, string, string]] : [])
 	];
 	return (
-		<div role="group" aria-label={tr('Show', 'Mostrar')} className="flex flex-nowrap items-center gap-x-1.5 overflow-x-auto border-b border-[var(--study-rule)] sm:gap-x-5">
+		<div role="group" aria-label={tr('Show', 'Mostrar')} className="flex flex-wrap items-center gap-x-0.5 gap-y-1 border-b border-[var(--study-rule)] sm:gap-x-2">
 			{options.map(([value, label, compact]) => (
 				<button
 					key={value}
@@ -237,7 +251,7 @@ function FilterTabs({ counts, filter, onFilter }: { counts: Record<LibraryFilter
 					aria-pressed={filter === value}
 					onClick={() => onFilter(value)}
 					className={cn(
-						'inline-flex min-h-11 shrink-0 items-center gap-0.5 border-b-2 px-0 text-[11px] whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none sm:gap-1.5 sm:px-0.5 sm:text-sm',
+						'inline-flex min-h-11 shrink-0 items-center gap-1 border-b-2 px-1.5 text-xs whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none sm:gap-1.5 sm:px-3 sm:text-sm',
 						filter === value ? 'border-primary font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'
 					)}
 				>
@@ -248,9 +262,9 @@ function FilterTabs({ counts, filter, onFilter }: { counts: Record<LibraryFilter
 						</>
 					) : label}
 					{counts[value] > 0 && (
-						<span className="rounded-full bg-muted px-1 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums sm:px-1.5 sm:text-[11px]">
+						<Badge variant={filter === value ? 'default' : 'secondary'} className="h-5 min-w-5 px-1.5 text-[11px] tabular-nums">
 							{counts[value]}
-						</span>
+						</Badge>
 					)}
 				</button>
 			))}
@@ -288,7 +302,8 @@ function upNext(catalog: Catalog | undefined, recent: StudyProgress[]): UpNext |
 		const lesson = lessons[index];
 		const media = [...lesson.files, ...lesson.looseFiles].find((file) => file.kind === 'media' && file.mediaId);
 		const source = index === studied ? location : findLessonLocation(catalog, media?.mediaId ?? null);
-		return { courseId: courseIdOf(course), course, lesson, title: displayLessonTitle(lesson.title, source?.moduleTitle), index, lessons, done, position: !item.completed ? item.positionSeconds : null };
+		const position = !item.completed ? item.positionSeconds : recent.find((progress) => progress.mediaId === media?.mediaId && !progress.completed)?.positionSeconds ?? null;
+		return { courseId: courseIdOf(course), course, lesson, title: displayLessonTitle(lesson.title, source?.moduleTitle), index, lessons, done, position };
 	}
 	return null;
 }
@@ -299,26 +314,29 @@ function ResumeCard({ next, profile }: { next: UpNext | null; profile: string })
 	if (!next || !look.showContinue) return null;
 	const { courseId, course, lesson, title, index, lessons, done, position } = next;
 	return (
-		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="grid items-center gap-5 border-y border-[var(--study-rule)] py-4 sm:grid-cols-[minmax(8rem,18%)_minmax(0,1fr)] sm:gap-7 sm:py-5">
-			<div className="relative hidden aspect-video overflow-hidden rounded-[var(--radius)] border border-[var(--study-rule)] sm:block" aria-hidden="true">
-				<CourseCover course={course} profile={profile} eager done={done} total={lessons.length} className="size-full rounded-none ring-0" />
-			</div>
-			<div className="min-w-0">
-				<p className="flex flex-wrap gap-x-3.5 text-[13px] text-muted-foreground">
-					<span>{tr('Up next', 'A seguir')}</span>
-					<span>{course.title}</span>
-					<span className="tabular-nums">{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</span>
-				</p>
-				<h2 className="study-editorial-title mt-1.5 text-2xl leading-tight font-semibold tracking-tight wrap-anywhere text-balance sm:text-3xl">{title}</h2>
-				{position !== null && position > 0 && <p className="mt-2 text-sm text-muted-foreground">{tr(`You stopped at ${formatDuration(position)}.`, `Você parou em ${formatDuration(position)}.`)}</p>}
-				<div className="mt-3 flex flex-wrap gap-2.5">
-					<Link to={routerPath(href('course', courseId, lesson.path, position))} className={buttonVariants({ className: 'font-semibold' })}>
-						<Play className="size-4 fill-current" aria-hidden="true" />{position ? tr(`Resume at ${formatDuration(position)}`, `Retomar em ${formatDuration(position)}`) : tr('Start lesson', 'Começar aula')}
-					</Link>
-					<Link to={routerPath(href('course', courseId))} className={buttonVariants({ variant: 'outline' })}>{tr('Open course', 'Abrir curso')}</Link>
-				</div>
-				<LessonSegments className="mt-3 max-w-[300px] sm:mt-4" done={done} total={lessons.length} current={index} />
-			</div>
+		<section aria-label={tr('Continue learning', 'Continuar estudando')}>
+			<Card className="py-4 sm:py-5">
+				<CardContent className="grid gap-4 sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] sm:items-center sm:gap-6">
+					<div className="hidden overflow-hidden rounded-[var(--radius-lg)] border border-[var(--study-rule)] sm:block" aria-hidden="true">
+						<CourseCover course={course} profile={profile} eager done={done} total={lessons.length} map className="aspect-[4/3] w-full rounded-none ring-0" />
+					</div>
+					<div className="min-w-0 space-y-2">
+						<div className="flex flex-wrap items-center gap-2">
+							<p className="min-w-0 truncate text-sm font-medium text-muted-foreground">{course.title}</p>
+							<Badge variant="secondary" className="tabular-nums">{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</Badge>
+						</div>
+						<h2 className="study-editorial-title text-xl leading-tight font-semibold tracking-tight wrap-anywhere text-balance sm:text-2xl">{title}</h2>
+						{position !== null && position > 0 && <p className="text-sm text-muted-foreground">{tr(`You stopped at ${formatDuration(position)}.`, `Você parou em ${formatDuration(position)}.`)}</p>}
+						<LessonSegments className="max-w-sm pt-0.5" done={done} total={lessons.length} current={index} />
+					</div>
+					<div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-stretch">
+						<Link to={routerPath(href('course', courseId, lesson.path, position))} className={buttonVariants()}>
+							<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{position ? tr(`Resume at ${formatDuration(position)}`, `Retomar em ${formatDuration(position)}`) : tr('Start lesson', 'Começar aula')}
+						</Link>
+						<Link to={routerPath(href('course', courseId))} className={buttonVariants({ variant: 'outline' })}>{tr('Open course', 'Abrir curso')}</Link>
+					</div>
+				</CardContent>
+			</Card>
 		</section>
 	);
 }
@@ -352,7 +370,7 @@ function CourseList({ entries, profile, canManage, variant, className }: {
 	);
 }
 
-/** Courses as horizontal shelves, grouped by how far the reader has got. */
+/** Courses grouped into shelves by study status. */
 function Shelf({ entries, profile, canManage }: { entries: CourseEntry[]; profile: string; canManage: boolean }) {
 	const groups = [
 		{ status: 'in_progress', label: tr('In progress', 'Em andamento') },
@@ -370,7 +388,7 @@ function Shelf({ entries, profile, canManage }: { entries: CourseEntry[]; profil
 							<h3 className="text-lg font-bold">{label}</h3>
 							<span className="text-sm text-muted-foreground tabular-nums">{items.length}</span>
 						</div>
-						<CourseList entries={items} profile={profile} canManage={canManage} variant="shelf" className="flex snap-x gap-5 overflow-x-auto pb-2" />
+						<CourseList entries={items} profile={profile} canManage={canManage} variant="shelf" className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] sm:gap-x-6" />
 					</section>
 				);
 			})}
@@ -483,7 +501,7 @@ function Habit({ rewards, completedCourses }: { rewards: RewardSummary | undefin
 					</div>
 					<p className="flex items-baseline gap-1 tabular-nums">
 						<span className="font-heading text-xl leading-none font-semibold text-foreground">{earned}/{game.badges.length}</span>
-						<span className="text-xs text-muted-foreground">{tr('earned', 'conq.')}</span>
+						<span className="text-xs text-muted-foreground">{tr('earned', 'obtidos')}</span>
 					</p>
 					<span className="text-xs text-muted-foreground">{tr('View progress →', 'Ver progresso →')}</span>
 				</Link>
@@ -539,7 +557,7 @@ function EmptyResults({ filter, onClear }: { filter: LibraryFilter; onClear: () 
 	const [title, hint] = copy[filter] ?? [tr('No results found', 'Nenhum resultado encontrado'), ''];
 	return (
 		<div className="study-surface border-dashed p-8 text-center">
-			<p className="font-medium">{title}</p>
+			<h3 className="font-medium">{title}</h3>
 			{hint && <p className="mt-1 text-sm text-muted-foreground">{hint}</p>}
 			<Button variant="outline" className="mt-4" onClick={onClear}>{filter === 'all' ? tr('Clear filters and search', 'Limpar filtros e busca') : tr('Show all courses', 'Mostrar todos os cursos')}</Button>
 		</div>
@@ -547,35 +565,68 @@ function EmptyResults({ filter, onClear }: { filter: LibraryFilter; onClear: () 
 }
 
 function Filters(props: { categories: string[]; category: string | null; onCategory: (value: string | null) => void; view: LibraryView; onView: (view: LibraryView) => void; sort: LibrarySort; onSort: (sort: LibrarySort) => void }) {
-	const views: [LibraryView, string][] = [
-		['covers', tr('Grid', 'Grade')],
-		['list', tr('List', 'Lista')],
-		['compact', tr('Compact', 'Compacta')],
-		['shelf', tr('Shelf', 'Estante')]
+	const views: [LibraryView, string, typeof LayoutGrid][] = [
+		['covers', tr('Grid', 'Grade'), LayoutGrid],
+		['list', tr('List', 'Lista'), List],
+		['compact', tr('Compact', 'Compacta'), Rows3],
+		['shelf', tr('Shelf', 'Estante'), BookOpen]
+	];
+	const categoryItems = [
+		{ value: null as string | null, label: tr('All categories', 'Todas as categorias') },
+		...props.categories.map((name) => ({ value: name, label: name }))
+	];
+	const sortItems = [
+		{ value: 'recent', label: tr('Sort: Recent', 'Ordem: Recentes') },
+		{ value: 'title', label: props.view === 'shelf' ? tr('Sort: Title within each shelf', 'Ordem: Título por estante') : tr('Sort: Title', 'Ordem: Título') },
+		{ value: 'progress', label: tr('Sort: Progress', 'Ordem: Progresso') }
 	];
 	return (
-		<>
+		<div className="flex flex-wrap items-center gap-2">
 			{props.categories.length > 1 && (
-				<div className="min-w-0 max-w-full">
-					<Label htmlFor="category" className="sr-only">{tr('Category', 'Categoria')}</Label>
-					<select id="category" value={props.category ?? ''} onChange={(event) => props.onCategory(event.target.value || null)} className="h-11 max-w-full rounded-[var(--radius)] border border-[var(--study-rule)] bg-transparent px-2 text-xs focus-visible:outline-2 focus-visible:outline-ring sm:h-8 sm:px-2.5 sm:text-sm">
-						<option value="">{tr('All categories', 'Todas as categorias')}</option>
-						{props.categories.map((name) => <option key={name} value={name}>{name}</option>)}
-					</select>
-				</div>
+				<Select items={categoryItems} value={props.category} onValueChange={(value) => props.onCategory(value ?? null)}>
+					<SelectTrigger aria-label={tr('Category', 'Categoria')} className="max-w-full max-sm:w-full">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent align="start">
+						<SelectGroup>
+							{categoryItems.map((item) => (
+								<SelectItem key={item.value ?? '__all__'} value={item.value}>{item.label}</SelectItem>
+							))}
+						</SelectGroup>
+					</SelectContent>
+				</Select>
 			)}
-			<Label htmlFor="sort" className="sr-only">{tr('Sort', 'Ordenar')}</Label>
-			<select id="sort" value={props.sort} onChange={(event) => props.onSort(event.target.value as LibrarySort)} className="h-11 max-w-full rounded-[var(--radius)] border border-[var(--study-rule)] bg-transparent px-2 text-xs focus-visible:outline-2 focus-visible:outline-ring sm:h-8 sm:px-2.5 sm:text-sm">
-				<option value="recent">{tr('Sort: Recent', 'Ordem: Recentes')}</option>
-				<option value="title">{props.view === 'shelf' ? tr('Sort: Title within each shelf', 'Ordem: Título por estante') : tr('Sort: Title', 'Ordem: Título')}</option>
-				<option value="progress">{tr('Sort: Progress', 'Ordem: Progresso')}</option>
-			</select>
-			<div role="group" aria-label={tr('View', 'Visualização')} className="flex w-full max-w-full flex-wrap items-center gap-0.5 rounded-[var(--radius)] border border-[var(--study-rule)] p-0.5 sm:w-auto">
-				{views.map(([value, label]) => (
-					<button key={value} type="button" aria-pressed={props.view === value} onClick={() => props.onView(value)} className={cn('inline-flex min-h-11 min-w-11 flex-1 items-center justify-center rounded-[calc(var(--radius)-2px)] px-2 text-xs sm:flex-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none sm:min-h-7 sm:px-2.5 sm:text-[13px]', props.view === value ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
+			<Select items={sortItems} value={props.sort} onValueChange={(value) => { if (value) props.onSort(value as LibrarySort); }}>
+				<SelectTrigger aria-label={tr('Sort', 'Ordenar')} className="min-w-0 max-w-full max-sm:flex-1 max-sm:gap-1 max-sm:px-2.5 max-sm:text-xs">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent align="start">
+					<SelectGroup>
+						{sortItems.map((item) => (
+							<SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+						))}
+					</SelectGroup>
+				</SelectContent>
+			</Select>
+			<Separator orientation="vertical" className="hidden h-5 self-center sm:block" />
+			<ToggleGroup
+				value={[props.view]}
+				onValueChange={(next) => {
+					const picked = next.find((value) => value !== props.view) ?? next[0];
+					if (picked) props.onView(picked as LibraryView);
+				}}
+				aria-label={tr('View', 'Visualização')}
+				spacing={0}
+				variant="outline"
+				className="shrink-0"
+			>
+				{views.map(([value, label, Icon]) => (
+					<ToggleGroupItem key={value} value={value} aria-label={label} title={label} className="min-w-11">
+						<Icon aria-hidden="true" />
+					</ToggleGroupItem>
 				))}
-			</div>
-		</>
+			</ToggleGroup>
+		</div>
 	);
 }
 
@@ -648,7 +699,7 @@ export function LibraryActions({ onMessage, onDiscovered, primaryImport = false 
 function EmptyLibrary({ isAdmin, onMessage, onDiscovered }: { isAdmin: boolean; onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void }) {
 	return (
 		<div className="mx-auto max-w-xl space-y-5 rounded-2xl border border-dashed p-8 text-center sm:p-12">
-			<p className="text-2xl font-semibold text-balance">{tr('Bring in the courses you already have', 'Traga os cursos que você já tem')}</p>
+			<h3 className="text-2xl font-semibold text-balance">{tr('Bring in the courses you already have', 'Traga os cursos que você já tem')}</h3>
 			<p className="text-muted-foreground">
 				{isAdmin
 					? tr('Import a folder with videos or documents. Your files stay where they are.', 'Importe uma pasta com vídeos ou documentos. Seus arquivos ficam onde estão.')

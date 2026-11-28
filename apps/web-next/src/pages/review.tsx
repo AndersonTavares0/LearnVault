@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent,
 import { Link, useSearchParams } from 'react-router';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { CoursePicker, GONE } from '@/components/course-picker';
-import { Eyebrow, Ring } from '@/components/panel';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -75,9 +74,8 @@ export function ReviewPage() {
 			<div className="space-y-8">
 				<PageHeader icon={Layers} title={tr('Cards to review', 'Cartões para revisar')} description={tr('Revisit what you learned in your lessons.', 'Relembre o que você estudou nas aulas.')} />
 				<div className="study-empty">
-					<span aria-hidden="true" className="mb-1 inline-flex size-11 items-center justify-center rounded-xl border border-primary/20 bg-brand-soft text-brand-ink"><Layers className="size-5" /></span>
 					<h2 className="text-lg font-semibold tracking-tight">{tr('No cards yet', 'Nenhum cartão ainda')}</h2>
-					<p className="text-sm text-muted-foreground">{tr('Create a card during a lesson. It will appear here when it is time to review.', 'Crie um cartão durante uma aula. Ele aparecerá aqui na hora de revisar.')}</p>
+					<p className="text-sm text-muted-foreground">{tr('Open a lesson and use its Cards tab to create flashcards. They will appear here when it is time to review.', 'Abra uma aula e use a aba Cartões para criar cartões. Eles aparecerão aqui quando vencerem.')}</p>
 					<div className="flex flex-wrap items-center justify-start gap-2 pt-2">
 						{firstCourse?.courseId && <Link to={`/course/${encodeURIComponent(firstCourse.courseId)}`} className={buttonVariants({ variant: 'default' })}>{tr(`Open ${firstCourse.title}`, `Abrir ${firstCourse.title}`)}</Link>}
 						<Link to="/" className={buttonVariants({ variant: firstCourse?.courseId ? 'outline' : 'default' })}>{tr('Browse your library', 'Explorar a biblioteca')}</Link>
@@ -89,23 +87,20 @@ export function ReviewPage() {
 	// The server count matches the queue; the deck sum is the offline/failed fallback.
 	const due = dueCount.data ?? [...decks.values()].reduce((sum, deck) => sum + deck.due, 0);
 	return (
-		<CoursePicker
-			icon={Layers}
-			title={tr('Choose a course to review its cards', 'Escolha um curso para revisar os cartões')}
-			description={due === 0 ? tr('Nothing is due right now. Cards come back when they are due.', 'Nada vence agora. Os cartões voltam quando vencerem.') : formatCount(due, tr('card is due', 'cartão vence agora'), tr('cards are due', 'cartões vencem agora'))}
-			actions={<>
-				{due > 0 && <Link to={`/review?course=${ALL}`} className={cn(buttonVariants())}>{tr(`Review all due cards (${due})`, `Revisar todos os cartões a vencer (${due})`)}</Link>}
-				{exportUrl && <a href={exportUrl} download="learnvault-cards.tsv" className={cn(buttonVariants({ variant: 'outline' }))}><Download className="size-4" aria-hidden="true" />{tr('Export for Anki', 'Exportar para o Anki')}</a>}
-			</>}
-			footer={(id) => {
-				const deck = decks.get(id);
-				const dueCount = deck?.due ?? 0;
-				const totalCount = deck?.total ?? 0;
-				return `${tr(`${dueCount} due`, `${dueCount} ${dueCount === 1 ? 'vence' : 'vencem'}`)} · ${formatCount(totalCount, tr('card', 'cartão'), tr('cards', 'cartões'))}`;
-			}}
-			to={(id) => `/review?course=${encodeURIComponent(id)}`}
-			hasGone={decks.has(GONE)}
-		/>
+		<div className="space-y-10">
+			<PageHeader
+				title={tr('Review', 'Revisão')}
+				description={due === 0 ? tr('Nothing is due right now. Cards come back when they are due.', 'Nada vence agora. Os cartões voltam quando vencerem.') : formatCount(due, tr('card is due', 'cartão vence agora'), tr('cards are due', 'cartões vencem agora'))}
+				actions={due > 0 ? <Link to={`/review?course=${ALL}&start=1`} className={cn(buttonVariants({ size: 'lg' }), 'px-8')}>{tr('Start review', 'Começar revisão')}</Link> : undefined}
+			/>
+			<CoursePicker stats={decks} to={(id) => `/review?course=${encodeURIComponent(id)}`} />
+			{exportUrl && (
+				<div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--study-rule)] pt-4 text-sm text-muted-foreground">
+					<p>{tr('Create cards in a lesson’s Cards tab, or open a deck’s Browse cards tab to import a file.', 'Crie cartões na aba Cartões de uma aula ou abra a aba Gerenciar cartões de um baralho para importar um arquivo.')}</p>
+					<a href={exportUrl} download="learnvault-cards.tsv" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'min-h-11')}><Download className="size-4" aria-hidden="true" />{tr('Export for Anki', 'Exportar para o Anki')}</a>
+				</div>
+			)}
+		</div>
 	);
 }
 
@@ -129,7 +124,9 @@ function Deck({ courseId, title, cards, now }: { courseId: string; title: string
 	const catalog = useCatalog();
 	const due = useMemo(() => cards.filter((card) => card.nextDue <= now), [cards, now]);
 	// The session works through the queued cards when it started, so its count stays put.
-	const [queue, setQueue] = useState<string[] | null>(null);
+	const [params] = useSearchParams();
+	const [queue, setQueue] = useState<string[] | null>(() => (params.get('start') && due.length > 0 ? due.map((card) => card.cardId) : null));
+	const [tally, setTally] = useState<Partial<Record<ReviewRating, number>>>({});
 	const [practice, setPractice] = useState(false);
 	const [done, setDone] = useState(0);
 	const [revealed, setRevealed] = useState(false);
@@ -147,14 +144,19 @@ function Deck({ courseId, title, cards, now }: { courseId: string; title: string
 	const targetMediaId = importTargetMedia && courseLessons.some((l) => l.mediaId === importTargetMedia) ? importTargetMedia : (courseLessons[0]?.mediaId ?? '');
 	const importFileRef = useRef<HTMLInputElement>(null);
 
+	const retryRef = useRef<HTMLButtonElement>(null);
 	const review = useMutation({
 		mutationFn: ({ cardId, rating }: { cardId: string; rating: ReviewRating }) => transport.reviewFlashcard(cardId, rating),
-		onSuccess: (card) => {
+		onSuccess: (card, { rating }) => {
+			setTally((value) => ({ ...value, [rating]: (value[rating] ?? 0) + 1 }));
 			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === card.cardId ? card : item)));
 			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 			void client.invalidateQueries({ queryKey: ['flashcard-reviews', card.cardId] });
 			setRevealed(false);
 			setDone((value) => value + 1);
+		},
+		onError: () => {
+			requestAnimationFrame(() => retryRef.current?.focus());
 		}
 	});
 	const saveEdit = useMutation({
@@ -199,12 +201,14 @@ function Deck({ courseId, title, cards, now }: { courseId: string; title: string
 	// The button that was focused disappears when the answer shows, so focus moves to the session itself and 1-4 keep working.
 	useEffect(() => { if (revealed) wrapper.current?.focus(); }, [revealed]);
 	const location = current ? findLessonLocation(catalog.data ?? null, current.mediaId) : null;
-	const leave = () => { setQueue(null); setPractice(false); setDone(0); setRevealed(false); };
+	const leave = () => { review.reset(); setQueue(null); setPractice(false); setDone(0); setRevealed(false); setTally({}); };
 	const startSession = (list: Flashcard[], isPractice: boolean) => {
+		review.reset();
 		setPractice(isPractice);
 		setQueue(list.map((card) => card.cardId));
 		setDone(0);
 		setRevealed(false);
+		setTally({});
 	};
 	const rate = (rating: ReviewRating) => {
 		if (!current || review.isPending) return;
@@ -249,84 +253,91 @@ function Deck({ courseId, title, cards, now }: { courseId: string; title: string
 	};
 
 	if (queue) {
+		const total = live.length;
 		return (
 			// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- keyboard shortcuts for the review controls inside
-			<div ref={wrapper} tabIndex={-1} className="mx-auto max-w-3xl space-y-6 outline-none" onKeyDown={onKeyDown}>
-				<div className="flex flex-wrap items-center gap-4">
-					<Button variant="outline" size="icon" className="size-11 rounded-full" onClick={leave} aria-label={tr('Close', 'Fechar')}><ArrowLeft /></Button>
+			<div ref={wrapper} tabIndex={-1} className="mx-auto max-w-2xl space-y-4 outline-none sm:space-y-5" onKeyDown={onKeyDown}>
+				<div className="flex items-center gap-3">
+					<Button variant="ghost" size="icon" className="size-11 shrink-0" onClick={leave} aria-label={tr('Close', 'Fechar')}><ArrowLeft /></Button>
 					<div className="min-w-0 flex-1">
-						<div className="flex flex-wrap items-center gap-2">
-							<p className="truncate font-heading text-lg font-bold">{title}</p>
-							{practice && <span className="rounded-full border border-[var(--study-rule)] bg-panel px-2.5 py-0.5 text-xs font-medium text-muted-foreground">{tr('Practice · schedule unchanged', 'Prática · agenda mantida')}</span>}
+						<p className="truncate text-sm font-medium">{title}{practice && <span className="font-normal text-muted-foreground"> · {tr('Practice, schedule unchanged', 'Prática, agenda mantida')}</span>}</p>
+						<div role="progressbar" aria-label={tr(`${done} of ${total} cards reviewed`, `${done} de ${total} cartões revisados`)} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border-strong/45">
+							<div className="h-full rounded-full bg-primary" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
 						</div>
-						{location && <p className="truncate text-sm text-muted-foreground">{courseId === ALL && `${location.courseTitle} · `}{location.lesson.title}{current?.positionSeconds == null ? '' : ` · ${formatDuration(current.positionSeconds)}`}</p>}
 					</div>
-					<div className="flex items-center gap-3">
-						<Ring size={52} value={live.length ? done / live.length : 0} label={tr(`${done} of ${live.length} cards reviewed`, `${done} de ${live.length} cartões revisados`)} center={<span className="text-[0.7rem] font-bold tabular-nums">{Math.min(done + 1, live.length)}/{live.length}</span>} />
-						<p className="text-sm"><span className="font-bold tabular-nums">{live.length - done}</span> <span className="text-muted-foreground">{tr('left', 'restantes')}</span></p>
-					</div>
+					<p className="shrink-0 text-sm tabular-nums text-muted-foreground">{current ? tr(`${done + 1} of ${total}`, `${done + 1} de ${total}`) : tr(`${total} of ${total}`, `${total} de ${total}`)}</p>
 				</div>
-				{review.error && <p role="alert" className="text-sm text-destructive">{review.error.message}</p>}
 				{current ? (
 					<>
-						<div className="relative isolate">
-							<div className="study-surface relative flex min-h-[20rem] flex-col p-6 sm:p-10" aria-live="polite">
-								<div className="flex items-center justify-between border-b border-[var(--study-rule)] pb-4">
-									<span className="study-timecode text-muted-foreground"># {done + 1}</span>
-									<Eyebrow>{revealed ? tr('Answer', 'Resposta') : tr('Question', 'Pergunta')}</Eyebrow>
-								</div>
-								<div className="my-auto space-y-6 py-8 text-center">
-									<h1 className="font-heading text-xl leading-snug font-semibold whitespace-pre-wrap sm:text-2xl">{current.front}</h1>
-									{revealed && (
-										<>
-											<p className="mx-auto max-w-prose border-t border-[var(--study-rule)] pt-6 text-xl leading-relaxed whitespace-pre-wrap">{current.back}</p>
-											{location && <Link to={href('course', location.courseId, location.lesson.path, current.positionSeconds).replace(/^#/, '')} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{current.positionSeconds === null ? tr('Open the lesson', 'Abrir a aula') : tr(`Open the lesson at ${formatDuration(current.positionSeconds)}`, `Abrir a aula em ${formatDuration(current.positionSeconds)}`)}<ArrowUpRight aria-hidden="true" /></Link>}
-										</>
-									)}
-								</div>
-								{!revealed && <p className="text-center text-sm text-muted-foreground">{tr('Press Space, or use the button, to show the answer.', 'Aperte Espaço, ou use o botão, para mostrar a resposta.')}</p>}
+						<div className="study-surface flex min-h-[13rem] flex-col p-5 sm:p-8" aria-live="polite">
+							{location && <p className="truncate text-center text-sm text-muted-foreground">{courseId === ALL && `${location.courseTitle} · `}{location.lesson.title}{current.positionSeconds == null ? '' : ` · ${formatDuration(current.positionSeconds)}`}</p>}
+							<div className="my-auto space-y-5 py-2 text-center sm:py-3">
+								<h1 className="font-heading text-xl leading-snug font-semibold whitespace-pre-wrap [overflow-wrap:anywhere] sm:text-2xl">{current.front}</h1>
+								{revealed && (
+									<>
+										<p className="mx-auto max-w-prose border-t border-[var(--study-rule)] pt-5 text-lg leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{current.back}</p>
+										{location && <Link to={href('course', location.courseId, location.lesson.path, current.positionSeconds).replace(/^#/, '')} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{current.positionSeconds === null ? tr('Open the lesson', 'Abrir a aula') : tr(`Open the lesson at ${formatDuration(current.positionSeconds)}`, `Abrir a aula em ${formatDuration(current.positionSeconds)}`)}<ArrowUpRight aria-hidden="true" /></Link>}
+									</>
+								)}
 							</div>
 						</div>
-						{!practice && <ReviewHistory cardId={current.cardId} nextDue={current.nextDue} now={now} />}
 						{revealed ? (
 							practice ? (
 								<div className="mx-auto grid max-w-md grid-cols-2 gap-3">
-									<Button variant="outline" size="lg" onClick={() => rate('again')} aria-keyshortcuts="1">{tr('Review again', 'Revisar de novo')}</Button>
-									<Button size="lg" onClick={() => rate('good')} aria-keyshortcuts="3">{tr('Got it', 'Acertei')}</Button>
+									<Button variant="outline" size="lg" className="min-h-12" onClick={() => rate('again')} aria-keyshortcuts="1">{tr('Review again', 'Revisar de novo')}</Button>
+									<Button size="lg" className="min-h-12" onClick={() => rate('good')} aria-keyshortcuts="3">{tr('Got it', 'Acertei')}</Button>
 								</div>
 							) : (
-								<div className="mx-auto grid max-w-xl grid-cols-2 gap-2.5 sm:grid-cols-4">
-									{REVIEW_RATINGS.map((rating, index) => (
-										<Button
-											key={rating}
-											variant={rating === 'good' ? 'default' : 'outline'}
-											size="lg"
-											className="h-auto flex-col gap-0.5 py-2.5"
-											disabled={review.isPending}
-											onClick={() => rate(rating)}
-											aria-keyshortcuts={String(index + 1)}
-										>
-											<span>{ratingLabel(rating)}</span>
-											<span className="text-[11px] font-normal opacity-80">{previewIntervalLabel(current.intervalDays, rating)}</span>
-										</Button>
-									))}
+								<div className="space-y-3">
+									<div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+										{REVIEW_RATINGS.map((rating, index) => (
+											<Button
+												key={rating}
+												variant={rating === 'good' ? 'default' : 'outline'}
+												size="lg"
+												className="h-auto min-h-14 flex-col gap-0.5 py-2"
+												disabled={review.isPending}
+												onClick={() => rate(rating)}
+												aria-keyshortcuts={String(index + 1)}
+											>
+												<span>{ratingLabel(rating)}<kbd aria-hidden="true" className="ml-1.5 hidden font-sans text-xs font-normal opacity-60 sm:inline">{index + 1}</kbd></span>
+												<span className="text-xs font-normal opacity-80">{previewIntervalLabel(current.intervalDays, rating)}</span>
+											</Button>
+										))}
+									</div>
+									{review.error && (
+										<div role="alert" className="flex flex-col gap-3 rounded-lg border border-destructive/40 bg-card px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
+											<p className="min-w-0 flex-1 text-destructive">{tr('Could not save the rating. This card is still in the session; try again or pick another rating.', 'Não foi possível salvar a avaliação. O cartão ainda está nesta sessão; tente novamente ou escolha outra avaliação.')}</p>
+											{review.variables && review.variables.cardId === current.cardId && (
+												<Button ref={retryRef} type="button" variant="outline" size="sm" className="shrink-0 self-start sm:self-center" disabled={review.isPending} onClick={() => rate(review.variables!.rating)}>
+													{tr('Try again', 'Tentar novamente')}
+												</Button>
+											)}
+										</div>
+									)}
 								</div>
 							)
 						) : (
-							<div className="flex justify-center">
+							<div className="flex flex-col items-center gap-2">
 								{/* eslint-disable-next-line jsx-a11y/no-autofocus -- the session is keyboard-first; focus starts on its one action */}
-								<Button size="lg" className="px-10" autoFocus onClick={() => setRevealed(true)} aria-keyshortcuts="Space Enter">{tr('Show answer', 'Mostrar resposta')}</Button>
+								<Button size="lg" className="min-h-12 px-10" autoFocus onClick={() => setRevealed(true)} aria-keyshortcuts="Space Enter">{tr('Show answer', 'Mostrar resposta')}</Button>
+								<p className="hidden text-sm text-muted-foreground sm:block">{tr('or press Space', 'ou aperte Espaço')}</p>
 							</div>
 						)}
-						{revealed && !practice && <p className="text-center text-sm text-muted-foreground">{tr('1 Again · 2 Hard · 3 Good · 4 Easy', '1 De novo · 2 Difícil · 3 Bom · 4 Fácil')}</p>}
+						{!practice && <ReviewHistory cardId={current.cardId} nextDue={current.nextDue} now={now} />}
 					</>
 				) : (
-					<div className="space-y-4 py-10 text-center">
+					<div className="space-y-5 py-10 text-center">
 						<h1 className="font-heading text-3xl font-semibold">{tr('Session done', 'Sessão concluída')}</h1>
 						<p className="text-muted-foreground">{formatCount(done, tr('card reviewed.', 'cartão revisado.'), tr('cards reviewed.', 'cartões revisados.'))}</p>
+						{!practice && done > 0 && (
+							<ul className="flex flex-wrap justify-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+								{REVIEW_RATINGS.filter((rating) => tally[rating]).map((rating) => <li key={rating}>{ratingLabel(rating)} <span className="font-medium text-foreground tabular-nums">{tally[rating]}</span></li>)}
+							</ul>
+						)}
 						<div className="flex flex-wrap justify-center gap-2">
-							<Button onClick={leave}>{tr('Back to the deck', 'Voltar ao baralho')}</Button>
-							{cards.length > 0 && <Button variant="outline" onClick={() => startSession(cards, true)}>{tr('Practice all cards', 'Praticar todos')}</Button>}
+							<Button size="lg" onClick={leave}>{tr('Back to the deck', 'Voltar ao baralho')}</Button>
+							{cards.length > 0 && <Button size="lg" variant="outline" onClick={() => startSession(cards, true)}>{tr('Practice all cards', 'Praticar todos')}</Button>}
 						</div>
 					</div>
 				)}
@@ -336,7 +347,7 @@ function Deck({ courseId, title, cards, now }: { courseId: string; title: string
 
 	return (
 		<div className="space-y-8">
-			<Link to="/review" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden="true" />{tr('All courses', 'Todos os cursos')}</Link>
+			<Link to="/review" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden="true" />{tr('All decks', 'Todos os baralhos')}</Link>
 			<PageHeader icon={Layers} title={courseId === ALL ? tr('All due cards', 'Todos os cartões a vencer') : tr(`${title} cards`, `Cartões de ${title}`)} description={formatCount(cards.length, courseId === ALL ? tr('card across all courses.', 'cartão em todos os cursos.') : tr('card in this deck.', 'cartão neste baralho.'), courseId === ALL ? tr('cards across all courses.', 'cartões em todos os cursos.') : tr('cards in this deck.', 'cartões neste baralho.'))} />
 
 			<Tabs defaultValue="study">
@@ -360,20 +371,20 @@ function Deck({ courseId, title, cards, now }: { courseId: string; title: string
 				<TabsContent value="browse" className="space-y-4 pt-5">
 					<div className="flex flex-wrap items-center justify-between gap-3">
 						<div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-							<div role="search" className="relative min-w-0 flex-1 sm:max-w-xs">
+							<div role="search" className="relative min-w-0 basis-full sm:max-w-xs sm:flex-1">
 								<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 								<Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr('Search cards', 'Buscar cartões')} aria-label={tr('Search cards', 'Buscar cartões')} className="pl-9" />
 							</div>
-							<div role="group" aria-label={tr('Card filter', 'Filtro de cartões')} className="inline-flex rounded-[var(--radius)] border border-[var(--study-rule)] bg-panel p-0.5">
+							<div role="group" aria-label={tr('Card filter', 'Filtro de cartões')} className="inline-flex max-w-full flex-wrap rounded-[var(--radius)] border border-[var(--study-rule)] bg-panel p-0.5">
 								{([['all', tr('All', 'Todos')], ['due', tr('Due', 'A vencer')], ['scheduled', tr('Scheduled', 'Agendados')]] as const).map(([value, label]) => (
-									<button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={cn('min-h-9 rounded-[calc(var(--radius)-2px)] px-2.5 text-xs font-medium transition-colors', filter === value ? 'bg-card font-semibold text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
+									<button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={cn('min-h-11 min-w-11 rounded-[calc(var(--radius)-2px)] px-2.5 text-xs font-medium transition-colors', filter === value ? 'bg-card font-semibold text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
 								))}
 							</div>
 						</div>
 						{courseLessons.length > 0 && (
 							<div className="flex flex-wrap items-center gap-2">
 								{courseLessons.length > 1 && (
-									<select aria-label={tr('Lesson for imported cards', 'Aula para cartões importados')} value={targetMediaId} onChange={(event) => setImportTargetMedia(event.target.value)} className="h-9 max-w-[13rem] truncate rounded-[var(--radius)] border border-input bg-background px-2 text-xs">
+									<select aria-label={tr('Lesson for imported cards', 'Aula para cartões importados')} value={targetMediaId} onChange={(event) => setImportTargetMedia(event.target.value)} className="h-11 max-w-[13rem] truncate rounded-[var(--radius)] border border-input bg-background px-2 text-xs">
 										{courseLessons.map((lesson) => <option key={lesson.mediaId} value={lesson.mediaId}>{lesson.title}</option>)}
 									</select>
 								)}

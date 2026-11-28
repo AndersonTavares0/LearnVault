@@ -1,4 +1,4 @@
-import { BookMarked, BookOpen, KeyRound, ChartNoAxesColumn, History, Layers, LogOut, Moon, NotebookPen, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
+import { BookOpen, KeyRound, ChartNoAxesColumn, History, Layers, LogOut, Moon, NotebookPen, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -99,7 +99,7 @@ function MainContent({ pathname }: { pathname: string }) {
 	return (
 		<main ref={main} id="main" tabIndex={-1} className="app-scroll min-h-0 flex-1 overflow-y-auto scroll-pb-[calc(4.5rem+env(safe-area-inset-bottom))] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring lg:scroll-pb-4 print:overflow-visible [&_h1:focus]:outline-none">
 			{/* The phone tab bar floats over the bottom edge, hence the extra clearance. */}
-			<div className="mx-auto w-full max-w-[var(--container-max,88rem)] px-5 pt-8 pb-28 sm:px-10 sm:pt-10 sm:pb-32 lg:pb-10">
+			<div className="mx-auto w-full max-w-[var(--container-max,88rem)] px-5 pt-8 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-10 sm:pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-10">
 				<Outlet />
 			</div>
 		</main>
@@ -180,7 +180,7 @@ export function AppShell() {
 								)}
 							>
 								{collapsed && (
-									<span aria-hidden="true" className="hidden size-7 shrink-0 place-items-center rounded-md border border-primary/25 bg-brand-soft text-brand-ink lg:grid"><BookMarked className="size-4" /></span>
+									<span aria-hidden="true" className="hidden text-xl lg:inline">L</span>
 								)}
 								<span className={cn(collapsed && 'lg:sr-only')}>LearnVault</span>
 							</Link>
@@ -298,6 +298,7 @@ function AccountMenu({ username, userId, collapsed = false }: { username: string
 					</DropdownMenuGroup>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem onClick={() => navigate('/settings#profile')}><UserRound />{tr('Profile', 'Perfil')}</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => navigate('/settings#appearance')}><Palette />{tr('Appearance', 'Aparência')}</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => navigate('/history')}><History />{tr('Watch history', 'Histórico de aulas')}</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => navigate('/settings')}><Settings />{tr('Settings', 'Ajustes')}</DropdownMenuItem>
 					{transportKind === 'http' && (
@@ -349,7 +350,7 @@ function InProgress({ profile }: { profile: string }) {
 			<ul className="space-y-0.5">
 				{courses.map((entry) => (
 					<li key={entry.courseId}>
-						<Link to={routerPath(href('course', entry.courseId))} className="flex min-h-8 items-center gap-2.5 rounded-[7px] px-2.5 py-1 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+						<Link to={routerPath(href('course', entry.courseId))} className="flex min-h-11 items-center gap-2.5 rounded-[7px] px-2.5 py-1 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 							<CourseCover course={entry.course} profile={profile} compact className="aspect-video w-[34px] shrink-0 rounded-[4px] ring-0" />
 							<span className="min-w-0 truncate">{entry.course.title}</span>
 						</Link>

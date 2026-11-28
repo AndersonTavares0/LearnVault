@@ -1,4 +1,5 @@
-import { ArrowRight, Award, ChartNoAxesColumn, Check, Lock } from 'lucide-react';
+import { ArrowRight, ChartNoAxesColumn, Check, History, Lock, Timer } from 'lucide-react';
+import { QueryFailure } from '@/components/query-failure';
 import { type ReactNode, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { ActivityHeatmap, type DayActivity } from '@/components/activity-heatmap';
@@ -10,6 +11,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { useLocale } from '@/hooks/use-locale';
 import { buildGamification, type Badge } from '@/lib/gamification';
 import { getLocale, tr } from '@/lib/i18n';
+import { formatCount } from '@/lib/catalog';
 import { buildLibrary } from '@/lib/library';
 import { studySyncSupported } from '@/lib/player';
 import { href } from '@/lib/router';
@@ -73,7 +75,7 @@ export function ProgressPage() {
 	if (!studySyncSupported) return <PageHeader title={tr('Your progress', 'Seu progresso')} description={tr('Study tracking is off on this server.', 'O acompanhamento de estudo está desligado neste servidor.')} />;
 	if (rewards.isPending) return <><PageHeader title={tr('Your progress', 'Seu progresso')} /><p role="status" className="text-muted-foreground">{tr('Loading your progress…', 'Carregando seu progresso…')}</p></>;
 	// A failed refetch keeps showing the last good data.
-	if (!rewards.data || !game) return <><PageHeader title={tr('Your progress', 'Seu progresso')} /><p role="alert" className="text-destructive">{rewards.error?.message ?? tr('Could not load your progress.', 'Não foi possível carregar seu progresso.')}</p></>;
+	if (!rewards.data || !game) return <><PageHeader title={tr('Your progress', 'Seu progresso')} /><QueryFailure message={rewards.error?.message ?? tr('Could not load your progress.', 'Não foi possível carregar seu progresso.')} retry={() => void rewards.refetch()} /></>;
 
 	const study = rewards.data.study;
 	const goal = rewards.data.weeklyGoal;
@@ -83,7 +85,6 @@ export function ProgressPage() {
 	const weekDays = study.days.map((day) => ({ day: day.day, label: weekday(day.day), minutes: minutes.get(day.day) ?? 0, active: day.active }));
 	const chartDays = range === 'week' ? weekDays : (allTimeDays.length > 0 ? allTimeDays : weekDays);
 	const total = range === 'week' ? focus.data?.weekMinutes ?? weekDays.reduce((sum, day) => sum + day.minutes, 0) : focus.data?.totalMinutes ?? 0;
-	const best = chartDays.reduce<(typeof chartDays)[number] | null>((top, day) => (day.minutes > (top?.minutes ?? 0) ? day : top), null);
 	const focusFailed = Boolean(focus.error);
 	const noFocus = !focusFailed && chartDays.every((day) => day.minutes === 0);
 	const lessonsDone = library.entries.reduce((sum, entry) => sum + entry.done, 0);
@@ -93,46 +94,49 @@ export function ProgressPage() {
 		? routerPath(href('course', resume.location.courseId, resume.location.lesson.path, resume.progress.positionSeconds))
 		: routerPath(href('home'));
 
+	const earned = game.badges.filter((badge) => badge.earned).length;
 	return (
-		<div>
+		<div className="space-y-2">
 			<PageHeader icon={ChartNoAxesColumn} title={tr('Your progress', 'Seu progresso')} description={game.level.xp > 0
 				? <span className="inline-flex flex-wrap gap-x-4 gap-y-1"><span>{tr(`Level ${game.level.level}`, `Nível ${game.level.level}`)}</span><span>{game.level.xp} XP</span><span>{tr(`${game.level.xpToNext} XP to level ${game.level.level + 1}`, `${game.level.xpToNext} XP para o nível ${game.level.level + 1}`)}</span></span>
 				: tr(`Level ${game.level.level} · 0 of ${game.level.xpToNext} XP until the next level`, `Nível ${game.level.level} · 0 de ${game.level.xpToNext} XP para o próximo nível`)} />
 
-			<div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-				<h2 className="text-xs font-semibold tracking-wider uppercase text-muted-foreground">{tr('At a glance', 'Visão geral')}</h2>
-				<div role="group" aria-label={tr('Focus time period', 'Período do tempo de foco')} className="inline-flex rounded-[var(--radius)] border border-[var(--study-rule)] bg-panel p-0.5">
-					{([['week', tr('This week', 'Esta semana')], ['all', tr('All time', 'Todo o tempo')]] as const).map(([value, text]) => (
-						<button key={value} type="button" aria-pressed={range === value} onClick={() => setRange(value)} className={cn('min-h-11 rounded-[calc(var(--radius)-2px)] px-3 text-xs font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none sm:min-h-9 sm:text-sm', range === value ? 'bg-card font-semibold text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground')}>{text}</button>
-					))}
-				</div>
-			</div>
-			<dl aria-label={tr('At a glance', 'Visão geral')} className="study-surface study-metrics mb-6 grid grid-cols-2 sm:grid-cols-3 [&>*:last-child]:max-sm:col-span-2">
-				<Metric label={tr('Lessons completed (all time)', 'Aulas concluídas (total)')} value={String(lessonsDone)} caption={startedCourses
-					? tr(`In total, across ${startedCourses} ${startedCourses === 1 ? 'course' : 'courses'} you started.`, `No total, em ${startedCourses} ${startedCourses === 1 ? 'curso iniciado' : 'cursos iniciados'}.`)
-					: tr('No courses started yet.', 'Nenhum curso iniciado.')} />
-				<Metric label={tr('Active days (this week)', 'Dias ativos (esta semana)')} value={String(Math.min(study.weekActiveDays, goal))} suffix={tr(`of ${goal}-day goal`, `da meta de ${goal} dias`)} caption={study.currentStreak || best
-					? `${missing === 0 ? tr('Goal reached. ', 'Meta atingida. ') : ''}${tr(`Streak: ${study.currentStreak} ${study.currentStreak === 1 ? 'day' : 'days'}. Busiest day: ${best ? best.label : 'none yet'}.`, `Sequência: ${study.currentStreak} ${study.currentStreak === 1 ? 'dia' : 'dias'}. Dia com mais foco: ${best ? best.label : 'nenhum ainda'}.`)}`
-					: tr('No study streak yet.', 'Sem sequência de estudo.')} />
-				<Metric label={range === 'week' ? tr('Focus time (this week)', 'Tempo de foco (esta semana)') : tr('Focus time (all time)', 'Tempo de foco (total)')} value={formatMinutes(total)} caption={`${range === 'week' ? '' : `${tr('In total.', 'No total.')} `}${tr('Only the Pomodoro timer counts here.', 'Só o cronômetro Pomodoro conta aqui.')}`} />
-			</dl>
+			<div className="grid gap-x-12 lg:grid-cols-12">
+				<Panel variant="open" className="lg:col-span-7"><section aria-labelledby="week-heading" className="space-y-4">
+					<h2 id="week-heading" className="text-[15px] font-semibold">{tr('This week', 'Esta semana')}</h2>
+					<div className="space-y-1">
+						<p className="text-2xl font-semibold tabular-nums">{tr(`${Math.min(study.weekActiveDays, goal)} of ${goal} days`, `${Math.min(study.weekActiveDays, goal)} de ${goal} dias`)}</p>
+						<p className="text-sm text-muted-foreground">
+							{missing === 0 ? tr('Weekly goal reached.', 'Meta da semana atingida.') : tr(`${formatCount(missing, 'more day', 'more days')} to reach your weekly goal.`, `Faltam ${formatCount(missing, 'dia', 'dias')} para a meta da semana.`)}
+							{' '}{study.currentStreak > 0 ? tr(`Streak: ${formatCount(study.currentStreak, 'day', 'days')}.`, `Sequência: ${formatCount(study.currentStreak, 'dia', 'dias')}.`) : tr('No streak yet.', 'Sem sequência ainda.')}
+						</p>
+					</div>
+					<ol aria-label={tr('Study days this week', 'Dias de estudo desta semana')} className="flex gap-3">
+						{weekDays.map((day) => (
+							<li key={day.day} className="flex flex-col items-center gap-1.5 text-xs text-muted-foreground">
+								<span aria-hidden="true" className={cn('grid size-8 place-items-center rounded-full border', day.active ? 'border-primary bg-primary text-primary-foreground' : day.day === study.today ? 'border-foreground' : 'border-[var(--study-rule)]')}>{day.active && <Check className="size-4" />}</span>
+								<span>{day.label}<span className="sr-only">{day.active ? tr(', studied', ', estudou') : tr(', no study', ', sem estudo')}</span></span>
+							</li>
+						))}
+					</ol>
+					<p className="text-sm text-muted-foreground">{startedCourses
+						? tr(`${formatCount(lessonsDone, 'lesson', 'lessons')} completed in total, across ${formatCount(startedCourses, 'course', 'courses')}.`, `${formatCount(lessonsDone, 'aula concluída', 'aulas concluídas')} no total, em ${formatCount(startedCourses, 'curso', 'cursos')}.`)
+						: tr('No courses started yet.', 'Nenhum curso iniciado.')}</p>
+				</section></Panel>
 
-			<div className="grid gap-x-10 lg:grid-cols-12">
-				<CoursesPanel entries={library.entries} profile={profile} />
-
-				<Panel variant="open" className="lg:col-span-4"><section aria-labelledby="missions-heading" className="space-y-3">
+				<Panel variant="open" className="lg:col-span-5"><section aria-labelledby="missions-heading" className="space-y-2">
 					<h2 id="missions-heading" className="text-[15px] font-semibold">{tr('Today', 'Hoje')}</h2>
 					<ul className="divide-y divide-[var(--study-rule)]">
 						{game.missions.map((mission) => {
 							const done = mission.progress >= mission.target;
 							return (
-								<li key={mission.id} className="flex items-center gap-3 py-2.5">
-									<span className={cn('grid size-5 shrink-0 place-items-center rounded-full border', done ? 'border-primary bg-primary text-primary-foreground' : 'border-border-strong')}>{done && <Check className="size-3" aria-hidden="true" />}</span>
-									<p className="min-w-0 flex-1 text-sm">{mission.title}</p>
+								<li key={mission.id} className="flex min-h-11 items-center gap-3 py-1.5">
+									<span aria-hidden="true" className={cn('grid size-5 shrink-0 place-items-center rounded-full border', done ? 'border-primary bg-primary text-primary-foreground' : 'border-border-strong')}>{done && <Check className="size-3" />}</span>
+									<p className={cn('min-w-0 flex-1 text-sm', mission.claimed && 'text-muted-foreground')}>{mission.title}</p>
 									{mission.claimed ? (
-										<span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground"><Check className="size-3.5" aria-hidden="true" />{mission.rewardXp} XP</span>
+										<span className="shrink-0 text-xs text-muted-foreground">{tr(`Claimed · ${mission.rewardXp} XP`, `Resgatada · ${mission.rewardXp} XP`)}</span>
 									) : done ? (
-										<Button size="sm" variant="outline" disabled={claim.isPending} onClick={() => claim.mutate(mission.id)}>{tr(`Claim ${mission.rewardXp} XP`, `Resgatar ${mission.rewardXp} XP`)}</Button>
+										<Button size="sm" variant="outline" className="min-h-11" disabled={claim.isPending} onClick={() => claim.mutate(mission.id)}>{tr(`Claim ${mission.rewardXp} XP`, `Resgatar ${mission.rewardXp} XP`)}</Button>
 									) : (
 										<span className="study-timecode shrink-0 text-muted-foreground">{Math.min(mission.progress, mission.target)} / {mission.target}</span>
 									)}
@@ -141,46 +145,42 @@ export function ProgressPage() {
 						})}
 					</ul>
 				</section></Panel>
-
-				<Panel variant="open" className="lg:col-span-12"><ActivityHeatmap today={study.today} activeDays={study.activeDaysYear} activity={dayActivity} /></Panel>
-
-				<Panel variant="open" className="flex flex-col lg:col-span-8"><section aria-labelledby="focus-heading" className="flex flex-1 flex-col space-y-4">
-					<h2 id="focus-heading" className="text-[15px] font-semibold">{range === 'week' ? tr('Weekly breakdown', 'Detalhamento semanal') : tr('All-time focus', 'Foco em todo o tempo')}</h2>
-					{focus.isPending ? (
-						<p role="status" className="text-sm text-muted-foreground">{tr('Loading focus statistics…', 'Carregando estatísticas de foco…')}</p>
-					) : focusFailed ? (
-						<p role="alert" className="text-sm text-destructive">{tr('Focus statistics could not be loaded.', 'Não foi possível carregar as estatísticas de foco.')}</p>
-					) : (
-						<FocusChart range={range} days={chartDays} emptyAction={noFocus ? <Link to={focusHref} className={buttonVariants({ variant: 'outline' })}>{tr('Start a focus session', 'Iniciar uma sessão de foco')}</Link> : undefined} />
-					)}
-					{!focusFailed && (sessions.data?.length ?? 0) > 0 && (
-						<FocusSessionLog sessions={sessions.data!} expanded={showAllSessions} onToggle={() => setShowAllSessions((value) => !value)} />
-					)}
-				</section></Panel>
-
-				<Panel variant="open" className="lg:col-span-4"><section aria-labelledby="badges-heading" className="space-y-3">
-					<h2 id="badges-heading" className="text-[15px] font-semibold">{tr('Badges', 'Emblemas')}<span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">{tr(`${game.badges.filter((badge) => badge.earned).length} of ${game.badges.length}`, `${game.badges.filter((badge) => badge.earned).length} de ${game.badges.length}`)}</span></h2>
-					<ul className="grid grid-cols-3 gap-x-2 gap-y-3 lg:grid-cols-2 xl:grid-cols-3">
-						{game.badges.map((badge) => <BadgeTile key={badge.id} badge={badge} />)}
-					</ul>
-				</section></Panel>
 			</div>
-		</div>
-	);
-}
 
-/** One number with its label and what it counts, so lessons, active days and focus time are never confused. */
-function Metric({ label, value, suffix, caption, children }: { label: string; value: string; suffix?: string; caption: string; children?: ReactNode }) {
-	return (
-		<div className="min-w-0 space-y-2 px-4 py-4 sm:p-5">
-			<dt className="text-[0.8125rem] font-medium text-muted-foreground">{label}</dt>
-			<dd className="space-y-1.5">
-				<div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-					<p className="font-heading text-[clamp(1.65rem,5vw,2.25rem)] leading-none font-semibold tabular-nums">{value}{suffix && <span className="ml-1.5 font-sans text-xs leading-snug font-medium whitespace-nowrap text-muted-foreground sm:text-sm">{suffix}</span>}</p>
-					{children}
+			<CoursesPanel entries={library.entries} profile={profile} />
+
+			<Panel variant="open" className="[&_[data-level='0']]:border-[var(--border-strong)]/60 [&_[data-level='0']]:bg-panel [&_[aria-hidden='true']>span.border]:border-[var(--border-strong)]/60 [&_[aria-hidden='true']>span.border]:bg-panel">
+				<ActivityHeatmap today={study.today} activeDays={study.activeDaysYear} activity={dayActivity} />
+			</Panel>
+
+			<Panel variant="open"><section aria-labelledby="focus-heading" className="space-y-4">
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<h2 id="focus-heading" className="text-[15px] font-semibold">{range === 'week' ? tr('Weekly breakdown', 'Detalhamento semanal') : tr('All-time focus', 'Foco em todo o tempo')}</h2>
+					<div role="group" aria-label={tr('Focus time period', 'Período do tempo de foco')} className="inline-flex rounded-[var(--radius)] border border-[var(--study-rule)] bg-panel p-0.5">
+						{([['week', tr('This week', 'Esta semana')], ['all', tr('All time', 'Todo o tempo')]] as const).map(([value, text]) => (
+							<button key={value} type="button" aria-pressed={range === value} onClick={() => setRange(value)} className={cn('min-h-11 rounded-[calc(var(--radius)-2px)] px-3 text-xs font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none sm:text-sm', range === value ? 'bg-card font-semibold text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground')}>{text}</button>
+						))}
+					</div>
 				</div>
-				<p className="max-w-[42ch] text-sm leading-snug text-muted-foreground">{caption}</p>
-			</dd>
+				<p className="text-sm text-muted-foreground"><span className="font-semibold text-foreground tabular-nums">{formatMinutes(total)}</span> {range === 'week' ? tr('of focus this week.', 'de foco esta semana.') : tr('of focus in total.', 'de foco no total.')} {tr('Only the Pomodoro timer counts here.', 'Só o cronômetro Pomodoro conta aqui.')}</p>
+				{focus.isPending ? (
+					<p role="status" className="text-sm text-muted-foreground">{tr('Loading focus statistics…', 'Carregando estatísticas de foco…')}</p>
+				) : focusFailed ? (
+					<p role="alert" className="text-sm text-destructive">{tr('Focus statistics could not be loaded.', 'Não foi possível carregar as estatísticas de foco.')}</p>
+				) : (
+					<FocusChart range={range} days={chartDays} emptyAction={noFocus ? <Link to={focusHref} className={buttonVariants({ variant: 'outline' })}>{tr('Start a focus session', 'Iniciar uma sessão de foco')}</Link> : undefined} />
+				)}
+				{!focusFailed && (sessions.data?.length ?? 0) > 0 && (
+					<FocusSessionLog sessions={sessions.data!} expanded={showAllSessions} onToggle={() => setShowAllSessions((value) => !value)} />
+				)}
+			</section></Panel>
+
+			<Panel variant="open"><section aria-labelledby="badges-heading" className="space-y-3">
+				<h2 id="badges-heading" className="text-[15px] font-semibold" aria-label={tr(`Badges, ${earned} of ${game.badges.length}`, `Emblemas, ${earned} de ${game.badges.length}`)}>{tr('Badges', 'Emblemas')}<span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">{tr(`${earned} of ${game.badges.length}`, `${earned} de ${game.badges.length}`)}</span></h2>
+				<ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+					{game.badges.map((badge) => <BadgeRow key={badge.id} badge={badge} />)}
+				</ul>
+			</section></Panel>
 		</div>
 	);
 }
@@ -193,10 +193,16 @@ function CoursesPanel({ entries, profile }: { entries: LibraryEntries; profile: 
 	const active = entries.filter((entry) => entry.status === 'in_progress').sort((a, b) => (b.lastStudiedAt ?? 0) - (a.lastStudiedAt ?? 0));
 	const firstCourse = entries[0];
 	return (
-		<Panel variant="open" className="lg:col-span-8"><section aria-labelledby="courses-heading" className="space-y-4">
+		<Panel variant="open"><section aria-labelledby="courses-heading" className="space-y-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div><h2 id="courses-heading" className="text-[15px] font-semibold">{tr('Courses', 'Cursos')}</h2><p className="text-sm text-muted-foreground">{tr(`${active.length} in progress · ${finished} finished`, `${active.length} em andamento · ${finished} concluídos`)}</p></div>
-				<Link to={routerPath(href('home'))} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{tr('All courses', 'Todos os cursos')}<ArrowRight aria-hidden="true" /></Link>
+				<div className="flex flex-wrap items-center gap-1">
+					<Link to={routerPath(href('history'))} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+						<History aria-hidden="true" />
+						{tr('Watch history', 'Histórico de aulas')}
+					</Link>
+					<Link to={routerPath(href('home'))} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{tr('All courses', 'Todos os cursos')}<ArrowRight aria-hidden="true" /></Link>
+				</div>
 			</div>
 			{active.length === 0 ? (
 				<div className="space-y-4">
@@ -219,9 +225,9 @@ function CoursesPanel({ entries, profile }: { entries: LibraryEntries; profile: 
 								</div>
 								<div className="min-w-0 flex-1 space-y-2">
 									<div className="min-w-0 space-y-0.5">
-										<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="line-clamp-1 font-semibold text-foreground underline-offset-4 hover:underline">{entry.course.title}</Link>
+										<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="line-clamp-1 rounded-sm font-semibold text-foreground underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{entry.course.title}</Link>
 										<p className="text-xs text-muted-foreground">{progressLabel(entry)}</p>
-										{context && <p className="truncate text-xs text-muted-foreground">{context}</p>}
+										{context && <p className="wrap-anywhere text-xs text-muted-foreground">{context}</p>}
 									</div>
 									<LessonSegments done={entry.done} total={entry.total} current={entry.done} className="max-w-sm" />
 								</div>
@@ -330,17 +336,13 @@ function FocusChart({ range, days, emptyAction }: { range: 'week' | 'all'; days:
 				))}
 			</svg>
 			) : (
-				<div className="flex flex-1 flex-col justify-between gap-4 pt-2">
-					<div className="flex flex-col items-start gap-2.5 py-2">
+				<div className="mt-1 flex flex-1 flex-col items-start gap-2.5 rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-panel/35 p-5 sm:p-6">
+					<div className="flex items-center gap-2 text-foreground">
+						<Timer className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 						<p className="font-semibold">{tr('No focus time yet', 'Ainda sem tempo de foco')}</p>
-						<p className="max-w-md text-sm text-muted-foreground">{tr('Start the timer in a lesson and each session shows up here, day by day.', 'Inicie o cronômetro numa aula e cada sessão aparece aqui, dia a dia.')}</p>
-						{emptyAction && <div className="pt-1">{emptyAction}</div>}
 					</div>
-					{days.length > 0 && (
-						<div aria-hidden="true" className="grid grid-cols-7 gap-2 border-t border-[var(--study-rule)] pt-2.5 text-center text-xs text-muted-foreground">
-							{days.map((day) => <span key={day.day}>{day.label}</span>)}
-						</div>
-					)}
+					<p className="max-w-md text-sm text-muted-foreground">{tr('Start the Pomodoro timer in a lesson and each session shows up here, day by day.', 'Inicie o cronômetro Pomodoro numa aula e cada sessão aparece aqui, dia a dia.')}</p>
+					{emptyAction && <div className="pt-1">{emptyAction}</div>}
 				</div>
 			)}
 			<div className="sr-only">
@@ -361,7 +363,7 @@ function FocusSessionLog({ sessions, expanded, onToggle }: { sessions: FocusSess
 	return (
 		<div className="border-t border-[var(--study-rule)] pt-3">
 			<div className="flex items-center justify-between gap-2">
-				<h3 className="text-xs font-semibold tracking-wider uppercase text-muted-foreground">{tr('Recent sessions', 'Sessões recentes')}</h3>
+				<h3 className="text-sm font-semibold">{tr('Recent sessions', 'Sessões recentes')}</h3>
 				{sessions.length > 5 && (
 					<Button variant="ghost" size="sm" onClick={onToggle}>{expanded ? tr('Show less', 'Mostrar menos') : tr(`Show ${Math.min(20, sessions.length)}`, `Mostrar ${Math.min(20, sessions.length)}`)}</Button>
 				)}
@@ -384,15 +386,37 @@ function FocusSessionLog({ sessions, expanded, onToggle }: { sessions: FocusSess
 	);
 }
 
-/** A badge: filled when earned, a dashed outline with its count while locked. */
-function BadgeTile({ badge }: { badge: Badge }) {
+/** A badge card: earned badges stand out with a filled check and card surface; locked badges sit recessed with a lock and progress. */
+function BadgeRow({ badge }: { badge: Badge }) {
 	return (
-		<li className="flex flex-col items-center gap-1.5 px-1.5 py-2 text-center">
-			<span className={cn('grid size-11 place-items-center rounded-full border', badge.earned ? 'border-primary/40 bg-brand-soft text-brand-ink' : 'border-[var(--study-rule)] text-muted-foreground')}>
-				{badge.earned ? <Award className="size-5" aria-hidden="true" /> : <Lock className="size-4 opacity-70" aria-hidden="true" />}
-			</span>
-			<p className="text-xs leading-tight font-semibold">{badge.title}<span className="sr-only">{badge.earned ? tr(', earned', ', conquistada') : tr(', locked', ', bloqueada')}</span></p>
-			<p className="text-xs text-muted-foreground tabular-nums">{badge.earned ? tr('Earned', 'Conquistada') : `${badge.progress}/${badge.target}`}</p>
+		<li className={cn(
+			'flex min-h-11 items-center justify-between gap-3 rounded-[var(--radius)] border px-3.5 py-2.5 text-sm transition-colors',
+			badge.earned
+				? 'border-primary/35 bg-card text-foreground'
+				: 'border-dashed border-[var(--study-rule)] bg-panel/35 text-muted-foreground'
+		)}>
+			<div className="flex min-w-0 items-center gap-2.5">
+				<span
+					aria-hidden="true"
+					className={cn(
+						'grid size-6 shrink-0 place-items-center rounded-full',
+						badge.earned
+							? 'bg-primary text-primary-foreground'
+							: 'border border-[var(--border-strong)]/60 bg-muted text-muted-foreground'
+					)}
+				>
+					{badge.earned ? <Check className="size-3.5" /> : <Lock className="size-3.5" />}
+				</span>
+				<p className={cn('min-w-0', badge.earned && 'font-medium')}>{badge.title}</p>
+			</div>
+			<p className={cn('shrink-0 text-xs tabular-nums', badge.earned ? 'font-medium text-primary' : 'text-muted-foreground')}>
+				{badge.earned ? tr('Earned', 'Conquistada') : (
+					<>
+						<span aria-hidden="true">{badge.progress}/{badge.target}</span>
+						<span className="sr-only">{tr(`Locked, ${badge.progress} of ${badge.target}`, `Bloqueada, ${badge.progress} de ${badge.target}`)}</span>
+					</>
+				)}
+			</p>
 		</li>
 	);
 }

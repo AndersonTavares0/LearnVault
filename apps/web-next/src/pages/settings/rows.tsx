@@ -1,0 +1,44 @@
+import { useId, type ReactNode } from 'react';
+import { cn } from '@/lib/utils';
+
+/** A titled run of rows: a small sans subheading, then hairline-separated rows (no boxes). */
+export function SettingsGroup({ title, description, children, className }: { title?: string; description?: string; children: ReactNode; className?: string }) {
+	const id = useId();
+	return (
+		<section aria-labelledby={title ? id : undefined} className={cn('space-y-1', className)}>
+			{title && <h3 id={id} className="text-sm font-semibold">{title}</h3>}
+			{description && <p className="text-sm text-muted-foreground">{description}</p>}
+			<div className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">{children}</div>
+		</section>
+	);
+}
+
+/** Label and short help on the left, the control on the right; stacked on phones. */
+export function SettingsRow({ label, help, htmlFor, group = false, children, className }: { label: ReactNode; help?: ReactNode; htmlFor?: string; group?: boolean; children: ReactNode; className?: string }) {
+	const id = useId();
+	const text = (
+		<div className="min-w-0 space-y-0.5 sm:max-w-[26rem] sm:flex-1">
+			{htmlFor ? <label htmlFor={htmlFor} id={id} className="block text-sm font-medium">{label}</label> : <p id={id} className="text-sm font-medium">{label}</p>}
+			{help && <div className="text-sm text-muted-foreground">{help}</div>}
+		</div>
+	);
+	return (
+		<div role={group ? 'group' : undefined} aria-labelledby={group ? id : undefined} className={cn('flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6', className)}>
+			{text}
+			<div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">{children}</div>
+		</div>
+	);
+}
+
+/** Segmented single choice; keeps `aria-pressed` buttons inside a named group. */
+export function Segmented<T extends string>({ label, help, options, value, text, disabled = false, onChange }: { label: string; help?: ReactNode; options: readonly T[]; value: T; text: (value: T) => string; disabled?: boolean; onChange: (value: T) => void }) {
+	return (
+		<SettingsRow label={label} help={help} group>
+			<div className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
+				{options.map((option) => (
+					<button key={option} type="button" aria-pressed={option === value} disabled={disabled} onClick={() => onChange(option)} className={cn('min-h-11 min-w-11 rounded-md px-3 text-sm transition-colors focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50', option === value ? 'bg-card font-semibold text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{text(option)}</button>
+				))}
+			</div>
+		</SettingsRow>
+	);
+}

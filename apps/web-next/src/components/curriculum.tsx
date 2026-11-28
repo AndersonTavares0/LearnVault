@@ -203,10 +203,10 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, activePa
 	const label = /^(lesson|aula)(\s+\d+)?$/i.test(node.title.trim()) && moduleTitle ? moduleTitle : node.title;
 	const singleInModule = !compact && moduleTitle === label;
 	const row = useRef<HTMLLIElement>(null);
-	// In the player sidebar, bring the open lesson into view inside the panel (never the page).
+	// In the player sidebar, bring the open lesson into view inside the outline column (never the page).
 	useEffect(() => {
 		const element = row.current;
-		const box = compact && active ? element?.closest('aside') : null;
+		const box = compact && active ? element?.closest('[data-outline-scroll]') : null;
 		if (!element || !box || box.scrollHeight <= box.clientHeight) return;
 		box.scrollTop += element.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2 + element.clientHeight / 2;
 	}, [active, compact]);
@@ -250,7 +250,7 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, activePa
 					{status && <span className={cn('shrink-0 text-[12.5px] tabular-nums', isDone ? 'text-muted-foreground' : 'text-primary')}>{status}</span>}
 				</>
 			)}
-			{studySyncSupported && mediaId && !missing && (
+			{studySyncSupported && mediaId && !missing && !compact && (
 				<Button variant="ghost" size="icon" className="shrink-0" aria-pressed={isFavorite} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ mediaId, favorite: !isFavorite })}
 					aria-label={isFavorite ? tr(`Remove “${node.title}” from favorites`, `Remover “${node.title}” dos favoritos`) : tr(`Add “${node.title}” to favorites`, `Adicionar “${node.title}” aos favoritos`)}>
 					<Star className={cn(isFavorite ? 'fill-primary text-primary' : 'text-muted-foreground')} />

@@ -401,7 +401,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 				{/* Start: reading mode and zoom. */}
 				<div className="flex min-w-0 items-center gap-1">
 					<DropdownMenu>
-						<DropdownMenuTrigger render={<Button {...bar.tab('mode')} variant="ghost" size="sm" aria-label={tr(`Reading mode: ${mode === 'continuous' ? 'Continuous' : 'Single page'}`, `Modo de leitura: ${mode === 'continuous' ? 'Contínuo' : 'Página única'}`)} />}>
+						<DropdownMenuTrigger render={<Button {...bar.tab('mode')} variant="ghost" size="sm" className="min-h-11 min-w-11" aria-label={tr(`Reading mode: ${mode === 'continuous' ? 'Continuous' : 'Single page'}`, `Modo de leitura: ${mode === 'continuous' ? 'Contínuo' : 'Página única'}`)} />}>
 							{mode === 'continuous' ? <Rows3 /> : <Square />}
 							<span className="hidden lg:inline">{mode === 'continuous' ? tr('Continuous', 'Contínuo') : tr('Single page', 'Página única')}</span>
 						</DropdownMenuTrigger>
@@ -423,10 +423,10 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 				</div>
 
 				{/* Centre: the page, with its jump field. */}
-				<div className="flex items-center gap-1.5">
+				<div className="flex items-center justify-center gap-1 sm:gap-1.5">
 					{wide && <Button {...bar.tab('previous')} variant="ghost" size="icon" aria-label={tr('Previous page', 'Página anterior')} disabled={current <= 1} onClick={() => go(current - 1)}><ChevronLeft /></Button>}
 					<Label htmlFor="pdf-page" className="sr-only">{tr('Page', 'Página')}</Label>
-					<Input id="pdf-page" type="number" inputMode="numeric" min={1} max={pages || undefined} value={current} disabled={!pages} onChange={(event) => go(Number(event.target.value))} className="pdf-page-field h-11 w-12 text-center tabular-nums sm:w-14" />
+					<Input id="pdf-page" type="number" inputMode="numeric" min={1} max={pages || undefined} value={current} disabled={!pages} onChange={(event) => go(Number(event.target.value))} className="pdf-page-field h-11 w-11 min-w-11 px-1 text-center tabular-nums sm:w-14 sm:px-2" />
 					<span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums sm:text-sm">{tr(`of ${pages || '…'}`, `de ${pages || '…'}`)}</span>
 					{wide && <Button {...bar.tab('next')} variant="ghost" size="icon" aria-label={tr('Next page', 'Próxima página')} disabled={!pages || current >= pages} onClick={() => go(current + 1)}><ChevronRight /></Button>}
 				</div>
@@ -439,7 +439,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 					{load.state === 'ready' && (
 						<Button {...bar.tab('find')} variant={findOpen ? 'selected' : 'ghost'} size="icon" aria-label={tr('Find in the document', 'Localizar no documento')} aria-expanded={findOpen} onClick={() => setFindOpen(!findOpen)}><Search /></Button>
 					)}
-					{load.state === 'ready' && (
+					{wide && load.state === 'ready' && (
 						<Button {...bar.tab('contents')} variant={contentsOpen ? 'selected' : 'ghost'} size="icon" aria-label={tr('Contents', 'Conteúdo')} aria-expanded={contentsOpen} onClick={() => setContentsOpen(!contentsOpen)}><ListTree /></Button>
 					)}
 					{wide && studySyncSupported && mediaId && (

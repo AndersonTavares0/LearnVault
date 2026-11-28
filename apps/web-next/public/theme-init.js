@@ -1,17 +1,18 @@
-// Runs before the first paint so a learner never sees a white flash on the dark default or selected theme.
-// It only sets data-theme and color-scheme; the full appearance is applied by the app (src/lib/appearance.ts).
+// Set the saved theme and surface before first paint, even before the app loads.
 // A separate file, not an inline script, because the Content-Security-Policy allows only 'self' scripts.
 (function () {
 	var root = document.documentElement;
-	var dark = true;
+	var theme = 'system';
+	var surface = 'paper';
 	try {
-		var raw = window.localStorage.getItem('learnvault-appearance');
-		var parsed = raw ? JSON.parse(raw) : null;
-		var theme = parsed && typeof parsed.theme === 'string' ? parsed.theme : 'dark';
-		dark = theme === 'dark' || (theme === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+		var parsed = JSON.parse(window.localStorage.getItem('learnvault-appearance'));
+		if (parsed && (parsed.theme === 'light' || parsed.theme === 'dark')) theme = parsed.theme;
+		if (parsed && typeof parsed.surface === 'string') surface = parsed.surface;
 	} catch {
-		// Unreadable storage: keep the dark default.
+		// Unreadable storage: follow the system with the default surface.
 	}
+	var dark = theme === 'dark' || (theme === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+	root.setAttribute('data-surface', surface);
 	root.setAttribute('data-theme', dark ? 'dark' : 'light');
 	root.style.colorScheme = dark ? 'dark' : 'light';
 })();

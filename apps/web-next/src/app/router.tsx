@@ -22,8 +22,7 @@ const toPath = (hash: string) => hash.replace(/^#/, '');
 
 /**
  * Old links must keep working: `#/player/<course>/<lesson>` becomes the course route,
- * `#/statistics` and `#/focus` become `#/progress`. A loose file (`#/player/<path>`)
- * opens the library until the player lands (#338).
+ * `#/statistics` and `#/focus` become `#/progress`. A loose file (`#/player/<path>`) opens the library.
  */
 function LegacyRedirect() {
 	const { pathname, search } = useLocation();

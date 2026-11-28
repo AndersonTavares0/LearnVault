@@ -1,125 +1,189 @@
-# LearnVault Design System
+---
+name: LearnVault
+description: A quiet reading room for studying from course folders you own, warm paper by day and graphite with brass by night.
+colors:
+  paper: "#F6F1E7"
+  paper-card: "#FFFCF6"
+  paper-panel: "#ECE4D4"
+  paper-rail: "#F1EBDF"
+  paper-border: "#E0D5C1"
+  paper-ui-border: "#857863"
+  ink-text: "#1F1A14"
+  ink-muted: "#5C5145"
+  warm-ink: "#1C1815"
+  lamp-black: "#17181B"
+  lamp-card: "#202226"
+  lamp-panel: "#292C31"
+  lamp-rail: "#141518"
+  lamp-border: "#373A42"
+  lamp-ui-border: "#85838A"
+  lamp-text: "#EEEAE2"
+  lamp-muted: "#BDB8AE"
+  brass: "#C9B594"
+  success: "#3D6B45"
+typography:
+  title:
+    fontFamily: "Literata Variable, ui-serif, Georgia, serif"
+    fontWeight: 600
+    letterSpacing: "-0.02em"
+  heading:
+    fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "15px"
+    fontWeight: 600
+    letterSpacing: "-0.01em"
+  body:
+    fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 400
+  label:
+    fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 500
+rounded:
+  sm: "0.375rem"
+  md: "0.5rem"
+  lg: "0.625rem"
+  xl: "0.875rem"
+spacing:
+  gutter-desktop: "40px"
+  gutter-phone: "20px"
+  target: "44px"
+components:
+  button-primary:
+    backgroundColor: "{colors.warm-ink}"
+    textColor: "{colors.paper-card}"
+    rounded: "{rounded.lg}"
+    height: "44px"
+    padding: "0 16px"
+  button-primary-dark:
+    backgroundColor: "{colors.brass}"
+    textColor: "#17120C"
+  button-outline:
+    backgroundColor: "{colors.paper-card}"
+    textColor: "{colors.ink-text}"
+    rounded: "{rounded.lg}"
+    height: "44px"
+  button-ghost:
+    textColor: "{colors.ink-text}"
+    rounded: "{rounded.lg}"
+    height: "44px"
+  card:
+    backgroundColor: "{colors.paper-card}"
+    textColor: "{colors.ink-text}"
+    rounded: "{rounded.lg}"
+  panel:
+    backgroundColor: "{colors.paper-panel}"
+    rounded: "{rounded.lg}"
+---
 
-The design record for the app in `apps/web-next`, as built. This file replaces earlier directions (Stone + Emerald, Literata titles, the dark title band). `docs/design/` keeps their research as history.
+# Design System: LearnVault
 
-## Intent
+The app in `apps/web-next`, as built. The history of earlier directions lives in `docs/design/`. The keys above are Reading Room palette names (`apps/web-next/src/styles/app.css` owns semantic CSS variables and `apps/web-next/src/lib/appearance.ts` owns accents, surfaces and defaults).
 
-Light (`paper` — Cool Paper) pairs a cool paper canvas with pure white cards and a crisp soft-greenish rail. Dark (`paper` — Greenish Slate) uses deep greenish charcoal surfaces with soft off-white type. One unified Petrol Teal accent (`#115E59` light / `#4EC0B3` dark) marks study actions, active navigation, progress bars, focus curves, and heatmap activity; navigation uses an inset petrol indicator for the current section. The expanded LearnVault wordmark is text only (collapsible rail displays the monochrome icon). Use the [reference board](docs/references.md) for structural inspiration, not assets or copied layouts.
+## Overview
 
-Dark Cool Paper (`paper`) is the shipped default theme and surface; Light, Dark and Follow the system remain available in Settings (`en` default language with full `pt-BR` support); existing saved choices are respected. The inline theme attributes are `data-theme` and `data-surface`.
+**Creative North Star: "The Reading Room"**
 
-## Colour
+The default Reading Room surface follows the device theme: warm paper with cream cards in light mode, and graphite with distinct card and panel surfaces in dark mode. Warm Ink (#1C1815) is the light accent and Brass (#C9B594) the dark one; it marks study actions, active navigation, progress and focus. Page titles are set like book titles; everything else is quiet sans.
 
-`apps/web-next/src/styles/app.css` owns the semantic surfaces. `lib/appearance.ts` owns accent presets and the swatches shown in Settings. Prefer semantic utilities such as `bg-card` and `text-muted-foreground` over raw colors in screen code.
+**Key Characteristics:**
+- Hairline rules and surface contrast separate content; no glow, no decorative motion.
+- One accent per screen; state carries a text or shape cue besides colour.
+- Identity is typographic: no logo in the UI. The Academy Portico mark is for the app icon, favicon and repository assets only (`docs/design/branding/`, `apps/web-next/public/favicon.svg`). The collapsed rail shows `L`.
+- *Sapere aude* appears only in Settings > About, with a translation and Latin language tag.
 
-| Role | Light (`paper`) | Dark (`paper`) |
-| --- | --- | --- |
-| Canvas | `#F4F6F4` | `#0F1513` |
-| Navigation rail | `#ECF0ED` | `#121A17` |
-| Card | `#FFFFFF` | `#17201D` |
-| Panel | `#E7EDE9` | `#1E2925` |
-| Text | `#131C18` | `#ECF1EE` |
-| Secondary text | `#475750` | `#9FB2AA` |
-| Border | `#CFD9D3` | `#2C3A35` |
-| Default accent (Petrol) | `#115E59` | `#4EC0B3` |
+## Colors
 
-Use Petrol Teal (`--primary`) for prominent study actions, progress, heatmap, and focus indicators. Use semantic status colors and a text or shape cue for state. Use spacing and surface contrast rather than decorative glow to distinguish panels. Nine other surfaces (`Lamplight`, `Warm paper`, `Cool stone`, `Crisp contrast`, `Kindle sepia`, `Forest mist`, `Nord frost`, `Rosé pine`, `Solarized`) and nine additional accents remain selectable.
+Warm neutrals with one accent. Prefer semantic utilities (`bg-card`, `text-muted-foreground`) over raw colours.
+
+### Primary
+- **Warm Ink** (`warm-ink`): light accent, white text on it. Presets also carry a lighter dark-page twin.
+- **Brass** (`brass`): dark accent, text #17120C.
+
+### Neutral
+- **Paper / Lamp Black** (`paper`, `lamp-black`): canvas. Cards `paper-card` / `lamp-card`; panels `paper-panel` / `lamp-panel`; navigation rail `paper-rail` / `lamp-rail`.
+- **Text** `ink-text` / `lamp-text`; secondary `ink-muted` / `lamp-muted`.
+- **Border** `paper-border` / `lamp-border` for hairlines; **UI border/input** `paper-ui-border` / `lamp-ui-border` for controls (3:1).
+- **Success** `success` for completion; reward colour is `accent` (default) or `amber`.
+
+### Named Rules
+**The One Accent Rule.** One accent per screen, on actions, active nav, progress and focus.
+**The Cue Rule.** Colour never carries state alone; add text or shape.
+Nine other surfaces and ten other accents (Cobalt, Petrol and more) or a custom hex stay selectable; saved choices are respected. Contrast holds for every preset on light and dark (axe).
 
 ## Typography
 
-Geist Variable is the default for titles, labels and body text. Use tabular figures for times and progress where alignment matters. Learners can still select system and reading fonts in Settings. Fonts are bundled for offline use; screens do not fetch typefaces from a third party.
+**Title:** Literata Variable, only for page `h1` and the wordmark (600, -0.02em). **Everything else:** Geist Variable, so small labels never become a second display voice. Mono: JetBrains Mono Variable. Fonts are bundled; nothing is fetched from third parties.
 
-## Brand
+- **Heading** (600, ~15px, -0.01em): section `h2`/`h3`, card titles.
+- **Body** (400, 0.875rem): UI text; notes use UI sans.
+- **Label** (500, 0.875rem): rows and controls.
+- Tabular figures for times, stats and progress.
 
-The identity is the Academy Portico mark and the *Sapere aude* motto.
-
-**Mark.** The Academy Portico is retained for the app icon, favicon and repository branding. In the expanded app interface, LearnVault uses the wordmark alone; when the desktop left rail is collapsed, a compact monochrome emblem marks home.
-
-| Asset | Use |
-| --- | --- |
-| `docs/design/branding/learnvault-mark.svg`, `learnvault-mark-dark.svg` | The mark alone, on light and dark surfaces |
-| `docs/design/branding/learnvault-icon.svg` | App icon: the full mark on a warm-ink tile. Source of `crates/desktop/icons/icon.png` and the 48 px and larger `icon.ico` sizes |
-| `apps/web-next/public/favicon.svg` | The reduced cut on the tile. Source of the 16 px and 32 px `icon.ico` sizes |
-| `docs/design/branding/learnvault-banner.svg`, `learnvault-banner-light.svg` | README header, text converted to outlines so it needs no font |
-| `docs/design/branding/learnvault-seal.svg`, `learnvault-seal-dark.svg` | The mark inside a ring that reads LEARNVAULT · SAPERE AUDE, for large placements (72 px and up). Usage rules: [`docs/design/branding/README.md`](docs/design/branding/README.md) |
-
-The icon and repository assets keep their own warm ink, cream and brass. In the app, Petrol is the default accent and saved preferences are respected.
-
-**Motto.** *Sapere aude* appears on sign-in and Settings > About, with a translation and a Latin language tag.
-
-## Shape and space
-
-Cards and panels scale their radius with `--radius` (`0.625rem` for `soft`, the default; `square` and `round` in Settings) and surface styling follows `cardStyle` (`bordered` default, subtle `elevated` shadow or borderless `soft` tint). Pages sit inside `--container-max` (Settings -> Page width: `72rem` Focused, `88rem` Standard default, `112rem` Wide) with a 40 px gutter on desktop (`20 px` on phones). Vertical rhythm scales with `--density` (`comfortable` default or `compact` across `[data-panel]`, `[data-card]` and `[data-row]`), and `reduceMotion` switches `[data-motion="reduced"]` to suppress non-essential transitions.
+**The Two Voices Rule.** Serif for page titles and wordmark, sans for all else. Settings `font` can switch titles to `modern`, `system` or `serif` throughout.
 
 ## Layout
 
-- **Navigation.** Desktop uses a collapsible left rail (`236px` expanded ↔ `68px` compact icon rail) for home, search, primary destinations, and account utilities. Below 1024 px the wordmark and utilities sit above content and the primary destinations move to the bottom bar. The content region owns scrolling while the signed-in shell is active; sign-in and route errors remain scrollable outside it.
-- **Library.** The next unfinished lesson leads in a ruled strip, with desktop-only artwork and a clear primary Resume action. Single-row filter tabs, search, natural-collated sort (`Intl.Collator`), and the Grid / List / Compact / Shelf switch sit directly above the catalog. Grid aligns compact thumbnails beside two-line titles. Shelf groups courses under ruled headings and frames only the 16:9 artwork; titles, progress and actions sit directly below it. On desktop, Library and resume display headings use Literata with the default font preference; mobile, controls and other font preferences keep their existing type. Habits and bookmarks follow the catalog. Notes, Review and History use a short, left-aligned empty state with primary/secondary `Button` actions.
-- **Course.** Compact lateral lesson-map artwork (`272px` desktop), metadata and the study action lead into a tracklist curriculum. The course title follows the Library’s desktop display type. Untouched 0% courses remain visually neutral until study starts; started courses mark completion and the current lesson distinctly.
-- **Lesson.** Give the player priority. Notes, Cards and Contents share one study rail on desktop and the same tabbed tools below the video on phones. Lesson actions and keyboard-shortcut reference stay reachable without interrupting playback.
-- **Progress.** Three balanced metrics on top, with the `This week / All time` switch aligned cleanly on the `At a glance` section header row. Below sits a balanced 2-column row (`Courses` beside `Today`), followed by the full-width year `ActivityHeatmap` with 5 petrol-teal intensity levels (`0`–`4`), `Less ... More` legend, accessible details toggle, and hover tooltips, and a closing 2-column row (`Weekly breakdown` with its accessible `sr-only` `Focus minutes by day` data table beside `Badges` with compact badge tiles).
-- **Notes.** Organize notes by lesson or date, with search and course filtering. Notes use the UI sans and timestamps link back to the lesson. Editing and export stay secondary to the note itself. **Review** groups decks by course and keeps the question, answer and grading actions in one focused session.
-- **Sign in.** One centred column at every size: the LearnVault wordmark, the title, username and password fields, the button, the *Sapere aude* motto and the language switch. There is no side panel or marketing text, and errors appear above the fields.
-- **Targets.** Every interactive target is at least 44×44 px, including the PDF toolbar fields and colour swatches.
-- **Cinema mode** shows its button from 1024 px up (below that the course content already sits under the picture). The Bookmarks panel on Home appears when study tracking is on and `showBookmarks` is enabled.
+Pages sit in `--container-max` (Focused 72rem, Standard 88rem default, Wide 112rem) with a 40px gutter (20px phones). `--density` scales rhythm across `[data-panel]`, `[data-card]`, `[data-row]`; `compact` is 0.78.
+
+- **Navigation.** Desktop collapsible left rail (236px, or 68px icon rail). Below 1024px the wordmark and utilities sit above content and primary destinations go to a bottom bar. The shell owns scrolling; sign-in and route errors scroll outside it.
+- **Sign in.** One centred card: serif wordmark, quiet "Sign in" label, fields and button, with the language switch beneath. Theme and surface palette are available after sign-in through the account menu's Appearance shortcut. No motto, side panel or marketing.
+- **Library** (`apps/web-next/src/pages/home.tsx`, `apps/web-next/src/components/course-card.tsx`, `apps/web-next/src/components/course-cover.tsx`). Next unfinished lesson leads with cover, Resume and a progress strip. Then filter tabs with counts, search, natural sort, and a Grid / List / Compact / Shelf toggle. Shelf groups by study status with portrait covers. Titles use the full card width, progress captions can wrap, and secondary actions sit below the study status.
+- **Course** (`apps/web-next/src/pages/course.tsx`). Lesson-map artwork, metadata and the study action, then a tracklist curriculum. Materials are grouped by folder (`apps/web-next/src/components/materials.tsx`, `apps/web-next/src/lib/materials.ts`).
+- **Lesson** (`apps/web-next/src/pages/lesson.tsx`, `apps/web-next/src/components/player/`). The player leads (docked below 1024px so video stays reachable while writing notes or cards). Under the video: title row, then Notes / Cards tabs. A sticky "Course outline" aside on desktop (side follows `sidebar`); on phones a Contents tab joins the tabs. Cinema mode button from 1024px.
+- **Review.** Decks listed by due count; one focused session with question, answer, grading and inline retry together.
+- **Progress.** "This week" band with study-day dots and goal beside "Today" missions; courses with a link to Watch history; year heatmap (5 levels, legend, details toggle); focus minutes with an `sr-only` data table and empty-state guidance; quiet badges list with earned/locked cues.
+- **Notes.** By lesson or date, search and course filter; timestamps link back to the lesson.
+- **Settings** (`apps/web-next/src/pages/settings/`). Groups of hairline rows (`rows.tsx`: label and help left, control right; stacked on phones; `role="switch"` switches), an Advanced disclosure, and Backup with passwordless `.sqlite` export/restore plus an optional encrypted `.lvbackup` section.
+- **Targets.** Every interactive target is at least 44x44px (PDF toolbar fields, swatches included).
+
+## Elevation & Depth
+
+Flat by default. Depth is tonal (canvas < card < panel) plus hairline borders. `cardStyle` picks `bordered` (default), `elevated` or borderless `soft`. Elevated uses `0 2px 10px -2px rgb(0 0 0 / .06), 0 1px 2px rgb(0 0 0 / .04)` light and `0 4px 16px -2px rgb(0 0 0 / .45), 0 1px 3px rgb(0 0 0 / .35)` dark.
+
+**The Flat-By-Default Rule.** Panels separate by spacing and surface contrast, never glow. Motion is short, shows a state change, and is suppressed by `reduceMotion` and `prefers-reduced-motion`.
+
+## Shapes
+
+Radii scale from `--radius`: `soft` 0.625rem (default), `square` 0.375rem, `round` 1.5rem; sm/md/xl derive as 0.6x/0.8x/1.4x. Hairline borders (`--study-rule`); progress rings and day dots are circles. Course covers show a real frame when available, else a surface-aware plate with a stable hue (`apps/web-next/src/components/cover-art.tsx`).
 
 ## Components
 
-shadcn/ui on **Base UI** primitives in `src/components/ui/`. Base UI was the only candidate that satisfied the server's `style-src` CSP ([ADR 0003](docs/architecture/adr/0003-react-frontend.md)). Product components:
+shadcn/ui on **Base UI** primitives in `apps/web-next/src/components/ui/` (Base UI satisfies the server `style-src` CSP, [ADR 0003](docs/architecture/adr/0003-react-frontend.md)).
 
-- `Panel`, `Hero`, `Stat`, `Ring`, `Eyebrow` (`components/panel.tsx`): the shared card vocabulary. Use these instead of one-off boxes.
-- `CoursePicker` (the Review course grid), `NoteEditor` and `Markdown` (note text is parsed to data and drawn by React, never as HTML), `CourseCover`, `CourseCard`, `CourseCategoryDialog`, `ActivityHeatmap`, `SwitchCard`, `Curriculum`, `MediaPlayer`, `StudyNotes`, `Flashcards`, `FocusMenu`, `DesktopTitlebar`. `MediaPlayer`, `StudyNotes` and `Flashcards` live in `components/player/`, and `SwitchCard` in `pages/settings/`.
-- **Course cover.** Show the available cover or detailed video frame when possible. A missing or near-uniform image falls back to a surface-aware studio plate (`.cover-plate` in `CoverArt`: pastel paper plates in Light, deep slate plates in Dark, or architectural `lessonMap` geometry in Course Hero) with a stable course hue. Small thumbnails use a single initial. The surrounding card supplies the accessible course name.
-- **Progress.** A thin bar plus text ("42% complete · 3 lessons left"), `role="progressbar"` labelled by that text; the ring carries its value in `aria-label`.
+### Buttons
+Variants default (accent fill; hover mixes toward text, never fades), outline, secondary, selected, ghost, destructive (solid), link. Height 44px (lg 48px); focus ring 3px; press scales to 0.97.
 
-## PDF reader and editor
+### Cards and panels
+`Card`, plus `Panel`, `Hero`, `Stat`, `Ring`, `Eyebrow` in `apps/web-next/src/components/panel.tsx`. Use these before a one-off box.
 
-A PDF lesson (or a PDF material) opens in the app and is never written. The page renders to a canvas with a selectable text layer; the reader adds:
+### Product components
+`CourseCard`, `CourseCover`, `Curriculum`, `ActivityHeatmap`, `NoteEditor`, `Markdown` (parsed to data, never HTML), `MediaPlayer`, `StudyNotes`, `Flashcards`.
 
-- page, zoom and fit controls with keyboard shortcuts (arrows, Page Up/Down, Home/End, +/-);
-- search across every page, with previous/next result and a spoken summary;
-- marks on selected text: `h` highlights, `u` underlines, and the Note button adds a note. A labelled radio group offers four colours. `n` and `p` move between search results, or between marked pages when there are no results;
-- a note is written in a small form before it is saved (the server refuses empty notes);
-- a "Marks in this document" panel: show all or this page, edit each note, change its colour, jump to its page, delete it, or export every mark as Markdown.
+### Progress
+Thin bar plus text ("42% complete - 3 lessons left"), `role="progressbar"` labelled by that text; the ring carries its value in `aria-label`.
 
-Marks live in the database per user; the file and the library are untouched.
+### PDF reader
+Read-only canvas with text layer, search, and per-user marks (highlight, underline, note) kept in the database; files stay untouched.
 
-## Paper & Petrol visual system
+### Customisation
+One validated JSON in `localStorage` (`learnvault-appearance`) applied to `<html>`; `apps/web-next/public/theme-init.js` sets theme before first paint. Keys: `theme`, `surface`, `accent`, `reward`, `radius`, `cardStyle`, `density`, `textSize`, `pageWidth`, `font`, `reduceMotion`, `sidebar`, `homeLayout`, `show*` flags. Everything has a default and resets.
 
-- **Palette rationale & verified contrast (WCAG 2.2 AA/AAA):**
-  - **Light (`paper` — Cool Paper):** Canvas `#F4F6F4`, left rail `#ECF0ED`, elevated card `#FFFFFF`, panel `#E7EDE9`, ink `#131C18` (16.02:1 on canvas, 17.40:1 on cards), secondary ink `#475750` (7.04:1 on canvas, 7.64:1 on cards), single accent Deep Petrol `#115E59` (6.98:1 on canvas, 7.58:1 under white CTA ink `#FFFFFF`), soft accent ink `#0C4642` on `#D5E8E3` tint (8.36:1).
-  - **Dark (`paper` — Greenish Slate):** Canvas `#0F1513`, left rail `#121A17`, elevated card `#17201D`, panel `#1E2925`, ink `#ECF1EE` (16.17:1 on canvas), secondary ink `#9FB2AA` (8.29:1 on canvas, 6.73:1 on panel), single accent Mint Petrol `#4EC0B3` (8.37:1 on canvas, 6.80:1 on panel, 8.11:1 against button text `#0A1A18`), soft accent ink `#7CD8CE` on `#162A26` tint (9.02:1).
-  - **Unified accent discipline:** Primary CTAs, active navigation indicators, progress segments, activity heatmap levels, focus chart curves, badges, and focus rings all share `--primary` (Petrol Teal) by default (`reward: 'accent'`), eliminating competing amber/green/blue accents while keeping user-selectable presets in Settings.
-- **Navigation chrome & collapsible left rail:**
-  - Desktop (`lg+`) left navigation rail toggles cleanly between expanded (`236px`) and compact icon-only (`68px`) modes via an explicit header control persisted in `localStorage` (`learnvault-sidebar-collapsed`). Both states maintain `44×44 px` targets, accessible names (`sr-only` labels when compact), tooltips, and modal search access (`Ctrl+K` / `/`).
-   - Global search hides its shortcut `<kbd>` badge when a query is entered so the clear button never collides, and anchors results cleanly beside the sidebar. Keyboard navigation outlines the active result with the focus-ring token while focus stays in the field.
-- **Button hierarchy (three explicit tiers):**
-  1. **Primary (`default`, solid `--primary`):** At most one primary forward step per viewport/section (`Resume`, `Start course`, `Review all due cards`, `Import course` in empty library).
-  2. **Secondary (`outline`, `--study-rule` border):** Supporting actions and empty-state secondary navigation (`Favorite course`, `Export`, `Browse library` buttons replacing bare inline links).
-  3. **Tertiary (`ghost`, subtle hover tint):** Low-weight utilities (`Refresh`, `All courses →`, `Expand all` / `Collapse all`, `Open lesson` jump links, `Clear filters`).
-- **Editorial artwork & honest 0% state:**
-  - Generated covers (`.cover-plate` in `CoverArt`) adapt to Light paper pastels and Dark slate plates instead of heavy black rectangles. Course overview hero keeps a compact lateral lesson-map plate (`272px` desktop, compact `5.5rem` mobile) and keeps 0% courses calm until study begins.
+### Gamification
+Streak, weekly goal, missions, XP, level, quiet badges: small cards, never pop-ups, each hideable. No leaderboards, coins, certificates or celebration.
 
-## Customisation
+## Do's and Don'ts
 
-One JSON object in `localStorage` (`learnvault-appearance`), validated on read and applied to `<html>`. `public/theme-init.js` sets the theme before first paint and the app applies the rest on load. Keys: `theme` (light, dark or follow the system), `surface` (ten surface palettes with light/dark swatches, Cool paper by default), `accent` (ten presets, Petrol by default, or a live custom hex colour), `reward` colour (`accent` or `amber`), `radius` (`square`, `soft`, `round`), `cardStyle` (`bordered`, `elevated`, `soft`), `density` (`comfortable`, `compact`), `textSize` (`small`, `medium`, `large`), `pageWidth` (`focused`, `standard`, `wide`), `font` (`sans`, `modern`, `system`, `serif`), `reduceMotion`, `sidebar` (lesson sidebar side), `homeLayout` (default My learning view: `grid` or `list`), and visibility flags (`showContinue`, `showGoal`, `showStreak`, `showXp`, `showBadges`, `showBookmarks`, `showProgress`, `showCategories`). Everything has a default and can be reset. Course category overrides are persisted separately in `localStorage` (`learnvault-course-categories`, overriding `sourceFolder`), and the active library view toolbar state is managed by `learnvault-library-view`.
+### Do:
+- **Do** use semantic tokens and the shared `Panel` / `Hero` / `Stat` / `PageHeader` before new containers.
+- **Do** route every user-facing string through `tr(en, ptBr)`.
+- **Do** keep targets at 44px, focus visible, WCAG 2.2 AA (axe on every accent preset; manual keyboard and screen-reader pass still owed; [`docs/design/accessibility.md`](docs/design/accessibility.md)).
+- **Do** make missing media explain recovery without discarding progress; destructive dialogs state their impact.
+- **Do** keep single-key shortcuts active only while their widget has focus.
 
-## Gamification
-
-Streak, weekly goal, daily missions, XP and level, and quiet badges. They appear as small cards, never pop-ups, and each can be hidden. There are no leaderboards, coins, certificates or celebratory animation.
-
-## Accessibility
-
-Target: WCAG 2.2 AA. Automated gates are `eslint-plugin-jsx-a11y`, axe with every accent preset on the light and dark page (`tests/e2e/web-next.spec.ts`), and a check that fails on any CSP violation. Required behaviour: skip link and landmarks, visible focus, `prefers-reduced-motion`, live regions for status without moving focus, and single-key shortcuts only while their widget has focus. A manual keyboard and screen-reader pass is still owed. Checklist: [`docs/design/accessibility.md`](docs/design/accessibility.md).
-
-## Security and privacy in the interface
-
-No third-party requests, no HTML from user or file content (ESLint rejects `dangerouslySetInnerHTML`), nothing sensitive in browser storage, a generic sign-in error with rate-limit feedback, sign-out that clears per-user local data, and destructive dialogs that state their impact. Details: [`docs/design/security.md`](docs/design/security.md).
-
-## Invariants
-
-1. The interface never offers to move, rename, delete or write original course files.
-2. Every user-facing string goes through `tr(en, ptBr)`.
-3. Motion is short and shows a state change; nothing animates to decorate.
-4. Missing media explains how to recover and never discards progress.
-5. New screens use `Panel`, `Hero`, `Stat` and `PageHeader` before inventing a new container.
+### Don't:
+- **Don't** show a logo or the motto in the UI outside the rules above.
+- **Don't** use serif outside page titles and the wordmark.
+- **Don't** offer to move, rename, delete or write original course files.
+- **Don't** make third-party requests, render user HTML (`dangerouslySetInnerHTML` is lint-banned), or store anything sensitive in browser storage ([`docs/design/security.md`](docs/design/security.md)).
+- **Don't** add glow, decorative animation, or marketplace mechanics (prices, ratings, certificates).

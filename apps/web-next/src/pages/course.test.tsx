@@ -56,8 +56,16 @@ describe('course page', () => {
 		renderApp('/course/rust', { catalog });
 		fireEvent.click(await screen.findByRole('tab', { name: /Materials/ }));
 		const panel = screen.getByRole('tabpanel');
-		expect(within(panel).getByText('slides.pdf')).toBeTruthy();
+		expect(within(panel).getByText('slides')).toBeTruthy();
 		expect(within(panel).getByRole('link', { name: 'Download slides.pdf' })).toBeTruthy();
+	});
+
+	it('summarizes materials by type in the overview and opens the Materials tab from it', async () => {
+		renderApp('/course/rust', { catalog });
+		const aside = await screen.findByRole('complementary', { name: 'About this course' });
+		expect(within(aside).getByText('1 PDF')).toBeTruthy();
+		fireEvent.click(within(aside).getByRole('button', { name: /Browse all 1 files/ }));
+		expect(screen.getByRole('tab', { name: /Materials/ }).getAttribute('aria-selected')).toBe('true');
 	});
 
 	it('links the PDFs that no lesson holds, including inside modules', async () => {
@@ -192,5 +200,15 @@ describe('course page', () => {
 		});
 		const cta = await screen.findByRole('link', { name: `Resume ${longTitle} at 1:35` });
 		expect(cta.className).not.toContain('whitespace-nowrap');
+	});
+
+	it('keeps course tabs and the category chip at least 44px tall (min-h-11)', async () => {
+		renderApp('/course/rust', { catalog });
+		const chip = await screen.findByRole('button', { name: 'Add category' });
+		expect(chip.className).toContain('min-h-11');
+		expect(chip.className).not.toContain('sm:min-h-9');
+		for (const tab of screen.getAllByRole('tab')) {
+			expect(tab.className).toContain('min-h-11');
+		}
 	});
 });

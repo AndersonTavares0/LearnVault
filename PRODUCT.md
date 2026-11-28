@@ -55,8 +55,8 @@ The learner can customise the accent colour, surface palette, corners, density, 
 
 ## Brand Commitments
 
-- Name **LearnVault**, set as a text wordmark in the display serif. The Academy Portico mark (`docs/design/branding/`) is for icons, the favicon and the header; see `DESIGN.md`.
-- **Light and dark**: a warm off-white page, cream and white cards, warm-ink actions, Playfair Display titles and DM Sans text; a warm-black dark theme switched from the header or followed from the system. The learner can change the accent colour and other details. The maintainer chose this direction on 2026-11-11 from their reference dashboard; see `DESIGN.md`.
+- Name **LearnVault**, set as a text wordmark in the display serif. The interface shows no logo: the Academy Portico mark (`docs/design/branding/`) is kept only for the app icon, favicon and repository assets; see `DESIGN.md`.
+- **Reading room, light and dark**: a warm paper page, cream cards and warm-ink actions; a graphite dark theme with brass actions. The system theme is the default, with a manual switch in the header. Literata page titles and Geist text (both bundled). The learner can change the palette and accent; see `DESIGN.md`.
 - Udemy, Coursera and similar platforms are a **structural reference only**. No code, assets, brand, text or pixel-level layout is copied.
 - The language switch lives in Settings, not in the navigation bar.
 - Use warm neutral surfaces, serif headings and compact study statistics.

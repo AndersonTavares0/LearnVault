@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pomodoro } from '@/lib/pomodoro-store';
 import { transport, type Catalog, type LocalUser } from '@/lib/transport';
 import { admin, renderApp } from '@/test/render-app';
+import { resolveTheme } from '@/lib/appearance';
 
 const student = { userId: 'u2', username: 'ana', role: 'user', isAdmin: false, mustChangeCredentials: false };
 const catalog: Catalog = { complete: true, looseFiles: [], nodes: [
@@ -25,17 +26,17 @@ describe('settings', () => {
 	it('customizes the look at once and can put the default back', async () => {
 		renderApp('/settings', { catalog });
 		const accent = await screen.findByRole('group', { name: 'Accent color' });
+		const dark = resolveTheme('system') === 'dark';
 		fireEvent.click(within(accent).getByRole('button', { name: 'Plum' }));
-		// The default theme is dark, so the page shows the preset's lighter twin.
-		expect(document.documentElement.style.getPropertyValue('--brand')).toBe('#C58BD0');
+		expect(document.documentElement.style.getPropertyValue('--brand')).toBe(dark ? '#C58BD0' : '#7A3B7B');
 		fireEvent.click(within(screen.getByRole('group', { name: 'Corners' })).getByRole('button', { name: 'Round' }));
 		expect(document.documentElement.dataset.radius).toBe('round');
 		fireEvent.click(within(screen.getByRole('group', { name: 'Course content in a lesson' })).getByRole('button', { name: 'On the left' }));
 		expect(document.documentElement.dataset.sidebar).toBe('left');
-		fireEvent.click(screen.getByRole('checkbox', { name: 'Streak' }));
+		fireEvent.click(screen.getByRole('switch', { name: 'Streak' }));
 		expect(JSON.parse(localStorage.getItem('learnvault-appearance')!)).toMatchObject({ accent: '#7A3B7B', radius: 'round', sidebar: 'left', showStreak: false });
 		fireEvent.click(screen.getByRole('button', { name: 'Reset to the default look' }));
-		expect(document.documentElement.style.getPropertyValue('--brand')).toBe('#4EC0B3');
+		expect(document.documentElement.style.getPropertyValue('--brand')).toBe(dark ? '#C9B594' : '#1C1815');
 		expect(document.documentElement.dataset.radius).toBe('soft');
 	});
 
@@ -102,6 +103,18 @@ describe('settings', () => {
 		fireEvent.change(await screen.findByLabelText('Focus (minutes)'), { target: { value: '45' } });
 		fireEvent.click(screen.getByRole('button', { name: 'Save timer settings' }));
 		expect(pomodoro.get().settings.focusMinutes).toBe(45);
+	});
+
+	it('lets a cleared Pomodoro field be retyped without a leading zero', async () => {
+		renderApp('/settings#focus', { catalog, user: student });
+		const input = await screen.findByLabelText('Focus (minutes)') as HTMLInputElement;
+		fireEvent.change(input, { target: { value: '' } });
+		expect(input.value).toBe('');
+		expect((screen.getByRole('button', { name: 'Save timer settings' }) as HTMLButtonElement).disabled).toBe(true);
+		fireEvent.change(input, { target: { value: '30' } });
+		expect(input.value).toBe('30');
+		fireEvent.click(screen.getByRole('button', { name: 'Save timer settings' }));
+		expect(pomodoro.get().settings.focusMinutes).toBe(30);
 	});
 });
 

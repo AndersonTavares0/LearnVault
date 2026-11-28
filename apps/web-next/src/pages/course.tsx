@@ -10,6 +10,7 @@ import { Curriculum, lessonMediaId } from '@/components/curriculum';
 import { LessonSegments, type SegmentState } from '@/components/lesson-segments';
 import { Markdown } from '@/components/markdown';
 import { Materials } from '@/components/materials';
+import { summarizeMaterials } from '@/lib/materials';
 import { NoteEditor } from '@/components/note-editor';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -94,6 +95,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const [incompleteOnly, setIncompleteOnly] = useState(false);
 	const [reorderMode, setReorderMode] = useState(false);
 	const [confirmReset, setConfirmReset] = useState(false);
+	const [tab, setTab] = useState('content');
 	const customCategories = useStore(courseCategoriesStore);
 	const category = resolveCourseCategory(course, customCategories);
 
@@ -165,20 +167,18 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 				data-course-hero
 				className="relative grid grid-cols-[minmax(0,1fr)_5.5rem] items-start gap-x-4 gap-y-5 border-b border-[var(--study-rule)] pb-7 sm:grid-cols-[minmax(0,1fr)_12rem] lg:grid-cols-[minmax(0,1fr)_272px] lg:gap-x-10 lg:pt-2"
 			>
-				<div className="col-start-2 row-start-1 pt-2 lg:row-span-3 lg:pt-0">
+				<div className="col-start-2 row-start-1 hidden pt-2 sm:block lg:row-span-3 lg:pt-0">
 					<CourseCover course={course} profile={user?.userId ?? ''} eager map done={doneLessons} total={lessons.length} className="aspect-[16/10] w-full rounded-[var(--radius-lg)]" />
 				</div>
-				<div className="col-start-1 row-start-1 min-w-0 space-y-2.5">
-					<p className="text-[13px] text-muted-foreground">
-						<Link to={libraryReturn()} className="inline-flex min-h-11 items-center hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('My learning', 'Meu aprendizado')}</Link> / {course.title}
-					</p>
+				<div className="col-span-2 row-start-1 min-w-0 space-y-2.5 sm:col-span-1 sm:col-start-1">
+					<Link to={libraryReturn()} className="inline-flex min-h-11 items-center text-[13px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('My learning', 'Meu aprendizado')}</Link>
 					<h1 className="study-editorial-title font-heading text-2xl leading-tight font-semibold tracking-tight wrap-anywhere text-balance sm:text-[2.5rem] sm:leading-[1.08]">{course.title}</h1>
 					<div role="group" aria-label={tr('Course at a glance', 'Resumo do curso')} className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-sm text-muted-foreground">
 						{counts.modules > 0 && <span><b className="font-semibold text-foreground tabular-nums">{counts.modules}</b> {counts.modules === 1 ? tr('module', 'módulo') : tr('modules', 'módulos')}</span>}
-						{counts.lessons > 0 && <span><b className="font-semibold text-foreground tabular-nums">{counts.lessons}</b> {counts.lessons === 1 ? tr('lesson', 'aula') : tr('lessons', 'aulas')}</span>}
+						{lessons.length > 0 && <span><b className="font-semibold text-foreground tabular-nums">{lessons.length}</b> {lessons.length === 1 ? tr('lesson', 'aula') : tr('lessons', 'aulas')}</span>}
 						{materials.length > 0 && <span><b className="font-semibold text-foreground tabular-nums">{materials.length}</b> {materials.length === 1 ? tr('material', 'material') : tr('materials', 'materiais')}</span>}
 						{lessons.length > 0 && <span><b className="font-semibold text-foreground tabular-nums">{doneLessons}</b> {tr(`of ${lessons.length} done`, `de ${lessons.length} concluídas`)}</span>}
-						<button type="button" onClick={() => setCategorizing(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--study-rule)] bg-card px-3 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-[var(--border-strong)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none sm:min-h-9 sm:px-2.5">
+						<button type="button" onClick={() => setCategorizing(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--study-rule)] bg-card px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-[var(--border-strong)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
 							<Tag className="size-3 shrink-0" aria-hidden="true" />
 							{shownCategory ?? tr('Add category', 'Adicionar categoria')}
 						</button>
@@ -217,11 +217,11 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 				</div>
 			</section>
 
-			<Tabs defaultValue="content">
-				<TabsList variant="line" aria-label={tr('Course sections', 'Seções do curso')}>
-					<TabsTrigger value="content">{tr('Content', 'Conteúdo')}</TabsTrigger>
-					<TabsTrigger value="materials">{tr('Materials', 'Materiais')}{materials.length > 0 && <span className="tabular-nums">{materials.length}</span>}</TabsTrigger>
-					{studySyncSupported && <TabsTrigger value="notes">{tr('Notes', 'Notas')}</TabsTrigger>}
+			<Tabs value={tab} onValueChange={setTab}>
+				<TabsList variant="line" aria-label={tr('Course sections', 'Seções do curso')} className="h-auto min-h-12">
+					<TabsTrigger value="content" className="min-h-11">{tr('Content', 'Conteúdo')}</TabsTrigger>
+					<TabsTrigger value="materials" className="min-h-11">{tr('Materials', 'Materiais')}{materials.length > 0 && <span className="tabular-nums">{materials.length}</span>}</TabsTrigger>
+					{studySyncSupported && <TabsTrigger value="notes" className="min-h-11">{tr('Notes', 'Notas')}</TabsTrigger>}
 				</TabsList>
 				<TabsContent value="content" className="grid gap-10 pt-5 lg:grid-cols-[minmax(0,1fr)_300px]">
 					<div className="min-w-0 space-y-4">
@@ -229,8 +229,8 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 						{course.children.length > 0 && !readingOnly ? (
 							<div className="space-y-3">
 								<div className="flex flex-wrap items-center justify-between gap-2">
-									<div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-										<div role="search" className="relative min-w-0 flex-1 sm:max-w-xs">
+									<div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:flex-1">
+										<div role="search" className="relative min-w-0 basis-full sm:basis-auto sm:flex-1 sm:max-w-xs">
 											<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 											<Input type="search" value={lessonQuery} onChange={(event) => { setLessonQuery(event.target.value); if (event.target.value) setReorderMode(false); }} placeholder={tr('Find a lesson', 'Buscar aula')} aria-label={tr('Find a lesson', 'Buscar aula')} className="pl-9" />
 										</div>
@@ -240,15 +240,17 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 											</Button>
 										)}
 									</div>
-									<span className="flex flex-wrap items-center gap-1">
+									<div className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 sm:w-auto">
 										{canReorder && (
 											<Button type="button" variant={reorderMode ? 'secondary' : 'ghost'} size="sm" aria-pressed={reorderMode} onClick={() => { const next = !reorderMode; if (next) { setLessonQuery(''); setIncompleteOnly(false); } setReorderMode(next); }}>
 												<ArrowUpDown className="size-3.5" aria-hidden="true" />{reorderMode ? tr('Done reordering', 'Concluir ordenação') : tr('Reorder', 'Reordenar')}
 											</Button>
 										)}
-										<Button variant="ghost" size="sm" onClick={() => setSignal(({ n }) => ({ open: true, n: n + 1 }))}>{tr('Expand all', 'Expandir tudo')}</Button>
-										<Button variant="ghost" size="sm" onClick={() => setSignal(({ n }) => ({ open: false, n: n + 1 }))}>{tr('Collapse all', 'Recolher tudo')}</Button>
-									</span>
+										<div role="group" aria-label={tr('Module visibility', 'Exibição dos módulos')} className="flex max-w-full flex-wrap items-center gap-1">
+											<Button variant="ghost" size="sm" onClick={() => setSignal(({ n }) => ({ open: true, n: n + 1 }))}>{tr('Expand all', 'Expandir tudo')}</Button>
+											<Button variant="ghost" size="sm" onClick={() => setSignal(({ n }) => ({ open: false, n: n + 1 }))}>{tr('Collapse all', 'Recolher tudo')}</Button>
+										</div>
+									</div>
 								</div>
 								{setCourseOrder.error && <p role="alert" className="text-sm text-destructive">{setCourseOrder.error.message}</p>}
 								{batchComplete.error && <p role="alert" className="text-sm text-destructive">{batchComplete.error.message}</p>}
@@ -296,7 +298,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 							</section>
 						)}
 					</div>
-					<CourseAside course={course} materials={materials} notes={courseNotes} doneCount={doneMediaIds.length} resetting={batchComplete.isPending} onResetProgress={studySyncSupported && doneMediaIds.length > 0 ? () => setConfirmReset(true) : undefined} />
+					<CourseAside onOpenMaterials={() => setTab('materials')} course={course} materials={materials} notes={courseNotes} doneCount={doneMediaIds.length} resetting={batchComplete.isPending} onResetProgress={studySyncSupported && doneMediaIds.length > 0 ? () => setConfirmReset(true) : undefined} />
 				</TabsContent>
 				<TabsContent value="materials" className="pt-4">
 					<Materials files={materials} courseId={courseId} />
@@ -331,10 +333,8 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 }
 
 /** The course facts the page already holds: your notes, its materials, and where it lives on disk. */
-function CourseAside({ course, materials, notes, doneCount, resetting, onResetProgress }: { course: CatalogNode; materials: FileEntry[]; notes: { mediaId: string }[]; doneCount: number; resetting: boolean; onResetProgress?: () => void }) {
-	const shown = materials.slice(0, 4);
+function CourseAside({ onOpenMaterials, course, materials, notes, doneCount, resetting, onResetProgress }: { onOpenMaterials: () => void; course: CatalogNode; materials: FileEntry[]; notes: { mediaId: string }[]; doneCount: number; resetting: boolean; onResetProgress?: () => void }) {
 	const noteLessons = new Set(notes.map((note) => note.mediaId)).size;
-	const extension = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toUpperCase() : '');
 	return (
 		<aside aria-label={tr('About this course', 'Sobre este curso')} className="space-y-5 text-sm lg:pt-1">
 			{notes.length > 0 && (
@@ -346,15 +346,8 @@ function CourseAside({ course, materials, notes, doneCount, resetting, onResetPr
 			{materials.length > 0 && (
 				<section aria-labelledby="course-aside-materials" className="space-y-2 border-t border-[var(--study-rule)] pt-5 first:border-t-0 first:pt-0">
 					<h2 id="course-aside-materials" className="text-[12.5px] font-medium text-muted-foreground">{tr('Materials', 'Materiais')}</h2>
-					<ul className="space-y-1.5">
-						{shown.map((file) => (
-							<li key={file.path} className="flex items-center gap-2.5 text-foreground/85">
-								{extension(file.name) && <span className="shrink-0 rounded border border-border px-1 text-[10.5px] font-semibold text-muted-foreground">{extension(file.name)}</span>}
-								<span className="min-w-0 break-words">{file.name}</span>
-							</li>
-						))}
-					</ul>
-					{materials.length > shown.length && <p className="text-muted-foreground">{tr(`${materials.length - shown.length} more in Materials`, `Mais ${materials.length - shown.length} em Materiais`)}</p>}
+					<p className="text-foreground/85">{summarizeMaterials(materials)}</p>
+					<button type="button" onClick={onOpenMaterials} className="min-h-11 rounded-md text-left underline underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr(`Browse all ${materials.length} files by folder`, `Ver os ${materials.length} arquivos por pasta`)}</button>
 				</section>
 			)}
 			{course.sourceFolder && (
@@ -431,7 +424,7 @@ function CourseNotes({ course, courseId }: { course: CatalogNode; courseId: stri
 					{visible.map(({ note, location }) => (
 						<li key={note.noteId} className="space-y-2 rounded-lg border bg-card p-4">
 							<div className="flex flex-wrap items-center justify-between gap-2">
-								<Link to={path(href('course', courseId, location!.lesson.path, note.positionSeconds))} className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
+								<Link to={path(href('course', courseId, location!.lesson.path, note.positionSeconds))} className="inline-flex min-h-11 items-center rounded-md text-sm font-medium text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 									{location!.lesson.title} · {formatDuration(note.positionSeconds)}
 								</Link>
 								{editing?.id !== note.noteId && (

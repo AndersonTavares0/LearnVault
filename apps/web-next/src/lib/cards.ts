@@ -35,12 +35,16 @@ export function previewIntervalLabel(intervalDays: number, rating: ReviewRating)
 /** Most cards one import creates; a larger file is cut here and the reader is told. */
 export const MAX_IMPORT_CARDS = 500;
 
-// Anki treats tabs and newlines as separators, so they become spaces inside a field.
-const field = (text: string) => text.replace(/[\t\r\n]+/g, ' ').trim();
-
 export function cardsToTsv(cards: CardText[]): string {
-	return cards.map((card) => `${field(card.front)}\t${field(card.back)}`).join('\n');
+	// Anki's documented headers: fields are HTML, so line breaks survive as <br> and "<b>" stays literal text;
+	// every field is quoted, so one that starts with a quote is not misread.
+	return ['#separator:tab', '#html:true', '#deck:LearnVault', ...cards.map((card) => `${quoted(toHtml(card.front))}\t${quoted(toHtml(card.back))}`)].join('\n');
 }
+
+const toHtml = (text: string) => text.trim().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\t/g, ' ').replace(/\r?\n/g, '<br>');
+const quoted = (text: string) => `"${text.replace(/"/g, '""')}"`;
+const unquoted = (text: string) => (text.length >= 2 && text.startsWith('"') && text.endsWith('"') ? text.slice(1, -1).replace(/""/g, '"') : text);
+const fromHtml = (text: string) => text.replace(/<br\s*\/?>/gi, '\n').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 
 /**
  * Reads tab-separated lines (the Anki export) or `front;back` / `front,back` when a line has no
@@ -48,13 +52,19 @@ export function cardsToTsv(cards: CardText[]): string {
  */
 export function parseCards(text: string): CardText[] {
 	const cards: CardText[] = [];
+	let html = false;
+	const read = (raw: string) => {
+		const value = unquoted(raw.trim());
+		return (html ? fromHtml(value) : value).trim().slice(0, 4000);
+	};
 	for (const line of text.split(/\r?\n/)) {
+		if (line.trim().toLowerCase() === '#html:true') html = true;
 		if (!line.trim() || line.startsWith('#')) continue;
 		const separator = line.includes('\t') ? '\t' : line.includes(';') ? ';' : ',';
 		const index = line.indexOf(separator);
 		if (index < 0) continue;
-		const front = line.slice(0, index).trim().slice(0, 4000);
-		const back = line.slice(index + 1).trim().slice(0, 4000);
+		const front = read(line.slice(0, index));
+		const back = read(line.slice(index + 1));
 		if (front && back) cards.push({ front, back });
 	}
 	return cards;

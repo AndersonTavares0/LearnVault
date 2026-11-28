@@ -26,7 +26,7 @@ function AccessPicker({ id, courses, unrestricted, selected, onChange }: { id: s
 				{tr('All courses, including ones added later', 'Todos os cursos, inclusive os adicionados depois')}
 			</label>
 			{!unrestricted && (
-				<div className="space-y-2 rounded-xl border bg-background p-2">
+				<div className="space-y-2 rounded-lg bg-muted/50 p-2">
 					<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 						{courses.length > 8 && (
 							<Input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={tr('Filter courses', 'Filtrar cursos')} aria-label={tr('Filter courses', 'Filtrar cursos')} className="h-9 min-w-0 flex-1 basis-[10rem]" />
@@ -83,15 +83,14 @@ export function UserSettings({ courses }: { courses: CatalogNode[] }) {
 
 	return (
 		<div className="space-y-6">
-			<p className="text-sm text-muted-foreground">{tr('Each account has its own progress, notes, flashcards and favourites.', 'Cada conta tem seu próprio progresso, notas, flashcards e favoritos.')}</p>
 			{error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
 			<p role="status" aria-live="polite" className="text-sm empty:hidden">{message}</p>
-			<ul className="divide-y rounded-lg border bg-card">
+			<ul className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">
 				{(users.data ?? []).map((user) => <UserRow key={user.userId} user={user} courses={courses} onSaved={(text) => { setMessage(text); void refresh(); }} onRemove={() => setRemoving(user)} />)}
 			</ul>
 
-			<form onSubmit={submit} className="space-y-4 rounded-lg border bg-card p-4">
-				<h3 className="font-medium">{tr('New account', 'Nova conta')}</h3>
+			<form onSubmit={submit} className="max-w-xl space-y-4 pt-2">
+				<h3 className="text-base font-semibold">{tr('New account', 'Nova conta')}</h3>
 				<div className="grid gap-4 sm:grid-cols-2">
 					<div className="space-y-2">
 						<Label htmlFor="new-user-name">{tr('Username', 'Usuário')}</Label>
@@ -129,10 +128,10 @@ function UserRow({ user, courses, onSaved, onRemove }: { user: LocalUser; course
 		? tr('Administrator · all courses', 'Administrador · todos os cursos')
 		: user.allowedCourseIds === null ? tr('All courses', 'Todos os cursos') : tr(`${user.allowedCourseIds.length} of ${courses.length} courses`, `${user.allowedCourseIds.length} de ${courses.length} cursos`);
 	return (
-		<li className="space-y-3 p-4">
+		<li className="space-y-1 py-3">
 			<div className="flex flex-wrap items-center gap-2">
-				<p className="mr-auto"><span className="font-medium">{user.username}</span> <span className="text-sm text-muted-foreground">· {summary}</span></p>
-				{!user.isAdmin && <Button variant="ghost" size="sm" onClick={onRemove}>{tr('Remove account', 'Remover conta')}</Button>}
+				<p className="mr-auto min-w-0 break-words"><span className="font-medium">{user.username}</span> <span className="text-sm text-muted-foreground">· {summary}</span></p>
+				{!user.isAdmin && <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={onRemove}>{tr('Remove account', 'Remover conta')}</Button>}
 			</div>
 			{!user.isAdmin && (
 				<details>

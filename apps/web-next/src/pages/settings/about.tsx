@@ -16,15 +16,17 @@ export function AboutSettings() {
 	const version = useQuery({ queryKey: ['app-version'], queryFn: loadVersion, staleTime: Infinity, retry: false });
 
 	return (
-		<div className="space-y-2">
-			<p className="font-heading text-xl font-semibold tracking-tight">LearnVault</p>
-			<p className="text-sm text-muted-foreground" role="status">
-				{version.data
-					? tr(`Version ${version.data}`, `Versão ${version.data}`)
-					: version.isPending
-						? tr('Loading version…', 'Carregando versão…')
-						: tr('Version unavailable.', 'Versão indisponível.')}
-			</p>
+		<div className="space-y-6">
+			<div className="space-y-1">
+				<p className="text-lg font-semibold tracking-tight">LearnVault</p>
+				<p className="text-sm text-muted-foreground" role="status">
+					{version.data
+						? tr(`Version ${version.data}`, `Versão ${version.data}`)
+						: version.isPending
+							? tr('Loading version…', 'Carregando versão…')
+							: tr('Version unavailable.', 'Versão indisponível.')}
+				</p>
+			</div>
 			<Motto name="sapereAude" />
 			<p className="text-sm">{tr('LearnVault only reads your course folders.', 'O LearnVault apenas lê suas pastas de cursos.')}</p>
 			<a href="https://github.com/AndersonTavares0/LearnVault" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">

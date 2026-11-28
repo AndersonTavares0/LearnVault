@@ -85,6 +85,15 @@ describe('My learning', () => {
 		expect(screen.queryByRole('region', { name: 'Continue learning' })).toBeNull();
 	});
 
+	it('resumes the next lesson at its saved position after another lesson is completed', async () => {
+		renderApp('/', { catalog, rewards, recent: [
+			{ mediaId: 'r1', positionSeconds: 0, completed: true, updatedAt: 2, recorded: true },
+			{ mediaId: 'r2', positionSeconds: 95, completed: false, updatedAt: 1, recorded: true }
+		] });
+		const resume = within(await screen.findByRole('region', { name: 'Continue learning' }));
+		expect(resume.getByRole('link', { name: 'Resume at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
+	});
+
 	it('filters by progress and offers to clear when nothing matches', async () => {
 		renderApp('/', { catalog, recent: [{ mediaId: 'a1', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }] });
 		const courses = await screen.findByRole('region', { name: 'Your library' });
@@ -100,8 +109,12 @@ describe('My learning', () => {
 		cleanup();
 		renderApp('/?q=nothing-matches', { catalog });
 		expect(await screen.findByText('No results found')).toBeTruthy();
+		const search = screen.getByRole('searchbox', { name: 'Search courses' }) as HTMLInputElement;
+		expect(search.value).toBe('nothing-matches');
 		fireEvent.click(screen.getByRole('button', { name: 'Clear filters and search' }));
 		expect(await screen.findByRole('heading', { name: 'Rust from zero' })).toBeTruthy();
+		// The field keeps its own text while typing, but still follows a reset from elsewhere.
+		expect(search.value).toBe('');
 	});
 
 	it('shows admin actions only to admins and explains an empty library', async () => {
@@ -160,6 +173,21 @@ describe('My learning', () => {
 		expect(within(dialog).getByLabelText('Course folder on the server')).toBeTruthy();
 		fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 		expect(screen.queryByRole('dialog')).toBeNull();
+	});
+
+	it('keeps compact mobile filter tabs inside the viewport and avoids abbreviated PT badge copy', async () => {
+		setLocale('pt-BR');
+		renderApp('/', { catalog, rewards });
+		const filters = await screen.findByRole('group', { name: 'Mostrar' });
+		expect(filters.className).toContain('flex-wrap');
+		expect(filters.className).not.toContain('overflow-x-auto');
+		expect(within(filters).getByRole('button', { name: /Concluídos/ }).className).toContain('px-1.5');
+		const sort = screen.getByRole('combobox', { name: 'Ordenar' });
+		expect(sort.textContent).toContain('Ordem: Recentes');
+		expect(sort.className).toContain('max-sm:text-xs');
+		const habit = screen.getByRole('list', { name: 'Seu hábito' });
+		expect(habit.textContent).toContain('obtidos');
+		expect(habit.textContent).not.toContain('conq.');
 	});
 });
 

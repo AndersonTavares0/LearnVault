@@ -64,19 +64,22 @@ describe('appearance', () => {
 });
 
 describe('brand palette', () => {
-	it('defaults to the petrol accent: deep petrol on cool paper and mint-teal on the dark slate', () => {
-		expect(DEFAULT_APPEARANCE).toMatchObject({ theme: 'dark', surface: 'paper', accent: '#115E59', reward: 'accent' });
-		expect(ACCENT_PRESETS[0]).toMatchObject({ id: 'petrol', hex: '#115E59', dark: '#4EC0B3' });
+	it('defaults to the warm-ink accent: ink on warm paper and brass on the warm black', () => {
+		expect(DEFAULT_APPEARANCE).toMatchObject({ theme: 'system', surface: 'paper', accent: '#1C1815', reward: 'accent' });
+		expect(ACCENT_PRESETS[0]).toMatchObject({ id: 'ink', hex: '#1C1815', dark: '#C9B594' });
+		expect(darkAccent('#1C1815')).toBe('#C9B594');
+		expect(darkAccent('#2353B8')).toBe('#7AA2F7');
 		expect(darkAccent('#115E59')).toBe('#4EC0B3');
+		expect(contrast('#FFFFFF', readableAccent('#2353B8'))).toBeGreaterThanOrEqual(4.5);
 		expect(contrast('#FFFFFF', readableAccent('#115E59'))).toBeGreaterThanOrEqual(4.5);
 	});
 
-	it('keeps white text on the ink accent and the petrol accent on the dark panel above 4.5:1', () => {
+	it('keeps white text on ink and the brass accent on graphite above 4.5:1', () => {
 		expect(contrast('#FFFFFF', readableAccent('#1C1815'))).toBeGreaterThanOrEqual(4.5);
 		const accent = darkAccent(DEFAULT_APPEARANCE.accent);
-		expect(contrast('#292B2E', accent)).toBeGreaterThanOrEqual(4.5);
-		expect(contrast('#0A1A18', accent)).toBeGreaterThanOrEqual(4.5);
-		expect(contrast('#292B2E', darkAccent('#222222'))).toBeGreaterThanOrEqual(4.5);
+		expect(contrast('#292C31', accent)).toBeGreaterThanOrEqual(4.5);
+		expect(contrast('#17120C', accent)).toBeGreaterThanOrEqual(4.5);
+		expect(contrast('#292C31', darkAccent('#222222'))).toBeGreaterThanOrEqual(4.5);
 	});
 
 	it('gives the reward colour at least 3:1 as a graphic on every surface, light and dark', () => {

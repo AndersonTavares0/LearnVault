@@ -25,24 +25,40 @@ afterEach(() => {
 describe('progress', () => {
 	it('shows the week, a finished course with its badge and the level', async () => {
 		renderApp('/progress', { catalog, rewards, recent: [done('a'), done('b')] });
-		const glance = within(await screen.findByLabelText('At a glance'));
-		expect(glance.getByText('Active days (this week)').nextElementSibling?.textContent).toContain('1of 3-day goal');
-		expect(glance.getByText('Lessons completed (all time)').nextElementSibling?.textContent).toBe('2In total, across 1 course you started.');
-		expect(glance.getByText('Focus time (this week)')).toBeTruthy();
-		expect(glance.getByText(/Streak: 1 day\. Busiest day: none yet\./)).toBeTruthy();
+		const week = within(await screen.findByRole('region', { name: 'This week' }));
+		expect(week.getByText('1 of 3 days')).toBeTruthy();
+		expect(week.getByText(/2 more days to reach your weekly goal\. Streak: 1 day\./)).toBeTruthy();
+		expect(week.getByText('2 lessons completed in total, across 1 course.')).toBeTruthy();
+		expect(within(week.getByRole('list', { name: 'Study days this week' })).getAllByRole('listitem')).toHaveLength(7);
+		expect((await screen.findByText('50m')).parentElement?.textContent).toContain('of focus this week.');
 		expect(within(await screen.findByRole('table', { name: 'Focus minutes by day', hidden: true })).getAllByRole('row')).toHaveLength(8);
-		expect(screen.getByText('First course finished').parentElement?.textContent).toContain('Earned');
+		const earnedBadge = screen.getByText('First course finished').closest('li')!;
+		expect(earnedBadge.textContent?.match(/earned/gi)).toHaveLength(1);
+		expect(earnedBadge.className).toContain('bg-card');
+		expect(earnedBadge.querySelector('svg')).toBeTruthy();
+		const lockedBadge = screen.getByText('Three courses finished').closest('li')!;
+		expect(lockedBadge.className).toContain('border-dashed');
+		expect(lockedBadge.querySelector('svg')).toBeTruthy();
+		expect(within(lockedBadge).getByText('Locked, 1 of 3')).toBeTruthy();
+		expect(within(lockedBadge).getByText('1/3').getAttribute('aria-hidden')).toBe('true');
 		expect(screen.getByText(/Level 2/)).toBeTruthy();
+		expect(screen.getByRole('heading', { name: /^Badges, \d+ of \d+$/ })).toBeTruthy();
 	});
 
-	it('lists the courses under way with their progress, resume target and study days heatmap', async () => {
+	it('lists the courses under way with their progress, resume target, watch history link, focus ring, and study days heatmap', async () => {
 		renderApp('/progress', { catalog, rewards, recent: [done('a')] });
 		const courses = within(await screen.findByRole('region', { name: 'Courses' }));
-		expect(courses.getByRole('link', { name: 'Rust' }).getAttribute('href')).toBe('/course/rust');
+		const courseLink = courses.getByRole('link', { name: 'Rust' });
+		expect(courseLink.getAttribute('href')).toBe('/course/rust');
+		expect(courseLink.className).toContain('focus-visible:ring-');
+		expect(courses.getByRole('link', { name: 'Watch history' }).getAttribute('href')).toBe('/history');
 		expect(courses.getByRole('link', { name: 'Resume' }).getAttribute('href')).toBe('/course/rust/c%2Fa');
 		expect(courses.getByText('50% complete · 1 lesson left')).toBeTruthy();
 		expect(courses.getByText('1 in progress · 0 finished')).toBeTruthy();
-		expect(screen.getByRole('heading', { name: 'Study days' })).toBeTruthy();
+		const heatmapPanel = screen.getByRole('heading', { name: 'Study days' }).closest('section')?.parentElement;
+		expect(heatmapPanel?.className).toContain("[&_[data-level='0']]:border-[var(--border-strong)]/60");
+		expect(await screen.findByText('No focus time yet')).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Start a focus session' })).toBeTruthy();
 	});
 
 	it('says so when no course is under way', async () => {

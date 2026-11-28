@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { transport, type SearchResults } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
+import { lessonModule } from './global-search';
 
 const results: SearchResults = {
 	notes: [{
@@ -58,7 +59,7 @@ describe('global search', () => {
 
 		fireEvent.change(searchbox(), { target: { value: 'own' } });
 		const lessons = await screen.findAllByRole('option');
-		fireEvent.click(lessons.find((option) => option.textContent === 'OwnershipRust')!);
+		fireEvent.click(lessons.find((option) => option.textContent === 'OwnershipRust · r')!);
 		await waitFor(() => expect(router.state.location.pathname).toBe('/course/rust/r%2Fown.mp4'));
 	});
 
@@ -185,5 +186,13 @@ describe('global search', () => {
 		expect(screen.getByText('Rust · Page 7')).toBeTruthy();
 		fireEvent.keyDown(searchbox(), { key: 'ArrowDown' });
 		expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
+	});
+});
+
+describe('lessonModule', () => {
+	it('names the folder a lesson sits in, but not the course folder itself', () => {
+		expect(lessonModule('Go Course/15 - Containers/M15A01.mp4', 'Go Course')).toBe('15 - Containers');
+		expect(lessonModule('Cat/Go.Course-CL/01 Intro.mp4', 'Go Course-CL')).toBe('');
+		expect(lessonModule('Intro.mp4', 'Go Course')).toBe('');
 	});
 });

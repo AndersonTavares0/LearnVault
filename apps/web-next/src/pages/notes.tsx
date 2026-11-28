@@ -6,7 +6,6 @@ import { GONE } from '@/components/course-picker';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { Markdown } from '@/components/markdown';
 import { NoteEditor } from '@/components/note-editor';
-import { Panel } from '@/components/panel';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useLocale } from '@/hooks/use-locale';
@@ -138,11 +137,11 @@ function Notebook({ courseId }: { courseId: string | null }) {
 		<li key={note.noteId} className="group grid grid-cols-[4.75rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 py-4 xl:grid-cols-[4.75rem_minmax(0,1fr)_auto] xl:gap-x-4">
 			<div className="shrink-0 pt-0.5">
 					{location ? (
-						<Link to={href('course', location.courseId, location.lesson.path, note.positionSeconds).replace(/^#/, '')} aria-label={tr(`Open ${location.lesson.title} at ${formatDuration(note.positionSeconds)}`, `Abrir ${location.lesson.title} em ${formatDuration(note.positionSeconds)}`)} className="relative inline-flex min-h-11 items-center after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] hover:underline"><span className="rounded-md border border-primary/45 px-2 py-0.5 text-[11.5px] font-semibold tabular-nums text-primary hover:bg-primary/10">
+						<Link to={href('course', location.courseId, location.lesson.path, note.positionSeconds).replace(/^#/, '')} aria-label={tr(`Open ${location.lesson.title} at ${formatDuration(note.positionSeconds)}`, `Abrir ${location.lesson.title} em ${formatDuration(note.positionSeconds)}`)} className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-md after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"><span className="rounded-md border border-primary/45 px-2 py-0.5 text-[11.5px] font-semibold tabular-nums text-primary hover:bg-primary/10">
 							{formatDuration(note.positionSeconds)}</span>
 						</Link>
 					) : (
-						<span className="inline-flex min-h-11 items-center rounded-md border border-border px-2 py-0.5 text-[11.5px] font-semibold tabular-nums text-muted-foreground">{formatDuration(note.positionSeconds)}</span>
+						<span className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-border px-2 py-0.5 text-[11.5px] font-semibold tabular-nums text-muted-foreground">{formatDuration(note.positionSeconds)}</span>
 					)}
 			</div>
 			<div className="min-w-0 space-y-1">
@@ -169,13 +168,13 @@ function Notebook({ courseId }: { courseId: string | null }) {
 
 	return (
 		<div className="space-y-8">
-			{courseId !== null && <Link to="/notes" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden="true" />{tr('All notes', 'Todas as notas')}</Link>}
+			{courseId !== null && <Link to="/notes" className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"><ArrowLeft className="size-4" aria-hidden="true" />{tr('All notes', 'Todas as notas')}</Link>}
 			<PageHeader
 				icon={NotebookPen}
 				title={courseId === null ? tr('Notes', 'Notas') : tr(`${courseTitle} notes`, `Notas de ${courseTitle}`)}
-				description={totalNotes === 0 ? undefined : <span className="inline-flex flex-wrap gap-x-4 gap-y-1"><span>{courseId === null ? tr(`${total} ${total === 1 ? 'note' : 'notes'} across ${courses.length} ${courses.length === 1 ? 'course' : 'courses'}`, `${total} ${total === 1 ? 'nota' : 'notas'} em ${courses.length} ${courses.length === 1 ? 'curso' : 'cursos'}`) : tr(`${total} ${total === 1 ? 'note' : 'notes'} in this course`, `${total} ${total === 1 ? 'nota' : 'notas'} neste curso`)}</span><span>{tr(`${groups.length} ${groups.length === 1 ? 'lesson' : 'lessons'}`, `${groups.length} ${groups.length === 1 ? 'aula' : 'aulas'}`)}</span><span>{tr(`${weekCount} this week`, `${weekCount} nesta semana`)}</span></span>}
+				description={totalNotes === 0 ? undefined : <span className="inline-flex flex-wrap gap-x-4 gap-y-1"><span>{courseId === null ? tr(`${total} ${total === 1 ? 'note' : 'notes'} across ${courses.length} ${courses.length === 1 ? 'course' : 'courses'}`, `${total} ${total === 1 ? 'nota' : 'notas'} em ${courses.length} ${courses.length === 1 ? 'curso' : 'cursos'}`) : tr(`${total} ${total === 1 ? 'note' : 'notes'} in this course`, `${total} ${total === 1 ? 'nota' : 'notas'} neste curso`)}</span><span>{tr(`${groups.length} ${groups.length === 1 ? 'lesson' : 'lessons'}`, `${groups.length} ${groups.length === 1 ? 'aula' : 'aulas'}`)}</span>{weekCount > 0 && <span>{tr(`${weekCount} this week`, `${weekCount} nesta semana`)}</span>}</span>}
 				actions={matches.length > 0 ? (
-					<Button variant="outline" onClick={exportMarkdown}>
+					<Button variant="ghost" className="text-muted-foreground" onClick={exportMarkdown}>
 						<Download />
 						{isFiltered
 							? tr(`Export ${total} filtered ${total === 1 ? 'note' : 'notes'} as Markdown`, `Exportar ${total} ${total === 1 ? 'nota filtrada' : 'notas filtradas'} em Markdown`)
@@ -185,21 +184,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 					</Button>
 				) : undefined}
 			/>
-			<div className={cn('grid items-start gap-8', courses.length > 1 && 'lg:grid-cols-[15rem_minmax(0,1fr)]')}>
-				{courses.length > 1 && (
-					<aside aria-label={tr('Courses', 'Cursos')} className="hidden space-y-1 lg:block">
-						<button type="button" onClick={() => setParams({})} aria-pressed={courseId === null} className={cn('flex min-h-11 w-full items-center justify-between gap-2 rounded-[var(--radius)] px-3.5 py-2 text-left text-sm transition-colors', courseId === null ? 'bg-brand-soft font-semibold text-brand-ink' : 'text-muted-foreground hover:bg-panel/65 hover:text-foreground')}>
-							<span className="truncate">{tr('All courses', 'Todos os cursos')}</span>
-							<span className="shrink-0 text-xs tabular-nums">{totalNotes}</span>
-						</button>
-						{courses.map((course) => (
-							<button key={course.id} type="button" onClick={() => setParams({ course: course.id })} aria-pressed={courseId === course.id} className={cn('flex min-h-11 w-full items-center justify-between gap-2 rounded-[var(--radius)] px-3.5 py-2 text-left text-sm transition-colors', courseId === course.id ? 'bg-brand-soft font-semibold text-brand-ink' : 'text-muted-foreground hover:bg-panel/65 hover:text-foreground')}>
-								<span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{course.title}</span>
-								<span className="shrink-0 text-xs tabular-nums">{course.count}</span>
-							</button>
-						))}
-					</aside>
-				)}
+			<div>
 				<div className="min-w-0 space-y-6">
 					{totalNotes > 0 && (
 						<div className="flex flex-wrap items-center gap-3">
@@ -208,7 +193,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 								<Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr('Search notes or lessons', 'Buscar notas ou aulas')} aria-label={tr('Search notes', 'Buscar notas')} className="pl-9" />
 							</div>
 							{courses.length > 1 && (
-								<select aria-label={tr('Filter by course', 'Filtrar por curso')} value={courseId ?? ''} onChange={(event) => setParams(event.target.value ? { course: event.target.value } : {})} className="h-11 min-w-0 max-w-full rounded-[var(--radius)] border border-[var(--study-rule)] bg-card px-3 pr-8 text-sm sm:max-w-xs lg:hidden">
+								<select aria-label={tr('Filter by course', 'Filtrar por curso')} value={courseId ?? ''} onChange={(event) => setParams(event.target.value ? { course: event.target.value } : {})} className="h-11 min-w-0 max-w-full rounded-[var(--radius)] border border-[var(--study-rule)] bg-card px-3 pr-8 text-sm sm:max-w-xs">
 									<option value="">{tr('All courses', 'Todos os cursos')}</option>
 									{courses.map((course) => <option key={course.id} value={course.id}>{course.title} ({course.count})</option>)}
 								</select>
@@ -223,27 +208,24 @@ function Notebook({ courseId }: { courseId: string | null }) {
 					{notes.isPending ? (
 						<p role="status" className="text-muted-foreground">{tr('Loading notes…', 'Carregando notas…')}</p>
 					) : inScope === 0 ? (
-						(
-							<div className="study-empty">
-								<span aria-hidden="true" className="mb-1 inline-flex size-11 items-center justify-center rounded-xl border border-primary/20 bg-brand-soft text-brand-ink"><NotebookPen className="size-5" /></span>
-								<h2 className="text-lg font-semibold tracking-tight">{tr('Your study notebook', 'Seu caderno de estudo')}</h2>
-								<p className="text-sm text-muted-foreground">{tr('No notes yet. While watching a lesson, open Notes to write one tied to that moment.', 'Durante uma aula, use “Notas” para registrar uma ideia e voltar a esse trecho depois.')}</p>
-								<div className="flex flex-wrap items-center justify-start gap-2 pt-2">
-									{firstCourse?.courseId && <Link to={`/course/${encodeURIComponent(firstCourse.courseId)}`} className={buttonVariants({ variant: 'default' })}>{tr(`Open ${firstCourse.title}`, `Abrir ${firstCourse.title}`)}</Link>}
-									<Link to="/" className={buttonVariants({ variant: firstCourse?.courseId ? 'outline' : 'default' })}>{tr('Browse your library', 'Explorar a biblioteca')}</Link>
-									{courseId !== null && <Link to="/notes" className={buttonVariants({ variant: 'ghost' })}>{tr('Show notes from all courses', 'Mostrar notas de todos os cursos')}</Link>}
-								</div>
+						<div className="study-empty">
+							<h2 className="text-lg font-semibold tracking-tight">{courseId !== null ? tr('No notes in this course yet', 'Ainda não há notas neste curso') : tr('No notes yet', 'Ainda não há notas')}</h2>
+							<p className="text-sm text-muted-foreground">{tr('Write a note during a lesson to save it with its playback time.', 'Escreva uma nota durante a aula para salvá-la com o tempo de reprodução.')}</p>
+							<div className="flex flex-wrap items-center gap-2 pt-2">
+								{courseId !== null ? <Link to="/notes" className={buttonVariants({ variant: 'default' })}>{tr('Show notes from all courses', 'Mostrar notas de todos os cursos')}</Link>
+									: firstCourse?.courseId && <Link to={`/course/${encodeURIComponent(firstCourse.courseId)}`} className={buttonVariants({ variant: 'default' })}>{tr(`Open ${firstCourse.title}`, `Abrir ${firstCourse.title}`)}</Link>}
+								<Link to="/" className={buttonVariants({ variant: courseId !== null || firstCourse?.courseId ? 'outline' : 'default' })}>{tr('Browse your library', 'Explorar a biblioteca')}</Link>
 							</div>
-						)
+						</div>
 					) : groups.length === 0 ? (
 						<div role="status" className="space-y-2 text-muted-foreground">
 							<p>{tr('No notes match your search.', 'Nenhuma nota corresponde à busca.')}</p>
-							{courseId !== null && <Link to="/notes" className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4 hover:no-underline">{tr('Show notes from all courses', 'Mostrar notas de todos os cursos')}</Link>}
+							{courseId !== null && <Link to="/notes" className="inline-flex min-h-11 items-center rounded-md font-medium text-foreground underline underline-offset-4 hover:no-underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('Show notes from all courses', 'Mostrar notas de todos os cursos')}</Link>}
 						</div>
 					) : view === 'date' ? (
 						dayGroups.map(({ day, courses: dayCourses }) => (
 							<section key={day} aria-label={day}>
-								<Panel variant="open" className="space-y-4">
+								<div className="space-y-4">
 									<h2 className="text-[15px] font-semibold">{new Date(`${day}T12:00:00`).toLocaleDateString(getLocale(), { dateStyle: 'full' })}</h2>
 									<div className="space-y-4">
 										{dayCourses.map((course) => (
@@ -252,8 +234,8 @@ function Notebook({ courseId }: { courseId: string | null }) {
 												{course.lessons.map((lesson) => (
 													<div key={lesson.items[0].note.mediaId} className="space-y-1">
 														<div className="flex flex-wrap items-baseline justify-between gap-2">
-															<h4 className="text-sm font-medium text-muted-foreground text-balance">{lesson.title}</h4>
-															{lesson.location && <Link to={href('course', lesson.location.courseId, lesson.location.lesson.path).replace(/^#/, '')} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{tr('Open lesson', 'Abrir aula')}<ArrowUpRight aria-hidden="true" /></Link>}
+															<h4 className="text-[15px] font-medium text-balance">{lesson.title}</h4>
+															{lesson.location && <Link to={href('course', lesson.location.courseId, lesson.location.lesson.path).replace(/^#/, '')} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-muted-foreground')}>{tr('Open lesson', 'Abrir aula')}<ArrowUpRight aria-hidden="true" /></Link>}
 														</div>
 														<ul className="divide-y">{lesson.items.map((entry) => renderItem(entry))}</ul>
 													</div>
@@ -261,7 +243,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 											</div>
 										))}
 									</div>
-								</Panel>
+								</div>
 							</section>
 						))
 					) : (
@@ -269,8 +251,8 @@ function Notebook({ courseId }: { courseId: string | null }) {
 							const lessons = section.groups.map((group) => (
 								<section key={group.items[0].note.mediaId} aria-label={group.lesson} className="pt-4">
 									<div className="flex flex-wrap items-baseline justify-between gap-2">
-										<h3 className="text-sm font-medium text-muted-foreground text-balance">{group.lesson}<span className="ml-2.5 text-xs font-normal tabular-nums">{tr(`${group.items.length} ${group.items.length === 1 ? 'note' : 'notes'}`, `${group.items.length} ${group.items.length === 1 ? 'nota' : 'notas'}`)}</span></h3>
-										{group.location && <Link to={href('course', group.location.courseId, group.location.lesson.path).replace(/^#/, '')} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{tr('Open lesson', 'Abrir aula')}<ArrowUpRight aria-hidden="true" /></Link>}
+										<h3 className="text-[15px] font-medium text-balance">{group.lesson}<span className="ml-2.5 text-xs font-normal text-muted-foreground tabular-nums">{tr(`${group.items.length} ${group.items.length === 1 ? 'note' : 'notes'}`, `${group.items.length} ${group.items.length === 1 ? 'nota' : 'notas'}`)}</span></h3>
+										{group.location && <Link to={href('course', group.location.courseId, group.location.lesson.path).replace(/^#/, '')} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-muted-foreground')}>{tr('Open lesson', 'Abrir aula')}<ArrowUpRight aria-hidden="true" /></Link>}
 									</div>
 									<ul className="divide-y divide-[var(--study-rule)]">{group.items.map((entry) => renderItem(entry))}</ul>
 								</section>

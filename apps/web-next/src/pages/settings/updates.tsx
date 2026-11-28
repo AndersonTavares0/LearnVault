@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
+import { SettingsGroup, SettingsRow } from './rows';
 import { tr } from '@/lib/i18n';
 import { isCredentialsChange, transport, transportKind } from '@/lib/transport';
 import { updateMessage, updateOutcome, updateReleaseUrl } from '@/lib/update';
@@ -29,26 +30,37 @@ export function UpdateSettings() {
 	const releaseUrl = data ? updateReleaseUrl(data) : null;
 
 	return (
-		<div className="space-y-4">
-			{data && <p className="text-sm text-muted-foreground">{tr(`Installed version: ${data.current}`, `Versão instalada: ${data.current}`)}</p>}
-			<div className="flex flex-wrap items-center gap-2">
-				<Button variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>{check.isPending ? tr('Checking…', 'Verificando…') : tr('Check for updates', 'Verificar atualização')}</Button>
-				{outcome === 'available' && transportKind === 'desktop' && (
-					<Button disabled={install.isPending} onClick={() => install.mutate()}>{install.isPending ? tr('Downloading…', 'Baixando…') : tr('Update and restart', 'Atualizar e reiniciar')}</Button>
-				)}
-			</div>
-			{data && <p role="status" className="text-sm">{updateMessage(data)} {releaseUrl && <a href={releaseUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline-offset-4 hover:underline">{tr('Release notes', 'Notas da versão')}</a>}</p>}
+		<div className="space-y-6">
+			<SettingsGroup>
+				<SettingsRow label={tr('Version', 'Versão')} help={data ? tr(`Installed version: ${data.current}`, `Versão instalada: ${data.current}`) : undefined}>
+					{outcome !== 'disabled' && (
+						<Button variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>{check.isPending ? tr('Checking…', 'Verificando…') : tr('Check for updates', 'Verificar atualização')}</Button>
+					)}
+					{outcome === 'available' && transportKind === 'desktop' && (
+						<Button disabled={install.isPending} onClick={() => install.mutate()}>{install.isPending ? tr('Downloading…', 'Baixando…') : tr('Update and restart', 'Atualizar e reiniciar')}</Button>
+					)}
+				</SettingsRow>
+			</SettingsGroup>
+			{data && (
+				<p role="status" className="text-sm">
+					{outcome === 'disabled' && transportKind === 'desktop' ? (
+						<>{tr('This installation is updated manually. Download and install the latest Flatpak bundle from ', 'Esta instalação é atualizada manualmente. Baixe e instale o pacote Flatpak mais recente em ')}<a href="https://github.com/AndersonTavares0/LearnVault/releases/latest" target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4">GitHub Releases</a>.</>
+					) : (
+						<>{updateMessage(data)} {releaseUrl && <a href={releaseUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4">{tr('Release notes', 'Notas da versão')}</a>}</>
+					)}
+				</p>
+			)}
 			{(check.error || install.error) && <p role="alert" className="text-sm text-destructive">{updateErrorText(check.error ?? install.error)}</p>}
 			{outcome === 'available' && data?.changelog && (
-				<details className="rounded-lg border p-3">
-					<summary className="min-h-11 cursor-pointer content-center font-medium">{tr('What’s new', 'Novidades')}</summary>
+				<details>
+					<summary className="min-h-11 cursor-pointer content-center text-sm font-medium">{tr('What’s new', 'Novidades')}</summary>
 					{/* Text only: the changelog comes from the network and is never rendered as HTML. */}
 					<pre className="mt-2 text-sm whitespace-pre-wrap">{data.changelog}</pre>
 				</details>
 			)}
 			{(history.data?.length ?? 0) > 0 && (
-				<details className="rounded-lg border p-3">
-					<summary className="min-h-11 cursor-pointer content-center font-medium">{tr(`Update history (${history.data!.length})`, `Histórico de atualizações (${history.data!.length})`)}</summary>
+				<details>
+					<summary className="min-h-11 cursor-pointer content-center text-sm font-medium">{tr(`Update history (${history.data!.length})`, `Histórico de atualizações (${history.data!.length})`)}</summary>
 					<ul className="mt-2 space-y-2 text-sm">
 						{history.data!.map((entry, index) => (
 							<li key={`${entry.timestamp}-${index}`}>

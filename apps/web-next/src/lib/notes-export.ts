@@ -31,11 +31,10 @@ export function notesToMarkdown(notes: ExportNote[]): string {
 		lines.push(`## ${course}`, '');
 		for (const [lesson, lessonNotes] of groupBy(courseNotes, (note) => note.lesson)) {
 			lines.push(`### ${lesson}`, '');
+			// Each note keeps its own Markdown block, so a note that starts with a code fence, table or list stays one.
 			for (const note of [...lessonNotes].sort((a, b) => a.positionSeconds - b.positionSeconds)) {
-				const [first, ...rest] = note.content.trim().split('\n');
-				lines.push(`- **${formatDuration(note.positionSeconds)}** ${first}`, ...rest.map((line: string) => `  ${line}`));
+				lines.push(`**${formatDuration(note.positionSeconds)}**`, '', note.content.trim(), '');
 			}
-			lines.push('');
 		}
 	}
 	return `${lines.join('\n').trimEnd()}\n`;

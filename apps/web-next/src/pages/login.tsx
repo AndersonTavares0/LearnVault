@@ -1,15 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { CircleAlert, Info } from 'lucide-react';
-import { Motto } from '@/components/brand';
 import { PasswordField } from '@/components/password-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useLocale } from '@/hooks/use-locale';
-import { LOCALE_LABELS, setLocale, tr } from '@/lib/i18n';
+import { LOCALE_LABELS, LOCALES, setLocale, tr } from '@/lib/i18n';
 import { sessionExpiredNotice } from '@/lib/session-guard';
 import { useSession, useSignIn } from '@/app/data';
+import { cn } from '@/lib/utils';
 
 /** Returns a same-app path only, never an external URL (open-redirect guard). */
 function safeDestination(state: unknown): string {
@@ -26,7 +26,6 @@ export function LoginPage() {
 	const [username, setUsername] = useState('');
 	const [password, setPassword] = useState('');
 	const destination = safeDestination(location.state);
-	const otherLocale = locale === 'en' ? 'pt-BR' : 'en';
 
 	if (session.data?.user) return <Navigate to={destination} replace />;
 
@@ -43,11 +42,11 @@ export function LoginPage() {
 	const expired = location.state?.sessionExpired === true;
 	return (
 		<main id="main" className="grid min-h-dvh place-items-center bg-background px-4 py-10">
-			<div className="flex w-full max-w-sm flex-col gap-6">
-				<div className="study-surface p-7 shadow-xs sm:p-9">
-					<p className="mb-7 text-center font-heading text-2xl font-semibold tracking-tight">LearnVault</p>
+			<div className="flex w-full max-w-sm flex-col gap-5">
+				<div className="study-surface p-7 sm:p-9">
+					<p className="mb-8 text-center font-heading text-[1.75rem] leading-none font-semibold tracking-[-0.02em]">LearnVault</p>
 					<form onSubmit={submit} className="space-y-5">
-						<h1 className="text-center font-heading text-2xl font-semibold">{tr('Sign in', 'Entrar')}</h1>
+						<h1 className="text-center text-base font-medium text-muted-foreground [font-family:var(--ui-font)] tracking-normal">{tr('Sign in', 'Entrar')}</h1>
 						{expired && !error && (
 							<p role="status" className="flex items-start gap-3 rounded-lg bg-info-tint p-3 text-sm text-info">
 								<Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -70,10 +69,25 @@ export function LoginPage() {
 						</Button>
 					</form>
 				</div>
-				<Motto name="sapereAude" className="text-center text-foreground/75" />
-				<Button variant="outline" size="sm" className="mx-auto" onClick={() => setLocale(otherLocale)} aria-label={tr(`Switch language to ${LOCALE_LABELS[otherLocale]}`, `Mudar idioma para ${LOCALE_LABELS[otherLocale]}`)}>
-					{LOCALE_LABELS[otherLocale]}
-				</Button>
+				<div role="group" aria-label={tr('Language', 'Idioma')} className="mx-auto flex items-center text-xs">
+					{LOCALES.map((value, index) => (
+						<span key={value} className="flex items-center">
+							{index > 0 && <span aria-hidden="true" className="text-border-strong">/</span>}
+							<button
+								type="button"
+								lang={value}
+								aria-pressed={locale === value}
+								onClick={() => setLocale(value)}
+								className={cn(
+									'min-h-11 rounded-md px-3 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+									locale === value ? 'font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground'
+								)}
+							>
+								{LOCALE_LABELS[value]}
+							</button>
+						</span>
+					))}
+				</div>
 			</div>
 		</main>
 	);

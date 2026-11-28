@@ -93,7 +93,8 @@ export function countMissingVideos(node: CatalogNode): number {
 export function countCatalogNode(node: CatalogNode): CatalogCounts {
 	const counts: CatalogCounts = { modules: 0, lessons: 0, missingLessons: 0, videos: 0, materials: 0 };
 	function walk(current: CatalogNode): void {
-		if (current.role === 'module') counts.modules += 1;
+		// Inside a course, a folder the server calls a category (it holds lesson folders) is a module to the learner.
+		if (current.role === 'module' || (current.role === 'category' && current !== node)) counts.modules += 1;
 		if (current.role === 'lesson') {
 			if (isLessonMissing(current)) counts.missingLessons += 1;
 			else counts.lessons += 1;

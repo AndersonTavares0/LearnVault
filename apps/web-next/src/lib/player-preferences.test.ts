@@ -26,7 +26,8 @@ describe('player preferences', () => {
 			subtitleLanguage: '',
 			pdfView: 'continuous',
 			pdfTheme: 'paper',
-			lessons: {}
+			lessons: {},
+			courseSpeeds: {}
 		});
 	});
 
@@ -50,6 +51,15 @@ describe('player preferences', () => {
 		expect(writePlayerPreferences(storage, 'http-user:user-a', preferences)).toBe(true);
 		expect(readPlayerPreferences(storage, 'http-user:user-a')).toEqual(preferences);
 		expect(readPlayerPreferences(storage, 'http-user:user-b')).toEqual(createDefaultPlayerPreferences());
+	});
+
+	it('remembers speed per course and drops invalid entries', () => {
+		const storage = new MemoryStorage();
+		const preferences = { ...createDefaultPlayerPreferences(), courseSpeeds: { 'course-1': 1.5 as const } };
+		writePlayerPreferences(storage, 'http-user:user-a', preferences);
+		expect(readPlayerPreferences(storage, 'http-user:user-a').courseSpeeds).toEqual({ 'course-1': 1.5 });
+		storage.setItem(playerPreferencesKey('http-user:user-a'), JSON.stringify({ courseSpeeds: { a: 9, b: 'x', c: 2 } }));
+		expect(readPlayerPreferences(storage, 'http-user:user-a').courseSpeeds).toEqual({ a: 1, c: 2 });
 	});
 
 	it('stores lesson-specific media and subtitle choice, including subtitles off', () => {

@@ -51,7 +51,6 @@ export function HistoryPage() {
 				const firstCourse = catalog.data?.nodes.find((node) => node.role === 'course');
 				return (
 					<div className="study-empty">
-						<span aria-hidden="true" className="mb-1 inline-flex size-11 items-center justify-center rounded-xl border border-primary/20 bg-brand-soft text-brand-ink"><History className="size-5" /></span>
 						<h2 className="text-lg font-semibold tracking-tight">{tr('No lessons watched yet', 'Nenhuma aula assistida ainda')}</h2>
 						<p className="text-sm text-muted-foreground">{tr('Open a course and the lessons you study will appear here.', 'Abra um curso e as aulas que você estudar aparecerão aqui.')}</p>
 						<div className="flex flex-wrap items-center justify-start gap-2 pt-2">

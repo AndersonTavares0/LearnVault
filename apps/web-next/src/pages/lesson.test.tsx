@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pauseTimer, pomodoro, startTimer } from '@/lib/pomodoro-store';
 import { clearProgressOutbox, progressOutboxKey, readProgressOutbox } from '@/lib/progress-outbox';
-import { DesktopStub, transport, type Catalog, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
+import { DesktopTransport, transport, type Catalog, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -47,22 +47,41 @@ describe('lesson page', () => {
 		expect((screen.getByRole('button', { name: /Previous/ }) as HTMLButtonElement).disabled).toBe(true);
 		expect((screen.getByRole('button', { name: /Next/ }) as HTMLButtonElement).disabled).toBe(false);
 		expect(screen.getByText('Lesson 1 of 3')).toBeTruthy();
-		fireEvent.click(screen.getByRole('tab', { name: 'Contents' }));
-		expect(await screen.findByRole('link', { name: /Two/ })).toBeTruthy();
+		// The outline sits in its own column on desktop; the tabs under the video are the study tools.
+		const outline = within(screen.getByRole('complementary', { name: 'Course outline' }));
+		expect(await outline.findByRole('link', { name: /Two/ })).toBeTruthy();
+		expect(outline.getAllByText(/\d of \d done/).length).toBeGreaterThan(0);
+		expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Notes 0', 'Cards 0', 'Contents']);
 	});
 
-	it('has one set of controls on the player and the browser\'s own are off', async () => {
+	it('opens the shortcut cheat sheet with ? only while the player has focus', async () => {
+		renderApp('/course/c/c%2FOne', { catalog });
+		const player = await screen.findByRole('group', { name: 'Media player' });
+		const input = document.createElement('input');
+		document.body.append(input);
+		fireEvent.keyDown(input, { key: '?' });
+		expect(screen.queryByRole('dialog')).toBeNull();
+		input.remove();
+		fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
+		expect(screen.queryByRole('dialog')).toBeNull();
+		fireEvent.keyDown(player, { key: '?', shiftKey: true });
+		const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+		expect(dialog.textContent).toContain('Back / forward 10s');
+		expect(dialog.textContent).toContain('← J / → L');
+	});
+
+	it('has one set of controls on the player with 44px range targets and the browser\'s own are off', async () => {
 		renderApp('/course/c/c%2FOne', { catalog });
 		const video = await screen.findByLabelText('Lesson player: One');
 		expect(video.hasAttribute('controls')).toBe(false);
-		expect(screen.getByRole('slider', { name: 'Seek' })).toBeTruthy();
-		expect(screen.getByRole('slider', { name: 'Volume' })).toBeTruthy();
+		expect(screen.getByRole('slider', { name: 'Seek' }).className).toContain('min-h-11');
+		expect(screen.getByRole('slider', { name: 'Volume' }).className).toContain('min-h-11');
 		for (const name of ['Play', 'Back 10s', 'Forward 10s', 'Mute', 'Player settings', 'Cinema mode', 'Fullscreen']) expect(screen.getAllByRole('button', { name }).length).toBe(1);
 		expect(screen.getByRole('combobox', { name: 'Speed' })).toBeTruthy();
 	});
 
 	it.each([true, false, undefined])('shows the system player action only with a confirmed capability (%s)', async (systemPlayer) => {
-		const desktop = new DesktopStub();
+		const desktop = new DesktopTransport();
 		vi.spyOn(transport, 'mediaCapabilities').mockImplementation(() => desktop.mediaCapabilities());
 		if (systemPlayer === undefined) vi.mocked(invoke).mockRejectedValueOnce(new Error('IPC unavailable'));
 		else vi.mocked(invoke).mockResolvedValueOnce({ transcoding: false, systemPlayer });
@@ -103,10 +122,10 @@ describe('lesson page', () => {
 		const inModule = (moduleTitle: string, title: string): CatalogNode => ({ title, path: `Source/Course/${moduleTitle}/${title}.mp4`, role: 'lesson', files: [media(`${title}.mp4`)], looseFiles: [], children: [] });
 		const modules: Catalog = { complete: true, looseFiles: [], nodes: [{ title: 'Course', path: '', role: 'course', courseId: 'c', files: [], looseFiles: [], children: [module('A', [inModule('A', 'One')]), module('B', [inModule('B', 'Two')])] }] };
 		renderApp('/course/c/Source%2FCourse%2FB%2FTwo.mp4', { catalog: modules });
-		fireEvent.click(await screen.findByRole('tab', { name: 'Contents' }));
-		const current = await screen.findByRole('link', { name: 'Two', current: 'page' });
+		const outline = within(await screen.findByRole('complementary', { name: 'Course outline' }));
+		const current = await outline.findByRole('link', { name: 'Two', current: 'page' });
 		expect(current.closest('details')?.open).toBe(true);
-		expect(screen.getByRole('link', { name: 'One' }).closest('details')?.open).toBe(false);
+		expect(outline.getByRole('link', { name: 'One' }).closest('details')?.open).toBe(false);
 	});
 
 	it('finds a lesson in the course content and says when nothing matches', async () => {
@@ -127,8 +146,9 @@ describe('lesson page', () => {
 		expect(localStorage.getItem('learnvault-cinema')).toBe('1');
 		fireEvent.click(screen.getByRole('button', { name: 'Hide contents' }));
 		expect(localStorage.getItem('learnvault-lesson-content')).toBe('0');
-		// Hidden on desktop; the rail stays in the DOM so phones still get the sheet.
-		expect(screen.getByRole('tab', { name: 'Contents' }).closest('aside')?.className).toContain('hidden');
+		// The outline column is gone on desktop; phones still get the Contents tab.
+		expect(screen.getByRole('complementary', { name: 'Course outline' }).className).not.toContain('lg:block');
+		expect(screen.getByRole('tab', { name: 'Contents' })).toBeTruthy();
 		cleanup();
 		renderApp('/course/c/c%2FOne', { catalog });
 		expect((await screen.findByRole('button', { name: 'Cinema mode' })).getAttribute('aria-pressed')).toBe('true');
@@ -194,6 +214,24 @@ describe('lesson page', () => {
 		expect(screen.getByRole('heading', { level: 1, name: 'Gone' })).toBeTruthy();
 	});
 
+	it('shows an error with a retry when the lesson progress fails to load', async () => {
+		const studyProgress = vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
+		renderApp('/course/c/c%2FOne', { catalog });
+		expect(await screen.findByText('Could not load your progress for this lesson.')).toBeTruthy();
+		studyProgress.mockImplementation(async (id) => progress(id));
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		await waitFor(() => expect(screen.queryByText('Could not load your progress for this lesson.')).toBeNull());
+	});
+
+	it('shows an error with a retry when the lesson progress fails to load', async () => {
+		const studyProgress = vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
+		renderApp('/course/c/c%2FOne', { catalog });
+		expect(await screen.findByText('Could not load your progress for this lesson.')).toBeTruthy();
+		studyProgress.mockImplementation(async (id) => progress(id));
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		await waitFor(() => expect(screen.queryByText('Could not load your progress for this lesson.')).toBeNull());
+	});
+
 	it('keeps saved completion and notes reachable when the lesson media is missing', async () => {
 		const studyProgress = vi.spyOn(transport, 'studyProgress').mockResolvedValue({
 			mediaId: 'gone.mp4', positionSeconds: 42, completed: true, updatedAt: 1, recorded: true
@@ -208,9 +246,9 @@ describe('lesson page', () => {
 		expect(screen.queryByRole('button', { name: /^Resume from/ })).toBeNull();
 		const completedButton = await screen.findByRole('button', { name: 'Completed' });
 		expect(completedButton.getAttribute('aria-pressed')).toBe('true');
-		const notesTab = await screen.findByRole('tab', { name: 'Notes (1)' });
+		const notesTab = await screen.findByRole('tab', { name: 'Notes 1' });
 		fireEvent.click(notesTab);
-		expect(await within(screen.getByRole('tabpanel', { name: 'Notes (1)' })).findByText('Saved note on missing video')).toBeTruthy();
+		expect(await within(screen.getByRole('tabpanel', { name: 'Notes 1' })).findByText('Saved note on missing video')).toBeTruthy();
 		expect(studyProgress).toHaveBeenCalledWith('gone.mp4');
 		expect(listNotes).toHaveBeenCalledWith('gone.mp4');
 	});
@@ -268,7 +306,7 @@ describe('lesson page', () => {
 			renderApp('/course/c/c%2FOne', { catalog });
 			fireEvent.click(await screen.findByRole('button', { name: 'Write a note at 0:00' }));
 			expect(await screen.findByLabelText('Note at 0:00')).toBeTruthy();
-			fireEvent.click(screen.getByRole('tab', { name: 'Cards' }));
+			fireEvent.click(screen.getByRole('tab', { name: /^Cards/ }));
 			fireEvent.click(screen.getByRole('button', { name: 'New card' }));
 			expect(await screen.findByRole('form', { name: 'New card' })).toBeTruthy();
 		});
@@ -287,7 +325,10 @@ describe('lesson page', () => {
 			fireEvent.change(screen.getByLabelText('Note at 1:05'), { target: { value: 'Fresh' } });
 			fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
 			await waitFor(() => expect(create).toHaveBeenCalledWith('one.mp4', 65, 'Fresh'));
-			fireEvent.click(await screen.findByRole('button', { name: 'Play from 0:30' }));
+			const jump = await screen.findByRole('button', { name: 'Play from 0:30' });
+			expect(jump.className).toContain('min-w-11');
+			expect(jump.className).toContain('min-h-11');
+			fireEvent.click(jump);
 			expect(video.currentTime).toBe(30);
 		});
 
@@ -298,7 +339,7 @@ describe('lesson page', () => {
 			]);
 			const update = vi.spyOn(transport, 'updateNote').mockResolvedValue({ noteId: 'n-edit', mediaId: 'one.mp4', positionSeconds: 83, content: 'After', createdAt: 1, updatedAt: 2 });
 			renderApp('/course/c/c%2FOne', { catalog });
-			fireEvent.click(await screen.findByRole('tab', { name: 'Notes (1)' }));
+			fireEvent.click(await screen.findByRole('tab', { name: 'Notes 1' }));
 			fireEvent.click(await screen.findByRole('button', { name: 'Edit note at 1:23' }));
 			fireEvent.change(await screen.findByLabelText('Note text'), { target: { value: 'After' } });
 			fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -313,7 +354,7 @@ describe('lesson page', () => {
 			]);
 			const remove = vi.spyOn(transport, 'deleteNote').mockResolvedValue(undefined);
 			renderApp('/course/c/c%2FOne', { catalog });
-			fireEvent.click(await screen.findByRole('tab', { name: 'Notes (1)' }));
+			fireEvent.click(await screen.findByRole('tab', { name: 'Notes 1' }));
 			fireEvent.click(await screen.findByRole('button', { name: 'Delete note at 1:23' }));
 			const dialog = await screen.findByRole('alertdialog');
 			expect(remove).not.toHaveBeenCalled();
@@ -349,7 +390,7 @@ describe('lesson page', () => {
 			const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
 			video.currentTime = 65;
 			fireEvent.timeUpdate(video);
-			fireEvent.click(screen.getByRole('tab', { name: 'Cards' }));
+			fireEvent.click(screen.getByRole('tab', { name: /^Cards/ }));
 			fireEvent.click(screen.getByRole('button', { name: 'New card' }));
 			fireEvent.change(await screen.findByLabelText('Front: question or concept'), { target: { value: 'Question' } });
 			fireEvent.change(screen.getByLabelText('Back: answer or explanation'), { target: { value: 'Answer' } });
@@ -363,8 +404,8 @@ describe('lesson page', () => {
 			vi.mocked(transport.listFlashcards).mockResolvedValue([{ cardId: 'card-1', mediaId: 'one.mp4', positionSeconds: null, front: 'Question', back: 'Answer', intervalDays: 0, nextDue: 1, createdAt: 1, updatedAt: 1 }]);
 			const remove = vi.spyOn(transport, 'deleteFlashcard').mockResolvedValue(undefined);
 			renderApp('/course/c/c%2FOne', { catalog });
-			fireEvent.click(await screen.findByRole('tab', { name: 'Cards' }));
-			fireEvent.click(await screen.findByRole('button', { name: 'Manage' }));
+			fireEvent.click(await screen.findByRole('tab', { name: /^Cards/ }));
+			fireEvent.click(await screen.findByText(/All cards in this lesson/));
 			fireEvent.click(await screen.findByRole('button', { name: 'Delete card: Question' }));
 			expect(remove).not.toHaveBeenCalled();
 			fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete card' }));

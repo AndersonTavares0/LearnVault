@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { playerShortcuts } from '@/components/player/shortcuts-dialog';
 import { tr } from '@/lib/i18n';
 import {
 	formatDuration, mediaAvailability, mediaPlaybackKind, nextSpeed, PLAYBACK_SPEEDS, playerShortcutAction,
@@ -82,7 +83,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const mediaId = playable?.mediaId ?? null;
 	const source = playable ? transport.mediaUrl(playable, courseId) : null;
 	const kind = playable ? mediaPlaybackKind(playable) : 'video';
-	const speed = kind === 'audio' ? preferences.audioSpeed : preferences.videoSpeed;
+	const speed = preferences.courseSpeeds[courseId] ?? (kind === 'audio' ? preferences.audioSpeed : preferences.videoSpeed);
 
 	// Transcoded streams restart at `offset`, so the element's own clock is relative to it.
 	const [transcode, setTranscode] = useState<{ offset: number; reencode: boolean } | null>(null);
@@ -225,7 +226,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		if (media.current) media.current.playbackRate = speed;
 	}, [speed, activeSource]);
 
-	const changeSpeed = (next: PlaybackSpeed) => onPreferencesChange(kind === 'audio' ? { ...preferences, audioSpeed: next } : { ...preferences, videoSpeed: next });
+	const changeSpeed = (next: PlaybackSpeed) => onPreferencesChange({ ...(kind === 'audio' ? { ...preferences, audioSpeed: next } : { ...preferences, videoSpeed: next }), courseSpeeds: { ...preferences.courseSpeeds, [courseId]: next } });
 	const toggleFullscreen = () => {
 		if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
 		else void container.current?.requestFullscreen().catch(() => undefined);
@@ -391,14 +392,14 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const showReencode = Boolean(transcode && !transcode.reencode);
 	const bar = (
 		<div className={cn('space-y-1', onVideo ? 'relative bg-black px-3 pt-1 pb-2 text-white sm:absolute sm:inset-x-0 sm:bottom-0 sm:z-10 sm:bg-transparent sm:bg-linear-to-t sm:from-black/85 sm:via-black/55 sm:to-transparent sm:pt-12 sm:transition-opacity' : 'rounded-[1.5rem] border bg-card p-3', onVideo && (playing ? 'sm:opacity-0 sm:group-hover/player:opacity-100 sm:group-focus-within/player:opacity-100 sm:[@media(hover:none)]:opacity-100' : ''))}>
-			<div className="relative py-1 sm:py-0">
+			<div className="relative">
 				<input type="range" aria-label={tr('Seek', 'Posição')} min={0} max={span} step={1} value={Math.min(Math.floor(now), span)} aria-valuetext={`${formatDuration(now)} / ${formatDuration(total)}`}
-					onChange={(event) => seek(Number(event.target.value))} className="block h-8 w-full cursor-pointer accent-[var(--reward-fill)] sm:h-5" />
+					onChange={(event) => seek(Number(event.target.value))} className="block h-11 min-h-11 w-full cursor-pointer accent-[var(--reward-fill)]" />
 				{noteTicks.map((at) => (
 					<span key={at} aria-hidden="true" className="pointer-events-none absolute top-1/2 h-3 w-0.5 -translate-x-px -translate-y-1/2 rounded-full bg-current opacity-80" style={{ left: `${(at / span) * 100}%` }} />
 				))}
 				{timelineMarkers.length > 0 && (
-					<div className="pointer-events-none absolute inset-x-0 top-1 flex h-8 items-center sm:top-0 sm:h-5">
+					<div className="pointer-events-none absolute inset-x-0 top-0 flex h-11 items-center">
 						{timelineMarkers.map((marker) => (
 							<button key={marker.id} type="button" onClick={() => seek(marker.positionSeconds)} style={{ left: `${(marker.positionSeconds / span) * 100}%` }}
 								className="pointer-events-auto absolute size-3 -translate-x-1/2 rounded-full border border-black/40 bg-[var(--reward-fill)] hover:scale-125 focus-visible:ring-2 focus-visible:ring-ring"
@@ -412,7 +413,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 				<Button variant="ghost" size="icon" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><Rewind /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
 				<Button variant="ghost" size="icon" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><FastForward /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
 				<Button variant="ghost" size="icon" className={look} aria-pressed={muted} onClick={() => { if (media.current) media.current.muted = !media.current.muted; }} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
-				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => { const element = media.current; if (!element) return; element.volume = Number(event.target.value); element.muted = false; }} className="hidden h-5 w-20 cursor-pointer accent-[var(--reward-fill)] sm:block" />
+				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => { const element = media.current; if (!element) return; element.volume = Number(event.target.value); element.muted = false; }} className="hidden h-11 min-h-11 w-20 cursor-pointer accent-[var(--reward-fill)] sm:block" />
 				<span className="mx-0.5 text-xs tabular-nums max-[374px]:hidden sm:mx-2 sm:text-sm"><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)} <span className={onVideo ? 'text-white/70' : 'text-muted-foreground'}>/ {formatDuration(total)}</span></span>
 				<div className="ml-auto flex flex-wrap items-center justify-end">
 					{captions.src && <Button variant="ghost" size="icon" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
@@ -443,13 +444,11 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 							{capabilities.data?.systemPlayer && <DropdownMenuItem onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</DropdownMenuItem>}
 							<DropdownMenuSub>
 								<DropdownMenuSubTrigger><Keyboard />{tr('Keyboard shortcuts', 'Atalhos de teclado')}</DropdownMenuSubTrigger>
-								<DropdownMenuSubContent container={stage} className="w-64 p-2 text-xs">
+								<DropdownMenuSubContent container={stage} className="w-72 p-2 text-xs">
 									<dl className="space-y-1.5 px-1.5 py-1">
-										<div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{tr('Play / Pause', 'Reproduzir / Pausar')}</dt><dd className="font-mono font-semibold">{tr('Space / K', 'Espaço / K')}</dd></div>
-										<div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{tr('Seek 10s', 'Avançar / Voltar 10s')}</dt><dd className="font-mono font-semibold">J / L</dd></div>
-										<div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{tr('Playback speed', 'Velocidade')}</dt><dd className="font-mono font-semibold">[ / ]</dd></div>
-										<div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{tr('Add note', 'Nova nota')}</dt><dd className="font-mono font-semibold">N</dd></div>
-										<div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{tr('Mute / Fullscreen', 'Silenciar / Tela cheia')}</dt><dd className="font-mono font-semibold">M / F</dd></div>
+										{playerShortcuts().map(([label, keys]) => (
+											<div key={label} className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-mono font-semibold">{keys}</dd></div>
+										))}
 									</dl>
 								</DropdownMenuSubContent>
 							</DropdownMenuSub>
@@ -480,14 +479,14 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			) : (
 				// The group takes focus so single-key shortcuts only act on the player (WCAG 2.1.4).
 				// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions
-				<div ref={setContainer} role="group" tabIndex={0} onKeyDown={onKeyDown} data-player aria-label={tr('Media player', 'Player de mídia')} aria-describedby="player-shortcuts" aria-keyshortcuts="Space ArrowLeft ArrowRight ArrowUp ArrowDown k j l [ ] f p m n 0 1 2 3 4 5 6 7 8 9" className="relative group/player overflow-hidden bg-black max-sm:rounded-none sm:rounded-xl focus-visible:ring-3 focus-visible:ring-ring">
+				<div ref={setContainer} role="group" tabIndex={0} onKeyDown={onKeyDown} data-player aria-label={tr('Media player', 'Player de mídia')} aria-describedby="player-shortcuts" aria-keyshortcuts="Space ArrowLeft ArrowRight ArrowUp ArrowDown k j l [ ] f p m n 0 1 2 3 4 5 6 7 8 9 ?" className="relative group/player overflow-hidden bg-black max-sm:rounded-none sm:rounded-xl focus-visible:ring-3 focus-visible:ring-ring">
 					{/* Captions come from the course's own subtitle files; many lessons have none (WCAG 1.2.2 depends on the content). */}
 					{kind === 'audio' ? (
 						// eslint-disable-next-line jsx-a11y/media-has-caption
 						<audio key={attempt} {...mediaProps}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default />}</audio>
 					) : (
 						// eslint-disable-next-line jsx-a11y/media-has-caption
-						<video key={attempt} {...mediaProps} onClick={togglePlay} className="aspect-video w-full cursor-pointer bg-black lg:max-h-[calc(100svh-19rem)]">{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default />}</video>
+						<video key={attempt} {...mediaProps} onClick={togglePlay} className="aspect-video w-full cursor-pointer bg-black sm:max-lg:max-h-[40svh] lg:max-h-[calc(100svh-19rem)]">{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default />}</video>
 					)}
 					{kind === 'video' && (loading || !playing) && (
 						<div role="status" aria-live="polite" className="pointer-events-none absolute top-3 left-3 rounded-full bg-black/75 px-3 py-1 text-xs font-medium text-white">

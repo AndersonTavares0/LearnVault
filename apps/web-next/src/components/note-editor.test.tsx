@@ -31,4 +31,10 @@ describe('NoteEditor', () => {
 		render(<NoteEditor id="f" label="Note" value="" onChange={() => undefined} focusOnOpen />);
 		expect(document.activeElement).toBe(screen.getByLabelText('Note'));
 	});
+
+	it('keeps long words and headings modest inside the rail', () => {
+		const { container } = render(<Markdown text={'## Title\n\n' + 'x'.repeat(200)} />);
+		expect(container.firstElementChild?.className).toContain('overflow-wrap:anywhere');
+		expect(screen.getByRole('heading', { name: 'Title' }).className).not.toContain('font-heading');
+	});
 });

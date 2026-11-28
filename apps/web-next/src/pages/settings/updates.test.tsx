@@ -19,6 +19,15 @@ afterEach(() => {
 });
 
 describe('update settings', () => {
+	it('does not offer to check again when the installation does not support update checks', async () => {
+		vi.spyOn(transport, 'updateHistory').mockResolvedValue([]);
+		vi.spyOn(transport, 'checkUpdate').mockResolvedValue({ ...status, enabled: false });
+		renderUpdates();
+
+		expect(await screen.findByText('Installed version: 0.3.0')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
+	});
+
 	it('localizes the credential error of a forbidden update check in pt-BR', async () => {
 		setLocale('pt-BR', null);
 		vi.spyOn(transport, 'updateHistory').mockResolvedValue([]);

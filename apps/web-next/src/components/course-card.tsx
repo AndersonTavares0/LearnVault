@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { CourseCover } from '@/components/course-cover';
 import { CourseManagement } from '@/components/course-management';
 import { LessonSegments } from '@/components/lesson-segments';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useStore } from '@/hooks/use-store';
 import { appearanceStore } from '@/lib/appearance';
@@ -34,8 +35,8 @@ export function ProgressBar({ value, label, action, className }: { value: number
 			<div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-labelledby={id} className="h-1 overflow-hidden rounded-full bg-muted">
 				<div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${percent}%` }} />
 			</div>
-			<div className="flex items-baseline justify-between gap-2">
-				<p id={id} className="meta min-w-0 truncate text-xs text-muted-foreground">{label}</p>
+			<div className="flex flex-wrap items-center justify-between gap-x-2">
+				<p id={id} className="meta min-w-0 text-xs leading-relaxed text-muted-foreground">{label}</p>
 				{action}
 			</div>
 		</div>
@@ -55,10 +56,7 @@ export function progressLabel(entry: CourseEntry): string {
 type Props = { entry: CourseEntry; profile: string; variant?: 'grid' | 'shelf' | 'list' | 'compact'; canManage?: boolean };
 
 /**
- * One course. The cover is the only heavy object; everything else is plain text, so a row
- * of them reads like books on a shelf instead of a wall of boxes. A generated cover already
- * carries the title, so the heading beside it collapses to nothing visible but stays in the
- * accessibility tree and keeps the whole-card link (`sr-only` would clip it); the card shows focus.
+ * The cover anchors the card; the title and study status remain readable beside or below it.
  */
 export function CourseCard({ entry, profile, variant = 'grid', canManage = false }: Props) {
 	const look = useStore(appearanceStore);
@@ -75,11 +73,11 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 	if (variant === 'compact') {
 		const percent = entry.total ? Math.round((entry.done / entry.total) * 100) : 0;
 		return (
-			<li data-row className="group/row relative -mx-2.5 flex items-center gap-3 rounded-xl px-2.5 py-2.5 transition-colors duration-150 hover:bg-panel/45">
+			<li data-row className="group/row relative -mx-2.5 flex items-center gap-3 rounded-xl px-2.5 py-2.5 transition-colors duration-150 hover:bg-panel/45 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
 				<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} compact className="w-10 shrink-0 rounded-md ring-1 ring-border/75" />
 				<div className="min-w-0 flex-1">
 					<h3 className="truncate text-sm font-semibold">
-						<Link to={routerPath(href('course', entry.courseId))} className="after:absolute after:inset-0 after:content-[''] hover:underline">{entry.course.title}</Link>
+						<Link to={routerPath(href('course', entry.courseId))} className="after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-none">{entry.course.title}</Link>
 					</h3>
 					<p className="truncate text-xs text-muted-foreground">{progressLabel(entry)}</p>
 				</div>
@@ -88,7 +86,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 				</div>
 				<p className="hidden w-20 shrink-0 text-right text-xs text-muted-foreground lg:block">{lastStudied}</p>
 				{entry.status === 'in_progress' && entry.next ? (
-					<Link to={routerPath(href('course', entry.courseId, entry.next.path))} className="relative z-10 shrink-0 text-xs font-semibold text-primary hover:underline" aria-label={tr(`Resume ${entry.course.title}: ${entry.next.title}`, `Retomar ${entry.course.title}: ${entry.next.title}`)}>{tr('Resume', 'Retomar')}</Link>
+					<Link to={routerPath(href('course', entry.courseId, entry.next.path))} className="relative z-10 inline-flex min-h-11 shrink-0 items-center rounded-md px-1 text-xs font-semibold text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" aria-label={tr(`Resume ${entry.course.title}: ${entry.next.title}`, `Retomar ${entry.course.title}: ${entry.next.title}`)}>{tr('Resume', 'Retomar')}</Link>
 				) : (
 					<span className="shrink-0 text-xs font-semibold text-primary">{tr('Open', 'Abrir')}</span>
 				)}
@@ -119,12 +117,12 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 		const current = entry.status === 'in_progress' && entry.next ? lessonPaths(entry.course).indexOf(entry.next.path) : -1;
 		const doneLabel = entry.done > 0 ? tr(`${entry.done} done`, `${entry.done} ${entry.done === 1 ? 'concluída' : 'concluídas'}`) : entry.status === 'in_progress' ? tr('Started', 'Iniciado') : tr('Not started', 'Não iniciado');
 		return (
-			<li className="group/card relative grid min-w-0 grid-cols-[4.25rem_minmax(0,1fr)] items-start gap-3.5 border-t border-[var(--study-rule)] py-3.5 sm:grid-cols-[4.5rem_minmax(0,1fr)]">
+			<li className="group/card relative grid min-w-0 grid-cols-[4.25rem_minmax(0,1fr)] items-start gap-3.5 rounded-[var(--radius-lg)] border-t border-[var(--study-rule)] py-3.5 has-focus-visible:ring-3 has-focus-visible:ring-ring/50 sm:grid-cols-[4.5rem_minmax(0,1fr)]">
 				<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} compact className="aspect-square w-full rounded-[var(--radius)] border border-[var(--study-rule)] ring-0" />
 				<div className="flex min-h-[4.5rem] min-w-0 flex-col justify-between gap-2">
 					<div className="flex min-h-[2.4rem] items-start gap-1">
 						<h3 className="line-clamp-2 min-w-0 flex-1 text-base leading-snug font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">
-							<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:underline">{entry.course.title}</Link>
+							<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:underline focus-visible:outline-none">{entry.course.title}</Link>
 						</h3>
 						{(studySyncSupported || manageable) && (
 							<div className="relative z-10 -mt-1.5 -mr-1.5 flex shrink-0 items-center text-muted-foreground">
@@ -158,30 +156,18 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 			</li>
 		);
 	}
+	const shownCategory = entry.category && entry.category.toLowerCase() !== 'library' ? entry.category : null;
 	const resumeClass = 'relative z-10 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center px-1 text-xs font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring';
 	return (
-		<li data-card className="group/card relative flex w-64 shrink-0 snap-start flex-col items-stretch justify-between rounded-[var(--radius)] has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring">
-			<div className="relative overflow-hidden rounded-[var(--radius)] border border-[var(--study-rule)]">
-				<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} className="aspect-video w-full rounded-none ring-0" />
+		<li data-card className="group/card relative flex min-w-0 flex-col rounded-[var(--radius-lg)] has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-background">
+			<div className="relative overflow-hidden rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-muted transition-transform duration-150 ease-[var(--ease-out)] group-hover/card:-translate-y-0.5 motion-reduce:transition-none motion-reduce:group-hover/card:translate-y-0">
+				<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} map className="aspect-[4/5] w-full rounded-none ring-0" />
+				<span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-2.5 bg-gradient-to-r from-black/15 to-transparent dark:from-black/30" />
 			</div>
-			<div className="flex min-w-0 flex-1 flex-col justify-between gap-1 px-1 pt-1 pb-2">
-				<div className="flex items-center gap-2.5">
-					<h3 className="card-heading flex min-h-11 min-w-0 flex-1 items-center text-base leading-snug font-semibold">
-						<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="line-clamp-2 [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:underline">{entry.course.title}</Link>
-					</h3>
-					{(studySyncSupported || manageable) && (
-						<div className="relative z-10 -mr-1.5 flex shrink-0 items-center text-muted-foreground">
-							{studySyncSupported && (
-								<Button variant="ghost" size="icon" aria-pressed={entry.favorite} disabled={toggle.isPending} onClick={() => toggle.mutate({ courseId: entry.courseId, favorite: !entry.favorite })}
-									aria-label={entry.favorite ? tr(`Remove ${entry.course.title} from favorites`, `Remover ${entry.course.title} dos favoritos`) : tr(`Add ${entry.course.title} to favorites`, `Adicionar ${entry.course.title} aos favoritos`)}
-									className="opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 aria-pressed:text-primary aria-pressed:opacity-100 [@media(hover:none)]:opacity-100">
-									<Star className={cn(entry.favorite && 'fill-current')} aria-hidden="true" />
-								</Button>
-							)}
-							{manageable && <CourseManagement course={entry.course} courseId={entry.courseId} lessons={entry.total} compact className="opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100" />}
-						</div>
-					)}
-				</div>
+			<div className="flex min-w-0 flex-1 flex-col gap-2 pt-2.5 pb-1">
+				<h3 className="card-heading min-w-0 text-[0.95rem] leading-snug font-semibold">
+					<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="line-clamp-3 [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:underline focus-visible:outline-none">{entry.course.title}</Link>
+				</h3>
 				{entry.total > 0 ? (
 					entry.done > 0 && look.showProgress ? (
 						<ProgressBar
@@ -194,19 +180,35 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 							) : undefined}
 						/>
 					) : (
-						<div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-							<span className="truncate">{progressLabel(entry)}</span>
+						<div className="flex flex-wrap items-center justify-between gap-1.5 text-xs text-muted-foreground">
+							{entry.status === 'completed' ? (
+								<Badge variant="secondary" className="text-primary">{progressLabel(entry)}</Badge>
+							) : (
+								<span>{progressLabel(entry)}</span>
+							)}
 							{entry.done > 0 && entry.status === 'in_progress' && entry.next ? (
 								<Link to={routerPath(href('course', entry.courseId, entry.next.path))} className={resumeClass} aria-label={tr(`Resume ${entry.course.title}: ${entry.next.title}`, `Retomar ${entry.course.title}: ${entry.next.title}`)}>
 									{tr('Resume', 'Retomar')}
 								</Link>
-							) : look.showCategories && entry.category ? (
-								<span className="max-w-[8.5rem] shrink-0 truncate text-xs font-medium text-muted-foreground">{entry.category}</span>
+							) : look.showCategories && shownCategory ? (
+								<Badge variant="outline" className="max-w-[8.5rem] truncate text-[11px] text-muted-foreground">{shownCategory}</Badge>
 							) : null}
 						</div>
 					)
 				) : (
 					<p className="text-xs text-muted-foreground">{tr('No lessons found', 'Sem aulas')}</p>
+				)}
+				{(studySyncSupported || manageable) && (
+					<div className="relative z-10 mt-auto flex w-fit items-center text-muted-foreground">
+						{studySyncSupported && (
+							<Button variant="ghost" size="icon" aria-pressed={entry.favorite} disabled={toggle.isPending} onClick={() => toggle.mutate({ courseId: entry.courseId, favorite: !entry.favorite })}
+								aria-label={entry.favorite ? tr(`Remove ${entry.course.title} from favorites`, `Remover ${entry.course.title} dos favoritos`) : tr(`Add ${entry.course.title} to favorites`, `Adicionar ${entry.course.title} aos favoritos`)}
+								className="opacity-70 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100 aria-pressed:text-primary aria-pressed:opacity-100 [@media(hover:none)]:opacity-100">
+								<Star className={cn(entry.favorite && 'fill-current')} aria-hidden="true" />
+							</Button>
+						)}
+						{manageable && <CourseManagement course={entry.course} courseId={entry.courseId} lessons={entry.total} compact className="opacity-70 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100" />}
+					</div>
 				)}
 				{favoriteError}
 			</div>

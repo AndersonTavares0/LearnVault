@@ -20,6 +20,15 @@ type Item =
 const EMPTY: SearchResults = { notes: [], courses: [], lessons: [], flashcards: [], bookmarks: [] };
 
 /** Below `lg` the rail field is display:none, so shortcuts must open the phone palette instead. */
+const loose = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** The folder that holds a lesson, so "M15A01" reads as part of "15 - Containers"; empty for a flat course. */
+export function lessonModule(path: string, courseTitle: string): string {
+	const folders = path.split('/').slice(0, -1);
+	const parent = folders.at(-1) ?? '';
+	return parent && loose(parent) !== loose(courseTitle) ? parent : '';
+}
+
 const isNarrow = () => window.matchMedia?.('(min-width: 1024px)')?.matches === false;
 
 /**
@@ -295,7 +304,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 								return (
 									<Option key={lesson.mediaId} id={`global-search-${index}`} active={active === index} onClick={() => openItem({ kind: 'lesson', lesson })}>
 										<span className="mt-0.5 text-primary" aria-hidden="true"><Play className="size-4" /></span>
-										<span className="min-w-0 flex-1"><span className="block font-medium">{lesson.title}</span><span className="text-xs text-muted-foreground">{lesson.courseTitle}</span></span>
+										<span className="min-w-0 flex-1"><span className="block font-medium">{lesson.title}</span><span className="text-xs text-muted-foreground">{[lesson.courseTitle, lessonModule(lesson.path, lesson.courseTitle)].filter(Boolean).join(' · ')}</span></span>
 									</Option>
 								);
 							})}

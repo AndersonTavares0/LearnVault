@@ -65,7 +65,7 @@ export function SyncSettings() {
 	const submitSignIn = (event: FormEvent) => { event.preventDefault(); if (username.trim() && password && !signIn.isPending) signIn.mutate(); };
 
 	return (
-		<div className="space-y-6">
+		<div className="max-w-xl space-y-6">
 			<form onSubmit={saveServer} className="space-y-3">
 				<div className="space-y-2">
 					<Label htmlFor="sync-server-url">{tr('Server address', 'Endereço do servidor')}</Label>
@@ -79,8 +79,8 @@ export function SyncSettings() {
 			{error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
 
 			{data.serverUrl !== '' && !data.signedIn && (
-				<form onSubmit={submitSignIn} className="space-y-3 rounded-lg border bg-card p-4">
-					<h3 className="font-medium">{tr('Sign in to sync', 'Entre para sincronizar')}</h3>
+				<form onSubmit={submitSignIn} className="space-y-3 border-t border-[var(--study-rule)] pt-5">
+					<h3 className="text-sm font-semibold">{tr('Sign in to sync', 'Entre para sincronizar')}</h3>
 					<div className="grid gap-3 sm:grid-cols-2">
 						<div className="space-y-2">
 							<Label htmlFor="sync-username">{tr('Username', 'Usuário')}</Label>
@@ -93,7 +93,7 @@ export function SyncSettings() {
 			)}
 
 			{data.signedIn && (
-				<div className="space-y-3 rounded-lg border bg-card p-4">
+				<div className="space-y-3 border-t border-[var(--study-rule)] pt-5">
 					<p className="text-sm">{tr(`Signed in to ${data.serverUrl}.`, `Conectado a ${data.serverUrl}.`)}</p>
 					<p className="text-sm text-muted-foreground">{data.pending === 0 ? tr('Everything is synced.', 'Tudo sincronizado.') : tr(`${data.pending} change(s) waiting to upload.`, `${data.pending} alteração(ões) aguardando envio.`)}</p>
 					<p role="status" aria-live="polite" className="text-sm empty:hidden">{syncNow.isPending ? tr('Syncing your changes…', 'Sincronizando suas alterações…') : ''}</p>

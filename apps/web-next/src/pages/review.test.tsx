@@ -29,16 +29,18 @@ describe('review', () => {
 		vi.mocked(transport.dueFlashcardCount).mockResolvedValue(2);
 		renderApp('/review', { catalog });
 		expect(await screen.findByText('2 cards are due')).toBeTruthy();
-		expect(await screen.findByRole('link', { name: /^Rust/ })).toBeTruthy();
-		expect(screen.getAllByText('2 due · 2 cards').length).toBeGreaterThan(0);
-		expect(screen.getAllByText('0 due · 1 card').length).toBeGreaterThan(0);
+		await screen.findByRole('link', { name: /^Rust/ });
+		const links = screen.getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/review?course=') && !link.getAttribute('href')?.includes('__all'));
+		// Most due first.
+		expect(links.map((link) => link.textContent)).toEqual(['Rust2 cards2 due', 'Go1 cardNothing due']);
+		expect(screen.getByRole('link', { name: 'Start review' }).getAttribute('href')).toBe('/review?course=__all&start=1');
 		expect(transport.listFlashcards).toHaveBeenCalledWith();
 		cleanup();
 		setLocale('pt-BR');
 		renderApp('/review', { catalog });
 		expect(await screen.findByText('2 cartões vencem agora')).toBeTruthy();
-		expect(screen.getAllByText('2 vencem · 2 cartões').length).toBeGreaterThan(0);
-		expect(screen.getAllByText('0 vencem · 1 cartão').length).toBeGreaterThan(0);
+		expect(screen.getByRole('link', { name: 'Começar revisão' })).toBeTruthy();
+		expect(screen.getByText('Nada vence')).toBeTruthy();
 		cleanup();
 		setLocale('en');
 		renderApp('/review?course=rust', { catalog });
@@ -50,9 +52,8 @@ describe('review', () => {
 		vi.mocked(transport.dueFlashcardCount).mockResolvedValue(2);
 		vi.spyOn(transport, 'reviewFlashcard').mockImplementation(async (id) => card(id, id === 'a' ? 'own' : 'chan', future));
 		const { router } = renderApp('/review', { catalog });
-		fireEvent.click(await screen.findByRole('link', { name: 'Review all due cards (2)' }));
-		await waitFor(() => expect(router.state.location.search).toBe('?course=__all'));
-		fireEvent.click(await screen.findByRole('button', { name: 'Start review' }));
+		fireEvent.click(await screen.findByRole('link', { name: 'Start review' }));
+		await waitFor(() => expect(router.state.location.search).toBe('?course=__all&start=1'));
 		expect(screen.getByRole('heading', { name: 'front a' })).toBeTruthy();
 		expect(screen.getByText(/Rust · Ownership/)).toBeTruthy();
 		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
@@ -87,6 +88,28 @@ describe('review', () => {
 		fireEvent.click(screen.getByRole('button', { name: /^Again/ }));
 		await waitFor(() => expect(review).toHaveBeenCalledWith('d', 'again'));
 		expect(await screen.findByRole('heading', { name: 'Session done' })).toBeTruthy();
+		expect(screen.getByText('4 cards reviewed.')).toBeTruthy();
+		expect(screen.getByText('Again', { selector: 'li' }).textContent).toBe('Again 1');
+		expect(screen.getByText('Easy', { selector: 'li' }).textContent).toBe('Easy 1');
+	});
+
+	it('keeps the card available after a failed rating and counts only the successful retry', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1)]);
+		const review = vi.spyOn(transport, 'reviewFlashcard').mockRejectedValueOnce(new Error('internal error')).mockResolvedValueOnce(card('a', 'own', future));
+		renderApp('/review?course=rust', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'Start review' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Easy/ }));
+		const alert = await screen.findByRole('alert');
+		expect(alert.textContent).toContain('This card is still in the session');
+		const cardHeading = screen.getByRole('heading', { name: 'front a' });
+		expect(cardHeading.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		const retry = screen.getByRole('button', { name: 'Try again' });
+		await waitFor(() => expect(document.activeElement).toBe(retry));
+		fireEvent.click(retry);
+		await waitFor(() => expect(review).toHaveBeenLastCalledWith('a', 'easy'));
+		expect(await screen.findByRole('heading', { name: 'Session done' })).toBeTruthy();
+		expect(screen.getByText('Easy', { selector: 'li' }).textContent).toBe('Easy 1');
 	});
 
 	it('links a card back to the lesson at the moment it was made', async () => {
@@ -96,6 +119,15 @@ describe('review', () => {
 		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
 		const link = await screen.findByRole('link', { name: 'Open the lesson at 2:05' });
 		expect(link.getAttribute('href')).toBe('/course/rust/c%2Fown?t=125');
+	});
+
+	it('hides courses without cards until asked', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1)]);
+		renderApp('/review', { catalog });
+		expect(await screen.findByRole('link', { name: /^Rust/ })).toBeTruthy();
+		expect(screen.queryByRole('link', { name: 'Go' })).toBeNull();
+		fireEvent.click(screen.getByRole('button', { name: 'Show 1 course without cards' }));
+		expect(screen.getByRole('link', { name: 'Go' }).getAttribute('href')).toBe('/course/go');
 	});
 
 	it('explains how to make cards when there are none, and is in the navigation', async () => {
