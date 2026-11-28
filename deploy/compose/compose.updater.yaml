@@ -3,8 +3,7 @@
 # it talks to a proxy that filters the API (docker-proxy), and only the proxy mounts the socket.
 # This isolated container runs with strict permissions and healthcheck validation with rollback.
 #
-# Manual use: docker compose -f compose.yaml -f compose.updater.yaml run --rm updater
-# Continuous use (scheduled): docker compose -f compose.yaml -f compose.updater.yaml up -d updater
+# From deploy/compose: LEARNVAULT_COMPOSE_DIR="$(pwd -P)" docker compose -f compose.yaml -f compose.updater.yaml --profile updater up -d
 services:
   # Filters the Docker API: only the sections update.sh needs are allowed, everything else
   # (secrets, swarm, builds, plugins, commit...) is refused with 403. This narrows the
@@ -44,7 +43,7 @@ services:
     image: docker:cli
     container_name: learnvault-updater
     restart: unless-stopped
-    working_dir: /compose
+    working_dir: ${LEARNVAULT_COMPOSE_DIR:?Set LEARNVAULT_COMPOSE_DIR to the absolute host path of deploy/compose}
     profiles:
       - updater
     environment:
@@ -60,7 +59,14 @@ services:
     depends_on:
       - docker-proxy
     volumes:
-      - .:/compose:ro
+      # Compose resolves relative binds here, but the daemon opens them on the host.
+      # Keep the project directory identical so both processes resolve the same paths.
+      - type: bind
+        source: ${LEARNVAULT_COMPOSE_DIR:?Set LEARNVAULT_COMPOSE_DIR to the absolute host path of deploy/compose}
+        target: ${LEARNVAULT_COMPOSE_DIR:?Set LEARNVAULT_COMPOSE_DIR to the absolute host path of deploy/compose}
+        read_only: true
+        bind:
+          create_host_path: false
       - ../../deploy/scripts:/scripts:ro
       - ${DATA_DIR:-../../data}:/data:rw
     entrypoint: ["/bin/sh", "/scripts/updater-daemon.sh"]
