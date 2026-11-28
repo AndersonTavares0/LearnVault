@@ -120,6 +120,32 @@ fn breaks_and_incomplete_focus_do_not_award_xp_or_activate_a_day() -> TestResult
 }
 
 #[test]
+fn focus_sessions_under_five_minutes_grant_no_xp_and_impossible_ones_are_rejected() -> TestResult {
+    let db = db()?;
+    let started_at = timestamp(TODAY, "12:00:00");
+    let tiny = |id: &str, actual: i64, span: i64| FocusSessionInput {
+        id: id.to_owned(),
+        kind: FocusKind::Focus,
+        planned_seconds: actual.max(1),
+        actual_seconds: actual,
+        completed: true,
+        started_at,
+        ended_at: started_at + span,
+    };
+    record_focus_session(&db, OWNER, tiny("one-second", 1, 1))?;
+    record_focus_session(&db, OWNER, tiny("almost", 299, 299))?;
+    assert_eq!(reward_summary_on(&db, OWNER, TODAY)?.xp, 0);
+    assert_eq!(list_focus_sessions(&db, OWNER, 10)?.len(), 2);
+    assert!(matches!(
+        record_focus_session(&db, OWNER, tiny("forged", 600, 1)),
+        Err(Error::InvalidFocusSession { .. })
+    ));
+    record_focus_session(&db, OWNER, tiny("five-min", 300, 300))?;
+    assert_eq!(reward_summary_on(&db, OWNER, TODAY)?.xp, 20);
+    Ok(())
+}
+
+#[test]
 fn sessions_and_rewards_are_isolated_by_owner() -> TestResult {
     let db = db()?;
     record_focus_session(

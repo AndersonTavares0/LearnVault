@@ -334,3 +334,34 @@ async fn due_count_matches_the_queue_and_is_owner_scoped() {
         .unwrap();
     assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn due_count_and_list_skip_cards_of_unregistered_courses() {
+    let temp = tempfile::tempdir().unwrap();
+    seed(&temp, &["m1"], &[]);
+    Database::open(database_path(&temp))
+        .unwrap()
+        .connection()
+        .execute_batch(
+            "INSERT INTO library (library_id, available) VALUES ('ghost', 1);
+             INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability)
+             VALUES ('g1', 'ghost', 'g/g1.mp4', 'g/g1.mp4', 1024, 1760000000, 'available');",
+        )
+        .unwrap();
+    let app = build_router(AppState::initialize(config(&temp)).await.unwrap());
+    let admin = login(&app, ADMIN, ADMIN_PASSWORD).await;
+    create_card(&app, &admin, "m1", "kept").await;
+    create_card(&app, &admin, "g1", "orphan").await;
+
+    let due = app
+        .clone()
+        .oneshot(get_with_cookie("/api/study/flashcards/due", &admin))
+        .await
+        .unwrap();
+    assert_eq!(json_body(due).await["due"], 1);
+    let list = app
+        .oneshot(get_with_cookie("/api/study/flashcards", &admin))
+        .await
+        .unwrap();
+    assert_eq!(json_body(list).await["items"].as_array().unwrap().len(), 1);
+}

@@ -314,14 +314,14 @@ pub fn reward_summary_on(db: &Database, owner_id: &str, today: &str) -> Result<R
     let weekly_goal = weekly_goal_for_owner(conn, owner_id)?;
     let focus_today: i64 = conn.query_row(
         "SELECT COUNT(*) FROM focus_session
-         WHERE owner_id = ?1 AND kind = 'focus' AND completed = 1
+         WHERE owner_id = ?1 AND kind = 'focus' AND completed = 1 AND actual_seconds >= 300
            AND date(ended_at, 'unixepoch', 'localtime') = ?2",
         params![owner_id, today],
         |row| row.get(0),
     )?;
     let focus_minutes: i64 = conn.query_row(
         "SELECT COALESCE(SUM(actual_seconds), 0) / 60 FROM focus_session
-         WHERE owner_id = ?1 AND kind = 'focus' AND completed = 1
+         WHERE owner_id = ?1 AND kind = 'focus' AND completed = 1 AND actual_seconds >= 300
            AND date(ended_at, 'unixepoch', 'localtime') = ?2",
         params![owner_id, today],
         |row| row.get(0),
@@ -383,12 +383,12 @@ pub fn claim_daily_mission(
         }
         "focus-two" => {
             "SELECT COUNT(*) FROM focus_session
-                        WHERE owner_id = ?1 AND kind = 'focus' AND completed = 1
+                        WHERE owner_id = ?1 AND kind = 'focus' AND completed = 1 AND actual_seconds >= 300
                           AND date(ended_at, 'unixepoch', 'localtime') = ?2"
         }
         "focus-fifty" => {
             "SELECT COALESCE(SUM(actual_seconds), 0) / 60 FROM focus_session
-                          WHERE owner_id = ?1 AND kind = 'focus' AND completed = 1
+                          WHERE owner_id = ?1 AND kind = 'focus' AND completed = 1 AND actual_seconds >= 300
                             AND date(ended_at, 'unixepoch', 'localtime') = ?2"
         }
         _ => {

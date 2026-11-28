@@ -119,6 +119,13 @@ impl Tree {
             return *group;
         }
         let children = self.folders[path].children.clone();
+        // A folder that only wraps one subfolder ("Course/Course/...", "Lesson/temp/Aula") is
+        // whatever that subfolder is: one child can never be a group of courses by itself.
+        if !path.is_empty() && self.folders[path].direct == 0 && children.len() == 1 {
+            let group = self.is_group(&children[0]);
+            self.group.insert(path.to_owned(), group);
+            return group;
+        }
         let group = self.folders[path].direct == 0 && self.height(path) >= 2 && {
             let numbered_children = children
                 .iter()
@@ -136,8 +143,32 @@ impl Tree {
             if self.is_group(&child) {
                 self.courses(&child, found);
             } else {
-                found.push(child);
+                found.push(self.course_root(&child));
             }
+        }
+    }
+
+    /// The folder a course starts at: past single-subfolder wrappers (a category holding one
+    /// course, a doubled download folder), but never down into a lone numbered module.
+    fn course_root(&mut self, path: &str) -> String {
+        let mut chain = vec![path.to_owned()];
+        loop {
+            let last = chain.last().expect("chain starts non-empty");
+            let folder = &self.folders[last.as_str()];
+            if folder.direct != 0 || folder.children.len() != 1 {
+                break;
+            }
+            let next = folder.children[0].clone();
+            chain.push(next);
+        }
+        let end = chain.pop().expect("chain starts non-empty");
+        // A lone folder of lessons is a module when it is numbered ("Module 1"), so the course
+        // is its parent; otherwise ("Languages/Japanese Basics") it is the course itself.
+        let lone_module =
+            self.height(&end) == 0 && numbered(end.rsplit('/').next().unwrap_or(&end));
+        match chain.pop() {
+            Some(parent) if lone_module => parent,
+            _ => end,
         }
     }
 }
@@ -395,5 +426,80 @@ mod tests {
             file.kind = MediaKind::Material;
         }
         assert!(detect_course_folders(&data).is_empty());
+    }
+
+    /// Shapes seen in a real NAS share: wrapper folders around lessons, a doubled download
+    /// folder, a category holding one course and a course with a single module folder.
+    #[test]
+    fn wrapper_folders_do_not_split_a_course() {
+        let found = detect(&[
+            lessons("Dev/Algorithms/01 Chapter/01 Lesson", 1),
+            lessons("Dev/Algorithms/01 Chapter/02 Lesson/temp_49/Aula", 1),
+            lessons("Dev/Algorithms/02 Chapter/01 Lesson", 1),
+            lessons("Dev/Algorithms/02 Chapter/02 Lesson", 1),
+            lessons("Dev/Docker/01 Intro", 2),
+            lessons("Dev/Docker/02 Compose", 2),
+        ]);
+        assert_eq!(found, ["Dev/Algorithms", "Dev/Docker"]);
+    }
+
+    #[test]
+    fn a_doubled_folder_and_a_lone_course_resolve_to_the_course() {
+        let found = detect(&[
+            lessons("Tools/VS Code/VS Code/01 Start", 2),
+            lessons("Tools/VS Code/VS Code/02 Tips", 2),
+            lessons("Tools/Git/01 Start", 2),
+            lessons("Tools/Git/02 Branches", 2),
+            lessons("Languages/English Course/01 Basics", 2),
+            lessons("Languages/English Course/02 Verbs", 2),
+        ]);
+        assert_eq!(
+            found,
+            [
+                "Languages/English Course",
+                "Tools/Git",
+                "Tools/VS Code/VS Code"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_course_with_one_module_folder_keeps_its_own_name() {
+        let found = detect(&[
+            lessons("Math/Calculus/Module 1", 3),
+            lessons("Math/Algebra", 3),
+            lessons("Physics", 2),
+        ]);
+        assert_eq!(found, ["Math/Algebra", "Math/Calculus", "Physics"]);
+    }
+
+    #[test]
+    fn a_category_holding_one_flat_course_names_the_course() {
+        let found = detect(&[
+            lessons("Languages/Japanese Basics", 2),
+            lessons("Programming/Rust/01 Basics", 2),
+            lessons("Programming/Rust/02 Traits", 2),
+            lessons("Programming/Go/01 Basics", 2),
+            lessons("Programming/Go/02 Channels", 2),
+        ]);
+        assert_eq!(
+            found,
+            [
+                "Languages/Japanese Basics",
+                "Programming/Go",
+                "Programming/Rust"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_share_wrapping_every_course_in_one_folder_still_splits() {
+        let found = detect(&[
+            lessons("Courses/Rust/01 Intro", 2),
+            lessons("Courses/Rust/02 Traits", 2),
+            lessons("Courses/Go/01 Intro", 2),
+            lessons("Courses/Go/02 Goroutines", 2),
+        ]);
+        assert_eq!(found, ["Courses/Go", "Courses/Rust"]);
     }
 }

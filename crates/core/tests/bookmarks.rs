@@ -98,3 +98,18 @@ fn bookmarks_validate_owner_position_label_and_media() -> TestResult {
     assert_eq!(saved.label.chars().count(), 200);
     Ok(())
 }
+
+#[test]
+fn bookmark_and_note_positions_above_a_day_are_rejected() -> TestResult {
+    let db = library_db()?;
+    assert!(matches!(
+        create_media_bookmark(&db, OWNER, "m1", 86_401, "x"),
+        Err(Error::InvalidStudyPosition { .. })
+    ));
+    assert!(matches!(
+        learnvault_core::create_study_note(&db, OWNER, "m1", 86_401, "x"),
+        Err(Error::InvalidStudyPosition { .. })
+    ));
+    create_media_bookmark(&db, OWNER, "m1", 86_400, "ok")?;
+    Ok(())
+}

@@ -507,7 +507,7 @@ fn v6_focus_session_trigger_persists_owner_scoped_activity_and_xp() -> TestResul
         db.connection().execute(
             "INSERT INTO focus_session
              (owner_id, session_id, kind, planned_seconds, actual_seconds, completed, started_at, ended_at)
-             VALUES (?1, 'same-session', 'focus', 60, 60, 1, 1_760_000_000, 1_760_000_060)",
+             VALUES (?1, 'same-session', 'focus', 300, 300, 1, 1_760_000_000, 1_760_000_300)",
             [owner],
         )?;
     }

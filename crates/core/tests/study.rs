@@ -432,6 +432,22 @@ fn progress_is_read_and_written_while_the_media_is_missing() -> TestResult {
 }
 
 #[test]
+fn a_position_above_one_day_is_rejected() -> TestResult {
+    let db = library_db()?;
+    insert_media(&db, "m1", "available")?;
+    assert!(matches!(
+        record_position(&db, OWNER, "m1", i64::MAX),
+        Err(Error::InvalidStudyPosition { .. })
+    ));
+    assert!(matches!(
+        record_position(&db, OWNER, "m1", 86_401),
+        Err(Error::InvalidStudyPosition { .. })
+    ));
+    assert!(record_position(&db, OWNER, "m1", 86_400).is_ok());
+    Ok(())
+}
+
+#[test]
 fn a_negative_position_is_rejected_without_creating_a_row() -> TestResult {
     let db = library_db()?;
     insert_media(&db, "m1", "available")?;
@@ -626,8 +642,8 @@ fn the_position_boundaries_are_accepted() -> TestResult {
 
     assert_eq!(record_position(&db, OWNER, "m1", 0)?.position_seconds, 0);
     assert_eq!(
-        record_position(&db, OWNER, "m1", i64::MAX)?.position_seconds,
-        i64::MAX
+        record_position(&db, OWNER, "m1", 86_400)?.position_seconds,
+        86_400
     );
     Ok(())
 }
