@@ -16,11 +16,12 @@ const test = createTest(async (course) => {
 });
 
 for (const [route, dependency, message, recovered] of [
+	['', '**/api/catalog', 'Could not load your library.', 'My learning'],
 	['history', '**/api/study/**', 'Could not load your history.', 'Watch history'],
 	['notes', '**/api/catalog', 'Could not load your notebook.', 'Notes'],
 	['review', '**/api/catalog', 'Could not load your review cards.', 'Cards to review']
 ] as const) {
-	test(`${route} distinguishes a failed request from an empty collection and retries`, async ({ page, origin }) => {
+	test(`${route || 'library'} distinguishes a failed request from an empty collection and retries`, async ({ page, origin }) => {
 		await signIn(page, origin);
 		await page.route(dependency, (request) => request.fulfill({ status: 503, body: '' }));
 		await page.goto(`${origin}/#/${route}`);

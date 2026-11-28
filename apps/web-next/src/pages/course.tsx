@@ -250,8 +250,8 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 										<Button variant="ghost" size="sm" onClick={() => setSignal(({ n }) => ({ open: false, n: n + 1 }))}>{tr('Collapse all', 'Recolher tudo')}</Button>
 									</span>
 								</div>
-								{setCourseOrder.error && <p role="alert" className="text-sm text-destructive">{setCourseOrder.error.message}</p>}
-								{batchComplete.error && <p role="alert" className="text-sm text-destructive">{batchComplete.error.message}</p>}
+								{setCourseOrder.error && <p role="alert" className="text-sm text-destructive">{tr('Could not save the lesson order. Try moving the lesson again.', 'Não foi possível salvar a ordem das aulas. Tente mover a aula novamente.')}</p>}
+								{batchComplete.error && <p role="alert" className="text-sm text-destructive">{tr('Could not update lesson progress. Try the action again.', 'Não foi possível atualizar o progresso das aulas. Tente a ação novamente.')}</p>}
 								{filteredNodes.length === 0 ? (
 									<p role="status" className="py-4 text-sm text-muted-foreground">{tr('No lessons match that filter.', 'Nenhuma aula corresponde a esse filtro.')}</p>
 								) : (
@@ -423,7 +423,7 @@ function CourseNotes({ course, courseId }: { course: CatalogNode; courseId: stri
 					</a>
 				)}
 			</div>
-			{update.error && <p role="alert" className="text-sm text-destructive">{update.error.message}</p>}
+			{update.error && <p role="alert" className="text-sm text-destructive">{tr('Could not save the note. Try saving it again.', 'Não foi possível salvar a nota. Tente salvá-la novamente.')}</p>}
 			{visible.length === 0 ? (
 				<p className="text-sm text-muted-foreground">{tr('No notes match that search.', 'Nenhuma nota corresponde à busca.')}</p>
 			) : (
