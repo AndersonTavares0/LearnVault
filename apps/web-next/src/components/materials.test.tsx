@@ -42,4 +42,16 @@ describe('Materials', () => {
 		render(<Materials files={[file('C/a.pdf'), file('C/b.pdf')]} courseId="c" />);
 		expect(screen.getByRole('status').textContent).toBe('2 arquivos em 1 pasta');
 	});
+
+	it('shows a quiet Anki import hint beside .apkg and .colpkg materials', () => {
+		render(<Materials files={[file('C/vocab.apkg'), file('C/backup.colpkg')]} courseId="c" />);
+		expect(screen.getAllByText('Anki deck')).toHaveLength(2);
+		expect(screen.getAllByText('Open in Anki; import text decks (.txt/.tsv) in Review')).toHaveLength(2);
+
+		cleanup();
+		setLocale('pt-BR');
+		render(<Materials files={[file('C/vocab.apkg')]} courseId="c" />);
+		expect(screen.getByText('Baralho Anki')).toBeTruthy();
+		expect(screen.getByText('Abra no Anki; importe baralhos em texto (.txt/.tsv) em Revisão')).toBeTruthy();
+	});
 });

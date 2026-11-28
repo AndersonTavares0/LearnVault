@@ -130,8 +130,8 @@ Pages sit in `--container-max` (Focused 72rem, Standard 88rem default, Wide 112r
 - **Sign in.** One centred card: serif wordmark, quiet "Sign in" label, fields and button, with the language switch beneath. Theme and surface palette are available after sign-in through the account menu's Appearance shortcut. No motto, side panel or marketing.
 - **Library** (`apps/web-next/src/pages/home.tsx`, `apps/web-next/src/components/course-card.tsx`, `apps/web-next/src/components/course-cover.tsx`). Next unfinished lesson leads with cover, Resume and a progress strip. Then filter tabs with counts, search, natural sort, and a Grid / List / Compact / Shelf toggle. Shelf groups by study status with portrait covers. Titles use the full card width, progress captions can wrap, and secondary actions sit below the study status.
 - **Course** (`apps/web-next/src/pages/course.tsx`). Lesson-map artwork, metadata and the study action, then a tracklist curriculum. Materials are grouped by folder (`apps/web-next/src/components/materials.tsx`, `apps/web-next/src/lib/materials.ts`).
-- **Lesson** (`apps/web-next/src/pages/lesson.tsx`, `apps/web-next/src/components/player/`). The player leads (docked below 1024px so video stays reachable while writing notes or cards). Under the video: title row, then Notes / Cards tabs. A sticky "Course outline" aside on desktop (side follows `sidebar`); on phones a Contents tab joins the tabs. Cinema mode button from 1024px.
-- **Review.** Decks listed by due count; one focused session with question, answer, grading and inline retry together.
+- **Lesson** (`apps/web-next/src/pages/lesson.tsx`, `apps/web-next/src/components/player/`). The player leads (docked below 1024px so video stays reachable while writing notes or cards). Under the video: title row, then Notes / Cards tabs (`Flashcards` includes a Cloze wrapper and clickable timestamps). A sticky "Course outline" aside on desktop (side follows `sidebar`); on phones a Contents tab joins the tabs. Cinema mode button from 1024px.
+- **Review.** Queue summary (`New`, `Due`, `Mastered`) and decks listed by due count; bidirectional Anki `.tsv` / `.txt` / `.csv` import (with multi-line RFC-4180 quotes, Anki HTML normalization, Cloze support, paste preview and duplicate skip) plus Anki TSV (with deck/tags) and Markdown exports; one focused session with `CardFace` Markdown/Cloze rendering, `E` inline quick-edit, `?` shortcuts legend, inline error retry, reverse toggle, and missed-card re-study.
 - **Progress.** "This week" band with study-day dots and goal beside "Today" missions; courses with a link to Watch history; year heatmap (5 levels, legend, details toggle); focus minutes with an `sr-only` data table and empty-state guidance; quiet badges list with earned/locked cues.
 - **Notes.** By lesson or date, search and course filter; timestamps link back to the lesson.
 - **Settings** (`apps/web-next/src/pages/settings/`). Groups of hairline rows (`rows.tsx`: label and help left, control right; stacked on phones; `role="switch"` switches), an Advanced disclosure, and Backup with passwordless `.sqlite` export/restore plus an optional encrypted `.lvbackup` section.
@@ -158,7 +158,7 @@ Variants default (accent fill; hover mixes toward text, never fades), outline, s
 `Card`, plus `Panel`, `Hero`, `Stat`, `Ring`, `Eyebrow` in `apps/web-next/src/components/panel.tsx`. Use these before a one-off box.
 
 ### Product components
-`CourseCard`, `CourseCover`, `Curriculum`, `ActivityHeatmap`, `NoteEditor`, `Markdown` (parsed to data, never HTML), `MediaPlayer`, `StudyNotes`, `Flashcards`.
+`CourseCard`, `CourseCover`, `Curriculum`, `ActivityHeatmap`, `NoteEditor`, `Markdown`, `CardFace` (Markdown + Anki Cloze parsed to data, never HTML), `MediaPlayer`, `StudyNotes`, `Flashcards`.
 
 ### Progress
 Thin bar plus text ("42% complete - 3 lessons left"), `role="progressbar"` labelled by that text; the ring carries its value in `aria-label`.

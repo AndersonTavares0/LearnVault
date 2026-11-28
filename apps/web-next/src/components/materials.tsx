@@ -3,15 +3,21 @@ import { useMemo, useState } from 'react';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { tr } from '@/lib/i18n';
-import { filterMaterials, GROUP_FROM, groupMaterials, isMinorMaterial, materialTypeLabel } from '@/lib/materials';
+import { filterMaterials, GROUP_FROM, groupMaterials, isMinorMaterial, materialKind, materialTypeLabel } from '@/lib/materials';
 import { fileStatus, transport, type FileEntry } from '@/lib/transport';
 
 function MaterialRow({ file, courseId }: { file: FileEntry; courseId: string }) {
 	const url = file.availability?.trim().toLowerCase() === 'missing' ? null : transport.mediaUrl(file, courseId);
 	const status = fileStatus(file);
+	const isAnki = materialKind(file) === 'anki';
 	return (
 		<li className="flex min-h-14 items-center gap-3 px-4 py-2">
-			<span className="min-w-0 flex-1 break-words">{file.name.includes('.') ? file.name.slice(0, file.name.lastIndexOf('.')) : file.name}<span className="ml-2 text-xs text-muted-foreground">{materialTypeLabel(file)}</span>{status && <span className="ml-2 text-xs text-muted-foreground">({status})</span>}</span>
+			<span className="min-w-0 flex-1 break-words">
+				{file.name.includes('.') ? file.name.slice(0, file.name.lastIndexOf('.')) : file.name}
+				<span className="ml-2 text-xs text-muted-foreground">{materialTypeLabel(file)}</span>
+				{status && <span className="ml-2 text-xs text-muted-foreground">({status})</span>}
+				{isAnki && <span className="block text-xs text-muted-foreground">{tr('Open in Anki; import text decks (.txt/.tsv) in Review', 'Abra no Anki; importe baralhos em texto (.txt/.tsv) em Revisão')}</span>}
+			</span>
 			{url && (
 				<a href={url} download={file.name} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })} aria-label={tr(`Download ${file.name}`, `Baixar ${file.name}`)}>
 					<Download />{tr('Download', 'Baixar')}

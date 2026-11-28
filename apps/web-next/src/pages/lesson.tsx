@@ -410,7 +410,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						)}
 						{hasCards && mediaId && (
 							<TabsContent value="cards" keepMounted className="max-w-[70ch] py-5">
-								<Flashcards key={mediaId} mediaId={mediaId} currentTime={time} cardSeed={cardSeed} />
+								<Flashcards key={mediaId} mediaId={mediaId} courseId={courseId} currentTime={time} cardSeed={cardSeed} onSeek={!pdf && !text ? (seconds) => player.current?.seek(seconds) : undefined} />
 							</TabsContent>
 						)}
 						<TabsContent value="contents" className="py-5 lg:hidden">{outline}</TabsContent>

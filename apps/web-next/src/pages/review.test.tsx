@@ -194,4 +194,206 @@ describe('review', () => {
 		fireEvent.click(await screen.findByRole('button', { name: 'Delete card' }));
 		await waitFor(() => expect(remove).toHaveBeenCalledWith('a'));
 	});
+
+	it('renders Markdown and Cloze cards safely in review and hides redundant auto-cloze back', async () => {
+		const clozeCard: Flashcard = {
+			cardId: 'clz',
+			mediaId: 'own',
+			positionSeconds: null,
+			front: 'The {{c1::mitochondria}} makes **ATP**.',
+			back: 'mitochondria',
+			intervalDays: 0,
+			nextDue: 1,
+			createdAt: 1,
+			updatedAt: 1
+		};
+		const mdCard: Flashcard = {
+			cardId: 'md',
+			mediaId: 'own',
+			positionSeconds: null,
+			front: 'What does `Drop` do?',
+			back: 'Runs **cleanup** automatically.',
+			intervalDays: 0,
+			nextDue: 2,
+			createdAt: 1,
+			updatedAt: 1
+		};
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([clozeCard, mdCard]);
+		vi.spyOn(transport, 'reviewFlashcard').mockResolvedValue({ ...clozeCard, nextDue: future });
+		renderApp('/review?course=rust', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'Start review' }));
+
+		expect(screen.getByText('[…]')).toBeTruthy();
+		expect(screen.queryByText('mitochondria')).toBeNull();
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		const revealedCloze = screen.getByText('mitochondria');
+		expect(revealedCloze.closest('mark')).toBeTruthy();
+		expect(screen.getByText('ATP').className).toContain('font-bold');
+		// Auto-generated cloze back matches the inline cloze answer, so it is not duplicated below.
+		expect(screen.getAllByText('mitochondria')).toHaveLength(1);
+
+		fireEvent.click(screen.getByRole('button', { name: /^Good/ }));
+		expect(await screen.findByText('Drop')).toBeTruthy();
+		expect(screen.getByText('Drop').tagName).toBe('CODE');
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		expect(screen.getByText('cleanup').className).toContain('font-bold');
+	});
+
+	it('imports multi-line Anki cards with duplicate detection and empty-state import', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([]);
+		vi.mocked(transport.dueFlashcardCount).mockResolvedValueOnce(0).mockResolvedValue(2);
+		const create = vi.spyOn(transport, 'createFlashcard').mockImplementation(async (mediaId, front, back) => ({
+			cardId: `new-${front}`,
+			mediaId,
+			positionSeconds: null,
+			front,
+			back,
+			intervalDays: 0,
+			nextDue: 1,
+			createdAt: 1,
+			updatedAt: 1
+		}));
+		renderApp('/review', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: /Import from Anki/ }));
+		fireEvent.change(screen.getByLabelText('Course for imported cards'), { target: { value: 'rust' } });
+		fireEvent.click(screen.getByRole('button', { name: 'Paste from Anki' }));
+		fireEvent.change(screen.getByLabelText('Paste Anki export or delimited lines'), {
+			target: { value: '#separator:comma\n"Line 1\nLine 2","Back 1"\n"Question 2","Back 2"' }
+		});
+		expect(screen.getByText('Anki TSV')).toBeTruthy();
+		expect(screen.getByText('2 new cards ready')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Import 2 cards' }));
+		await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+		expect(await screen.findByText('2 cards are due')).toBeTruthy();
+	});
+
+	it('detects duplicates in deck Browse import and supports Stage filters and Cloze badges', async () => {
+		const existing = [
+			{ ...card('a', 'own', 1), front: 'What is RAII?', back: 'Resource Acquisition' },
+			{ ...card('b', 'own', future), intervalDays: 25, front: '{{c1::Ownership}} rules', back: 'Ownership' }
+		];
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue(existing);
+		const create = vi.spyOn(transport, 'createFlashcard').mockResolvedValue({
+			...card('c', 'own', 1),
+			front: 'Borrow checker',
+			back: 'Enforces aliasing XOR mutability'
+		});
+		renderApp('/review?course=rust', { catalog });
+		fireEvent.click(await screen.findByRole('tab', { name: 'Browse cards (2)' }));
+
+		expect(screen.getByText('Cloze')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Mastered' }));
+		expect(screen.queryByText('What is RAII?')).toBeNull();
+		expect(screen.getByText('rules')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'New' }));
+		expect(screen.getByText('What is RAII?')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'All' }));
+
+		fireEvent.click(screen.getByRole('button', { name: 'Paste from Anki' }));
+		fireEvent.change(screen.getByLabelText('Paste Anki export or delimited lines'), {
+			target: { value: 'What is   RAII?\tResource Acquisition\nBorrow checker\tEnforces aliasing XOR mutability' }
+		});
+		expect(screen.getByText('1 new card ready')).toBeTruthy();
+		expect(screen.getByText('1 duplicate skipped')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Import 1 card' }));
+		await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+		expect(create).toHaveBeenCalledWith('own', 'Borrow checker', 'Enforces aliasing XOR mutability', null);
+	});
+
+	it('supports reverse mode, inline E quick-edit, shortcuts legend, Space-on-Close, and re-studying missed cards', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1), card('b', 'own', 2)]);
+		const update = vi.spyOn(transport, 'updateFlashcard').mockResolvedValue({
+			...card('a', 'own', 1),
+			front: 'front a fixed',
+			back: 'back a fixed'
+		});
+		vi.spyOn(transport, 'reviewFlashcard').mockImplementation(async (id) => ({
+			...card(id, 'own', future),
+			front: id === 'a' ? 'front a fixed' : `front ${id}`,
+			back: id === 'a' ? 'back a fixed' : `back ${id}`
+		}));
+		renderApp('/review?course=rust', { catalog });
+
+		// Enable reverse mode in Study controls.
+		fireEvent.click(await screen.findByRole('switch', { name: 'Reverse cards (Back → Front)' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Start review' }));
+
+		// Reversed: back appears as heading first.
+		expect(screen.getByRole('heading', { name: 'back a' })).toBeTruthy();
+
+		// Press Space while Close button is focused -> closes instead of revealing.
+		const closeBtn = screen.getByRole('button', { name: 'Close' });
+		closeBtn.focus();
+		fireEvent.keyDown(closeBtn, { key: ' ' });
+		fireEvent.click(closeBtn);
+		expect(await screen.findByRole('button', { name: 'Start review' })).toBeTruthy();
+
+		// Turn reverse off and test E quick-edit + ? legend + missed cards re-study.
+		fireEvent.click(screen.getByRole('switch', { name: 'Reverse cards (Back → Front)' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Start review' }));
+		expect(screen.getByRole('heading', { name: 'front a' })).toBeTruthy();
+
+		fireEvent.keyDown(screen.getByRole('button', { name: 'Show answer' }).closest('[tabindex="-1"]')!, { key: '?' });
+		expect(screen.getByRole('region', { name: 'Keyboard shortcuts' })).toBeTruthy();
+
+		fireEvent.keyDown(screen.getByRole('button', { name: 'Show answer' }).closest('[tabindex="-1"]')!, { key: 'e' });
+		const frontInput = screen.getByLabelText('Front');
+		// Typing 1 or Space inside quick edit must not grade or reveal.
+		fireEvent.keyDown(frontInput, { key: '1' });
+		fireEvent.keyDown(frontInput, { key: ' ' });
+		fireEvent.change(frontInput, { target: { value: 'front a fixed' } });
+		fireEvent.change(screen.getByLabelText('Back'), { target: { value: 'back a fixed' } });
+		fireEvent.click(screen.getByRole('button', { name: 'Save card' }));
+		await waitFor(() => expect(update).toHaveBeenCalledWith('a', 'front a fixed', 'back a fixed'));
+		expect(await screen.findByRole('heading', { name: 'front a fixed' })).toBeTruthy();
+
+		// Rate first card Again, second card Good.
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Again/ }));
+		expect(await screen.findByRole('heading', { name: 'front b' })).toBeTruthy();
+		// Pressing Space on the card heading (not a button) still reveals the answer.
+		fireEvent.keyDown(screen.getByRole('heading', { name: 'front b' }), { key: ' ' });
+		expect(screen.getByText('back b')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: /^Good/ }));
+
+		expect(await screen.findByRole('heading', { name: 'Session done' })).toBeTruthy();
+		const restudy = screen.getByRole('button', { name: 'Re-study missed (1)' });
+		fireEvent.click(restudy);
+		expect(await screen.findByRole('heading', { name: 'front a fixed' })).toBeTruthy();
+	});
+
+	it('creates a card inline in Browse cards and splits multi-cloze Anki imports with preview', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1)]);
+		const create = vi.spyOn(transport, 'createFlashcard').mockImplementation(async (mediaId, front, back) => ({
+			cardId: `created-${front.slice(0, 8)}`,
+			mediaId,
+			positionSeconds: null,
+			front,
+			back,
+			intervalDays: 0,
+			nextDue: Math.floor(Date.now() / 1000),
+			createdAt: Math.floor(Date.now() / 1000),
+			updatedAt: Math.floor(Date.now() / 1000)
+		}));
+		renderApp('/review?course=rust', { catalog });
+		fireEvent.click(await screen.findByRole('tab', { name: 'Browse cards (1)' }));
+
+		// Inline New card form in Browse cards.
+		fireEvent.click(screen.getByRole('button', { name: 'New card' }));
+		fireEvent.change(screen.getByLabelText('Front'), { target: { value: 'What is **Drop**?' } });
+		fireEvent.change(screen.getByLabelText('Back'), { target: { value: 'Deterministic cleanup' } });
+		expect(screen.getByText('Live preview')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Save card' }));
+		await waitFor(() => expect(create).toHaveBeenCalledWith('own', 'What is **Drop**?', 'Deterministic cleanup', null));
+
+		// Multi-cloze paste preview expands into two cards automatically.
+		fireEvent.click(screen.getByRole('button', { name: 'Paste from Anki' }));
+		fireEvent.change(screen.getByLabelText('Paste Anki export or delimited lines'), {
+			target: { value: 'The {{c1::stack}} grows fast and the {{c2::heap}} is dynamic.' }
+		});
+		expect(screen.getByLabelText('Import preview')).toBeTruthy();
+		expect(screen.getByText('2 new cards ready')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Import 2 cards' }));
+		await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
+	});
 });
