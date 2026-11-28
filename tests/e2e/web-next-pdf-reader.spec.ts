@@ -70,6 +70,20 @@ async function openReader(page: Page, origin: string, name = 'Continuous') {
 	await expect(page.locator('[data-page="1"] .pdf-text-layer')).toContainText('Page one: ownership.', { timeout: 15_000 });
 }
 
+test('phone PDF keeps page, search and annotation visible and moves theme into More', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 320, height: 800 });
+	await openReader(page, origin);
+	const toolbar = page.getByRole('toolbar', { name: 'PDF controls' });
+	await expect(toolbar.getByLabel('Page', { exact: true })).toBeVisible();
+	await expect(toolbar.getByRole('button', { name: 'Find in the document' })).toBeVisible();
+	await expect(toolbar.getByRole('button', { name: 'Annotate' })).toBeVisible();
+	const more = toolbar.getByRole('button', { name: 'More reading controls' });
+	await more.focus();
+	await more.press('Enter');
+	await page.getByRole('menuitemradio', { name: 'Night theme' }).click();
+	await expect.poll(() => page.locator('[data-page="1"] canvas').evaluate((canvas) => getComputedStyle(canvas).filter)).toContain('invert');
+});
+
 test('continuous mode scrolls through the document and reports the page as progress', async ({ page, origin }) => {
 	const violations = collectCspViolations(page);
 	await openReader(page, origin);
