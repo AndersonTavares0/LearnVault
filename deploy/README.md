@@ -134,6 +134,8 @@ The script:
 6. **Rolls back automatically**: if the new container fails the healthcheck or the migration is incompatible, the pre-update database is restored and the previous image runs again.
 7. Writes a log entry to `/data/update-history.json`.
 
+The updater uses the project name and ordered Compose files recorded on the running container, for both upgrade and rollback. Keep all deployment overlays (such as `compose.secrets.yaml` and `compose.proxy.yaml`) in the Compose directory mounted into the companion. Keep service settings in the project `.env`, not in one-off shell exports or `--env-file` arguments. If the installed service settings cannot be reproduced, the updater stops without replacing it. Use manual builds for `compose.build.yaml`; that overlay pins the local image and cannot apply a registry update.
+
 ### Opt-in automatic updates
 
 If you want LearnVault to check for and apply updates on its own during the night:
