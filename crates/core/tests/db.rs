@@ -44,7 +44,7 @@ fn table_exists(db: &Database, name: &str) -> bool {
 #[test]
 fn in_memory_database_starts_at_the_current_schema_version() -> TestResult {
     let db = Database::open_in_memory()?;
-    assert_eq!(db.schema_version()?, 23);
+    assert_eq!(db.schema_version()?, 24);
     Ok(())
 }
 
@@ -83,7 +83,7 @@ fn persistent_database_is_created_and_uses_the_wal_journal() -> TestResult {
     assert!(path.exists(), "o arquivo do banco deve existir");
     assert_eq!(journal_mode(&db), "wal");
     assert_eq!(foreign_keys_enabled(&db), 1);
-    assert_eq!(db.schema_version()?, 23);
+    assert_eq!(db.schema_version()?, 24);
     Ok(())
 }
 
@@ -102,7 +102,7 @@ fn reopening_applies_migrations_once_and_preserves_data() -> TestResult {
 
     let db = Database::open(&path)?;
 
-    assert_eq!(db.schema_version()?, 23);
+    assert_eq!(db.schema_version()?, 24);
     let libraries: i64 = db
         .connection()
         .query_row("SELECT COUNT(*) FROM library", [], |row| row.get(0))?;
@@ -132,13 +132,13 @@ fn database_with_a_newer_schema_is_rejected_without_panicking() -> TestResult {
 
     {
         let conn = rusqlite::Connection::open(&path)?;
-        conn.pragma_update(None, "user_version", 24)?;
+        conn.pragma_update(None, "user_version", 25)?;
     }
 
     match Database::open(&path) {
         Err(Error::SchemaTooNew { found, known }) => {
-            assert_eq!(found, 24);
-            assert_eq!(known, 23);
+            assert_eq!(found, 25);
+            assert_eq!(known, 24);
         }
         other => panic!("esperava Error::SchemaTooNew, obtive {other:?}"),
     }
@@ -176,7 +176,7 @@ fn legacy_go_database_is_rejected_before_bootstrap_or_migration() -> TestResult 
 fn new_empty_database_is_not_mistaken_for_legacy_go() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db = Database::open(dir.path().join("new.sqlite"))?;
-    assert_eq!(db.schema_version()?, 23);
+    assert_eq!(db.schema_version()?, 24);
     assert!(table_exists(&db, "user"));
     Ok(())
 }
@@ -188,7 +188,7 @@ fn rejecting_a_newer_schema_leaves_the_database_untouched() -> TestResult {
 
     {
         let conn = rusqlite::Connection::open(&path)?;
-        conn.pragma_update(None, "user_version", 24)?;
+        conn.pragma_update(None, "user_version", 25)?;
     }
 
     match Database::open(&path) {
@@ -207,7 +207,7 @@ fn rejecting_a_newer_schema_leaves_the_database_untouched() -> TestResult {
     assert_eq!(tables, 0, "nenhuma tabela deve ter sido criada");
 
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    assert_eq!(version, 24, "a versão do banco não deve ser alterada");
+    assert_eq!(version, 25, "a versão do banco não deve ser alterada");
 
     let journal: String =
         conn.query_row("PRAGMA journal_mode", [], |row| row.get::<_, String>(0))?;
@@ -275,7 +275,7 @@ fn a_version_one_database_is_upgraded_additively_preserving_rows() -> TestResult
 
     assert_eq!(
         db.schema_version()?,
-        23,
+        24,
         "a cadeia deve aplicar a migração aditiva"
     );
     assert!(table_exists(&db, "scan_inaccessible"));
@@ -359,7 +359,7 @@ fn a_version_two_database_is_upgraded_additively_preserving_rows() -> TestResult
 
     assert_eq!(
         db.schema_version()?,
-        23,
+        24,
         "a cadeia deve aplicar a migração aditiva"
     );
     assert!(
@@ -413,7 +413,7 @@ fn a_version_sixteen_database_is_upgraded_without_losing_notes() -> TestResult {
 
     let db = Database::open(&path)?;
 
-    assert_eq!(db.schema_version()?, 23, "a cadeia aplica de V17 a V23");
+    assert_eq!(db.schema_version()?, 24, "a cadeia aplica de V17 a V24");
     assert!(table_exists(&db, "sync_operation"));
     assert!(table_exists(&db, "sync_outbox"));
     assert!(table_exists(&db, "sync_state"));
@@ -697,7 +697,7 @@ fn restore_rejects_a_too_new_schema_version() -> TestResult {
         Database::restore_from(&backup_path, &target_path),
         Err(Error::SchemaTooNew {
             found: 999,
-            known: 23
+            known: 24
         })
     ));
     assert!(!target_path.exists());
@@ -745,7 +745,7 @@ fn restore_accepts_an_older_valid_schema_for_migration_on_next_open() -> TestRes
 
     Database::restore_from(&backup_path, &target_path)?;
     assert_eq!(learnvault_core::file_schema_version(&target_path)?, 20);
-    assert_eq!(Database::open(&target_path)?.schema_version()?, 23);
+    assert_eq!(Database::open(&target_path)?.schema_version()?, 24);
     Ok(())
 }
 
@@ -794,7 +794,10 @@ fn backup_and_restore_do_not_follow_predictable_staging_links() -> TestResult {
     Database::open_in_memory()?.backup_to(&victim)?;
     let original = std::fs::read(&victim)?;
     let source = Database::open_in_memory()?;
-    source.connection().execute_batch("CREATE TABLE synthetic_marker(value TEXT); INSERT INTO synthetic_marker VALUES ('source');")?;
+    source.connection().execute(
+        "INSERT INTO library (library_id, available) VALUES ('source-marker', 1)",
+        [],
+    )?;
     for path in [
         backup.with_extension(format!("tmp.{}", std::process::id())),
         target.with_extension(format!("tmp.restore.{}", std::process::id())),
@@ -817,7 +820,6 @@ fn backup_and_restore_do_not_follow_predictable_staging_links() -> TestResult {
 #[test]
 fn restore_refuses_existing_rollback_paths_without_modifying_files() -> TestResult {
     use std::os::unix::fs::symlink;
-    use std::time::{SystemTime, UNIX_EPOCH};
     let directory = tempfile::tempdir()?;
     let backup = directory.path().join("backup.sqlite");
     let target = directory.path().join("target.sqlite");
@@ -826,14 +828,12 @@ fn restore_refuses_existing_rollback_paths_without_modifying_files() -> TestResu
     Database::open_in_memory()?.backup_to(&target)?;
     let original = std::fs::read(&target)?;
     std::fs::write(&victim, b"synthetic unrelated file")?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    for timestamp in now..=now + 60 {
-        symlink(
-            &victim,
-            target.with_extension(format!("rollback.{timestamp}.bak")),
-        )?;
-    }
-    assert!(Database::restore_from(&backup, &target).is_err());
+    let collision = target.with_extension("rollback.collision.bak");
+    symlink(&victim, &collision)?;
+    assert!(
+        learnvault_core::restore_from_with_rollback_path_for_test(&backup, &target, &collision)
+            .is_err()
+    );
     assert_eq!(std::fs::read(&victim)?, b"synthetic unrelated file");
     assert!(
         std::fs::read(&target)? == original,
@@ -864,7 +864,7 @@ fn a_version_nineteen_database_gets_the_coalesce_keys_of_its_journal() -> TestRe
     }
 
     let db = Database::open(&path)?;
-    assert_eq!(db.schema_version()?, 23);
+    assert_eq!(db.schema_version()?, 24);
     let key = |op: &str| -> Option<String> {
         db.connection()
             .query_row(
@@ -1049,5 +1049,96 @@ fn a_fresh_replica_matches_the_upgraded_legacy_card_text() -> TestResult {
     }
     assert_eq!(server_cards[0].front, "Offline edit");
     assert_eq!(server_cards[1].front, "Browser edit");
+    Ok(())
+}
+
+#[test]
+fn back_to_back_restores_in_same_second_create_unique_rollback_files() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let backup = dir.path().join("backup.sqlite");
+    let target = dir.path().join("target.sqlite");
+    Database::open_in_memory()?.backup_to(&backup)?;
+    Database::open_in_memory()?.backup_to(&target)?;
+
+    Database::restore_from(&backup, &target)?;
+    Database::restore_from(&backup, &target)?;
+
+    let rollback_count = std::fs::read_dir(dir.path())?
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            name.starts_with("target.rollback.") && name.ends_with(".bak")
+        })
+        .count();
+    assert_eq!(rollback_count, 2);
+    Ok(())
+}
+
+#[test]
+fn restore_rejects_extra_tables_and_missing_indexes() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let target = dir.path().join("target.sqlite");
+    Database::open_in_memory()?.backup_to(&target)?;
+
+    let extra_table_backup = dir.path().join("extra-table.sqlite");
+    let db = Database::open_in_memory()?;
+    db.connection()
+        .execute_batch("CREATE TABLE sneaky_extra (id INTEGER PRIMARY KEY);")?;
+    db.backup_to(&extra_table_backup)?;
+    assert!(matches!(
+        Database::restore_from(&extra_table_backup, &target),
+        Err(Error::RestoreInvalidSchema)
+    ));
+
+    let missing_index_backup = dir.path().join("missing-index.sqlite");
+    let db2 = Database::open_in_memory()?;
+    db2.connection()
+        .execute_batch("DROP INDEX session_expires_at_idx;")?;
+    db2.backup_to(&missing_index_backup)?;
+    assert!(matches!(
+        Database::restore_from(&missing_index_backup, &target),
+        Err(Error::RestoreInvalidSchema)
+    ));
+    Ok(())
+}
+
+#[test]
+fn restore_rejects_injected_triggers_views_and_extra_virtual_tables() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let target = dir.path().join("target.sqlite");
+    Database::open_in_memory()?.backup_to(&target)?;
+
+    let trigger_backup = dir.path().join("trigger.sqlite");
+    let db_trigger = Database::open_in_memory()?;
+    db_trigger.connection().execute_batch(
+        "CREATE TRIGGER keep_sessions BEFORE DELETE ON session BEGIN SELECT RAISE(IGNORE); END;",
+    )?;
+    db_trigger.backup_to(&trigger_backup)?;
+    assert!(matches!(
+        Database::restore_from(&trigger_backup, &target),
+        Err(Error::RestoreInvalidSchema)
+    ));
+
+    let view_backup = dir.path().join("view.sqlite");
+    let db_view = Database::open_in_memory()?;
+    db_view
+        .connection()
+        .execute_batch("CREATE VIEW sneaky_view AS SELECT 1;")?;
+    db_view.backup_to(&view_backup)?;
+    assert!(matches!(
+        Database::restore_from(&view_backup, &target),
+        Err(Error::RestoreInvalidSchema)
+    ));
+
+    let fts_backup = dir.path().join("extra-fts.sqlite");
+    let db_fts = Database::open_in_memory()?;
+    db_fts
+        .connection()
+        .execute_batch("CREATE VIRTUAL TABLE sneaky_fts USING fts5(body);")?;
+    db_fts.backup_to(&fts_backup)?;
+    assert!(matches!(
+        Database::restore_from(&fts_backup, &target),
+        Err(Error::RestoreInvalidSchema)
+    ));
     Ok(())
 }
