@@ -77,7 +77,7 @@ log "Starting the automatic update daemon (window: ${AUTO_UPDATE_WINDOW}, interv
 while true; do
     if in_window "$AUTO_UPDATE_WINDOW"; then
         log "Inside the maintenance window (${AUTO_UPDATE_WINDOW}). Checking for updates..."
-        /scripts/update.sh || log "Warning: the update process returned an error or no update was needed."
+        sh /scripts/update.sh || log "Warning: the update process returned an error."
     else
         log "Outside the maintenance window (${AUTO_UPDATE_WINDOW}). Waiting for the next check..."
     fi

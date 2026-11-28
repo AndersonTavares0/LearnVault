@@ -219,10 +219,16 @@ test('deploy scripts and configs exist and have proper security settings', () =>
     assert.ok(existsSync(updaterComposePath), 'compose.updater.yaml deve existir');
     const updaterComposeContent = readFileSync(updaterComposePath, 'utf8');
     assert.match(updaterComposeContent, /image:\s*docker:cli/, 'updater must use the docker:cli image');
-    assert.match(updaterComposeContent, /working_dir:\s*\/compose/, 'updater must have working_dir /compose');
     assert.match(updaterComposeContent, /docker-proxy:/, 'updater must use the Docker proxy');
     const proxyService = updaterComposeContent.match(/^  docker-proxy:\n[\s\S]*?(?=^  updater:)/m)?.[0] ?? '';
     const updaterService = updaterComposeContent.match(/^  updater:\n[\s\S]*?(?=^networks:)/m)?.[0] ?? '';
+    const workingDir = updaterService.match(/^\s+working_dir:\s*(\$\{LEARNVAULT_COMPOSE_DIR:\?[^}]+\})$/m)?.[1];
+    assert.ok(workingDir, 'updater must require the host Compose directory');
+    assert.deepEqual(
+        [...updaterService.matchAll(/^\s+(?:source|target):\s*(.+)$/gm)].map((match) => match[1]),
+        [workingDir, workingDir],
+        'Compose must resolve relative bind mounts at the same path on the host and in the updater',
+    );
     assert.match(proxyService, /- \/var\/run\/docker\.sock:\/var\/run\/docker\.sock:ro/, 'only the proxy may mount the Docker socket');
     assert.match(proxyService, /- \/tmp:rw,noexec,nosuid,size=1m/, 'a read-only proxy must have a tmpfs for HAProxy temporary files');
     assert.match(updaterService, /DOCKER_HOST:\s*tcp:\/\/docker-proxy:2375/, 'updater must point at the proxy');

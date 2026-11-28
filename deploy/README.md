@@ -144,10 +144,11 @@ If you want LearnVault to check for and apply updates on its own during the nigh
    # stable (default) installs only final releases; rc also accepts candidates.
    LEARNVAULT_CHANNEL=stable
    ```
-2. Start the companion container:
+2. From `deploy/compose`, start the companion container:
    ```sh
-   docker compose -f compose.yaml -f compose.updater.yaml --profile updater up -d
+   LEARNVAULT_COMPOSE_DIR="$(pwd -P)" docker compose -f compose.yaml -f compose.updater.yaml --profile updater up -d
    ```
+   The updater needs the same absolute Compose directory as the host to resolve relative data, cache and library paths. If upgrading an existing companion, recreate it with this command before the next maintenance window.
 The companion updater container runs in isolation, queries the API and applies updates only inside the configured maintenance window. It never mounts the Docker socket: a proxy that only allows the required endpoints talks to the daemon.
 
 `LEARNVAULT_CHANNEL` limits what can be installed: `stable` refuses candidates and `rc` also accepts them. In both cases the image needs a valid signature from the release workflow, and the updater never downgrades an installation: a target that is equal or older is ignored.
