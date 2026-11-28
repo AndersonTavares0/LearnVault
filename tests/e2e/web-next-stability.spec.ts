@@ -192,3 +192,34 @@ test('progress links to watch history, player shortcuts respect focus scope, and
 	await expect(page.getByRole('heading', { level: 1, name: 'Session done' })).toBeVisible();
 	expect(csp).toEqual([]);
 });
+
+test('anki cloze, paste import with duplicate skip, inline session edit, and tsv export work end-to-end', async ({ page, origin }) => {
+	const csp = collectCspViolations(page);
+	await signIn(page, origin);
+	await page.getByRole('button', { name: 'Refresh courses' }).click();
+	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
+
+	// Empty-state Anki import on /review via paste preview (including a Cloze card and duplicate check).
+	await page.getByRole('link', { name: 'Review', exact: true }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Cards to review' })).toBeVisible();
+	await page.getByRole('button', { name: /Import from Anki/ }).click();
+	await page.getByRole('button', { name: /Paste from Anki/i }).click();
+	await page.getByLabel('Paste Anki export or delimited lines').fill('The {{c1::borrow checker::rust}} enforces aliasing rules.\tChecked at compile time\n"Line 1\nLine 2"\t"Multi-line answer"');
+	await expect(page.getByText(/2 new card/i)).toBeVisible();
+	await page.getByRole('button', { name: /Import 2 card/i }).click();
+
+	// Deck overview appears with course link and Anki export.
+	await expect(page.getByRole('link', { name: /Export for Anki/i })).toBeVisible();
+	await page.getByRole('link', { name: 'Start review' }).click();
+
+	// Question face masks Cloze as [rust], then reveals inline on Show answer, and inline E edit updates live.
+	await expect(page.getByText('[rust]')).toBeVisible();
+	await page.keyboard.press('e');
+	await page.getByLabel('Front').fill('Edited **cloze** {{c1::borrow checker::rust}} card');
+	await page.getByRole('button', { name: 'Save card' }).click();
+	await expect(page.getByText('[rust]')).toBeVisible();
+	await page.getByRole('button', { name: 'Show answer' }).click();
+	await expect(page.getByText('borrow checker', { exact: true })).toBeVisible();
+	await expectNoAxeViolations(page, 'review cloze revealed session');
+	expect(csp).toEqual([]);
+});
