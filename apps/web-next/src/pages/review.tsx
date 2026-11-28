@@ -182,7 +182,7 @@ function AnkiImportPanel({
 	courses?: CourseOption[];
 	fixedCourse?: { title: string; lessons: { mediaId: string; title: string }[] };
 	existingCards: Flashcard[];
-	onImported?: (cards: Flashcard[]) => void;
+	onImported?: () => void;
 	compact?: boolean;
 	embedded?: boolean;
 }) {
@@ -222,26 +222,41 @@ function AnkiImportPanel({
 	}, [parsed, deduped, skipDuplicates, preparedCards]);
 	const batch = useMemo(() => readyCards.slice(0, MAX_IMPORT_CARDS), [readyCards]);
 	const overLimit = readyCards.length - batch.length;
+	type ImportBatch = { items: typeof batch; mediaId: string; saved: number; overLimit: number };
+	const [interrupted, setInterrupted] = useState<ImportBatch | null>(null);
+	const retryButton = useRef<HTMLButtonElement>(null);
+	const showRetry = interrupted !== null;
+	useEffect(() => {
+		if (showRetry) retryButton.current?.focus();
+	}, [showRetry]);
 
 	const importMutation = useMutation({
-		mutationFn: async () => {
+		mutationFn: async (attempt: ImportBatch) => {
 			const addedCards: Flashcard[] = [];
-			for (const item of batch) addedCards.push(await transport.createFlashcard(targetMediaId, item.front, item.back, null));
+			for (const item of attempt.items) {
+				try {
+					addedCards.push(await transport.createFlashcard(attempt.mediaId, item.front, item.back, null));
+				} catch {
+					break;
+				}
+			}
 			return addedCards;
 		},
-		onSuccess: (addedCards) => {
-			if (addedCards.length > 0) {
-				client.setQueryData<Flashcard[]>(CARDS, (list = []) => [...addedCards, ...list]);
-				client.setQueryData<number>(['flashcards', 'due'], (prev) => (prev ?? 0) + addedCards.length);
+		onSuccess: (addedCards, attempt) => {
+			const saved = attempt.saved + addedCards.length;
+			const finished = addedCards.length === attempt.items.length;
+			setInterrupted(finished ? null : { ...attempt, saved, items: attempt.items.slice(addedCards.length) });
+			if (addedCards.length) {
+				const addedIds = new Set(addedCards.map((card) => card.cardId));
+				client.setQueryData<Flashcard[]>(CARDS, (list = []) => [...addedCards, ...list.filter((card) => !addedIds.has(card.cardId))]);
 				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
-				onImported?.(addedCards);
 			}
-			setStatusMessage(
-				tr(
-					`${addedCards.length} ${addedCards.length === 1 ? 'card' : 'cards'} imported.${overLimit ? ` ${overLimit} more were left out.` : ''}`,
-					`${addedCards.length} ${addedCards.length === 1 ? 'cartão importado' : 'cartões importados'}.${overLimit ? ` Outros ${overLimit} ficaram de fora.` : ''}`
-				)
-			);
+			if (!finished) return;
+			onImported?.();
+			setStatusMessage(tr(
+				`${saved} ${saved === 1 ? 'card' : 'cards'} imported.${attempt.overLimit ? ` ${attempt.overLimit} more were left out.` : ''}`,
+				`${saved} ${saved === 1 ? 'cartão importado' : 'cartões importados'}.${attempt.overLimit ? ` Outros ${attempt.overLimit} ficaram de fora.` : ''}`
+			));
 			setRawText('');
 			setFileName('');
 			setApkgHint(false);
@@ -272,8 +287,9 @@ function AnkiImportPanel({
 		await loadPickedFile(file);
 	};
 
-	const onDropFile = (event: DragEvent<HTMLDivElement>) => {
+	const onDropFile = (event: DragEvent<HTMLFieldSetElement>) => {
 		event.preventDefault();
+		if (importMutation.isPending) return;
 		setDragging(false);
 		const file = event.dataTransfer.files?.[0];
 		if (file) void loadPickedFile(file);
@@ -286,8 +302,34 @@ function AnkiImportPanel({
 		importMutation.reset();
 	};
 
+	if (interrupted) {
+		return (
+			<div className="space-y-3 rounded-lg border border-[var(--study-rule)] bg-panel/60 p-3.5 text-sm">
+				<p role="alert" className="text-destructive">{tr(
+					`Import stopped. Saved: ${interrupted.saved}. Still to import: ${interrupted.items.length}.`,
+					`A importação parou. Salvos: ${interrupted.saved}. Ainda por importar: ${interrupted.items.length}.`
+				)}</p>
+				<div className="flex flex-wrap gap-2">
+					<Button ref={retryButton} type="button" className="min-h-11" disabled={importMutation.isPending} onClick={() => importMutation.mutate(interrupted)}>
+						{importMutation.isPending ? tr('Importing…', 'Importando…') : tr('Retry remaining cards', 'Tentar importar os restantes')}
+					</Button>
+					<Button type="button" variant="ghost" className="min-h-11" disabled={importMutation.isPending} onClick={() => {
+						setInterrupted(null);
+						if (interrupted.saved) {
+							clearInput();
+							onImported?.();
+						}
+					}}>
+						{interrupted.saved ? tr('Discard remaining cards', 'Descartar cartões restantes') : tr('Back to preview', 'Voltar à prévia')}
+					</Button>
+				</div>
+			</div>
+		);
+	}
+
 	return (
-		<div
+		<fieldset
+			disabled={importMutation.isPending}
 			onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
 			onDragLeave={() => setDragging(false)}
 			onDrop={onDropFile}
@@ -483,7 +525,10 @@ function AnkiImportPanel({
 								</div>
 								<div className="flex items-center gap-2">
 									<Button type="button" variant="ghost" size="sm" onClick={clearInput}>{tr('Cancel', 'Cancelar')}</Button>
-									<Button type="button" size="sm" disabled={batch.length === 0 || importMutation.isPending || !targetMediaId} onClick={() => importMutation.mutate()}>
+									<Button type="button" size="sm" disabled={batch.length === 0 || importMutation.isPending || !targetMediaId} onClick={() => {
+										setStatusMessage('');
+										importMutation.mutate({ items: batch, mediaId: targetMediaId, saved: 0, overLimit });
+									}}>
 										{importMutation.isPending
 											? tr('Importing…', 'Importando…')
 											: tr(`Import ${batch.length} ${batch.length === 1 ? 'card' : 'cards'}`, `Importar ${batch.length} ${batch.length === 1 ? 'cartão' : 'cartões'}`)}
@@ -496,8 +541,7 @@ function AnkiImportPanel({
 			)}
 
 			{statusMessage && <p role="status" className="text-sm text-muted-foreground">{statusMessage}</p>}
-			{importMutation.error && <p role="alert" className="text-sm text-destructive">{importMutation.error.message}</p>}
-		</div>
+		</fieldset>
 	);
 }
 
@@ -561,8 +605,8 @@ export function ReviewPage() {
 
 	if (!studySyncSupported) return <PageHeader icon={Layers} title={tr('Review', 'Revisão')} description={tr('Study tracking is off on this server.', 'O acompanhamento de estudo está desligado neste servidor.')} />;
 	if (cards.isPending || catalog.isPending) return <p role="status" className="text-muted-foreground">{tr('Loading cards…', 'Carregando cartões…')}</p>;
-	if (cards.isError || (catalog.isError && !catalog.data)) {
-		const failed = cards.isError ? cards : catalog;
+	if ((cards.isError && !cards.data) || (catalog.isError && !catalog.data)) {
+		const failed = cards.isError && !cards.data ? cards : catalog;
 		return <QueryFailure message={tr('Could not load your review cards.', 'Não foi possível carregar seus cartões de revisão.')} retry={() => void failed.refetch()} />;
 	}
 	if (courseId === ALL) return <Deck courseId={ALL} title={tr('All courses', 'Todos os cursos')} cards={all} now={now} onSyncNow={syncNow} />;
@@ -570,18 +614,22 @@ export function ReviewPage() {
 		const title = courseId === GONE ? tr('Lessons no longer in the library', 'Aulas que não estão mais na biblioteca') : (catalog.data?.nodes ?? []).find((node) => node.courseId === courseId)?.title ?? courseId;
 		return <Deck courseId={courseId} title={title} cards={all.filter((card) => courseOf(card) === courseId)} now={now} onSyncNow={syncNow} />;
 	}
-	if (all.length === 0) {
+	if (all.length === 0 || emptyImportOpen) {
 		const firstCourse = catalog.data?.nodes.find((node) => node.role === 'course');
 		return (
 			<div className="space-y-8">
 				<PageHeader icon={Layers} title={tr('Cards to review', 'Cartões para revisar')} description={tr('Revisit what you learned in your lessons.', 'Relembre o que você estudou nas aulas.')} />
 				<div className="study-empty space-y-4">
-					<h2 className="text-lg font-semibold tracking-tight">{tr('No cards yet', 'Nenhum cartão ainda')}</h2>
-					<p className="text-sm text-muted-foreground">{tr('Open a lesson and use its Cards tab to create flashcards. They will appear here when it is time to review.', 'Abra uma aula e use a aba Cartões para criar cartões. Eles aparecerão aqui quando vencerem.')}</p>
-					<div className="flex flex-wrap items-center justify-start gap-2 pt-2">
-						{firstCourse?.courseId && <Link to={`/course/${encodeURIComponent(firstCourse.courseId)}`} className={buttonVariants({ variant: 'default' })}>{tr(`Open ${firstCourse.title}`, `Abrir ${firstCourse.title}`)}</Link>}
-						<Link to="/" className={buttonVariants({ variant: firstCourse?.courseId ? 'outline' : 'default' })}>{tr('Browse your library', 'Explorar a biblioteca')}</Link>
-					</div>
+					{all.length === 0 && (
+						<>
+							<h2 className="text-lg font-semibold tracking-tight">{tr('No cards yet', 'Nenhum cartão ainda')}</h2>
+							<p className="text-sm text-muted-foreground">{tr('Open a lesson and use its Cards tab to create flashcards. They will appear here when it is time to review.', 'Abra uma aula e use a aba Cartões para criar cartões. Eles aparecerão aqui quando vencerem.')}</p>
+							<div className="flex flex-wrap items-center justify-start gap-2 pt-2">
+								{firstCourse?.courseId && <Link to={`/course/${encodeURIComponent(firstCourse.courseId)}`} className={buttonVariants({ variant: 'default' })}>{tr(`Open ${firstCourse.title}`, `Abrir ${firstCourse.title}`)}</Link>}
+								<Link to="/" className={buttonVariants({ variant: firstCourse?.courseId ? 'outline' : 'default' })}>{tr('Browse your library', 'Explorar a biblioteca')}</Link>
+							</div>
+						</>
+					)}
 					{coursesWithLessons.length > 0 && (
 						<div className="border-t border-[var(--study-rule)] pt-4 text-left">
 							<button
@@ -595,7 +643,7 @@ export function ReviewPage() {
 							</button>
 							{emptyImportOpen && (
 								<div className="mt-3">
-									<AnkiImportPanel courses={coursesWithLessons} existingCards={all} onImported={syncNow} embedded />
+									<AnkiImportPanel courses={coursesWithLessons} existingCards={all} onImported={() => { syncNow(); setEmptyImportOpen(false); }} embedded />
 								</div>
 							)}
 						</div>

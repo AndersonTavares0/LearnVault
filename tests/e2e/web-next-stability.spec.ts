@@ -204,8 +204,9 @@ test('anki cloze, paste import with duplicate skip, inline session edit, and tsv
 	await expect(page.getByRole('heading', { level: 1, name: 'Cards to review' })).toBeVisible();
 	await page.getByRole('button', { name: /Import from Anki/ }).click();
 	await page.getByRole('button', { name: /Paste from Anki/i }).click();
-	await page.getByLabel('Paste Anki export or delimited lines').fill('The {{c1::borrow checker::rust}} enforces aliasing rules.\tChecked at compile time\n"Line 1\nLine 2"\t"Multi-line answer"');
+	await page.getByLabel('Paste Anki export or delimited lines').fill('The {{c1::borrow checker::rust}} enforces aliasing rules.\tChecked at compile time\n"Line 1\nLine 2"\t"Multi-line answer"\n"Line 1\nLine 2"\t"Multi-line answer"');
 	await expect(page.getByText(/2 new card/i)).toBeVisible();
+	await expect(page.getByText('1 duplicate skipped', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: /Import 2 card/i }).click();
 
 	// Deck overview appears with course link and Anki export.
@@ -221,5 +222,41 @@ test('anki cloze, paste import with duplicate skip, inline session edit, and tsv
 	await page.getByRole('button', { name: 'Show answer' }).click();
 	await expect(page.getByText('borrow checker', { exact: true })).toBeVisible();
 	await expectNoAxeViolations(page, 'review cloze revealed session');
+	await page.reload();
+	await expect(page.getByRole('button', { name: 'Show answer' })).toBeVisible();
+	const persisted = await page.request.get(`${origin}/api/study/flashcards`);
+	await expect(persisted).toBeOK();
+	const saved: { front: string }[] = (await persisted.json()).items;
+	expect(saved).toHaveLength(2);
+	expect(saved.map(({ front }) => front)).toContain('Edited **cloze** {{c1::borrow checker::rust}} card');
 	expect(csp).toEqual([]);
+});
+
+test('anki import retries only the unsaved cards after a partial failure, even with duplicate skipping off', async ({ page, origin }) => {
+	await signIn(page, origin);
+	await page.getByRole('button', { name: 'Refresh courses' }).click();
+	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
+	await page.getByRole('link', { name: 'Review', exact: true }).click();
+	await page.getByRole('button', { name: /Import from Anki/ }).click();
+	await page.getByRole('button', { name: 'Paste from Anki' }).click();
+	await page.getByLabel('Paste Anki export or delimited lines').fill('First card\tFirst answer\nSecond card\tSecond answer\nThird card\tThird answer');
+	await page.getByRole('checkbox', { name: 'Skip duplicates' }).uncheck();
+	let posts = 0;
+	await page.route('**/api/study/flashcards', (route) => {
+		if (route.request().method() === 'POST' && ++posts === 2) return route.fulfill({ status: 503, body: '' });
+		return route.continue();
+	});
+	await page.getByRole('button', { name: 'Import 3 cards' }).click();
+	await expect(page.getByRole('alert')).toHaveText('Import stopped. Saved: 1. Still to import: 2.');
+	const retry = page.getByRole('button', { name: 'Retry remaining cards' });
+	await expect(retry).toBeFocused();
+	await retry.press('Enter');
+	await expect(page.getByRole('link', { name: 'Export for Anki' })).toBeVisible();
+
+	await page.reload();
+	await expect(page.getByRole('link', { name: 'Export for Anki' })).toBeVisible();
+	const response = await page.request.get(`${origin}/api/study/flashcards`);
+	await expect(response).toBeOK();
+	const items: { front: string }[] = (await response.json()).items;
+	expect(items.map(({ front }) => front).sort()).toEqual(['First card', 'Second card', 'Third card']);
 });
