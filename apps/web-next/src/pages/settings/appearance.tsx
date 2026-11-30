@@ -12,19 +12,14 @@ import { persistLibraryView } from '@/lib/library-view';
 import { cn } from '@/lib/utils';
 import { safeStorage } from '@/app/preferences';
 
-const accentNames = (): Record<(typeof ACCENT_PRESETS)[number]['id'], string> => ({ cobalt: tr('Cobalt', 'Cobalto'), petrol: tr('Petrol', 'Petróleo'), ink: tr('Ink', 'Tinta'), brown: tr('Brown', 'Marrom'), amber: tr('Amber', 'Âmbar'), forest: tr('Forest', 'Floresta'), terracotta: tr('Terracotta', 'Terracota'), navy: tr('Navy', 'Azul-marinho'), plum: tr('Plum', 'Ameixa'), teal: tr('Teal', 'Verde-azulado'), slate: tr('Slate', 'Ardósia') });
+const accentNames = (): Record<(typeof ACCENT_PRESETS)[number]['id'], string> => ({ cobalt: tr('Cobalt', 'Cobalto'), petrol: tr('Petrol', 'Petróleo'), ink: tr('Ink', 'Tinta'), forest: tr('Forest', 'Floresta'), terracotta: tr('Terracotta', 'Terracota'), plum: tr('Plum', 'Ameixa') });
 
 const surfaceNames = (): Record<(typeof SURFACES)[number], string> => ({
 	paper: tr('Reading room', 'Sala de leitura'),
-	lamplight: tr('Lamplight', 'Papel quente claro'),
 	warm: tr('Warm paper', 'Papel quente'),
 	stone: tr('Cool stone', 'Pedra neutra'),
 	crisp: tr('Crisp contrast', 'Alto contraste'),
-	sepia: tr('Kindle sepia', 'Sépia de leitura'),
-	sage: tr('Forest mist', 'Névoa verde'),
-	nord: tr('Nord frost', 'Ártico suave'),
-	rose: tr('Rosé pine', 'Rosé suave'),
-	solarized: tr('Solarized', 'Creme solar')
+	sepia: tr('Kindle sepia', 'Sépia de leitura')
 });
 
 /** One round swatch (44px target) in a colour row; the name is the accessible name and the tooltip. */

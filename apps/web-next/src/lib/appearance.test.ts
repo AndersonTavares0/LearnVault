@@ -115,3 +115,32 @@ describe('brand palette', () => {
 		expect(root.style.getPropertyValue('--brand-tone')).toBe('#27508F');
 	});
 });
+
+describe('trimmed palettes', () => {
+	it('offers exactly five surfaces and six accents, ink first', () => {
+		expect([...SURFACES]).toEqual(['paper', 'warm', 'stone', 'crisp', 'sepia']);
+		expect(ACCENT_PRESETS.map((preset) => preset.id)).toEqual(['ink', 'cobalt', 'petrol', 'forest', 'terracotta', 'plum']);
+	});
+
+	it('falls back to the default surface when a removed one was saved', () => {
+		for (const surface of ['lamplight', 'sage', 'nord', 'rose', 'solarized']) {
+			expect(readAppearance({ getItem: () => JSON.stringify({ surface, accent: '#2353B8' }) }).surface, surface).toBe('paper');
+		}
+	});
+
+	it('keeps the hex of a removed accent preset as a free colour, readable on both pages', () => {
+		for (const hex of ['#5C4229', '#A5540A', '#27508F', '#12736E', '#4A4F5C']) {
+			const saved = readAppearance({ getItem: () => JSON.stringify({ accent: hex }) });
+			expect(saved.accent).toBe(hex);
+			const root = document.createElement('html');
+			applyAppearance({ ...saved, theme: 'light' }, root);
+			expect(contrast('#FFFFFF', root.style.getPropertyValue('--brand')), hex).toBeGreaterThanOrEqual(4.5);
+			applyAppearance({ ...saved, theme: 'dark' }, root);
+			expect(contrast('#292C31', root.style.getPropertyValue('--brand')), hex).toBeGreaterThanOrEqual(4.5);
+		}
+	});
+
+	it('keeps every remaining preset readable on the raised dark panel', () => {
+		for (const preset of ACCENT_PRESETS) expect(contrast('#292C31', darkAccent(preset.hex)), preset.id).toBeGreaterThanOrEqual(4.5);
+	});
+});

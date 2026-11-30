@@ -109,7 +109,7 @@ Warm neutrals with one accent. Prefer semantic utilities (`bg-card`, `text-muted
 ### Named Rules
 **The One Accent Rule.** One accent per screen, on actions, active nav, progress and focus.
 **The Cue Rule.** Colour never carries state alone; add text or shape.
-Nine other surfaces and ten other accents (Cobalt, Petrol and more) or a custom hex stay selectable; saved choices are respected. Contrast holds for every preset on light and dark (axe).
+Four other surfaces and five other accents (Cobalt, Petrol and more) or a custom hex stay selectable; saved choices are respected. Contrast holds for every preset on light and dark (axe).
 
 ## Typography
 
