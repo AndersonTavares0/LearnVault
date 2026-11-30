@@ -89,8 +89,7 @@ The default Reading Room surface follows the device theme: warm paper with cream
 **Key Characteristics:**
 - Hairline rules and surface contrast separate content; no glow, no decorative motion.
 - One accent per screen; state carries a text or shape cue besides colour.
-- Identity is typographic: no logo in the UI. The Academy Portico mark is for the app icon, favicon and repository assets only (`docs/design/branding/`, `apps/web-next/public/favicon.svg`). The collapsed rail shows `L`.
-- *Sapere aude* appears only in Settings > About, with a translation and Latin language tag.
+- Identity is typographic: the brand is the text wordmark "LearnVault" in the display serif, with no logo, seal or motto. The app icon and favicon are a single open-book glyph (`docs/design/branding/learnvault-icon.svg`, `apps/web-next/public/favicon.svg`). The collapsed rail shows `L`.
 
 ## Colors
 
@@ -183,7 +182,7 @@ Streak, weekly goal, missions, XP, level, quiet badges: small cards, never pop-u
 - **Do** keep single-key shortcuts active only while their widget has focus.
 
 ### Don't:
-- **Don't** show a logo or the motto in the UI outside the rules above.
+- **Don't** show a logo, seal or motto in the UI.
 - **Don't** use serif outside page titles, the wordmark and generated covers.
 - **Don't** offer to move, rename, delete or write original course files.
 - **Don't** make third-party requests, render user HTML (`dangerouslySetInnerHTML` is lint-banned), or store anything sensitive in browser storage ([`docs/design/security.md`](docs/design/security.md)).

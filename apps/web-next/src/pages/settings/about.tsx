@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import { getVersion } from '@tauri-apps/api/app';
-import { Motto } from '@/components/brand';
 import { tr } from '@/lib/i18n';
 
 const loadVersion = __LEARNVAULT_TRANSPORT__ === 'desktop'
@@ -27,7 +26,6 @@ export function AboutSettings() {
 							: tr('Version unavailable.', 'Versão indisponível.')}
 				</p>
 			</div>
-			<Motto name="sapereAude" />
 			<p className="text-sm">{tr('LearnVault only reads your course folders.', 'O LearnVault apenas lê suas pastas de cursos.')}</p>
 			<a href="https://github.com/AndersonTavares0/LearnVault" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">
 				{tr('Project repository', 'Repositório do projeto')}

@@ -1,8 +1,6 @@
 <div align="center">
 
-  <img src="docs/design/branding/learnvault-banner-light.svg" alt="LearnVault: your courses, your academy, untouched." width="100%">
-
-  <br>
+  # LearnVault
 
   **A private study academy for the course folders you already own.**
 
@@ -73,24 +71,7 @@ Both ship the same React interface, in English (`en`, default) and Brazilian Por
 Release assets are built automatically by GitHub Actions.
 
 | Platform | Target | Format | Status | Notes |
-| :--- | :--- | :--- | :--- | :--- |
-| **Windows** | Desktop application | Installer (`.exe`) | **Available** | Per-user NSIS package with a signed auto-updater. The installer itself is not code-signed yet, so SmartScreen may warn on first run |
-| **Linux** | Self-hosted server | Standalone tarball (`.tar.gz`) | **Available** | `amd64` and `arm64` binaries with the web app included |
-| **Linux containers** (amd64 and arm64) | Containerized server | OCI image | **Available** | Published to GHCR (`ghcr.io/andersontavares0/learnvault`) and signed with cosign |
-| **Linux** | Desktop application | Flatpak bundle (`.flatpak`) | **Available** | Available as amd64 and arm64 bundles on GitHub Releases. Install a newer bundle to update. See [`docs/operations/flatpak.md`](docs/operations/flatpak.md) |
-| **macOS** | — | — | **Not built** | No macOS build is published. Run the server (tarball or container) and open it in a browser |
-
-Releases that include `SHA256SUMS.sigstore.json` (v0.9.6 does; v0.9.4 and v0.8.0 do not) carry a keyless cosign signature for `SHA256SUMS`. Download both files and your asset from the same tag, then verify the signed manifest before checking the asset. This needs cosign v3 or newer:
-
-```sh
-cosign verify-blob SHA256SUMS \
-  --bundle SHA256SUMS.sigstore.json \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github[.]com/AndersonTavares0/LearnVault/[.]github/workflows/release[.]yml@refs/(tags/v[0-9]+[.][0-9]+[.][0-9]+|heads/main)$' \
-  && sha256sum -c SHA256SUMS --ignore-missing
-```
-
-Build provenance, the SBOM and the container image check are in [`docs/releases/process.md`](docs/releases/process.md).
+| :
 
 ---
 
@@ -168,12 +149,11 @@ LearnVault finds the courses inside the folder by itself (categories, sub-catego
 
 ---
 
-## The name and the mark
+## The name and the icon
 
-The mark is the **Academy Portico**: a Greek school front with a pediment, four columns and steps, and an arched door that stands for the vault. The door is gold. The motto is *Sapere aude*, "dare to know" (Horace, *Epistles*). A few other lines from antiquity appear in the interface, each beside its translation:
+The interface shows the name **LearnVault** as text, with no logo. The app icon and favicon are a plain open book on a warm-ink tile. The icon sources are vector files in [`docs/design/branding/`](docs/design/branding/), with the usage rules in its [README](docs/design/branding/README.md). The design record is [`DESIGN.md`](DESIGN.md) and the product record is [`PRODUCT.md`](PRODUCT.md).
 
-| Where | Line | Meaning |
-| :--- | :--- | :--- |
+--- | :--- | :--- |
 | About settings | *Sapere aude* | Dare to know |
 | Progress | *Nulla dies sine linea* | Not a day without a line |
 | Importing a course | *Ad fontes* | Back to the sources |

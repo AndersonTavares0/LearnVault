@@ -1,13 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-labelledby="title desc">
 <title id="title">LearnVault</title>
-<desc id="desc">The Academy Portico on a warm-ink tile, the app icon.</desc>
+<desc id="desc">An open book on a warm-ink tile, the app icon.</desc>
 <rect width="128" height="128" rx="30" fill="#1C1815"/>
-<g transform="translate(12.8 12.8) scale(0.8)">
-<path d="M64 12L118 42H10Z" fill="#F5EEE2"/>
-<circle cx="64" cy="33" r="4.5" fill="#E0A83E"/>
-<path d="M14 46H114V53H14Z" fill="#F5EEE2"/>
-<path d="M20 58H32V104H20ZM40 58H52V104H40ZM76 58H88V104H76ZM96 58H108V104H96Z" fill="#F5EEE2"/>
-<path d="M55 104V84A9 9 0 0 1 73 84V104Z" fill="#E0A83E"/>
-<path d="M12 104H116V110H12ZM8 110H120V117H8Z" fill="#F5EEE2"/>
+<rect x="1" y="1" width="126" height="126" rx="29" stroke="#4A4038" stroke-width="2"/>
+<g transform="translate(23.2 23.2) scale(3.4)" stroke="#F5EEE2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>
 </g>
 </svg>
