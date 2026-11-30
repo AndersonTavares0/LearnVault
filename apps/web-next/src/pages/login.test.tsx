@@ -38,21 +38,12 @@ describe('Login page', () => {
 		expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeTruthy();
 	});
 
-	it('keeps the decorative brand panel hidden from assistive tech and offline', async () => {
-		renderApp('/login', { user: null });
-		const container = document.body;
-		await screen.findByRole('heading', { name: 'Sign in' });
-		const panel = container.querySelector('[data-testid="brand-panel"]')!;
-		expect(panel.getAttribute('aria-hidden')).toBe('true');
-		expect(container.querySelectorAll('img, [src], [style*="url("]').length).toBe(0);
-	});
-
-	it('gives the six decorative covers distinct hues and centres the shelf', async () => {
+	it('is a single column with the headline and no decorative panel, images or external sources', async () => {
 		renderApp('/login', { user: null });
 		await screen.findByRole('heading', { name: 'Sign in' });
-		const panel = document.querySelector('[data-testid="brand-panel"]')!;
-		const slots = [...panel.querySelectorAll('.cover-plate')].map((el) => el.className.match(/cover-g\d/)?.[0]);
-		expect(new Set(slots).size).toBe(6);
-		expect(panel.querySelector('.grid')!.className).toContain('mx-auto');
+		expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Study what you already own.');
+		expect(document.querySelector('[data-testid="brand-panel"], .cover-plate')).toBeNull();
+		expect(document.body.querySelectorAll('img, svg:not([aria-hidden="true"]), [src], [style*="url("]').length).toBe(0);
+		expect(document.querySelector('footer')!.textContent).toContain('Read only: your files are never changed.');
 	});
 });

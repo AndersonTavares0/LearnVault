@@ -765,3 +765,9 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
     mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
   }
 }
+
+/* Ruled-paper backdrop for the sign-in page: a very soft line, so text on it keeps AA contrast. */
+.ruled-paper {
+  background-color: var(--background);
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 35px, color-mix(in oklch, var(--foreground) 7%, var(--background)) 35px, color-mix(in oklch, var(--foreground) 7%, var(--background)) 36px);
+}
