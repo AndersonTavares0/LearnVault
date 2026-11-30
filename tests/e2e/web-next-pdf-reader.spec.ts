@@ -102,6 +102,11 @@ test('continuous mode scrolls through the document and reports the page as progr
 	await page.reload();
 	await expect(pageField(page)).toHaveValue('3');
 	await expect(reader(page)).toBeVisible();
+	await page.getByRole('link', { name: 'LearnVault home' }).click();
+	const resume = page.getByRole('link', { name: 'Resume on page 3' });
+	await expect(resume).toBeVisible();
+	await resume.click();
+	await expect(pageField(page)).toHaveValue('3');
 	expect(violations).toEqual([]);
 });
 
@@ -260,6 +265,11 @@ test('a mark is exported as an annotated PDF and sent to the lesson notes', asyn
 
 	await page.getByRole('button', { name: 'Send mark on page 1 to notes' }).click();
 	await expect(page.getByText('Saved to the lesson notes.')).toBeVisible();
+	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Notes' }).click();
+	const noteSource = page.getByRole('link', { name: 'Continuous · Page 1' });
+	await expect(noteSource).toHaveAttribute('href', /\?t=1$/);
+	await noteSource.click();
+	await expect(pageField(page)).toHaveValue('1');
 });
 
 

@@ -56,7 +56,7 @@ describe('My learning', () => {
 		expect(within(courses).getByRole('link', { name: 'Course 499' })).toBeTruthy();
 		expect(within(courses).queryByRole('button', { name: 'Show more courses' })).toBeNull();
 		fireEvent.change(search, { target: { value: '' } });
-		expect(within(courses).getAllByRole('heading', { level: 3 })).toHaveLength(60);
+		expect(within(courses).getAllByRole('heading', { level: 3 })).toHaveLength(120);
 	});
 
 	it('puts the last unfinished lesson first and shows course progress', async () => {

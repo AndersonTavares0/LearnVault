@@ -46,11 +46,11 @@ describe('lesson page', () => {
 		expect(screen.getByLabelText('Lesson player: One').getAttribute('src')).toBe('/api/media?course=c&path=c%2Fone.mp4');
 		expect((screen.getByRole('button', { name: /Previous/ }) as HTMLButtonElement).disabled).toBe(true);
 		expect((screen.getByRole('button', { name: /Next/ }) as HTMLButtonElement).disabled).toBe(false);
-		expect(screen.getByText('Lesson 1 of 3')).toBeTruthy();
+		expect(screen.queryByText('Lesson 1 of 3')).toBeNull();
 		// The outline sits in its own column on desktop; the tabs under the video are the study tools.
 		const outline = within(screen.getByRole('complementary', { name: 'Course outline' }));
 		expect(await outline.findByRole('link', { name: /Two/ })).toBeTruthy();
-		expect(outline.getAllByText(/\d of \d done/).length).toBeGreaterThan(0);
+		expect(outline.getByText('0 of 2 video lessons done')).toBeTruthy();
 		expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Notes 0', 'Cards 0', 'Contents']);
 	});
 
@@ -78,6 +78,24 @@ describe('lesson page', () => {
 		expect(screen.getByRole('slider', { name: 'Volume' }).className).toContain('min-h-11');
 		for (const name of ['Play', 'Back 10s', 'Forward 10s', 'Mute', 'Player settings', 'Cinema mode', 'Fullscreen']) expect(screen.getAllByRole('button', { name }).length).toBe(1);
 		expect(screen.getByRole('combobox', { name: 'Speed' })).toBeTruthy();
+	});
+
+	it('leaves Cinema with Escape without remounting the video or changing the outline preference', async () => {
+		renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		const cinema = screen.getByRole('button', { name: 'Cinema mode' });
+		fireEvent.click(screen.getByRole('button', { name: 'Hide contents' }));
+		video.currentTime = 32;
+		fireEvent.click(cinema);
+		expect(cinema.getAttribute('aria-pressed')).toBe('true');
+		const exit = screen.getByRole('button', { name: 'Exit cinema' });
+		exit.focus();
+		fireEvent.keyDown(exit, { key: 'Escape' });
+		expect(cinema.getAttribute('aria-pressed')).toBe('false');
+		expect(document.activeElement).toBe(cinema);
+		expect(screen.getByLabelText('Lesson player: One')).toBe(video);
+		expect(video.currentTime).toBe(32);
+		expect(screen.getByRole('button', { name: 'Show contents' })).toBeTruthy();
 	});
 
 	it.each([true, false, undefined])('shows the system player action only with a confirmed capability (%s)', async (systemPlayer) => {
@@ -142,10 +160,10 @@ describe('lesson page', () => {
 
 	it('keeps cinema mode and hidden course content between visits', async () => {
 		renderApp('/course/c/c%2FOne', { catalog });
-		fireEvent.click(await screen.findByRole('button', { name: 'Cinema mode' }));
-		expect(localStorage.getItem('learnvault-cinema')).toBe('1');
-		fireEvent.click(screen.getByRole('button', { name: 'Hide contents' }));
+		fireEvent.click(await screen.findByRole('button', { name: 'Hide contents' }));
 		expect(localStorage.getItem('learnvault-lesson-content')).toBe('0');
+		fireEvent.click(screen.getByRole('button', { name: 'Cinema mode' }));
+		expect(localStorage.getItem('learnvault-cinema')).toBe('1');
 		// The outline column is gone on desktop; phones still get the Contents tab.
 		expect(screen.getByRole('complementary', { name: 'Course outline' }).className).not.toContain('lg:block');
 		expect(screen.getByRole('tab', { name: 'Contents' })).toBeTruthy();

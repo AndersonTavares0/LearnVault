@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowUpRight, ChevronDown, CircleHelp, Download, Eye, Layers, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, CircleHelp, Download, Eye, Layers, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CardFace } from '@/components/card-face';
@@ -615,40 +615,25 @@ export function ReviewPage() {
 		return <Deck courseId={courseId} title={title} cards={all.filter((card) => courseOf(card) === courseId)} now={now} onSyncNow={syncNow} />;
 	}
 	if (all.length === 0 || emptyImportOpen) {
-		const firstCourse = catalog.data?.nodes.find((node) => node.role === 'course');
 		return (
 			<div className="space-y-8">
-				<PageHeader icon={Layers} title={tr('Cards to review', 'Cartões para revisar')} description={tr('Revisit what you learned in your lessons.', 'Relembre o que você estudou nas aulas.')} />
-				<div className="study-empty space-y-4">
+				<PageHeader icon={Layers} title={tr('Cards to review', 'Cartões para revisar')} actions={coursesWithLessons.length > 0 && (
+					<Button variant="outline" aria-expanded={emptyImportOpen} onClick={() => setEmptyImportOpen((open) => !open)}>
+						<Upload aria-hidden="true" />
+						{tr('Import from Anki', 'Importar do Anki')}
+					</Button>
+				)} />
 					{all.length === 0 && (
-						<>
-							<h2 className="text-lg font-semibold tracking-tight">{tr('No cards yet', 'Nenhum cartão ainda')}</h2>
-							<p className="text-sm text-muted-foreground">{tr('Open a lesson and use its Cards tab to create flashcards. They will appear here when it is time to review.', 'Abra uma aula e use a aba Cartões para criar cartões. Eles aparecerão aqui quando vencerem.')}</p>
-							<div className="flex flex-wrap items-center justify-start gap-2 pt-2">
-								{firstCourse?.courseId && <Link to={`/course/${encodeURIComponent(firstCourse.courseId)}`} className={buttonVariants({ variant: 'default' })}>{tr(`Open ${firstCourse.title}`, `Abrir ${firstCourse.title}`)}</Link>}
-								<Link to="/" className={buttonVariants({ variant: firstCourse?.courseId ? 'outline' : 'default' })}>{tr('Browse your library', 'Explorar a biblioteca')}</Link>
-							</div>
-						</>
+						<section className="study-workspace-empty">
+							<Layers className="study-workspace-icon" aria-hidden="true" />
+							<h2 className="text-xl font-semibold tracking-tight">{tr('No cards yet', 'Nenhum cartão ainda')}</h2>
+							<p className="max-w-md text-sm leading-relaxed text-muted-foreground">{tr('Create a card in any lesson’s Cards tab. When a card is due, you can review it here.', 'Crie um cartão na aba Cartões de qualquer aula. Quando chegar a hora de revisar, ele aparecerá aqui.')}</p>
+							<Link to="/" className={buttonVariants()}>{tr('Browse your library', 'Explorar a biblioteca')}</Link>
+						</section>
 					)}
-					{coursesWithLessons.length > 0 && (
-						<div className="border-t border-[var(--study-rule)] pt-4 text-left">
-							<button
-								type="button"
-								aria-expanded={emptyImportOpen}
-								onClick={() => setEmptyImportOpen((open) => !open)}
-								className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-							>
-								<ChevronDown className={cn('size-4 transition-transform', emptyImportOpen && 'rotate-180')} aria-hidden="true" />
-								{tr('Import from Anki (.txt / .tsv / .csv)', 'Importar do Anki (.txt / .tsv / .csv)')}
-							</button>
-							{emptyImportOpen && (
-								<div className="mt-3">
-									<AnkiImportPanel courses={coursesWithLessons} existingCards={all} onImported={() => { syncNow(); setEmptyImportOpen(false); }} embedded />
-								</div>
-							)}
-						</div>
+					{emptyImportOpen && coursesWithLessons.length > 0 && (
+						<AnkiImportPanel courses={coursesWithLessons} existingCards={all} onImported={() => { syncNow(); setEmptyImportOpen(false); }} />
 					)}
-				</div>
 			</div>
 		);
 	}

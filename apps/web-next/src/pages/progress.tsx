@@ -85,10 +85,8 @@ export function ProgressPage() {
 	const weekDays = study.days.map((day) => ({ day: day.day, label: weekday(day.day), minutes: minutes.get(day.day) ?? 0, active: day.active }));
 	const chartDays = range === 'week' ? weekDays : (allTimeDays.length > 0 ? allTimeDays : weekDays);
 	const total = range === 'week' ? focus.data?.weekMinutes ?? weekDays.reduce((sum, day) => sum + day.minutes, 0) : focus.data?.totalMinutes ?? 0;
-	const focusFailed = Boolean(focus.error);
+	const focusFailed = focus.isError && !focus.data;
 	const noFocus = !focusFailed && chartDays.every((day) => day.minutes === 0);
-	const lessonsDone = library.entries.reduce((sum, entry) => sum + entry.done, 0);
-	const startedCourses = library.entries.filter((entry) => entry.status !== 'not_started').length;
 	const resume = library.resume[0];
 	const focusHref = resume
 		? routerPath(href('course', resume.location.courseId, resume.location.lesson.path, resume.progress.positionSeconds))
@@ -96,10 +94,17 @@ export function ProgressPage() {
 
 	const earned = game.badges.filter((badge) => badge.earned).length;
 	return (
-		<div className="space-y-2">
-			<PageHeader icon={ChartNoAxesColumn} title={tr('Your progress', 'Seu progresso')} description={game.level.xp > 0
-				? <span className="inline-flex flex-wrap gap-x-4 gap-y-1"><span>{tr(`Level ${game.level.level}`, `Nível ${game.level.level}`)}</span><span>{game.level.xp} XP</span><span>{tr(`${game.level.xpToNext} XP to level ${game.level.level + 1}`, `${game.level.xpToNext} XP para o nível ${game.level.level + 1}`)}</span></span>
-				: tr(`Level ${game.level.level} · 0 of ${game.level.xpToNext} XP until the next level`, `Nível ${game.level.level} · 0 de ${game.level.xpToNext} XP para o próximo nível`)} />
+		<div className="space-y-4">
+			<PageHeader icon={ChartNoAxesColumn} title={tr('Your progress', 'Seu progresso')} />
+
+			{(catalog.isError && !catalog.data) || (recent.isError && !recent.data) ? (
+				<QueryFailure message={tr('Could not load course progress.', 'Não foi possível carregar o progresso dos cursos.')} retry={() => {
+					if (catalog.isError) void catalog.refetch();
+					if (recent.isError) void recent.refetch();
+				}} />
+			) : catalog.isPending || recent.isPending ? (
+				<p role="status" className="text-sm text-muted-foreground">{tr('Loading course progress…', 'Carregando o progresso dos cursos…')}</p>
+			) : <CoursesPanel entries={library.entries} profile={profile} />}
 
 			<div className="grid gap-x-12 lg:grid-cols-12">
 				<Panel variant="open" className="lg:col-span-7"><section aria-labelledby="week-heading" className="space-y-4">
@@ -119,9 +124,6 @@ export function ProgressPage() {
 							</li>
 						))}
 					</ol>
-					<p className="text-sm text-muted-foreground">{startedCourses
-						? tr(`${formatCount(lessonsDone, 'lesson', 'lessons')} completed in total, across ${formatCount(startedCourses, 'course', 'courses')}.`, `${formatCount(lessonsDone, 'aula concluída', 'aulas concluídas')} no total, em ${formatCount(startedCourses, 'curso', 'cursos')}.`)
-						: tr('No courses started yet.', 'Nenhum curso iniciado.')}</p>
 				</section></Panel>
 
 				<Panel variant="open" className="lg:col-span-5"><section aria-labelledby="missions-heading" className="space-y-2">
@@ -147,8 +149,6 @@ export function ProgressPage() {
 				</section></Panel>
 			</div>
 
-			<CoursesPanel entries={library.entries} profile={profile} />
-
 			<Panel variant="open" className="[&_[data-level='0']]:border-[var(--border-strong)]/60 [&_[data-level='0']]:bg-panel [&_[aria-hidden='true']>span.border]:border-[var(--border-strong)]/60 [&_[aria-hidden='true']>span.border]:bg-panel">
 				<ActivityHeatmap today={study.today} activeDays={study.activeDaysYear} activity={dayActivity} />
 			</Panel>
@@ -162,21 +162,32 @@ export function ProgressPage() {
 						))}
 					</div>
 				</div>
-				<p className="text-sm text-muted-foreground"><span className="font-semibold text-foreground tabular-nums">{formatMinutes(total)}</span> {range === 'week' ? tr('of focus this week.', 'de foco esta semana.') : tr('of focus in total.', 'de foco no total.')} {tr('Only the Pomodoro timer counts here.', 'Só o cronômetro Pomodoro conta aqui.')}</p>
+				{focus.data && <p className="text-sm text-muted-foreground"><span className="font-semibold text-foreground tabular-nums">{formatMinutes(total)}</span> {range === 'week' ? tr('of focus this week.', 'de foco esta semana.') : tr('of focus in total.', 'de foco no total.')} {tr('Only the Pomodoro timer counts here.', 'Só o cronômetro Pomodoro conta aqui.')}</p>}
 				{focus.isPending ? (
 					<p role="status" className="text-sm text-muted-foreground">{tr('Loading focus statistics…', 'Carregando estatísticas de foco…')}</p>
 				) : focusFailed ? (
-					<p role="alert" className="text-sm text-destructive">{tr('Focus statistics could not be loaded.', 'Não foi possível carregar as estatísticas de foco.')}</p>
+					<div className="space-y-2">
+						<p role="alert" className="text-sm text-destructive">{tr('Focus statistics could not be loaded. No focus total is available right now.', 'Não foi possível carregar as estatísticas de foco. O total de foco está indisponível no momento.')}</p>
+						<Button variant="outline" onClick={() => void focus.refetch()}>{tr('Try again', 'Tentar novamente')}</Button>
+					</div>
 				) : (
 					<FocusChart range={range} days={chartDays} emptyAction={noFocus ? <Link to={focusHref} className={buttonVariants({ variant: 'outline' })}>{tr('Start a focus session', 'Iniciar uma sessão de foco')}</Link> : undefined} />
 				)}
-				{!focusFailed && (sessions.data?.length ?? 0) > 0 && (
+				{range === 'all' && sessions.isError ? (
+					<div className="space-y-2 border-t border-[var(--study-rule)] pt-3">
+						<p role="alert" className="text-sm text-destructive">{tr('Focus session history could not be loaded.', 'Não foi possível carregar o histórico de sessões de foco.')}</p>
+						<Button variant="outline" onClick={() => void sessions.refetch()}>{tr('Try again', 'Tentar novamente')}</Button>
+					</div>
+				) : !focusFailed && (sessions.data?.length ?? 0) > 0 && (
 					<FocusSessionLog sessions={sessions.data!} expanded={showAllSessions} onToggle={() => setShowAllSessions((value) => !value)} />
 				)}
 			</section></Panel>
 
 			<Panel variant="open"><section aria-labelledby="badges-heading" className="space-y-3">
 				<h2 id="badges-heading" className="text-[15px] font-semibold" aria-label={tr(`Badges, ${earned} of ${game.badges.length}`, `Emblemas, ${earned} de ${game.badges.length}`)}>{tr('Badges', 'Emblemas')}<span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">{tr(`${earned} of ${game.badges.length}`, `${earned} de ${game.badges.length}`)}</span></h2>
+				<p className="text-sm text-muted-foreground tabular-nums">{game.level.xp > 0
+					? tr(`Level ${game.level.level} · ${game.level.xp} XP · ${game.level.xpToNext} XP to the next level`, `Nível ${game.level.level} · ${game.level.xp} XP · ${game.level.xpToNext} XP para o próximo nível`)
+					: tr(`Level ${game.level.level} · 0 of ${game.level.xpToNext} XP until the next level`, `Nível ${game.level.level} · 0 de ${game.level.xpToNext} XP para o próximo nível`)}</p>
 				<ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 					{game.badges.map((badge) => <BadgeRow key={badge.id} badge={badge} />)}
 				</ul>
@@ -191,11 +202,16 @@ type LibraryEntries = ReturnType<typeof buildLibrary>['entries'];
 function CoursesPanel({ entries, profile }: { entries: LibraryEntries; profile: string }) {
 	const finished = entries.filter((entry) => entry.status === 'completed').length;
 	const active = entries.filter((entry) => entry.status === 'in_progress').sort((a, b) => (b.lastStudiedAt ?? 0) - (a.lastStudiedAt ?? 0));
-	const firstCourse = entries[0];
+	const lessonsDone = entries.reduce((sum, entry) => sum + entry.done, 0);
+	const metrics = [
+		{ label: tr('Lessons completed', 'Aulas concluídas'), value: lessonsDone },
+		{ label: tr('Courses in progress', 'Cursos em andamento'), value: active.length },
+		{ label: tr('Courses completed', 'Cursos concluídos'), value: finished }
+	];
 	return (
 		<Panel variant="open"><section aria-labelledby="courses-heading" className="space-y-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div><h2 id="courses-heading" className="text-[15px] font-semibold">{tr('Courses', 'Cursos')}</h2><p className="text-sm text-muted-foreground">{tr(`${active.length} in progress · ${finished} finished`, `${active.length} em andamento · ${finished} concluídos`)}</p></div>
+				<h2 id="courses-heading" className="text-lg font-semibold">{tr('Courses', 'Cursos')}</h2>
 				<div className="flex flex-wrap items-center gap-1">
 					<Link to={routerPath(href('history'))} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
 						<History aria-hidden="true" />
@@ -204,15 +220,14 @@ function CoursesPanel({ entries, profile }: { entries: LibraryEntries; profile: 
 					<Link to={routerPath(href('home'))} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{tr('All courses', 'Todos os cursos')}<ArrowRight aria-hidden="true" /></Link>
 				</div>
 			</div>
+			<dl className="grid grid-cols-3 gap-3 rounded-lg border border-[var(--study-rule)] bg-card p-3 sm:gap-6 sm:px-5 sm:py-4">
+				{metrics.map(({ label, value }) => <div key={label} className="flex flex-col-reverse gap-1">
+					<dt className="text-xs leading-tight text-muted-foreground sm:text-sm">{label}</dt>
+					<dd className="text-xl font-semibold tabular-nums sm:text-2xl">{value}</dd>
+				</div>)}
+			</dl>
 			{active.length === 0 ? (
-				<div className="space-y-4">
-					<p className="text-sm text-muted-foreground">{tr('No course under way. Open a lesson and it shows up here.', 'Nenhum curso em andamento. Abra uma aula e ele aparece aqui.')}</p>
-					{firstCourse && (
-						<Link to={routerPath(href('course', firstCourse.courseId))} className={buttonVariants({ variant: 'default' })}>
-							{tr(`Open ${firstCourse.course.title}`, `Abrir ${firstCourse.course.title}`)}
-						</Link>
-					)}
-				</div>
+				<p className="text-sm text-muted-foreground">{tr('No course under way. Open a lesson and it shows up here.', 'Nenhum curso em andamento. Abra uma aula e ele aparece aqui.')}</p>
 			) : (
 				<ul className="divide-y divide-[var(--study-rule)]">
 					{active.slice(0, 6).map((entry) => {

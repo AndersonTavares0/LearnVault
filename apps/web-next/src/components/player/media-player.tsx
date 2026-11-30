@@ -393,8 +393,9 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const bar = (
 		<div className={cn('space-y-1', onVideo ? 'relative bg-black px-3 pt-1 pb-2 text-white sm:absolute sm:inset-x-0 sm:bottom-0 sm:z-10 sm:bg-transparent sm:bg-linear-to-t sm:from-black/85 sm:via-black/55 sm:to-transparent sm:pt-12 sm:transition-opacity' : 'rounded-[1.5rem] border bg-card p-3', onVideo && (playing ? 'sm:opacity-0 sm:group-hover/player:opacity-100 sm:group-focus-within/player:opacity-100 sm:[@media(hover:none)]:opacity-100' : ''))}>
 			<div className="relative">
-				<input type="range" aria-label={tr('Seek', 'Posição')} min={0} max={span} step={1} value={Math.min(Math.floor(now), span)} aria-valuetext={`${formatDuration(now)} / ${formatDuration(total)}`}
-					onChange={(event) => seek(Number(event.target.value))} className="block h-11 min-h-11 w-full cursor-pointer accent-[var(--reward-fill)]" />
+				<input type="range" aria-label={tr('Seek', 'Posição')} min={0} max={span} step={1} disabled={total <= 0} value={total > 0 ? Math.min(Math.floor(now), span) : 0}
+					aria-valuetext={total > 0 ? `${formatDuration(now)} / ${formatDuration(total)}` : tr('Duration unavailable', 'Duração indisponível')}
+					onChange={(event) => seek(Number(event.target.value))} className="block h-11 min-h-11 w-full cursor-pointer accent-[var(--reward-fill)] disabled:cursor-default disabled:opacity-40" />
 				{noteTicks.map((at) => (
 					<span key={at} aria-hidden="true" className="pointer-events-none absolute top-1/2 h-3 w-0.5 -translate-x-px -translate-y-1/2 rounded-full bg-current opacity-80" style={{ left: `${(at / span) * 100}%` }} />
 				))}
@@ -414,7 +415,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 				<Button variant="ghost" size="icon" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><FastForward /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
 				<Button variant="ghost" size="icon" className={look} aria-pressed={muted} onClick={() => { if (media.current) media.current.muted = !media.current.muted; }} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
 				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => { const element = media.current; if (!element) return; element.volume = Number(event.target.value); element.muted = false; }} className="hidden h-11 min-h-11 w-20 cursor-pointer accent-[var(--reward-fill)] sm:block" />
-				<span className="mx-0.5 text-xs tabular-nums max-[374px]:hidden sm:mx-2 sm:text-sm"><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)} <span className={onVideo ? 'text-white/70' : 'text-muted-foreground'}>/ {formatDuration(total)}</span></span>
+				<span className="mx-0.5 text-xs tabular-nums max-[374px]:hidden sm:mx-2 sm:text-sm"><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}{total > 0 && <span className={onVideo ? 'text-white/70' : 'text-muted-foreground'}> / {formatDuration(total)}</span>}</span>
 				<div className="ml-auto flex flex-wrap items-center justify-end">
 					{captions.src && <Button variant="ghost" size="icon" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
 					{loopText && (

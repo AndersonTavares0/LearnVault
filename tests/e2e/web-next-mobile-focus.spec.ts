@@ -149,3 +149,31 @@ test('phone search opens focused, keeps Tab inside, and returns focus on dismiss
 	await expect(search).toBeFocused();
 	await expect(search).toBeVisible();
 });
+
+const libraryTest = createTest(async (course) => {
+	await Promise.all(Array.from({ length: 65 }, async (_, index) => {
+		const folder = join(dirname(course), `Synthetic course ${index + 1}`);
+		await mkdir(folder, { recursive: true });
+		await writeFile(join(folder, 'Lesson.webm'), Buffer.from(TINY_WEBM_BASE64, 'base64'));
+	}));
+});
+
+libraryTest('returning to a filtered library keeps its expanded list and scroll position', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await signIn(page, origin);
+	const search = page.getByRole('searchbox', { name: 'Search courses' });
+	await search.fill('Synthetic');
+	await expect(page.getByText('65 courses found')).toBeVisible();
+	await page.getByRole('button', { name: 'Show more courses' }).click();
+	const last = page.getByRole('link', { name: 'Synthetic course 65', exact: true });
+	await last.scrollIntoViewIfNeeded();
+	const main = page.getByRole('main');
+	const before = await main.evaluate((element) => element.scrollTop);
+	expect(before).toBeGreaterThan(1_000);
+	await last.click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Synthetic course 65' })).toBeVisible();
+	await main.getByRole('link', { name: 'My learning' }).click();
+	await expect(search).toHaveValue('Synthetic');
+	await expect(last).toBeInViewport();
+	await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBeGreaterThanOrEqual(before - 50);
+});

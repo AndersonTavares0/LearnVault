@@ -28,7 +28,7 @@ describe('progress', () => {
 		const week = within(await screen.findByRole('region', { name: 'This week' }));
 		expect(week.getByText('1 of 3 days')).toBeTruthy();
 		expect(week.getByText(/2 more days to reach your weekly goal\. Streak: 1 day\./)).toBeTruthy();
-		expect(week.getByText('2 lessons completed in total, across 1 course.')).toBeTruthy();
+		expect(screen.getByText('Lessons completed').nextElementSibling?.textContent).toBe('2');
 		expect(within(week.getByRole('list', { name: 'Study days this week' })).getAllByRole('listitem')).toHaveLength(7);
 		expect((await screen.findByText('50m')).parentElement?.textContent).toContain('of focus this week.');
 		expect(within(await screen.findByRole('table', { name: 'Focus minutes by day', hidden: true })).getAllByRole('row')).toHaveLength(8);
@@ -54,7 +54,8 @@ describe('progress', () => {
 		expect(courses.getByRole('link', { name: 'Watch history' }).getAttribute('href')).toBe('/history');
 		expect(courses.getByRole('link', { name: 'Resume' }).getAttribute('href')).toBe('/course/rust/c%2Fa');
 		expect(courses.getByText('50% complete · 1 lesson left')).toBeTruthy();
-		expect(courses.getByText('1 in progress · 0 finished')).toBeTruthy();
+		expect(courses.getByText('Courses in progress').nextElementSibling?.textContent).toBe('1');
+		expect(courses.getByText('Courses completed').nextElementSibling?.textContent).toBe('0');
 		const heatmapPanel = screen.getByRole('heading', { name: 'Study days' }).closest('section')?.parentElement;
 		expect(heatmapPanel?.className).toContain("[&_[data-level='0']]:border-[var(--border-strong)]/60");
 		expect(await screen.findByText('No focus time yet')).toBeTruthy();
@@ -87,10 +88,15 @@ describe('progress', () => {
 		expect(screen.getByText('All-time focus')).toBeTruthy();
 	});
 
-	it('reports a focus summary failure instead of showing zero activity', async () => {
-		vi.spyOn(transport, 'focusSummary').mockRejectedValue(new Error('focus unavailable'));
+	it('reports a focus summary failure instead of showing zero activity and can retry', async () => {
+		const focus = vi.spyOn(transport, 'focusSummary')
+			.mockRejectedValueOnce(new Error('focus unavailable'))
+			.mockResolvedValue({ todayMinutes: 25, weekMinutes: 50, weekSessions: 2, totalMinutes: 50, totalSessions: 2, completionRate: 1, bestDay: null, days: [] });
 		renderApp('/progress', { catalog, rewards });
 		expect((await screen.findByRole('alert')).textContent).toContain('Focus statistics could not be loaded.');
-		expect(screen.queryByText('No focus time yet. Start the timer in a lesson and it will show up here.')).toBeNull();
+		expect(screen.queryByText('0m of focus this week. Only the Pomodoro timer counts here.')).toBeNull();
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		await waitFor(() => expect(focus).toHaveBeenCalledTimes(2));
+		expect(await screen.findByText('50m')).toBeTruthy();
 	});
 });

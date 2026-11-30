@@ -89,12 +89,14 @@ describe('global search', () => {
 
 	it('opens the same palette from the mobile tab bar tab', async () => {
 		renderApp('/', {});
-		fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+		const trigger = screen.getByRole('button', { name: 'Search' });
+		fireEvent.click(trigger);
+		expect(screen.getByRole('dialog', { name: 'Search library and study tools' })).toBeTruthy();
 		expect(document.activeElement).toBe(searchbox());
 		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
 		expect(await screen.findByRole('group', { name: 'Notes' })).toBeTruthy();
 		fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
-		expect(document.activeElement).not.toBe(searchbox());
+		expect(document.activeElement).toBe(trigger);
 		expect((searchbox() as HTMLInputElement).value).toBe('');
 	});
 
@@ -138,7 +140,7 @@ describe('global search', () => {
 		expect(document.activeElement).toBe(searchbox());
 		fireEvent.keyDown(screen.getByRole('button', { name: 'Close search' }), { key: 'Escape' });
 		expect(document.activeElement).toBe(tab);
-		expect(searchbox().getAttribute('placeholder')).toBe('Search');
+		expect(searchbox().getAttribute('placeholder')).toBe('Search all');
 	});
 
 	it('keeps Tab inside the phone palette', async () => {

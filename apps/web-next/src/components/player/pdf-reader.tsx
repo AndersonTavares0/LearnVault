@@ -316,8 +316,11 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 		const quote = sanitizeQuote(item.quote);
 		const text = [quote ? quoteWithPage(quote, file.name, item.page) : `${file.name.replace(/\.pdf$/i, '')}, p. ${item.page}`, item.content.trim()].filter(Boolean).join('\n\n');
 		try {
-			await transport.createNote(mediaId!, 0, text);
-			await client.invalidateQueries({ queryKey: lessonNotesKey(mediaId!) });
+			await transport.createNote(mediaId!, item.page, text);
+			await Promise.all([
+				client.invalidateQueries({ queryKey: lessonNotesKey(mediaId!) }),
+				client.invalidateQueries({ queryKey: ['notes'], exact: true })
+			]);
 			flashNotice('notes');
 		} catch {
 			flashNotice('failed');

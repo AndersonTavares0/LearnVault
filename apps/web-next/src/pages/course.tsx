@@ -1,4 +1,4 @@
-import { ArrowUpDown, Download, FileText, Pencil, RotateCcw, Search, Star, Tag } from 'lucide-react';
+import { ArrowUpDown, ChevronLeft, Download, FileText, Pencil, RotateCcw, Search, Star, Tag } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { safeStorage } from '@/app/preferences';
@@ -10,6 +10,7 @@ import { Curriculum, lessonMediaId } from '@/components/curriculum';
 import { LessonSegments, type SegmentState } from '@/components/lesson-segments';
 import { Markdown } from '@/components/markdown';
 import { Materials } from '@/components/materials';
+import { QueryFailure } from '@/components/query-failure';
 import { summarizeMaterials } from '@/lib/materials';
 import { NoteEditor } from '@/components/note-editor';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -23,7 +24,8 @@ import { courseCategoriesStore, resolveCourseCategory } from '@/lib/course-categ
 import { tr } from '@/lib/i18n';
 import { buildLibrary } from '@/lib/library';
 import { plainTextMarkdown } from '@/lib/markdown';
-import { isPdf } from '@/lib/pdf';
+import { formatNotePosition } from '@/lib/notes-export';
+import { findLessonPdf, isPdf } from '@/lib/pdf';
 import { formatDuration, studySyncSupported } from '@/lib/player';
 import { findCourse, findLessonLocation, href } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
@@ -156,7 +158,9 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const customCategory = customCategories[course.courseId || course.path]?.trim() || null;
 	const shownCategory = customCategory ?? (category && category.toLowerCase() !== 'library' ? category : null);
 	const primaryLabel = resumeLesson && resumeAt
-		? tr(`Resume ${resumeLesson.title} at ${formatDuration(resumeAt)}`, `Retomar ${resumeLesson.title} em ${formatDuration(resumeAt)}`)
+		? findLessonPdf(resumeLesson)
+			? tr(`Resume ${resumeLesson.title} on page ${resumeAt}`, `Retomar ${resumeLesson.title} na página ${resumeAt}`)
+			: tr(`Resume ${resumeLesson.title} at ${formatDuration(resumeAt)}`, `Retomar ${resumeLesson.title} em ${formatDuration(resumeAt)}`)
 		: isCourseComplete
 			? tr('Review course from start', 'Rever curso do início')
 			: lastStudied ? tr('Continue studying', 'Continuar estudando') : tr('Start course', 'Começar curso');
@@ -171,7 +175,9 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					<CourseCover course={course} profile={user?.userId ?? ''} eager map done={doneLessons} total={lessons.length} className="aspect-[16/10] w-full rounded-[var(--radius-lg)]" />
 				</div>
 				<div className="col-span-2 row-start-1 min-w-0 space-y-2.5 sm:col-span-1 sm:col-start-1">
-					<Link to={libraryReturn()} className="inline-flex min-h-11 items-center text-[13px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('My learning', 'Meu aprendizado')}</Link>
+					<Link to={libraryReturn()} className="inline-flex min-h-11 items-center gap-1 text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+						<ChevronLeft className="size-4" aria-hidden="true" />{tr('My learning', 'Meu aprendizado')}
+					</Link>
 					<h1 className="study-editorial-title font-heading text-2xl leading-tight font-semibold tracking-tight wrap-anywhere text-balance sm:text-[2.5rem] sm:leading-[1.08]">{course.title}</h1>
 					<div role="group" aria-label={tr('Course at a glance', 'Resumo do curso')} className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-sm text-muted-foreground">
 						{counts.modules > 0 && <span><b className="font-semibold text-foreground tabular-nums">{counts.modules}</b> {counts.modules === 1 ? tr('module', 'módulo') : tr('modules', 'módulos')}</span>}
@@ -211,7 +217,11 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					{lessons.length > 0 && doneLessons === lessons.length && <p role="status" className="text-sm font-medium text-primary">{tr('Course complete. Well done.', 'Curso concluído. Muito bem.')}</p>}
 					{lastStudied?.location && (
 						<p className="text-sm text-muted-foreground">
-							{tr('Last lesson:', 'Última aula:')} <span className="text-foreground">{displayLessonTitle(lastStudied.location.lesson.title, lastStudied.location.moduleTitle)}</span>, {lastStudied.item.completed ? tr('completed', 'concluída') : tr(`stopped at ${formatDuration(lastStudied.item.positionSeconds)}`, `parou em ${formatDuration(lastStudied.item.positionSeconds)}`)}
+							{tr('Last lesson:', 'Última aula:')} <span className="text-foreground">{displayLessonTitle(lastStudied.location.lesson.title, lastStudied.location.moduleTitle)}</span>, {lastStudied.item.completed
+								? tr('completed', 'concluída')
+								: findLessonPdf(lastStudied.location.lesson)
+									? tr(`stopped on page ${lastStudied.item.positionSeconds}`, `parou na página ${lastStudied.item.positionSeconds}`)
+									: tr(`stopped at ${formatDuration(lastStudied.item.positionSeconds)}`, `parou em ${formatDuration(lastStudied.item.positionSeconds)}`)}
 						</p>
 					)}
 				</div>
@@ -228,8 +238,8 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 						{!readingOnly && concerns.length > 0 && <StructureNotice concerns={concerns} />}
 						{course.children.length > 0 && !readingOnly ? (
 							<div className="space-y-3">
-								<div className="flex flex-wrap items-center justify-between gap-2">
-									<div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:flex-1">
+								<div className="flex flex-wrap items-center gap-2">
+									<div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:gap-2">
 										<div role="search" className="relative min-w-0 basis-full sm:basis-auto sm:flex-1 sm:max-w-xs">
 											<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 											<Input type="search" value={lessonQuery} onChange={(event) => { setLessonQuery(event.target.value); if (event.target.value) setReorderMode(false); }} placeholder={tr('Find a lesson', 'Buscar aula')} aria-label={tr('Find a lesson', 'Buscar aula')} className="pl-9" />
@@ -240,7 +250,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 											</Button>
 										)}
 									</div>
-									<div className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 sm:w-auto">
+									<div className="contents sm:flex sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
 										{canReorder && (
 											<Button type="button" variant={reorderMode ? 'secondary' : 'ghost'} size="sm" aria-pressed={reorderMode} onClick={() => { const next = !reorderMode; if (next) { setLessonQuery(''); setIncompleteOnly(false); } setReorderMode(next); }}>
 												<ArrowUpDown className="size-3.5" aria-hidden="true" />{reorderMode ? tr('Done reordering', 'Concluir ordenação') : tr('Reorder', 'Reordenar')}
@@ -383,25 +393,29 @@ function CourseNotes({ course, courseId }: { course: CatalogNode; courseId: stri
 		}
 	});
 	const items = useMemo(
-		() => (notes.data ?? [])
-			.map((note) => ({ note, location: findLessonLocation(catalog.data ?? null, note.mediaId) }))
-			.filter(({ location }) => location?.courseId === courseId),
+		() => (notes.data ?? []).flatMap((note) => {
+			const location = findLessonLocation(catalog.data ?? null, note.mediaId);
+			if (!location || location.courseId !== courseId) return [];
+			const pdf = Boolean(findLessonPdf(location.lesson));
+			return [{ note, location, pdf }];
+		}),
 		[notes.data, catalog.data, courseId]
 	);
 	const needle = normalizeForSearch(query);
 	const visible = useMemo(
 		() => needle
-			? items.filter(({ note, location }) => normalizeForSearch(`${location?.lesson.title ?? ''} ${plainTextMarkdown(note.content)}`).includes(needle))
+			? items.filter(({ note, location }) => normalizeForSearch(`${location.lesson.title} ${plainTextMarkdown(note.content)}`).includes(needle))
 			: items,
 		[items, needle]
 	);
 	const exportMarkdown = useMemo(() => {
 		if (!items.length || typeof URL.createObjectURL !== 'function') return null;
-		const body = [`# ${course.title}`, '', ...items.map(({ note, location }) => `## ${location!.lesson.title} (${formatDuration(note.positionSeconds)})\n\n${note.content}`)].join('\n\n');
+		const body = [`# ${course.title}`, '', ...items.map(({ note, location, pdf }) => `## ${location.lesson.title} (${formatNotePosition(note.positionSeconds, pdf)})\n\n${note.content}`)].join('\n\n');
 		return URL.createObjectURL(new Blob([body], { type: 'text/markdown;charset=utf-8' }));
 	}, [course.title, items]);
 	useEffect(() => () => { if (exportMarkdown) URL.revokeObjectURL(exportMarkdown); }, [exportMarkdown]);
 	if (notes.isPending) return <p role="status" className="text-muted-foreground">{tr('Loading notes…', 'Carregando notas…')}</p>;
+	if (notes.isError && !notes.data) return <QueryFailure message={tr('Could not load course notes.', 'Não foi possível carregar as notas do curso.')} retry={() => void notes.refetch()} />;
 	if (!items.length) return <p className="text-muted-foreground">{tr(`No notes in ${course.title} yet. Notes you take in a lesson appear here.`, `Ainda não há notas em ${course.title}. As notas que você fizer numa aula aparecem aqui.`)}</p>;
 	return (
 		<div className="space-y-4">
@@ -421,14 +435,14 @@ function CourseNotes({ course, courseId }: { course: CatalogNode; courseId: stri
 				<p className="text-sm text-muted-foreground">{tr('No notes match that search.', 'Nenhuma nota corresponde à busca.')}</p>
 			) : (
 				<ul className="space-y-3">
-					{visible.map(({ note, location }) => (
+					{visible.map(({ note, location, pdf }) => (
 						<li key={note.noteId} className="space-y-2 rounded-lg border bg-card p-4">
 							<div className="flex flex-wrap items-center justify-between gap-2">
-								<Link to={path(href('course', courseId, location!.lesson.path, note.positionSeconds))} className="inline-flex min-h-11 items-center rounded-md text-sm font-medium text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-									{location!.lesson.title} · {formatDuration(note.positionSeconds)}
+								<Link to={path(href('course', courseId, location.lesson.path, pdf && note.positionSeconds === 0 ? null : note.positionSeconds))} className="inline-flex min-h-11 items-center rounded-md text-sm font-medium text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+									{location.lesson.title} · {formatNotePosition(note.positionSeconds, pdf)}
 								</Link>
 								{editing?.id !== note.noteId && (
-									<Button variant="ghost" size="sm" onClick={() => setEditing({ id: note.noteId, content: note.content })} aria-label={tr(`Edit note in ${location!.lesson.title}`, `Editar nota em ${location!.lesson.title}`)}>
+									<Button variant="ghost" size="sm" onClick={() => setEditing({ id: note.noteId, content: note.content })} aria-label={tr(`Edit note in ${location.lesson.title}`, `Editar nota em ${location.lesson.title}`)}>
 										<Pencil aria-hidden="true" />{tr('Edit', 'Editar')}
 									</Button>
 								)}

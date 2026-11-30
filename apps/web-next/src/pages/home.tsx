@@ -1,7 +1,7 @@
 import { Award, BookOpen, ChevronRight, Flame, FolderPlus, LayoutGrid, List, Play, RefreshCw, Rows3, Search, Sparkles, Target, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { CourseCard, routerPath } from '@/components/course-card';
 import { lessonMediaId } from '@/components/curriculum';
 import { LessonSegments } from '@/components/lesson-segments';
@@ -25,6 +25,7 @@ import { buildGamification } from '@/lib/gamification';
 import { getLocale, tr } from '@/lib/i18n';
 import { buildLibrary, type CourseEntry, type LibraryFilter } from '@/lib/library';
 import { LIBRARY_VIEW_STORAGE_KEY, parseLibraryView, persistLibrarySort, persistLibraryView, readLibrarySort, type LibrarySort, type LibraryView } from '@/lib/library-view';
+import { lessonPdfId } from '@/lib/pdf';
 import { formatDuration, studySyncSupported } from '@/lib/player';
 import { findLessonLocation, href, type LessonLocation } from '@/lib/router';
 import { courseIdOf, isCredentialsChange, transportKind, type Catalog, type CatalogNode, type DiscoveredCourse, type RewardSummary, type StudyProgress } from '@/lib/transport';
@@ -118,7 +119,7 @@ export function HomePage() {
 	const search = (
 		<div role="search" className="relative min-w-0 sm:flex-[1_1_15rem]">
 			<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-			<Input type="search" value={queryText} onChange={(event) => { const text = event.target.value; setQueryText(text); sentQuery.current = text; setParam('q', text || null); }} placeholder={tr('Search', 'Buscar')} aria-label={tr('Search courses', 'Buscar cursos')} className="h-11 pl-9" />
+			<Input type="search" value={queryText} onChange={(event) => { const text = event.target.value; setQueryText(text); sentQuery.current = text; setParam('q', text || null); }} placeholder={tr('Search courses', 'Buscar cursos')} aria-label={tr('Search courses', 'Buscar cursos')} className="h-11 pl-9" />
 		</div>
 	);
 	const tools = <Filters categories={library.categories} category={category} onCategory={(value) => setParam('category', value)} view={view} onView={changeView} sort={sort} onSort={changeSort} />;
@@ -198,7 +199,7 @@ export function HomePage() {
 				) : library.visible.length === 0 ? (
 					<EmptyResults filter={query || category ? 'all' : filter} onClear={() => setParams({}, { replace: true })} />
 				) : view === 'shelf' ? (
-					<Shelf key={resultsKey} entries={sorted} profile={profile} canManage={Boolean(user?.isAdmin)} />
+					<Shelf key={resultsKey} resultsKey={resultsKey} entries={sorted} profile={profile} canManage={Boolean(user?.isAdmin)} />
 				) : (
 					<div>
 						{view === 'list' && (
@@ -213,6 +214,7 @@ export function HomePage() {
 						)}
 						<CourseList
 							key={resultsKey}
+							batchKey={resultsKey}
 							entries={sorted}
 							profile={profile}
 							canManage={Boolean(user?.isAdmin)}
@@ -322,7 +324,7 @@ function ResumeCard({ next, profile }: { next: UpNext | null; profile: string })
 	const { courseId, course, lesson, title, index, lessons, done, position } = next;
 	return (
 		<section aria-label={tr('Continue learning', 'Continuar estudando')}>
-			<Card className="py-0">
+			<Card className="bg-panel/50 py-0">
 				<CardContent className="grid gap-3 p-4 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:items-center sm:gap-5 sm:p-5">
 					<CourseCover course={course} profile={profile} eager done={done} total={lessons.length} map className="hidden aspect-[4/3] w-full sm:block" />
 					<div className="flex min-w-0 flex-col gap-2">
@@ -335,7 +337,11 @@ function ResumeCard({ next, profile }: { next: UpNext | null; profile: string })
 					</div>
 					<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-col sm:items-stretch">
 						<Link to={routerPath(href('course', courseId, lesson.path, position))} className={cn(buttonVariants(), 'max-[360px]:gap-1.5 max-[360px]:px-2.5')}>
-							<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{position ? tr(`Resume at ${formatDuration(position)}`, `Retomar em ${formatDuration(position)}`) : tr('Start lesson', 'Começar aula')}
+							<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{position
+								? lessonPdfId(lesson)
+									? tr(`Resume on page ${position}`, `Retomar na página ${position}`)
+									: tr(`Resume at ${formatDuration(position)}`, `Retomar em ${formatDuration(position)}`)
+								: tr('Start lesson', 'Começar aula')}
 						</Link>
 						<Link to={routerPath(href('course', courseId))} className={cn(buttonVariants({ variant: 'ghost' }), 'max-[360px]:px-1')}>{tr('Open course', 'Abrir curso')}</Link>
 					</div>
@@ -345,18 +351,26 @@ function ResumeCard({ next, profile }: { next: UpNext | null; profile: string })
 	);
 }
 
-function CourseList({ entries, profile, canManage, variant, className }: {
+function CourseList({ batchKey, entries, profile, canManage, variant, className }: {
+	batchKey: string;
 	entries: CourseEntry[];
 	profile: string;
 	canManage: boolean;
 	variant: 'grid' | 'list' | 'compact' | 'shelf';
 	className: string;
 }) {
-	const [limit, setLimit] = useState(COURSE_BATCH_SIZE);
+	const batches = useOutletContext<Map<string, number>>();
+	const [limit, setLimit] = useState(() => batches?.get(batchKey) ?? COURSE_BATCH_SIZE);
 	const list = useRef<HTMLUListElement>(null);
 
 	const showMore = () => {
-		flushSync(() => setLimit(limit + COURSE_BATCH_SIZE));
+		const nextLimit = limit + COURSE_BATCH_SIZE;
+		if (batches) {
+			batches.delete(batchKey);
+			batches.set(batchKey, nextLimit);
+			if (batches.size > 20) batches.delete(batches.keys().next().value!);
+		}
+		flushSync(() => setLimit(nextLimit));
 		list.current?.children[limit]?.querySelector('a')?.focus();
 	};
 
@@ -375,7 +389,7 @@ function CourseList({ entries, profile, canManage, variant, className }: {
 }
 
 /** Courses grouped into shelves by study status. */
-function Shelf({ entries, profile, canManage }: { entries: CourseEntry[]; profile: string; canManage: boolean }) {
+function Shelf({ resultsKey, entries, profile, canManage }: { resultsKey: string; entries: CourseEntry[]; profile: string; canManage: boolean }) {
 	const groups = [
 		{ status: 'in_progress', label: tr('In progress', 'Em andamento') },
 		{ status: 'not_started', label: tr('Not started', 'Não iniciados') },
@@ -392,7 +406,7 @@ function Shelf({ entries, profile, canManage }: { entries: CourseEntry[]; profil
 							<h3 className="text-lg font-bold">{label}</h3>
 							<span className="text-sm text-muted-foreground tabular-nums">{items.length}</span>
 						</div>
-						<CourseList entries={items} profile={profile} canManage={canManage} variant="shelf" className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] sm:gap-x-6" />
+						<CourseList batchKey={`${resultsKey}:${status}`} entries={items} profile={profile} canManage={canManage} variant="shelf" className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] sm:gap-x-6" />
 					</section>
 				);
 			})}
@@ -602,6 +616,7 @@ export function LibraryActions({ onMessage, onDiscovered, primaryImport = false 
 	const [importOpen, setImportOpen] = useState(false);
 	const [importPath, setImportPath] = useState('');
 	const [importError, setImportError] = useState('');
+	const importLabel = transportKind === 'desktop' ? tr('Choose course folder', 'Escolher pasta do curso') : tr('Import course', 'Importar curso');
 	const failure = (error: unknown) => {
 		if (isCredentialsChange(error)) return tr('Change your password on the server before managing courses.', 'Troque sua senha no servidor antes de gerenciar cursos.');
 		// The transport already worded these two for the user; any other error stays generic.
@@ -631,10 +646,9 @@ export function LibraryActions({ onMessage, onDiscovered, primaryImport = false 
 				<span className="hidden sm:inline">{tr('Refresh courses', 'Atualizar cursos')}</span>
 				<span className="hidden min-[361px]:max-sm:inline" aria-hidden="true">{tr('Refresh', 'Atualizar')}</span>
 			</Button>
-			<Button variant={primaryImport ? 'default' : 'outline'} aria-label={tr('Import course', 'Importar curso')} className="px-3 sm:px-4" disabled={importCourse.isPending} aria-haspopup={transportKind === 'http' ? 'dialog' : undefined} onClick={() => (transportKind === 'desktop' ? runImport() : setImportOpen(true))}>
+			<Button variant={primaryImport ? 'default' : 'outline'} aria-label={importLabel} className="px-3 sm:px-4" disabled={importCourse.isPending} aria-haspopup={transportKind === 'http' ? 'dialog' : undefined} onClick={() => (transportKind === 'desktop' ? runImport() : setImportOpen(true))}>
 				<FolderPlus />
-				<span className="hidden sm:inline">{tr('Import course', 'Importar curso')}</span>
-				<span className="sm:hidden" aria-hidden="true">{tr('Import', 'Importar')}</span>
+				<span>{importLabel}</span>
 			</Button>
 			<Dialog open={importOpen} onOpenChange={(open) => { setImportOpen(open); if (!open) { setImportError(''); importCourse.reset(); } }}>
 				<DialogContent className="sm:max-w-lg">
@@ -651,7 +665,7 @@ export function LibraryActions({ onMessage, onDiscovered, primaryImport = false 
 						</div>
 						<DialogFooter>
 							<DialogClose render={<Button type="button" variant="outline" />}>{tr('Cancel', 'Cancelar')}</DialogClose>
-							<Button type="submit" disabled={importCourse.isPending}>{tr('Import course', 'Importar curso')}</Button>
+							<Button type="submit" disabled={importCourse.isPending}>{importCourse.isPending ? tr('Reading folder…', 'Lendo pasta…') : tr('Import course', 'Importar curso')}</Button>
 						</DialogFooter>
 					</form>
 				</DialogContent>
@@ -670,7 +684,10 @@ function EmptyLibrary({ isAdmin, onMessage, onDiscovered }: { isAdmin: boolean; 
 					? tr('Import a folder with videos or documents. Your files stay where they are.', 'Importe uma pasta com vídeos ou documentos. Seus arquivos ficam onde estão.')
 					: tr('Ask an administrator to give you access to a course.', 'Peça a um administrador acesso a um curso.')}
 			</p>
-			{isAdmin && <div className="flex flex-wrap gap-2"><LibraryActions primaryImport onMessage={onMessage} onDiscovered={onDiscovered} /></div>}
+			{isAdmin && <div className="flex flex-wrap items-center gap-2">
+				<LibraryActions primaryImport onMessage={onMessage} onDiscovered={onDiscovered} />
+				{transportKind === 'http' && <Link to="/settings#sources" className={buttonVariants({ variant: 'ghost' })}>{tr('Connect a remote source', 'Conectar fonte remota')}</Link>}
+			</div>}
 		</div>
 	);
 }

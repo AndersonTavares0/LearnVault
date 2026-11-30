@@ -11,9 +11,10 @@ import { Input } from '@/components/ui/input';
 import { useLocale } from '@/hooks/use-locale';
 import { displayLessonTitle } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
-import { formatDuration, studySyncSupported } from '@/lib/player';
+import { findLessonPdf } from '@/lib/pdf';
+import { studySyncSupported } from '@/lib/player';
 import { findLessonLocation, href, type LessonLocation } from '@/lib/router';
-import { dayKey, notesThisWeek, notesToMarkdown } from '@/lib/notes-export';
+import { dayKey, formatNotePosition, notesThisWeek, notesToMarkdown } from '@/lib/notes-export';
 import { normalizeForSearch } from '@/lib/search';
 import { transport, type StudyNote } from '@/lib/transport';
 import { cn } from '@/lib/utils';
@@ -28,6 +29,7 @@ const noteCourse = (location: LessonLocation | null) => location?.courseId ?? GO
 const noteTitle = ({ location, note }: Entry) => location
 	? displayLessonTitle(location.lesson.title, location.moduleTitle)
 	: note.relativePath ?? tr('Unknown lesson', 'Aula desconhecida');
+const isPdfNote = (location: LessonLocation | null) => Boolean(location && findLessonPdf(location.lesson));
 
 /** Notes start from the notes: every note, newest lesson first, filtered by course on demand. */
 export function NotesPage() {
@@ -66,7 +68,6 @@ function Notebook({ courseId }: { courseId: string | null }) {
 		if (active === document.body || editForm.current?.contains(active)) editTrigger.current?.focus();
 		setEditing(null);
 	};
-	const firstCourse = catalog.data?.nodes.find((node) => node.role === 'course');
 	const refresh = () => client.invalidateQueries({ queryKey: ['notes'] });
 	const update = useMutation({ mutationFn: ({ id, content }: { id: string; content: string }) => transport.updateNote(id, content), onSuccess: (_, note) => { closeEdit(note.id); return refresh(); } });
 	const remove = useMutation({ mutationFn: (id: string) => transport.deleteNote(id), onSuccess: () => { setDeleting(null); return refresh(); } });
@@ -132,7 +133,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 	}, [matches]);
 	const weekCount = notesThisWeek(matches.map(({ note }) => note));
 	const exportMarkdown = () => {
-		const rows = matches.map(({ note, location }) => ({ course: location?.courseTitle ?? goneTitle(), lesson: location?.lesson.title ?? note.relativePath ?? tr('Unknown lesson', 'Aula desconhecida'), positionSeconds: note.positionSeconds, updatedAt: note.updatedAt, content: note.content }));
+		const rows = matches.map(({ note, location }) => ({ course: location?.courseTitle ?? goneTitle(), lesson: location?.lesson.title ?? note.relativePath ?? tr('Unknown lesson', 'Aula desconhecida'), positionSeconds: note.positionSeconds, positionLabel: formatNotePosition(note.positionSeconds, isPdfNote(location)), updatedAt: note.updatedAt, content: note.content }));
 		const url = URL.createObjectURL(new Blob([notesToMarkdown(rows)], { type: 'text/markdown;charset=utf-8' }));
 		const link = document.createElement('a');
 		link.href = url;
@@ -141,15 +142,18 @@ function Notebook({ courseId }: { courseId: string | null }) {
 		URL.revokeObjectURL(url);
 	};
 
-	const renderItem = ({ note, location }: Entry) => (
-		<li key={note.noteId} className="group grid grid-cols-[4.75rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 py-4 xl:grid-cols-[4.75rem_minmax(0,1fr)_auto] xl:gap-x-4">
+	const renderItem = ({ note, location }: Entry) => {
+		const pdf = isPdfNote(location);
+		const positionLabel = formatNotePosition(note.positionSeconds, pdf);
+		const position = pdf && note.positionSeconds === 0 ? null : note.positionSeconds;
+		return <li key={note.noteId} className="group grid grid-cols-[4.75rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 py-4 xl:grid-cols-[4.75rem_minmax(0,1fr)_auto] xl:gap-x-4">
 			<div className="shrink-0 pt-0.5">
 					{location ? (
-						<Link to={href('course', location.courseId, location.lesson.path, note.positionSeconds).replace(/^#/, '')} aria-label={tr(`Open ${location.lesson.title} at ${formatDuration(note.positionSeconds)}`, `Abrir ${location.lesson.title} em ${formatDuration(note.positionSeconds)}`)} className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-md after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"><span className="rounded-md border border-primary/45 px-2 py-0.5 text-[11.5px] font-semibold tabular-nums text-primary hover:bg-primary/10">
-							{formatDuration(note.positionSeconds)}</span>
+						<Link to={href('course', location.courseId, location.lesson.path, position).replace(/^#/, '')} aria-label={pdf ? `${location.lesson.title} · ${positionLabel}` : tr(`Open ${location.lesson.title} at ${positionLabel}`, `Abrir ${location.lesson.title} em ${positionLabel}`)} className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-md after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"><span className="rounded-md border border-primary/45 px-2 py-0.5 text-[11.5px] font-semibold tabular-nums text-primary hover:bg-primary/10">
+							{positionLabel}</span>
 						</Link>
 					) : (
-						<span className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-border px-2 py-0.5 text-[11.5px] font-semibold tabular-nums text-muted-foreground">{formatDuration(note.positionSeconds)}</span>
+						<span className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-border px-2 py-0.5 text-[11.5px] font-semibold tabular-nums text-muted-foreground">{positionLabel}</span>
 					)}
 			</div>
 			<div className="min-w-0 space-y-1">
@@ -174,8 +178,8 @@ function Notebook({ courseId }: { courseId: string | null }) {
 				}} aria-label={tr('Edit note', 'Editar nota')}>{tr('Edit', 'Editar')}</Button>
 				<Button variant="ghost" size="xs" className="min-w-11 px-1.5 text-[12.5px] font-medium text-muted-foreground hover:text-destructive" disabled={remove.isPending} onClick={() => setDeleting(note)} aria-label={tr('Delete note', 'Excluir nota')}>{tr('Delete', 'Excluir')}</Button>
 			</div>
-		</li>
-	);
+		</li>;
+	};
 
 	return (
 		<div className="space-y-8">
@@ -219,15 +223,15 @@ function Notebook({ courseId }: { courseId: string | null }) {
 					{notes.isPending ? (
 						<p role="status" className="text-muted-foreground">{tr('Loading notes…', 'Carregando notas…')}</p>
 					) : inScope === 0 ? (
-						<div className="study-empty">
-							<h2 className="text-lg font-semibold tracking-tight">{courseId !== null ? tr('No notes in this course yet', 'Ainda não há notas neste curso') : tr('No notes yet', 'Ainda não há notas')}</h2>
-							<p className="text-sm text-muted-foreground">{tr('Write a note during a lesson to save it with its playback time.', 'Escreva uma nota durante a aula para salvá-la com o tempo de reprodução.')}</p>
-							<div className="flex flex-wrap items-center gap-2 pt-2">
-								{courseId !== null ? <Link to="/notes" className={buttonVariants({ variant: 'default' })}>{tr('Show notes from all courses', 'Mostrar notas de todos os cursos')}</Link>
-									: firstCourse?.courseId && <Link to={`/course/${encodeURIComponent(firstCourse.courseId)}`} className={buttonVariants({ variant: 'default' })}>{tr(`Open ${firstCourse.title}`, `Abrir ${firstCourse.title}`)}</Link>}
-								<Link to="/" className={buttonVariants({ variant: courseId !== null || firstCourse?.courseId ? 'outline' : 'default' })}>{tr('Browse your library', 'Explorar a biblioteca')}</Link>
+						<section className="study-workspace-empty">
+							<NotebookPen className="study-workspace-icon" aria-hidden="true" />
+							<h2 className="text-xl font-semibold tracking-tight">{courseId !== null ? tr('No notes in this course yet', 'Ainda não há notas neste curso') : tr('No notes yet', 'Ainda não há notas')}</h2>
+							<p className="max-w-md text-sm leading-relaxed text-muted-foreground">{tr('Open any lesson and use Notes to save an idea with a link back to the source.', 'Abra uma aula e use Notas para guardar uma ideia com um link de volta ao trecho.')}</p>
+							<div className="flex flex-wrap items-center gap-2">
+								{courseId !== null && <Link to="/notes" className={buttonVariants({ variant: 'default' })}>{tr('Show notes from all courses', 'Mostrar notas de todos os cursos')}</Link>}
+								<Link to="/" className={buttonVariants({ variant: courseId !== null ? 'outline' : 'default' })}>{tr('Browse your library', 'Explorar a biblioteca')}</Link>
 							</div>
-						</div>
+						</section>
 					) : groups.length === 0 ? (
 						<div role="status" className="space-y-2 text-muted-foreground">
 							<p>{tr('No notes match your search.', 'Nenhuma nota corresponde à busca.')}</p>

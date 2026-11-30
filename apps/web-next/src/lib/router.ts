@@ -154,6 +154,11 @@ export function findLesson(catalog: Catalog | null, courseId: string | null, les
 			if (loose) return { title: loose.name, path: loose.path, media: [loose], subtitles: [], materials: [] };
 			const document = node.looseFiles.find(readablePdf);
 			if (document) return { title: cleanMediaTitle(document.name), path: document.path, media: [], subtitles: [], materials: [document] };
+			if (node.path === lessonPath && node.role === 'module') {
+				// Older links may point at a folder that now lists its numbered videos separately.
+				const first = node.children.find((child) => child.role === 'lesson' && child.files.some((file) => file.kind === 'media' && file.path === child.path && file.availability !== 'missing'));
+				if (first) return lessonFromNode(first);
+			}
 			for (const child of node.children) {
 				const found = visit(child);
 				if (found) return found;

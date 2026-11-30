@@ -42,7 +42,7 @@ export function SettingsPage() {
 	const allSections = [
 		{ id: 'appearance', label: tr('Appearance', 'Aparência') },
 		{ id: 'profile', label: tr('Profile', 'Perfil') },
-		...(studySyncSupported ? [{ id: 'study', label: tr('Study', 'Estudo') }] : []),
+		...(studySyncSupported ? [{ id: 'study', label: tr('Study habits', 'Hábitos de estudo') }] : []),
 		{ id: 'focus', label: tr('Focus timer', 'Timer de foco') },
 		...(!server || admin ? [{ id: 'updates', label: tr('Updates', 'Atualizações') }] : []),
 		...(!server ? [{ id: 'sync', label: tr('Sync', 'Sincronização') }] : []),
@@ -89,7 +89,7 @@ export function SettingsPage() {
 			)}
 			{!server && <Section id="profile" title={tr('Profile', 'Perfil')} description={tr('Local library on this device. There is no account to sign in to.', 'Biblioteca local neste dispositivo. Não há conta para entrar.')} />}
 			{studySyncSupported && (
-				<Section id="study" title={tr('Study', 'Estudo')} description={tr('A missed week never resets your badges.', 'Uma semana sem estudar nunca zera seus emblemas.')}>
+				<Section id="study" title={tr('Study habits', 'Hábitos de estudo')} description={tr('Your weekly goal and streak are personal to your account. A missed week never resets your badges.', 'Sua meta semanal e sequência são pessoais da sua conta. Uma semana sem estudar nunca zera seus emblemas.')}>
 					<WeeklyGoal />
 				</Section>
 			)}

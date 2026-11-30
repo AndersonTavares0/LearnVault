@@ -43,6 +43,8 @@ describe('settings', () => {
 	it('changes the weekly goal and surfaces save or failure feedback', async () => {
 		const goal = vi.spyOn(transport, 'setWeeklyGoal').mockResolvedValueOnce(5).mockRejectedValueOnce(new Error('Could not save weekly goal.'));
 		renderApp('/settings#study', { catalog, rewards: { xp: 0, completedLessons: 0, weeklyGoal: 3, missions: [], study: { currentStreak: 0, longestStreak: 0, today: '2026-11-09', todayActive: false, atRisk: false, weekActiveDays: 0, completedLessons: 0, activeDaysYear: [], days: [] } } });
+		expect(screen.getByRole('button', { name: 'Study habits' })).toBeTruthy();
+		expect(await screen.findByText(/personal to your account/)).toBeTruthy();
 		const group = await screen.findByRole('group', { name: 'Weekly goal, in study days' });
 		expect(within(group).getByRole('button', { name: '3' }).getAttribute('aria-pressed')).toBe('true');
 		fireEvent.click(within(group).getByRole('button', { name: '5' }));
