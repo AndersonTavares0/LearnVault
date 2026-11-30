@@ -37,7 +37,7 @@ describe('one lesson count', () => {
 		renderApp('/course/c', { catalog, recent });
 		const glance = (await screen.findByRole('group', { name: 'Course at a glance' })).textContent;
 		expect(glance).toContain('4 lessons');
-		expect(glance).toContain('0 of 4 done');
+		expect(screen.getByText('0 of 4 lessons · 0%')).toBeTruthy();
 		cleanup();
 		renderApp(`/course/c/${encodeURIComponent('c/Nested')}`, { catalog, recent });
 		expect(await screen.findByText('Lesson 3 of 4')).toBeTruthy();

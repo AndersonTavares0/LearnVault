@@ -164,31 +164,51 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 
 	return (
 		<div className="space-y-8">
-			<section
-				data-course-hero
-				className="relative grid grid-cols-[minmax(0,1fr)_5.5rem] items-start gap-x-4 gap-y-5 border-b border-[var(--study-rule)] pb-7 sm:grid-cols-[minmax(0,1fr)_12rem] lg:grid-cols-[minmax(0,1fr)_272px] lg:gap-x-10 lg:pt-2"
-			>
-				<div className="col-start-2 row-start-1 hidden pt-2 sm:block lg:row-span-3 lg:pt-0">
-					<CourseCover course={course} profile={user?.userId ?? ''} eager done={doneLessons} total={lessons.length} className="aspect-[4/3] w-full rounded-[var(--radius-lg)]" />
-				</div>
-				<div className="col-span-2 row-start-1 min-w-0 space-y-2.5 sm:col-span-1 sm:col-start-1">
-					<Link to={libraryReturn()} className="inline-flex min-h-11 items-center gap-1 text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
-						<ChevronLeft className="size-4" aria-hidden="true" />{tr('My learning', 'Meu aprendizado')}
-					</Link>
-					<h1 className="study-editorial-title font-heading text-2xl leading-tight font-semibold tracking-tight wrap-anywhere text-balance sm:text-[2.5rem] sm:leading-[1.08]">{course.title}</h1>
-					<div role="group" aria-label={tr('Course at a glance', 'Resumo do curso')} className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-sm text-muted-foreground">
-						{counts.modules > 0 && <span><b className="font-semibold text-foreground tabular-nums">{counts.modules}</b> {counts.modules === 1 ? tr('module', 'módulo') : tr('modules', 'módulos')}</span>}
-						{lessons.length > 0 && <span><b className="font-semibold text-foreground tabular-nums">{lessons.length}</b> {lessons.length === 1 ? tr('lesson', 'aula') : tr('lessons', 'aulas')}</span>}
-						{materials.length > 0 && <span><b className="font-semibold text-foreground tabular-nums">{materials.length}</b> {materials.length === 1 ? tr('material', 'material') : tr('materials', 'materiais')}</span>}
-						{lessons.length > 0 && <span><b className="font-semibold text-foreground tabular-nums">{doneLessons}</b> {tr(`of ${lessons.length} done`, `de ${lessons.length} concluídas`)}</span>}
-						<button type="button" onClick={() => setCategorizing(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--study-rule)] bg-card px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-[var(--border-strong)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
-							<Tag className="size-3 shrink-0" aria-hidden="true" />
-							{shownCategory ?? tr('Add category', 'Adicionar categoria')}
-						</button>
-						<CourseCategoryDialog course={course} courseId={courseId} open={categorizing} onOpenChange={setCategorizing} />
+			<section data-course-hero className="space-y-4 border-b border-[var(--study-rule)] pb-7 lg:pt-2">
+				<Link to={libraryReturn()} className="inline-flex min-h-11 items-center gap-1 text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+					<ChevronLeft className="size-4" aria-hidden="true" />{tr('My learning', 'Meu aprendizado')}
+				</Link>
+				<div className="flex items-start gap-4 sm:gap-6">
+					<CourseCover course={course} profile={user?.userId ?? ''} eager compact done={doneLessons} total={lessons.length} className="aspect-[4/3] w-20 shrink-0 rounded-[var(--radius)] sm:w-28" />
+					<div className="min-w-0 flex-1 space-y-3">
+						<h1 className="study-editorial-title font-heading text-2xl leading-tight font-semibold tracking-tight wrap-anywhere text-balance sm:text-[2rem] sm:leading-[1.1]">{course.title}</h1>
+						<div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
+							<button type="button" onClick={() => setCategorizing(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--study-rule)] bg-card px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-[var(--border-strong)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+								<Tag className="size-3 shrink-0" aria-hidden="true" />
+								{shownCategory ?? tr('Add category', 'Adicionar categoria')}
+							</button>
+							<CourseCategoryDialog course={course} courseId={courseId} open={categorizing} onOpenChange={setCategorizing} />
+							{course.sourceFolder && (
+								<span data-source-chip className="inline-flex min-w-0 max-w-full items-center rounded-full border border-[var(--study-rule)] bg-card px-3 py-1.5">
+									<span className="truncate">{course.sourceFolder === 'library' ? tr('Main library', 'Biblioteca principal') : course.sourceFolder}</span>
+									<span className="shrink-0">&nbsp;· {tr('Read only', 'Somente leitura')}</span>
+								</span>
+							)}
+						</div>
+						<div role="group" aria-label={tr('Course at a glance', 'Resumo do curso')} className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-sm text-muted-foreground">
+							{counts.modules > 0 && <span><b className="font-semibold text-foreground tabular-nums">{counts.modules}</b> {counts.modules === 1 ? tr('module', 'módulo') : tr('modules', 'módulos')}</span>}
+							{lessons.length > 0 && <span><b className="font-semibold text-foreground tabular-nums">{lessons.length}</b> {lessons.length === 1 ? tr('lesson', 'aula') : tr('lessons', 'aulas')}</span>}
+							{materials.length > 0 && <span><b className="font-semibold text-foreground tabular-nums">{materials.length}</b> {materials.length === 1 ? tr('material', 'material') : tr('materials', 'materiais')}</span>}
+						</div>
 					</div>
 				</div>
-				<div className="col-span-2 row-start-2 grid grid-cols-2 gap-2 lg:col-span-1 lg:col-start-1 lg:flex lg:flex-wrap lg:items-center">
+				{lessons.length > 0 && (
+					<div className="space-y-2">
+						<LessonSegments done={doneLessons} total={lessons.length} states={lessonStates} className="h-2.5 max-w-md" />
+						<p data-course-progress className="text-sm text-muted-foreground tabular-nums">{tr(`${doneLessons} of ${lessons.length} lessons · ${Math.round((doneLessons / lessons.length) * 100)}%`, `${doneLessons} de ${lessons.length} aulas · ${Math.round((doneLessons / lessons.length) * 100)}%`)}</p>
+					</div>
+				)}
+				{isCourseComplete && <p role="status" className="text-sm font-medium text-primary">{tr('Course complete. Well done.', 'Curso concluído. Muito bem.')}</p>}
+				{lastStudied?.location && (
+					<p className="text-sm text-muted-foreground">
+						{tr('Last activity:', 'Última atividade:')} <span className="text-foreground">{displayLessonTitle(lastStudied.location.lesson.title, lastStudied.location.moduleTitle)}</span>, {lastStudied.item.completed
+							? tr('completed', 'concluída')
+							: findLessonPdf(lastStudied.location.lesson)
+								? tr(`stopped on page ${lastStudied.item.positionSeconds}`, `parou na página ${lastStudied.item.positionSeconds}`)
+								: tr(`stopped at ${formatDuration(lastStudied.item.positionSeconds)}`, `parou em ${formatDuration(lastStudied.item.positionSeconds)}`)}
+					</p>
+				)}
+				<div className="grid grid-cols-2 gap-2 lg:flex lg:flex-wrap lg:items-center">
 					{continuePath ? (
 						<Link to={path(href('course', courseId, continuePath, resumeLesson ? resumeAt : null))} className="col-span-2 inline-flex min-h-11 items-center justify-center rounded-[var(--radius)] bg-primary px-5 py-2 text-center text-base font-semibold text-primary-foreground hover:bg-brand-deep focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:col-span-auto lg:flex-none">
 							{primaryLabel}
@@ -208,19 +228,6 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					)}
 					{user?.isAdmin && !course.remote && <CourseManagement course={course} courseId={courseId} lessons={counts.lessons} className="min-w-0 whitespace-nowrap" onRemoved={() => navigate('/', { replace: true })} />}
 					{toggleFavorite.isError && <p role="alert" className="col-span-2 w-full text-sm text-destructive">{tr('Could not update favorites. Try again.', 'Não foi possível atualizar os favoritos. Tente novamente.')}</p>}
-				</div>
-				<div className="col-span-2 row-start-3 space-y-3 lg:col-span-1 lg:col-start-1">
-					{lessons.length > 0 && <LessonSegments done={doneLessons} total={lessons.length} states={lessonStates} className="h-2.5 max-w-md" />}
-					{lessons.length > 0 && doneLessons === lessons.length && <p role="status" className="text-sm font-medium text-primary">{tr('Course complete. Well done.', 'Curso concluído. Muito bem.')}</p>}
-					{lastStudied?.location && (
-						<p className="text-sm text-muted-foreground">
-							{tr('Last lesson:', 'Última aula:')} <span className="text-foreground">{displayLessonTitle(lastStudied.location.lesson.title, lastStudied.location.moduleTitle)}</span>, {lastStudied.item.completed
-								? tr('completed', 'concluída')
-								: findLessonPdf(lastStudied.location.lesson)
-									? tr(`stopped on page ${lastStudied.item.positionSeconds}`, `parou na página ${lastStudied.item.positionSeconds}`)
-									: tr(`stopped at ${formatDuration(lastStudied.item.positionSeconds)}`, `parou em ${formatDuration(lastStudied.item.positionSeconds)}`)}
-						</p>
-					)}
 				</div>
 			</section>
 

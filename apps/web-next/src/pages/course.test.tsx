@@ -37,6 +37,31 @@ describe('course page', () => {
 		expect(screen.getByText('Missing media')).toBeTruthy();
 	});
 
+	it('gives the course a compact header with a labeled progress that matches the single lesson total', async () => {
+		const sourced: Catalog = { complete: true, looseFiles: [], nodes: [{ ...catalog.nodes[0], sourceFolder: '/library/rust' }] };
+		renderApp('/course/rust', { catalog: sourced, recent: [{ mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }] });
+		const heading = await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
+		const hero = heading.closest('[data-course-hero]') as HTMLElement;
+		expect(hero.querySelector('span.aspect-\\[4\\/3\\]')?.className).toContain('sm:w-28');
+		expect(within(hero).getByText('1 of 2 lessons · 50%')).toBeTruthy();
+		// The label and the module count come from the same single total.
+		expect(within(hero).getByRole('progressbar', { name: '1 of 2 lessons done' })).toBeTruthy();
+		expect(within(hero).getByText(/Last activity:/)).toBeTruthy();
+		expect(hero.querySelector('[data-source-chip]')?.textContent).toContain('Read only');
+		// No data for total duration or study time: nothing is invented.
+		const glance = within(hero).getByRole('group', { name: 'Course at a glance' }).textContent!;
+		expect(glance).not.toMatch(/—|duration|studied/i);
+		expect(hero.textContent).not.toContain('—');
+	});
+
+	it('keeps every curriculum control and a mini progress bar on each module', async () => {
+		renderApp('/course/rust', { catalog });
+		await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
+		for (const name of ['Incomplete only', 'Reorder', 'Expand all', 'Collapse all']) expect(screen.getByRole('button', { name })).toBeTruthy();
+		expect(screen.getByRole('searchbox', { name: 'Find a lesson' })).toBeTruthy();
+		expect(screen.getByText('0 of 2 done').previousElementSibling?.querySelector('span')?.getAttribute('style')).toContain('width: 0%');
+	});
+
 	it('marks the next lesson after the last one studied when nothing is in progress, never a done lesson', async () => {
 		renderApp('/course/rust', { catalog, recent: [{ mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }] });
 		const segments = await screen.findByRole('progressbar', { name: '1 of 2 lessons done' });
@@ -112,8 +137,6 @@ describe('course page', () => {
 		const hero = heading.closest('[data-course-hero]')!;
 		const covers = hero.querySelectorAll<HTMLImageElement>('img[src*="/cover"]');
 		expect(covers).toHaveLength(1);
-		// Under the image, the generated cover is a title card with the course name.
-		expect(covers[0].parentElement?.textContent).toContain('Rust from zero');
 		const data = new Uint8ClampedArray(8 * 8 * 4);
 		if (detail) data[4] = 255;
 		const read = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
