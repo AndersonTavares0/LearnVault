@@ -45,8 +45,9 @@ describe('CourseCard variants', () => {
 
 	it('grid shows lesson count, done count, segments and the favorite toggle', () => {
 		show('grid');
-		expect(screen.getAllByText('4 lessons')).toHaveLength(1);
-		expect(screen.getAllByText('Rust from Zero')).toHaveLength(1);
+		// The generated cover prints the title and lesson count too, so each shows twice.
+		expect(screen.getAllByText('4 lessons')).toHaveLength(2);
+		expect(screen.getAllByRole('link', { name: 'Rust from Zero' })).toHaveLength(1);
 		expect(screen.getByText('1 done')).toBeTruthy();
 		expect(screen.getByRole('progressbar', { name: '1 of 4 lessons done' })).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Add Rust from Zero to favorites' })).toBeTruthy();

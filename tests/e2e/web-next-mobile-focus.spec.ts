@@ -94,17 +94,16 @@ test('mobile bottom navigation does not obscure focused course controls (issue #
 test('narrow library keeps the view controls beside sorting and can reach the last filter', async ({ page, origin }) => {
 	await page.setViewportSize({ width: 320, height: 700 });
 	await signIn(page, origin);
-	const status = page.getByRole('combobox', { name: 'Course status' });
+	const favoritesTab = page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Favorites' });
 	const shelf = page.getByRole('button', { name: 'Shelf' });
 	const sort = page.getByRole('combobox', { name: 'Sort' });
 	await expect(shelf).toBeVisible();
 	const sortBox = await sort.boundingBox();
 	const shelfBox = await shelf.boundingBox();
 	expect(Math.abs(sortBox!.y - shelfBox!.y)).toBeLessThanOrEqual(1);
-	await status.press('Enter');
-	await expect(page.getByRole('listbox', { name: 'Course status' }).getByRole('option', { name: 'Favorites' })).toBeVisible();
-	await page.keyboard.press('End');
-	await page.keyboard.press('Enter');
+	// The tabs scroll sideways on a phone: the last one is reachable and no page-level overflow appears.
+	await favoritesTab.click();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 	await expect(page.getByText('No favorite courses yet')).toBeVisible();
 	await page.getByRole('button', { name: 'Show all courses' }).click();
 	await shelf.click();
