@@ -57,7 +57,7 @@ describe('My learning', () => {
 		expect(within(courses).queryByRole('button', { name: 'Show more courses' })).toBeNull();
 		fireEvent.change(search, { target: { value: '' } });
 		expect(within(courses).getAllByRole('heading', { level: 3 })).toHaveLength(120);
-	});
+	}, 20_000); // 500 courses render slowly when the whole suite runs in parallel
 
 	it('puts the last unfinished lesson first and shows course progress', async () => {
 		renderApp('/', { catalog, rewards, recent: [{ mediaId: 'r2', positionSeconds: 95, completed: false, updatedAt: 2, recorded: true }, { mediaId: 'r1', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }] });

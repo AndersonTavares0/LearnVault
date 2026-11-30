@@ -1,7 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-labelledby="title desc">
 <title id="title">LearnVault</title>
-<desc id="desc">A serif capital L on a warm-ink tile, the app icon.</desc>
-<rect width="128" height="128" rx="30" fill="#1C1815"/>
-<rect x="1" y="1" width="126" height="126" rx="29" stroke="#4A4038" stroke-width="2"/>
-<path transform="translate(3 0)" d="M30 28H70V34H58V90H84V80H92V100H34V94H46V34H30Z" fill="#F5EEE2"/>
+<desc id="desc">The letters Lv, a serif capital L and an italic v, with no background. The app icon.</desc>
+<g transform="translate(64 64) scale(0.95) translate(-89 -64)" fill="#8B7F6C">
+<path d="M30 28H70V34H58V90H84V80H92V100H34V94H46V34H30Z"/>
+<path transform="translate(24 0) translate(0 100) skewX(-10) translate(0 -100)" d="M74 58H97V62H93L103 88L112 62H108V58H122V62H118L104 100H98L80 62H74Z"/>
+</g>
 </svg>

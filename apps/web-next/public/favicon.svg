@@ -1,5 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-labelledby="title">
 <title id="title">LearnVault</title>
-<rect width="128" height="128" rx="30" fill="#1C1815"/>
-<path transform="translate(64 64) scale(1.3) translate(-61 -64)" d="M30 28H70V34H58V90H84V80H92V100H34V94H46V34H30Z" fill="#F5EEE2"/>
+<style>path{fill:#1C1815}@media (prefers-color-scheme:dark){path{fill:#F5EEE2}}</style>
+<g transform="translate(64 64) scale(1.06) translate(-89 -64)">
+<path d="M30 28H70V34H58V90H84V80H92V100H34V94H46V34H30Z"/>
+<path transform="translate(24 0) translate(0 100) skewX(-10) translate(0 -100)" d="M74 58H97V62H93L103 88L112 62H108V58H122V62H118L104 100H98L80 62H74Z"/>
+</g>
 </svg>
