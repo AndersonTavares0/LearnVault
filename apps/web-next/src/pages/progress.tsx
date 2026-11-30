@@ -186,8 +186,8 @@ export function ProgressPage() {
 			<Panel variant="open"><section aria-labelledby="badges-heading" className="space-y-3">
 				<h2 id="badges-heading" className="text-[15px] font-semibold" aria-label={tr(`Badges, ${earned} of ${game.badges.length}`, `Emblemas, ${earned} de ${game.badges.length}`)}>{tr('Badges', 'Emblemas')}<span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">{tr(`${earned} of ${game.badges.length}`, `${earned} de ${game.badges.length}`)}</span></h2>
 				<p className="text-sm text-muted-foreground tabular-nums">{game.level.xp > 0
-					? tr(`Level ${game.level.level} · ${game.level.xp} XP · ${game.level.xpToNext} XP to the next level`, `Nível ${game.level.level} · ${game.level.xp} XP · ${game.level.xpToNext} XP para o próximo nível`)
-					: tr(`Level ${game.level.level} · 0 of ${game.level.xpToNext} XP until the next level`, `Nível ${game.level.level} · 0 de ${game.level.xpToNext} XP para o próximo nível`)}</p>
+					? tr(`Level ${game.level.level} · ${game.level.title} · ${game.level.xp} XP · ${game.level.xpToNext} XP to the next level`, `Nível ${game.level.level} · ${game.level.title} · ${game.level.xp} XP · ${game.level.xpToNext} XP para o próximo nível`)
+					: tr(`Level ${game.level.level} · ${game.level.title} · 0 of ${game.level.xpToNext} XP until the next level`, `Nível ${game.level.level} · ${game.level.title} · 0 de ${game.level.xpToNext} XP para o próximo nível`)}</p>
 				<ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 					{game.badges.map((badge) => <BadgeRow key={badge.id} badge={badge} />)}
 				</ul>
@@ -244,7 +244,7 @@ function CoursesPanel({ entries, profile }: { entries: LibraryEntries; profile: 
 										<p className="text-xs text-muted-foreground">{progressLabel(entry)}</p>
 										{context && <p className="wrap-anywhere text-xs text-muted-foreground">{context}</p>}
 									</div>
-									<LessonSegments done={entry.done} total={entry.total} current={entry.done} className="max-w-sm" />
+									<LessonSegments done={entry.done} total={entry.total} current={entry.done} tall className="max-w-sm" />
 								</div>
 								{entry.next && (
 									<Link to={routerPath(href('course', entry.courseId, entry.next.path))} className={cn(buttonVariants({ variant: 'outline' }), 'min-h-11 shrink-0 px-4')}>

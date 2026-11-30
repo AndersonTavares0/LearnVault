@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowUpRight, Download, NotebookPen, Search } from 'lucide-r
 import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { GONE } from '@/components/course-picker';
+import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { Markdown } from '@/components/markdown';
 import { NoteEditor } from '@/components/note-editor';
@@ -223,15 +224,11 @@ function Notebook({ courseId }: { courseId: string | null }) {
 					{notes.isPending ? (
 						<p role="status" className="text-muted-foreground">{tr('Loading notes…', 'Carregando notas…')}</p>
 					) : inScope === 0 ? (
-						<section className="study-workspace-empty">
-							<NotebookPen className="study-workspace-icon" aria-hidden="true" />
-							<h2 className="text-xl font-semibold tracking-tight">{courseId !== null ? tr('No notes in this course yet', 'Ainda não há notas neste curso') : tr('No notes yet', 'Ainda não há notas')}</h2>
-							<p className="max-w-md text-sm leading-relaxed text-muted-foreground">{tr('Open any lesson and use Notes to save an idea with a link back to the source.', 'Abra uma aula e use Notas para guardar uma ideia com um link de volta ao trecho.')}</p>
-							<div className="flex flex-wrap items-center gap-2">
-								{courseId !== null && <Link to="/notes" className={buttonVariants({ variant: 'default' })}>{tr('Show notes from all courses', 'Mostrar notas de todos os cursos')}</Link>}
-								<Link to="/" className={buttonVariants({ variant: courseId !== null ? 'outline' : 'default' })}>{tr('Browse your library', 'Explorar a biblioteca')}</Link>
-							</div>
-						</section>
+						<EmptyState icon={NotebookPen} title={courseId !== null ? tr('No notes in this course yet', 'Ainda não há notas neste curso') : tr('No notes yet', 'Ainda não há notas')} actions={courseId !== null
+							? <Link to="/notes" className={buttonVariants({ variant: 'default' })}>{tr('Show notes from all courses', 'Mostrar notas de todos os cursos')}</Link>
+							: <ResumeOrBrowse />}>
+							{tr('Open any lesson and use Notes to save an idea with a link back to the source.', 'Abra uma aula e use Notas para guardar uma ideia com um link de volta ao trecho.')}
+						</EmptyState>
 					) : groups.length === 0 ? (
 						<div role="status" className="space-y-2 text-muted-foreground">
 							<p>{tr('No notes match your search.', 'Nenhuma nota corresponde à busca.')}</p>

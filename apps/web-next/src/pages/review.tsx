@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router';
 import { CardFace } from '@/components/card-face';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { CoursePicker, GONE } from '@/components/course-picker';
+import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -617,23 +618,28 @@ export function ReviewPage() {
 	if (all.length === 0 || emptyImportOpen) {
 		return (
 			<div className="space-y-8">
-				<PageHeader icon={Layers} title={tr('Cards to review', 'Cartões para revisar')} actions={coursesWithLessons.length > 0 && (
+				<PageHeader icon={Layers} title={tr('Cards to review', 'Cartões para revisar')} actions={all.length > 0 && (
 					<Button variant="outline" aria-expanded={emptyImportOpen} onClick={() => setEmptyImportOpen((open) => !open)}>
 						<Upload aria-hidden="true" />
 						{tr('Import from Anki', 'Importar do Anki')}
 					</Button>
 				)} />
-					{all.length === 0 && (
-						<section className="study-workspace-empty">
-							<Layers className="study-workspace-icon" aria-hidden="true" />
-							<h2 className="text-xl font-semibold tracking-tight">{tr('No cards yet', 'Nenhum cartão ainda')}</h2>
-							<p className="max-w-md text-sm leading-relaxed text-muted-foreground">{tr('Create a card in any lesson’s Cards tab. When a card is due, you can review it here.', 'Crie um cartão na aba Cartões de qualquer aula. Quando chegar a hora de revisar, ele aparecerá aqui.')}</p>
-							<Link to="/" className={buttonVariants()}>{tr('Browse your library', 'Explorar a biblioteca')}</Link>
-						</section>
-					)}
-					{emptyImportOpen && coursesWithLessons.length > 0 && (
-						<AnkiImportPanel courses={coursesWithLessons} existingCards={all} onImported={() => { syncNow(); setEmptyImportOpen(false); }} />
-					)}
+				{all.length === 0 && (
+					<EmptyState icon={Layers} title={tr('No cards yet', 'Nenhum cartão ainda')} actions={<ResumeOrBrowse />}>
+						{tr('Create a card in any lesson’s Cards tab. When a card is due, you can review it here.', 'Crie um cartão na aba Cartões de qualquer aula. Quando chegar a hora de revisar, ele aparecerá aqui.')}
+					</EmptyState>
+				)}
+				{all.length === 0 && coursesWithLessons.length > 0 && (
+					<div className="mx-auto flex max-w-[28rem] justify-center">
+						<Button variant="ghost" aria-expanded={emptyImportOpen} onClick={() => setEmptyImportOpen((open) => !open)}>
+							<Upload aria-hidden="true" />
+							{tr('Import from Anki', 'Importar do Anki')}
+						</Button>
+					</div>
+				)}
+				{emptyImportOpen && coursesWithLessons.length > 0 && (
+					<AnkiImportPanel courses={coursesWithLessons} existingCards={all} onImported={() => { syncNow(); setEmptyImportOpen(false); }} />
+				)}
 			</div>
 		);
 	}

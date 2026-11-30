@@ -126,4 +126,14 @@ describe('Pomodoro menu', () => {
 		fireEvent.click(within(dialog).getByRole('button', { name: 'Pause' }));
 		expect(pomodoro.get().status).toBe('paused');
 	});
+
+	it('offers to resume the latest lesson when there are no notes, and the library otherwise', async () => {
+		vi.mocked(transport.listNotes).mockResolvedValue([]);
+		renderApp('/notes', { catalog, recent: [{ mediaId: 'own', positionSeconds: 30, completed: false, updatedAt: 5, recorded: true }] });
+		expect(await screen.findByRole('link', { name: 'Resume Rust' })).toBeTruthy();
+		cleanup();
+		renderApp('/notes', { catalog });
+		expect(await screen.findByRole('link', { name: 'Browse your library' })).toBeTruthy();
+		expect(screen.queryByRole('link', { name: /^Resume/ })).toBeNull();
+	});
 });

@@ -41,7 +41,7 @@ describe('progress', () => {
 		expect(lockedBadge.querySelector('svg')).toBeTruthy();
 		expect(within(lockedBadge).getByText('Locked, 1 of 3')).toBeTruthy();
 		expect(within(lockedBadge).getByText('1/3').getAttribute('aria-hidden')).toBe('true');
-		expect(screen.getByText(/Level 2/)).toBeTruthy();
+		expect(screen.getByText(/Level 2 · \S/)).toBeTruthy();
 		expect(screen.getByRole('heading', { name: /^Badges, \d+ of \d+$/ })).toBeTruthy();
 	});
 
