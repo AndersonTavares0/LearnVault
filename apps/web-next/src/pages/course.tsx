@@ -175,10 +175,10 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					<div className="min-w-0 flex-1 space-y-3">
 						<h1 className="study-editorial-title font-heading text-2xl leading-tight font-semibold tracking-tight wrap-anywhere text-balance sm:text-[2rem] sm:leading-[1.1]">{course.title}</h1>
 						<div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
-							{!sameAsFolder && <button type="button" onClick={() => setCategorizing(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--study-rule)] bg-card px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-[var(--border-strong)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+							<button type="button" onClick={() => setCategorizing(true)} aria-label={sameAsFolder ? tr('Change category', 'Alterar categoria') : undefined} className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border border-[var(--study-rule)] bg-card px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-[var(--border-strong)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
 								<Tag className="size-3 shrink-0" aria-hidden="true" />
-								{shownCategory ?? tr('Add category', 'Adicionar categoria')}
-							</button>}
+								{!sameAsFolder && (shownCategory ?? tr('Add category', 'Adicionar categoria'))}
+							</button>
 							<CourseCategoryDialog course={course} courseId={courseId} open={categorizing} onOpenChange={setCategorizing} />
 							{course.sourceFolder && (
 								<span data-source-chip className="inline-flex min-w-0 max-w-full items-center rounded-full border border-[var(--study-rule)] bg-card px-3 py-1.5">

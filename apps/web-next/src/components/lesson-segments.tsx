@@ -19,7 +19,7 @@ export function LessonSegments({ done, total, current, states, className, tall =
 	if (total > MAX_SEGMENTS) {
 		return (
 			<div {...shared} className={cn('flex items-end', 'h-2', className)}>
-				<div className={cn('w-full rounded-full bg-[var(--track)]', tall ? 'h-2' : 'h-0.5')}>
+				<div className={cn('w-full rounded-full bg-[var(--study-rule)] ring-1 ring-inset ring-[var(--track)]', tall ? 'h-2' : 'h-0.5')}>
 					<div className={cn('rounded-full bg-primary', tall ? 'h-2' : 'h-1.5 -translate-y-1')} style={{ width: `${(done / total) * 100}%` }} />
 				</div>
 			</div>
@@ -33,7 +33,7 @@ export function LessonSegments({ done, total, current, states, className, tall =
 					<span
 						key={index}
 						data-state={state}
-						className={cn('flex-1 rounded-full', tall ? 'h-2' : state === 'pending' ? 'h-0.5' : 'h-1.5', state === 'done' ? 'bg-primary' : state === 'current' ? 'border border-primary bg-brand-soft' : 'bg-[var(--track)]')}
+						className={cn('flex-1 rounded-full', tall ? 'h-2' : state === 'pending' ? 'h-0.5' : 'h-1.5', state === 'done' ? 'bg-primary' : state === 'current' ? 'border border-primary bg-brand-soft' : 'bg-[var(--study-rule)] ring-1 ring-inset ring-[var(--track)]')}
 					/>
 				);
 			})}

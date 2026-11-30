@@ -72,7 +72,7 @@ export function HistoryPage() {
 								{progress.total > 0 && (
 									<div className="w-full sm:w-44">
 										<div className="flex justify-between text-xs text-muted-foreground"><span>{tr('Course progress', 'Progresso do curso')}</span><span className="tabular-nums">{progress.done}/{progress.total}</span></div>
-										<div role="progressbar" aria-label={tr(`Course progress: ${progress.done} of ${progress.total} lessons`, `Progresso do curso: ${progress.done} de ${progress.total} aulas`)} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done} className="mt-1.5 h-2 overflow-hidden rounded-full bg-[var(--track)]">
+										<div role="progressbar" aria-label={tr(`Course progress: ${progress.done} of ${progress.total} lessons`, `Progresso do curso: ${progress.done} de ${progress.total} aulas`)} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done} className="mt-1.5 h-2 overflow-hidden rounded-full bg-[var(--study-rule)] ring-1 ring-inset ring-[var(--track)]">
 											<div className="h-full rounded-full bg-primary" style={{ width: `${(progress.done / progress.total) * 100}%` }} />
 										</div>
 									</div>
