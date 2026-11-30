@@ -217,19 +217,3 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 		</li>
 	);
 }
-
-/** A flat row for "Also in progress": a small cover, the course and where to pick it up. */
-export function CourseRow({ entry, profile }: { entry: CourseEntry; profile: string }) {
-	return (
-		<li className="relative flex items-center gap-4 border-t py-3 hover:bg-accent/40">
-			<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} compact className="w-24 shrink-0" />
-			<div className="min-w-0 flex-1">
-				<h3 className="truncate font-semibold">
-					<Link to={routerPath(href('course', entry.courseId))} className="after:absolute after:inset-0 after:content-['']">{entry.course.title}</Link>
-				</h3>
-				<p className="truncate text-sm text-muted-foreground">{entry.status === 'in_progress' && entry.next ? `${tr('Next:', 'Próxima:')} ${entry.next.title}` : progressLabel(entry)}</p>
-			</div>
-			<span className="text-sm font-semibold text-primary">{tr('Resume', 'Retomar')}</span>
-		</li>
-	);
-}
