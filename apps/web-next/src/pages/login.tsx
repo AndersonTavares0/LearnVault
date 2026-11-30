@@ -106,9 +106,12 @@ export function LoginPage() {
 						<Input id="username" name="username" className={fieldLine} autoComplete="username" autoCapitalize="none" spellCheck={false} required value={username} onChange={(event) => setUsername(event.target.value)} aria-describedby={error ? 'login-error' : undefined} />
 					</div>
 					<PasswordField id="password" label={tr('Password', 'Senha')} labelClassName={fieldLabel} className={cn(fieldLine, 'pr-12')} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby={error ? 'login-error' : undefined} />
-					<label htmlFor="remember" className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
-						<input id="remember" type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="size-5 accent-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" />
-						{tr('Remember username on this device', 'Lembrar usuário neste aparelho')}
+					<label htmlFor="remember" className="flex min-h-11 cursor-pointer items-center justify-between gap-4 text-sm">
+						<span>{tr('Remember username on this device', 'Lembrar usuário neste aparelho')}</span>
+						<input id="remember" type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="peer sr-only" />
+						<span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full border border-[var(--track)] bg-[var(--study-rule)] transition-colors motion-reduce:transition-none peer-checked:border-primary peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background peer-checked:[&>span]:translate-x-5">
+							<span className="absolute top-0.5 left-0.5 size-4 rounded-full bg-background shadow-sm transition-transform motion-reduce:transition-none" />
+						</span>
 					</label>
 					<Button type="submit" size="lg" className="h-12 w-full" disabled={signIn.isPending}>
 						{signIn.isPending ? tr('Signing in…', 'Entrando…') : tr('Sign in', 'Entrar')}
