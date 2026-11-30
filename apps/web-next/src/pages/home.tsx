@@ -249,7 +249,7 @@ function StatusFilter({ counts, filter, onFilter }: { counts: Record<LibraryFilt
 	];
 	if (studySyncSupported) options.push({ value: 'favorites', label: tr('Favorites', 'Favoritos') });
 	return (
-		<div role="group" aria-label={tr('Show', 'Mostrar')} className="-mx-4 flex items-center gap-x-1 overflow-x-auto border-b border-[var(--study-rule)] px-4 sm:mx-0 sm:px-0">
+		<div role="group" aria-label={tr('Show', 'Mostrar')} className="tab-scroll -mx-4 flex items-center gap-x-1 overflow-x-auto border-b border-[var(--study-rule)] px-4 sm:mx-0 sm:px-0">
 			{options.map(({ value, label }) => (
 				<button
 					key={value}
@@ -558,10 +558,10 @@ function Filters(props: { categories: string[]; category: string | null; onCateg
 		{ value: 'progress', label: tr('Progress', 'Progresso') }
 	];
 	return (
-		<div className="flex min-w-0 items-center gap-2 lg:ml-auto">
+		<div className="flex min-w-0 flex-wrap items-center gap-2 lg:ml-auto lg:flex-nowrap">
 			{props.categories.length > 1 && (
 				<Select items={categoryItems} value={props.category} onValueChange={(value) => props.onCategory(value ?? null)}>
-					<SelectTrigger aria-label={tr('Category', 'Categoria')} className="min-h-11 min-w-0 max-w-full max-lg:flex-1">
+					<SelectTrigger aria-label={tr('Category', 'Categoria')} className="min-h-11 min-w-0 max-w-full max-lg:min-w-32 max-lg:flex-1">
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent align="start">
@@ -574,7 +574,7 @@ function Filters(props: { categories: string[]; category: string | null; onCateg
 				</Select>
 			)}
 			<Select items={sortItems} value={props.sort} onValueChange={(value) => { if (value) props.onSort(value as LibrarySort); }}>
-				<SelectTrigger aria-label={tr('Sort', 'Ordenar')} className="min-h-11 min-w-0 max-w-full max-lg:flex-1">
+				<SelectTrigger aria-label={tr('Sort', 'Ordenar')} className="min-h-11 min-w-0 max-w-full max-lg:min-w-32 max-lg:flex-1">
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent align="start">

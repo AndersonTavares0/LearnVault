@@ -753,3 +753,12 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
     transition: none;
   }
 }
+
+/* Phone tab strip: scrolls by touch/keyboard without a scrollbar; a right-edge fade hints at more tabs. */
+.tab-scroll { scrollbar-width: none; }
+.tab-scroll::-webkit-scrollbar { display: none; }
+@media (max-width: 639.98px) {
+  .tab-scroll {
+    mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+  }
+}

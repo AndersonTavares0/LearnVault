@@ -120,11 +120,25 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 			<li className="study-surface group/card relative flex min-w-0 flex-col has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
 				<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} className="aspect-[4/3] w-full rounded-b-none rounded-t-[var(--radius-lg)] ring-0" />
 				<div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-					<h3 className="text-sm leading-snug font-semibold tracking-tight">
-						<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="after:absolute after:inset-0 after:rounded-[var(--radius-lg)] after:content-[''] hover:underline focus-visible:underline focus-visible:outline-none">
-							<span className="line-clamp-2 min-w-0 wrap-anywhere">{entry.course.title}</span>
-						</Link>
-					</h3>
+					<div className="flex min-w-0 flex-wrap items-start justify-between gap-x-1">
+						<h3 className="min-w-24 flex-1 basis-24 pt-1 text-sm leading-snug font-semibold tracking-tight">
+							<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="after:absolute after:inset-0 after:rounded-[var(--radius-lg)] after:content-[''] hover:underline focus-visible:underline focus-visible:outline-none">
+								<span className="line-clamp-2 min-w-0 wrap-anywhere">{entry.course.title}</span>
+							</Link>
+						</h3>
+						{(studySyncSupported || manageable) && (
+							<div className="relative z-10 -mr-2 -mb-1 ml-auto flex shrink-0 items-center text-muted-foreground">
+								{studySyncSupported && (
+									<Button variant="ghost" size="icon" aria-pressed={entry.favorite} disabled={toggle.isPending} onClick={() => toggle.mutate({ courseId: entry.courseId, favorite: !entry.favorite })}
+										aria-label={entry.favorite ? tr(`Remove ${entry.course.title} from favorites`, `Remover ${entry.course.title} dos favoritos`) : tr(`Add ${entry.course.title} to favorites`, `Adicionar ${entry.course.title} aos favoritos`)}
+										className="rounded-full aria-pressed:text-primary">
+										<Star className={cn(entry.favorite && 'fill-current')} aria-hidden="true" />
+									</Button>
+								)}
+								{manageable && <CourseManagement course={entry.course} courseId={entry.courseId} lessons={entry.total} compact className="rounded-full" />}
+							</div>
+						)}
+					</div>
 					{entry.total > 0 ? (
 						<div className="mt-auto flex flex-col gap-1.5">
 							{(entry.done > 0 || current >= 0) && (look.showProgress || entry.done > 0) && (
@@ -140,18 +154,6 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 					)}
 					{favoriteError}
 				</div>
-				{(studySyncSupported || manageable) && (
-					<div className="absolute top-1 right-1 z-10 flex items-center rounded-full bg-background/90 text-muted-foreground">
-						{studySyncSupported && (
-							<Button variant="ghost" size="icon" aria-pressed={entry.favorite} disabled={toggle.isPending} onClick={() => toggle.mutate({ courseId: entry.courseId, favorite: !entry.favorite })}
-								aria-label={entry.favorite ? tr(`Remove ${entry.course.title} from favorites`, `Remover ${entry.course.title} dos favoritos`) : tr(`Add ${entry.course.title} to favorites`, `Adicionar ${entry.course.title} aos favoritos`)}
-								className="rounded-full aria-pressed:text-primary">
-								<Star className={cn(entry.favorite && 'fill-current')} aria-hidden="true" />
-							</Button>
-						)}
-						{manageable && <CourseManagement course={entry.course} courseId={entry.courseId} lessons={entry.total} compact className="rounded-full" />}
-					</div>
-				)}
 			</li>
 		);
 	}
