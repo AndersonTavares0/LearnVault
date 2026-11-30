@@ -4,7 +4,7 @@ The brand is the name **LearnVault** set as text in the display serif (Playfair 
 
 ## Icon
 
-One generic glyph: the Lucide `book-open` icon, drawn as a stroke in cream on a rounded warm-ink tile with a subtle border. No gold.
+One letter: a serif capital L in cream on a rounded warm-ink tile with a subtle border. No symbol, no gold.
 
 | File | Use |
 | --- | --- |
@@ -18,10 +18,10 @@ All brand assets are vector. `icon.png` and `icon.ico` are the only brand raster
 | Colour | Value | Use |
 | --- | --- | --- |
 | Warm ink | `#1C1815` | The icon tile |
-| Cream | `#F5EEE2` | The book glyph |
+| Cream | `#F5EEE2` | The letter L |
 
 ## Do not
 
-- Add colour, shadows or gradients to the icon, or redraw the glyph.
+- Add colour, shadows or gradients to the icon, or redraw the letter.
 - Show the icon beside the name inside the app: the interface uses the text wordmark alone.
 - Suggest endorsement by a school or an accrediting body. LearnVault is a personal study tool.
