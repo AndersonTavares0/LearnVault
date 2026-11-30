@@ -22,9 +22,7 @@
 //! neighbouring file.
 //!
 //! A directory with media inside a lesson — for example `Lesson 1/extras/more.mp4` — is
-//! another lesson, nested under the first. Paths deeper than the four-level model do not
-//! create extra levels: the segments between the category and the course are folded
-//! into the path of the course node.
+//! another lesson, nested under the first. Intermediate directories are retained at any depth.
 //!
 //! No file is discarded for being at another depth — whatever finds no matching node
 //! is preserved in `Catalog::loose_files` (library root) or in
@@ -172,16 +170,17 @@ pub fn build_catalog_below(db: &Database, library_id: &str, skip: usize) -> Resu
                 let category = ensure_node(&mut nodes, segments[0]);
                 category.loose_files.push(file);
             }
-            depth => {
-                if depth >= 4 {
-                    ensure_node(&mut nodes, &segments[..depth - 2].join("/"));
+            _ => {
+                let path = segments.join("/");
+                let mut ancestor = path.as_str();
+                while let Some((parent, _)) = ancestor.rsplit_once('/') {
+                    if nodes.contains_key(parent) {
+                        break;
+                    }
+                    ensure_node(&mut nodes, parent);
+                    ancestor = parent;
                 }
-                if depth >= 3 {
-                    ensure_node(&mut nodes, &segments[..depth - 1].join("/"));
-                }
-                ensure_node(&mut nodes, segments[0]);
-                let lesson = ensure_node(&mut nodes, &segments.join("/"));
-                lesson.files.push(file);
+                ensure_node(&mut nodes, &path).files.push(file);
             }
         }
     }
@@ -301,14 +300,13 @@ fn role_of(path: &str, files: &[CatalogFile], children: &[CatalogNode]) -> NodeR
     NodeRole::Module
 }
 
-/// Compares texts with natural ordering: runs of digits are read as a number
-/// (tie-broken by notation, for total determinism) and the rest is compared
-/// character by character. "2" comes before "10" at every level of the tree.
+/// Compares texts with natural ordering: digit runs are compared numerically,
+/// and other runs ignore case and accents. The original spelling breaks ties.
 pub fn natural_cmp(left: &str, right: &str) -> std::cmp::Ordering {
     let (mut a, mut b) = (left, right);
     loop {
         match (natural_segment(a), natural_segment(b)) {
-            (None, None) => return std::cmp::Ordering::Equal,
+            (None, None) => return left.cmp(right),
             (None, Some(_)) => return std::cmp::Ordering::Less,
             (Some(_), None) => return std::cmp::Ordering::Greater,
             (Some((segment_a, rest_a)), Some((segment_b, rest_b))) => {
@@ -348,7 +346,21 @@ fn compare_natural_segment(a: &str, b: &str) -> std::cmp::Ordering {
             .then_with(|| number_a.cmp(number_b))
             .then_with(|| a.cmp(b));
     }
-    a.cmp(b)
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+    if a.is_ascii() && b.is_ascii() {
+        return a
+            .bytes()
+            .map(|c| c.to_ascii_lowercase())
+            .cmp(b.bytes().map(|c| c.to_ascii_lowercase()));
+    }
+    a.nfd()
+        .filter(|&c| !is_combining_mark(c))
+        .flat_map(char::to_lowercase)
+        .cmp(
+            b.nfd()
+                .filter(|&c| !is_combining_mark(c))
+                .flat_map(char::to_lowercase),
+        )
 }
 
 /// Deepest existing ancestor of a path, if there is one.
@@ -414,15 +426,15 @@ fn file_lesson_title(name: &str) -> String {
 /// accompanied by subtitles with the same base name. Materials and subtitles with no matching
 /// media remain available in `loose_files`.
 ///
-/// The transformation is recursive and does not alter lessons the indexer already derived from
-/// directories, including when the module also contains files directly.
+/// A directory with distinct numbered videos is also a module. Unnumbered alternatives
+/// and variants with the same number stay together as a directory lesson.
 pub fn course_file_lessons(node: CatalogNode) -> CatalogNode {
     let CatalogNode {
         title,
         path,
         role,
-        files,
-        loose_files,
+        mut files,
+        mut loose_files,
         children,
     } = node;
     let mut children: Vec<_> = children.into_iter().map(course_file_lessons).collect();
@@ -434,6 +446,9 @@ pub fn course_file_lessons(node: CatalogNode) -> CatalogNode {
             child.title = title;
         }
     }
+    if role == NodeRole::Lesson && has_numbered_lessons(&files) {
+        loose_files.append(&mut files);
+    }
     let (has_media, loose) = promote_loose_media_to_lessons(loose_files, &mut children);
 
     CatalogNode {
@@ -444,6 +459,24 @@ pub fn course_file_lessons(node: CatalogNode) -> CatalogNode {
         loose_files: loose,
         children,
     }
+}
+
+fn has_numbered_lessons(files: &[CatalogFile]) -> bool {
+    let mut sequence = std::collections::BTreeSet::new();
+    for file in files.iter().filter(|file| file.kind == MediaKind::Media) {
+        let stem = file_stem(&file.name);
+        let Some(end) = stem.find([' ', '_', '-', '.']) else {
+            return false;
+        };
+        let prefix = &stem[..end];
+        if !prefix.ends_with(|c: char| c.is_ascii_digit())
+            || !prefix.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            || !sequence.insert(prefix.to_ascii_lowercase())
+        {
+            return false;
+        }
+    }
+    sequence.len() > 1
 }
 
 fn promote_loose_media_to_lessons(

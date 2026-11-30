@@ -49,7 +49,7 @@ Before bootstrapping or running migrations, the server checks for legacy Go data
 
 ### Catalog Organization
 
-A module directory that contains videos becomes a collapsible module with one lesson per video. Other files in it stay available as materials, and matching subtitles stay with the lesson video. Course paths use natural sorting (`2` before `10`).
+A module directory that contains videos becomes a collapsible module with one lesson per video. Other files in it stay available as materials, and matching subtitles stay with the lesson video. The catalog retains intermediate folders at any depth. Automatic order compares numbers naturally (`2` before `10`) and ignores case and accents (`Módulo 00` before `Modulo 04`); saved manual ordering still takes precedence.
 
 With no registered courses, the catalog is empty. `LIBRARY_DIR` / `--library-root` seeds a new deployment once, when no registry exists. Courses come from eligible top-level directories; hidden and system folders (`.*`, `@eaDir`, `$RECYCLE.BIN`, `System Volume Information`) and folders that cannot be opened as a course root are skipped. If a folder has 2 to 100 detected nested courses and at least one registers, the registered nested courses replace the parent. If no folder registers, a recognized media or material file directly in the root triggers the legacy `library-1` course, and the server also tries that legacy seed if it cannot list the root. Otherwise an empty root registers nothing. Administrators import folders added later.
 

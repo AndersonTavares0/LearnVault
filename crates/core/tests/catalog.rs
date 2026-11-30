@@ -625,7 +625,42 @@ fn ordering_falls_back_to_alphabetical_without_numbers() -> TestResult {
         .iter()
         .map(|child| child.title.clone())
         .collect();
-    assert_eq!(modules, vec!["Bravo", "Zulu", "alfa"]);
+    assert_eq!(modules, vec!["alfa", "Bravo", "Zulu"]);
+    Ok(())
+}
+
+#[test]
+fn course_keeps_deep_subfolders_and_orders_mixed_accent_numbered_modules() -> TestResult {
+    let db = library_db()?;
+    for (id, module) in [
+        ("m4", "Modulo 04"),
+        ("m10", "MÓDULO 10"),
+        ("m0", "Módulo 00"),
+    ] {
+        media(
+            &db,
+            id,
+            &format!("Fundação/{module}/Semana 1/Parte A/Aula 1/video.mp4"),
+        )?;
+    }
+    let (nodes, _) = shape_course_catalog(build_catalog(&db, LIB)?);
+    let modules = &node(&nodes, "Fundação").children;
+    assert_eq!(
+        modules
+            .iter()
+            .map(|module| module.path.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Fundação/Módulo 00",
+            "Fundação/Modulo 04",
+            "Fundação/MÓDULO 10"
+        ]
+    );
+    let week = node(&modules[0].children, "Fundação/Módulo 00/Semana 1");
+    let part = node(&week.children, "Fundação/Módulo 00/Semana 1/Parte A");
+    let lesson = node(&part.children, "Fundação/Módulo 00/Semana 1/Parte A/Aula 1");
+    assert_eq!(lesson.role, NodeRole::Lesson);
+    assert_eq!(lesson.files[0].media_id, "m0");
     Ok(())
 }
 
@@ -813,6 +848,34 @@ fn course_grouping_preserves_nested_modules_and_file_identities() {
     assert_eq!(grouped.children[0].files[0].media_id, "course-media");
     assert_eq!(grouped.children[1].path, "Curso/Modulo 2");
     assert_eq!(grouped.children[1].children[0].files[0].media_id, "nested");
+}
+
+#[test]
+fn numbered_videos_inside_a_nested_folder_are_individual_lessons() -> TestResult {
+    let db = library_db()?;
+    for (id, file) in [
+        ("video-10", "M02V10 - Instructions.mp4"),
+        ("video-12", "M02V12 - Practice.mp4"),
+        ("video-11", "M02V11 - Listen.mp4"),
+        ("caption", "M02V11 - Listen.pt-BR.vtt"),
+        ("handout", "Notes.pdf"),
+    ] {
+        media(&db, id, &format!("Foundation/Module 02/{file}"))?;
+    }
+    let (children, _) = shape_course_catalog(build_catalog(&db, LIB)?);
+    let module = node(&children[0].children, "Foundation/Module 02");
+    assert_eq!(module.role, NodeRole::Module);
+    assert_eq!(
+        module
+            .children
+            .iter()
+            .map(|lesson| lesson.files[0].media_id.as_str())
+            .collect::<Vec<_>>(),
+        ["video-10", "video-11", "video-12"]
+    );
+    assert_eq!(module.children[1].files[1].media_id, "caption");
+    assert_eq!(module.loose_files[0].media_id, "handout");
+    Ok(())
 }
 
 #[test]

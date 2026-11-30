@@ -115,6 +115,10 @@ The command performs the online backup through the SQLite API and runs `PRAGMA i
 
 Use the path inside the container. A backup stored elsewhere on the host must first be placed in the configured data directory, which Compose mounts at `/data`.
 
+Run the helper from the existing Compose project. It uses the installed container's image, user
+and mounts rather than the image tag currently in the Compose file. A running service is stopped
+briefly and started again even if the backup is rejected; an already stopped service stays stopped.
+
 ---
 
 ## Update System
