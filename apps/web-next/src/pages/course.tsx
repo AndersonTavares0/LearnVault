@@ -19,7 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLocale } from '@/hooks/use-locale';
 import { usePageTitle } from '@/hooks/use-page-title';
 import { useStore } from '@/hooks/use-store';
-import { collectMaterials, countCatalogNode, displayLessonTitle, isLessonMissing } from '@/lib/catalog';
+import { collectMaterials, countCatalogNode, displayLessonTitle, playableLessons } from '@/lib/catalog';
 import { courseCategoriesStore, resolveCourseCategory } from '@/lib/course-categories';
 import { tr } from '@/lib/i18n';
 import { buildLibrary } from '@/lib/library';
@@ -36,9 +36,6 @@ import { useCatalog, useFavorites, useNotes, useRecent, useSession, useSetCourse
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 const path = (hash: string) => hash.replace(/^#/, '');
-
-/** Lessons in course order, however deeply their modules nest. */
-const lessonNodes = (node: CatalogNode): CatalogNode[] => (node.role === 'lesson' ? [node] : node.children.flatMap(lessonNodes));
 
 /**
  * PDFs kept loose in the course or in its modules: no lesson holds them, so the course page
@@ -130,7 +127,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const resumeAt = lastStudied && !lastStudied.item.completed ? lastStudied.item.positionSeconds : null;
 	// One segment per playable lesson, in course order. The lesson to study next is the one with a saved
 	// position, otherwise the first lesson not yet done after the last one studied. Done lessons never are.
-	const lessons = course.children.flatMap(lessonNodes).filter((node) => !isLessonMissing(node));
+	const lessons = useMemo(() => playableLessons(course), [course]);
 	const isDone = (node: CatalogNode) => completed.has(lessonMediaId(node) ?? '');
 	const doneMediaIds = useMemo(
 		() => lessons.map((node) => lessonMediaId(node)).filter((id): id is string => Boolean(id && completed.has(id))),

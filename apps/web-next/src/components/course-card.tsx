@@ -8,10 +8,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useStore } from '@/hooks/use-store';
 import { appearanceStore } from '@/lib/appearance';
-import { formatCount, isLessonMissing } from '@/lib/catalog';
+import { formatCount, playableLessons } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import type { CourseEntry } from '@/lib/library';
-import type { CatalogNode } from '@/lib/transport';
 import { studySyncSupported } from '@/lib/player';
 import { href } from '@/lib/router';
 import { cn } from '@/lib/utils';
@@ -19,13 +18,6 @@ import { useToggleCourseFavorite } from '@/app/data';
 
 /** Router paths drop the leading `#` of the canonical hash links built by `href()`. */
 export const routerPath = (hash: string) => hash.replace(/^#/, '');
-
-/** Lesson paths in course order, the same lessons `courseProgress` counts; the segments follow this order. */
-export function lessonPaths(node: CatalogNode, out: string[] = []): string[] {
-	if (node.role === 'lesson' && !isLessonMissing(node)) out.push(node.path);
-	for (const child of node.children) lessonPaths(child, out);
-	return out;
-}
 
 export function ProgressBar({ value, label, action, className }: { value: number; label: string; action?: ReactNode; className?: string }) {
 	const id = useId();
@@ -114,7 +106,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 		);
 	}
 	if (variant === 'grid') {
-		const current = entry.status === 'in_progress' && entry.next ? lessonPaths(entry.course).indexOf(entry.next.path) : -1;
+		const current = entry.status === 'in_progress' && entry.next ? playableLessons(entry.course).findIndex((lesson) => lesson.path === entry.next?.path) : -1;
 		const doneLabel = entry.done > 0 ? tr(`${entry.done} done`, `${entry.done} ${entry.done === 1 ? 'concluída' : 'concluídas'}`) : entry.status === 'in_progress' ? tr('Started', 'Iniciado') : tr('Not started', 'Não iniciado');
 		return (
 			<li className="study-surface group/card relative flex min-w-0 flex-col has-focus-visible:ring-3 has-focus-visible:ring-ring/50">

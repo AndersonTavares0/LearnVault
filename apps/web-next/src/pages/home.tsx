@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Separator } from '@/components/ui/separator';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { CourseCover } from '@/components/course-cover';
-import { displayLessonTitle, formatCount, isLessonMissing } from '@/lib/catalog';
+import { displayLessonTitle, formatCount, playableLessons } from '@/lib/catalog';
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
 import { appearanceStore } from '@/lib/appearance';
@@ -273,12 +273,6 @@ function StatusFilter({ counts, filter, onFilter }: { counts: Record<LibraryFilt
 	);
 }
 
-/** Lessons of a course in order, as the course page counts them: playable lessons only. */
-const courseLessons = (course: CatalogNode): CatalogNode[] => {
-	const walk = (node: CatalogNode): CatalogNode[] => (node.role === 'lesson' ? [node] : node.children.flatMap(walk));
-	return walk(course).filter((node) => !isLessonMissing(node));
-};
-
 type UpNext = { courseId: string; course: CatalogNode; lesson: CatalogNode; title: string; index: number; lessons: CatalogNode[]; done: number; position: number | null };
 
 /**
@@ -294,7 +288,7 @@ function upNext(catalog: Catalog | undefined, recent: StudyProgress[]): UpNext |
 		const location = findLessonLocation(catalog, item.mediaId);
 		const course = catalog.nodes.find((node) => courseIdOf(node) === location?.courseId);
 		if (!location || !course) continue;
-		const lessons = courseLessons(course);
+		const lessons = playableLessons(course);
 		const studied = lessons.findIndex((node) => node.path === location.lesson.path);
 		if (studied < 0) continue;
 		const done = lessons.filter(isDone).length;

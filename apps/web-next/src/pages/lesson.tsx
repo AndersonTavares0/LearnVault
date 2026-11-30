@@ -21,9 +21,9 @@ import { usePlayerPreferences } from '@/hooks/use-player-preferences';
 import { useLocale } from '@/hooks/use-locale';
 import { usePageTitle } from '@/hooks/use-page-title';
 import { useStore } from '@/hooks/use-store';
-import { courseProgress, displayLessonTitle, lessonStudyMediaId } from '@/lib/catalog';
+import { courseProgress, displayLessonTitle, playableLessons, lessonStudyMediaId } from '@/lib/catalog';
 import { tr } from '@/lib/i18n';
-import { lessonSequence, neighboringLessons } from '@/lib/navigation';
+import { neighboringLessons } from '@/lib/navigation';
 import { findLessonPdf, formatFileSize } from '@/lib/pdf';
 import { findLessonText, loadText } from '@/lib/text-lesson';
 import { formatDuration, mediaAvailability, mediaPlaybackKind, selectPlayableMedia, shouldAutoAdvance, studySyncSupported } from '@/lib/player';
@@ -229,7 +229,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const displayTitle = lesson ? displayLessonTitle(lesson.title, location?.moduleTitle) : missingTitle;
 	usePageTitle(lesson ? `${displayTitle} · ${course.title}` : missingTitle);
 
-	const sequence = useMemo(() => lessonSequence([course]), [course]);
+	const sequence = useMemo(() => playableLessons(course), [course]);
 	if (!lesson) {
 		return (
 			<div className="space-y-4">
@@ -304,7 +304,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 				<div className="min-w-0 space-y-5">
 					<div className="space-y-1">
 						<h1 className="text-balance text-2xl leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{displayTitle}</h1>
-						{position >= 0 && overall.total === sequence.length && <p className="text-[13px] text-muted-foreground tabular-nums">{tr(`Lesson ${position + 1} of ${sequence.length}`, `Aula ${position + 1} de ${sequence.length}`)}</p>}
+						{position >= 0 && <p className="text-[13px] text-muted-foreground tabular-nums">{tr(`Lesson ${position + 1} of ${sequence.length}`, `Aula ${position + 1} de ${sequence.length}`)}</p>}
 					</div>
 					<div ref={playerArea} className={cn('relative', !pdf && !text && 'max-sm:-mx-5', !pdf && !text && playableMedia && 'max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:bg-background', cinemaActive && 'lg:rounded-[var(--radius-lg)] lg:bg-[#141210] lg:p-5')}>
 						{/* While the break screen is up, the player under it takes no focus or keys. */}
