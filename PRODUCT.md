@@ -42,7 +42,7 @@ Non-negotiable constraints:
 1. **Read-only library.** No action writes, moves, renames, deletes or copies original course files.
 2. **Independent completion and position.** Marking a lesson complete never depends on where playback stopped.
 3. **No marketplace mechanics.** No prices, ratings, enrolment, certificates, leaderboards, coins or cloud tracking.
-4. **Privacy.** No third-party requests from the SPA, no telemetry, strict content security policy, Argon2id password hashes, random session tokens, nothing sensitive in browser storage.
+4. **Privacy.** No third-party requests from the SPA, no telemetry, strict content security policy, Argon2id password hashes, random session tokens, nothing sensitive in browser storage (the one opt-in exception is a remembered username, erasable).
 5. **Offline desktop.** The desktop webview makes no network requests. Rust makes two kinds: the update check and, only if the user links a server, sync.
 6. **i18n.** Every user-facing string goes through `tr(en, ptBr)`.
 7. **Light gamification.** Habit and visible progress come first. Badges are quiet achievements.

@@ -1,8 +1,9 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keys } from '@/app/data';
+import { transport } from '@/lib/transport';
 import { setLocale } from '@/lib/i18n';
-import { renderApp } from '@/test/render-app';
+import { admin, renderApp } from '@/test/render-app';
 
 afterEach(() => {
 	cleanup();
@@ -38,12 +39,70 @@ describe('Login page', () => {
 		expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeTruthy();
 	});
 
-	it('is a single column with the headline and no decorative panel, images or external sources', async () => {
+	it('has a functional h1 and no big headline, with visible labels and no version', async () => {
 		renderApp('/login', { user: null });
 		await screen.findByRole('heading', { name: 'Sign in' });
-		expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Study what you already own.');
-		expect(document.querySelector('[data-testid="brand-panel"], .cover-plate')).toBeNull();
+		expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+		expect(document.body.textContent).not.toContain('Study what you already own');
+		expect(document.body.textContent).toContain("Use the account created by this server's administrator.");
+		expect(document.querySelector('label[for="username"]')!.textContent).toBe('Username');
+		expect(document.body.textContent).not.toMatch(/\bv?\d+\.\d+\.\d+\b/);
+	});
+
+	it('toggles the theme from the footer', async () => {
+		renderApp('/login', { user: null });
+		const before = await screen.findByRole('button', { name: /^Switch to the (dark|light) theme$/ });
+		const name = before.textContent;
+		fireEvent.click(before);
+		await waitFor(() => expect(screen.getByRole('button', { name: /^Switch to the (dark|light) theme$/ }).textContent).not.toBe(name));
+	});
+
+	it('uses a single column with no images or external sources', async () => {
+		renderApp('/login', { user: null });
+		await screen.findByRole('heading', { name: 'Sign in' });
 		expect(document.body.querySelectorAll('img, svg:not([aria-hidden="true"]), [src], [style*="url("]').length).toBe(0);
-		expect(document.querySelector('footer')!.textContent).toContain('Read only: your files are never changed.');
+	});
+
+	describe('remembered username', () => {
+		const KEY = 'learnvault-remembered-username';
+		const signInAs = async (name: string, remember: boolean) => {
+			const login = vi.spyOn(transport, 'login').mockResolvedValue(admin);
+			const view = renderApp('/login', { user: null });
+			fireEvent.change(await screen.findByLabelText('Username'), { target: { value: name } });
+			fireEvent.change(screen.getByLabelText('Password', { selector: 'input' }), { target: { value: 'secret-pw' } });
+			const box = screen.getByLabelText('Remember username on this device') as HTMLInputElement;
+			if (box.checked !== remember) fireEvent.click(box);
+			fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+			await waitFor(() => expect(login).toHaveBeenCalled());
+			return view;
+		};
+		beforeEach(() => localStorage.clear());
+		afterEach(() => vi.restoreAllMocks());
+
+		it('is off by default and saves only the username when checked', async () => {
+			renderApp('/login', { user: null });
+			expect((await screen.findByLabelText('Remember username on this device') as HTMLInputElement).checked).toBe(false);
+			cleanup();
+			await signInAs('ana', true);
+			await waitFor(() => expect(localStorage.getItem(KEY)).toBe('ana'));
+			expect(JSON.stringify({ ...localStorage })).not.toContain('secret-pw');
+		});
+
+		it('erases the value when signing in unchecked', async () => {
+			localStorage.setItem(KEY, 'ana');
+			await signInAs('ana', false);
+			await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
+		});
+
+		it('prefills, checks the box and focuses the password; Forget clears it', async () => {
+			localStorage.setItem(KEY, 'ana');
+			renderApp('/login', { user: null });
+			expect((await screen.findByLabelText('Username') as HTMLInputElement).value).toBe('ana');
+			expect((screen.getByLabelText('Remember username on this device') as HTMLInputElement).checked).toBe(true);
+			expect(document.activeElement).toBe(screen.getByLabelText('Password', { selector: 'input' }));
+			fireEvent.click(screen.getByRole('button', { name: 'Forget this device' }));
+			expect(localStorage.getItem(KEY)).toBeNull();
+			expect(screen.queryByRole('button', { name: 'Forget this device' })).toBeNull();
+		});
 	});
 });

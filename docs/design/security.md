@@ -152,6 +152,9 @@ described below. The desktop application is single-user and has no accounts.
   The flag wins over the variable.
 - Browser storage holds preferences and caches only. Session tokens and secrets are never written to
   `localStorage`, `sessionStorage`, or IndexedDB.
+  One exception, by explicit choice: the sign-in page's "Remember username on this device" checkbox (off by
+  default) stores only the username in `localStorage` (`learnvault-remembered-username`). It is erased when
+  the box is cleared on the next sign-in or via "Forget this device". Passwords and tokens are never stored.
 - URLs composed from user or file data are encoded, and external links use
   `rel="noopener noreferrer"`.
 - Signing out clears per-user browser data: avatar cache, player preferences, the focus outbox, and

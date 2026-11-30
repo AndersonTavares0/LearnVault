@@ -37,7 +37,7 @@ describe('routes', () => {
 
 	it('sends a server visitor without a session to sign-in and remembers the destination', async () => {
 		const { router } = renderApp('/notes', { user: null });
-		expect(await screen.findByRole('heading', { name: 'Sign in', level: 2 })).toBeTruthy();
+		expect(await screen.findByRole('heading', { name: 'Sign in', level: 1 })).toBeTruthy();
 		expect(router.state.location.pathname).toBe('/login');
 		expect(router.state.location.state).toMatchObject({ from: '/notes' });
 		expect(screen.queryByText(/Your session expired/)).toBeNull();
