@@ -151,7 +151,7 @@ LearnVault finds the courses inside the folder by itself (categories, sub-catego
 
 ## The name and the icon
 
-The interface shows the name **LearnVault** as text, with no logo. The app icon and favicon are the letters Lv, set in serif with no background. The icon sources are vector files in [`docs/design/branding/`](docs/design/branding/), with the usage rules in its [README](docs/design/branding/README.md). The design record is [`DESIGN.md`](DESIGN.md) and the product record is [`PRODUCT.md`](PRODUCT.md).
+The interface shows the name **LearnVault** as text, with no logo. The app icon is the letters Lv in cream on a warm-ink tile, and the favicon is the same letters with no background. The icon sources are vector files in [`docs/design/branding/`](docs/design/branding/), with the usage rules in its [README](docs/design/branding/README.md). The design record is [`DESIGN.md`](DESIGN.md) and the product record is [`PRODUCT.md`](PRODUCT.md).
 
 --- | :--- | :--- |
 | About settings | *Sapere aude* | Dare to know |

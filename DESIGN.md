@@ -89,7 +89,7 @@ The default Reading Room surface follows the device theme: warm paper with cream
 **Key Characteristics:**
 - Hairline rules and surface contrast separate content; no glow, no decorative motion.
 - One accent per screen; state carries a text or shape cue besides colour.
-- Identity is typographic: the brand is the text wordmark "LearnVault" in the display serif, with no logo, seal or motto. The app icon and favicon are the letters Lv (serif L, italic v) with no background (`docs/design/branding/learnvault-icon.svg`, `apps/web-next/public/favicon.svg`). The collapsed rail shows `L`.
+- Identity is typographic: the brand is the text wordmark "LearnVault" in the display serif, with no logo, seal or motto. The app icon is the letters Lv (Literata, upright v) in cream on a warm-ink tile, and the favicon is the same letters with no background (`docs/design/branding/learnvault-icon.svg`, `apps/web-next/public/favicon.svg`). The collapsed rail shows `L`.
 
 ## Colors
 
