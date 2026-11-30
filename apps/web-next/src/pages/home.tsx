@@ -230,7 +230,7 @@ export function HomePage() {
 							profile={profile}
 							canManage={Boolean(user?.isAdmin)}
 							variant={view === 'covers' ? 'grid' : view}
-							className={view === 'covers' ? 'grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] sm:gap-4' : view === 'compact' ? 'divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]' : ''}
+							className={view === 'covers' ? 'grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] sm:gap-4' : view === 'compact' ? 'divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]' : ''}
 						/>
 					</div>
 				)}
@@ -349,7 +349,7 @@ function LibrarySkeleton() {
 			<div aria-hidden="true" className="flex flex-col gap-4 motion-safe:animate-pulse">
 				<div className="h-44 rounded-[var(--radius-xl)] bg-muted" />
 				<div className="h-11 rounded-lg bg-muted" />
-				<div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] sm:gap-4">
+				<div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] sm:gap-4">
 					{Array.from({ length: 6 }, (_, index) => <div key={index} className="aspect-[4/3] rounded-[var(--radius-lg)] bg-muted" />)}
 				</div>
 			</div>
