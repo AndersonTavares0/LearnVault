@@ -44,7 +44,7 @@ export function LoginPage() {
 	// Ledger-style field: underline only, 48px tall, keeps the Input's focus ring.
 	const fieldLine = 'h-12 rounded-none border-0 border-b-[1.5px] border-border-strong bg-transparent px-0.5 text-base shadow-none dark:bg-transparent';
 	return (
-		<div className="ruled-paper flex min-h-dvh flex-col gap-8 px-4 py-6 sm:px-6">
+		<div className="flex min-h-dvh flex-col gap-8 px-4 py-6 sm:px-6">
 			<header className="mx-auto flex w-full max-w-[68.75rem] items-center justify-between">
 				<p className="font-heading text-[1.375rem] font-semibold tracking-[-0.02em]">LearnVault</p>
 				<div role="group" aria-label={tr('Language', 'Idioma')} className="flex items-center text-sm">
