@@ -365,7 +365,7 @@ function InProgress({ profile }: { profile: string }) {
 				{courses.map((entry) => (
 					<li key={entry.courseId}>
 						<Link to={routerPath(href('course', entry.courseId))} className="flex min-h-11 items-center gap-2.5 rounded-[7px] px-2.5 py-1 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-							<CourseCover course={entry.course} profile={profile} compact className="aspect-video w-[34px] shrink-0 rounded-[4px] ring-0" />
+							<CourseCover course={entry.course} profile={profile} compact className="aspect-[4/3] w-[34px] shrink-0 rounded-[4px] ring-0" />
 							<span className="min-w-0 truncate">{entry.course.title}</span>
 						</Link>
 					</li>

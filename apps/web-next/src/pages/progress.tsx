@@ -236,7 +236,7 @@ function CoursesPanel({ entries, profile }: { entries: LibraryEntries; profile: 
 						return (
 							<li key={entry.courseId} className="flex items-center gap-4 py-4 first:pt-0 last:pb-0">
 								<div className="w-24 shrink-0 sm:w-36">
-									<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} compact className="aspect-video w-full" />
+									<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} compact className="aspect-[4/3] w-full" />
 								</div>
 								<div className="min-w-0 flex-1 space-y-2">
 									<div className="min-w-0 space-y-0.5">

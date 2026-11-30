@@ -118,7 +118,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 		const doneLabel = entry.done > 0 ? tr(`${entry.done} done`, `${entry.done} ${entry.done === 1 ? 'concluída' : 'concluídas'}`) : entry.status === 'in_progress' ? tr('Started', 'Iniciado') : tr('Not started', 'Não iniciado');
 		return (
 			<li className="study-surface group/card relative grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] items-start gap-3 p-3 has-focus-visible:ring-3 has-focus-visible:ring-ring/50 sm:flex sm:flex-col sm:gap-0 sm:p-0">
-				<CourseCover course={entry.course} profile={profile} compact className="library-bookplate aspect-square w-full rounded-md ring-0 sm:aspect-[3/1] sm:rounded-b-none sm:rounded-t-[var(--radius-lg)]" />
+				<CourseCover course={entry.course} profile={profile} compact className="library-bookplate aspect-square w-full rounded-md ring-0 sm:aspect-[4/3] sm:rounded-b-none sm:rounded-t-[var(--radius-lg)]" />
 				<div className="flex min-w-0 flex-col gap-2 sm:w-full sm:flex-1 sm:p-4">
 					<h3 className="text-base leading-snug font-semibold tracking-tight sm:text-lg">
 						<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="flex items-start justify-between gap-2 after:absolute after:inset-0 after:rounded-[var(--radius-lg)] after:content-[''] hover:underline focus-visible:underline focus-visible:outline-none">
@@ -163,7 +163,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 	return (
 		<li data-card className="group/card relative flex min-w-0 flex-col rounded-[var(--radius-lg)] has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-background">
 			<div className="relative overflow-hidden rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-muted transition-transform duration-150 ease-[var(--ease-out)] group-hover/card:-translate-y-0.5 motion-reduce:transition-none motion-reduce:group-hover/card:translate-y-0">
-				<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} map className="aspect-[4/5] w-full rounded-none ring-0" />
+				<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} className="aspect-[4/5] w-full rounded-none ring-0" />
 				<span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-2.5 bg-gradient-to-r from-black/15 to-transparent dark:from-black/30" />
 			</div>
 			<div className="flex min-w-0 flex-1 flex-col gap-2 pt-2.5 pb-1">

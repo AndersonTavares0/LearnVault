@@ -172,7 +172,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 				className="relative grid grid-cols-[minmax(0,1fr)_5.5rem] items-start gap-x-4 gap-y-5 border-b border-[var(--study-rule)] pb-7 sm:grid-cols-[minmax(0,1fr)_12rem] lg:grid-cols-[minmax(0,1fr)_272px] lg:gap-x-10 lg:pt-2"
 			>
 				<div className="col-start-2 row-start-1 hidden pt-2 sm:block lg:row-span-3 lg:pt-0">
-					<CourseCover course={course} profile={user?.userId ?? ''} eager map done={doneLessons} total={lessons.length} className="aspect-[16/10] w-full rounded-[var(--radius-lg)]" />
+					<CourseCover course={course} profile={user?.userId ?? ''} eager done={doneLessons} total={lessons.length} className="aspect-[4/3] w-full rounded-[var(--radius-lg)]" />
 				</div>
 				<div className="col-span-2 row-start-1 min-w-0 space-y-2.5 sm:col-span-1 sm:col-start-1">
 					<Link to={libraryReturn()} className="inline-flex min-h-11 items-center gap-1 text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">

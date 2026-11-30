@@ -326,7 +326,7 @@ function ResumeCard({ next, profile }: { next: UpNext | null; profile: string })
 		<section aria-label={tr('Continue learning', 'Continuar estudando')}>
 			<Card className="bg-panel/50 py-0">
 				<CardContent className="grid gap-3 p-4 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:items-center sm:gap-5 sm:p-5">
-					<CourseCover course={course} profile={profile} eager done={done} total={lessons.length} map className="hidden aspect-[4/3] w-full sm:block" />
+					<CourseCover course={course} profile={profile} eager total={lessons.length} className="hidden aspect-[4/3] w-full sm:block" />
 					<div className="flex min-w-0 flex-col gap-2">
 						<h2 className="text-lg leading-tight font-semibold tracking-tight wrap-anywhere sm:text-2xl">{title}</h2>
 						<p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-sm text-muted-foreground">

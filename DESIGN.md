@@ -120,7 +120,7 @@ Nine other surfaces and ten other accents (Cobalt, Petrol and more) or a custom 
 - **Label** (500, 0.875rem): rows and controls.
 - Tabular figures for times, stats and progress.
 
-**The Two Voices Rule.** Serif for page titles and wordmark, sans for all else. Settings `font` can switch titles to `modern`, `system` or `serif` throughout.
+**The Two Voices Rule.** Serif for page titles, wordmark and the title inside a generated cover; sans for all else. Settings `font` can switch titles to `modern`, `system` or `serif` throughout.
 
 ## Layout
 
@@ -146,7 +146,7 @@ Flat by default. Depth is tonal (canvas < card < panel) plus hairline borders. `
 
 ## Shapes
 
-Radii scale from `--radius`: `soft` 0.625rem (default), `square` 0.375rem, `round` 1.5rem; sm/md/xl derive as 0.6x/0.8x/1.4x. Hairline borders (`--study-rule`); progress rings and day dots are circles. Course covers show a real frame when available, else a surface-aware plate with a stable hue (`apps/web-next/src/components/cover-art.tsx`).
+Radii scale from `--radius`: `soft` 0.625rem (default), `square` 0.375rem, `round` 1.5rem; sm/md/xl derive as 0.6x/0.8x/1.4x. Hairline borders (`--study-rule`); progress rings and day dots are circles. Course covers show a real frame when available, else the generated cover (see Generated covers below).
 
 ## Components
 
@@ -184,7 +184,11 @@ Streak, weekly goal, missions, XP, level, quiet badges: small cards, never pop-u
 
 ### Don't:
 - **Don't** show a logo or the motto in the UI outside the rules above.
-- **Don't** use serif outside page titles and the wordmark.
+- **Don't** use serif outside page titles, the wordmark and generated covers.
 - **Don't** offer to move, rename, delete or write original course files.
 - **Don't** make third-party requests, render user HTML (`dangerouslySetInnerHTML` is lint-banned), or store anything sensitive in browser storage ([`docs/design/security.md`](docs/design/security.md)).
 - **Don't** add glow, decorative animation, or marketplace mechanics (prices, ratings, certificates).
+
+## Generated covers
+
+Owner-approved exception: a **gradient and the serif (Literata) are allowed only inside the generated course cover**; all other UI stays flat. One component (`CoverArt`, via `CourseCover`) serves every screen. A real thumbnail or manual cover (`object-fit: cover`) wins; otherwise the cover is a hash of the course id (or title) over 10 curated hue pairs, with the title in 2–4 clamped lines and the lesson count as footer. Never a single centred letter; compact thumbnails show the gradient only. Cover ratio is 4:3 on every screen. Tokens live in `apps/web-next/src/styles/app.css`: `.cover-g0`…`.cover-g9` define `--cover-from`/`--cover-to` for light and dark, `--cover-ink`/`--cover-sub` the text. Text contrast is at least 4.5:1 in both themes, enforced by `src/lib/cover.test.ts`.
