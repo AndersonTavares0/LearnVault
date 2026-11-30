@@ -102,6 +102,7 @@
   --reward-tint: #F3E3CB;
   --radius: 0.625rem;
   --study-rule: color-mix(in oklch, var(--foreground) 13%, var(--background));
+  --track: #857D72; /* unfilled progress track: >=3:1 against the surfaces (WCAG 1.4.11) */
   --density: 1;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -303,6 +304,7 @@
   --sidebar-foreground: #1F1A14;
   --sidebar-accent-foreground: #1F1A14;
   --study-rule: #E3D9C6;
+  --track: #857A6A;
   --success: #3D6B45;
   --success-tint: #E3ECDF;
 }
@@ -327,6 +329,7 @@
   --sidebar-accent-foreground: #EEEAE2;
   --sidebar-border: #30323A;
   --study-rule: #32353B;
+  --track: #7C8087;
   --success: #8FC79A;
   --success-tint: #223026;
 }

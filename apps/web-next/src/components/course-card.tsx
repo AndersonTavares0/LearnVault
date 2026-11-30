@@ -112,14 +112,31 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 			<li className="study-surface group/card relative flex min-w-0 flex-col has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
 				<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} className="aspect-[4/3] w-full rounded-b-none rounded-t-[var(--radius-lg)] ring-0" />
 				<div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-					<div className="flex min-w-0 flex-wrap items-start justify-between gap-x-1">
-						<h3 className="min-w-24 flex-1 basis-24 pt-1 text-sm leading-snug font-semibold tracking-tight">
+					<div className="flex min-w-0 items-start justify-between gap-x-1">
+						<h3 className="min-w-0 flex-1 pt-1 text-sm leading-snug font-semibold tracking-tight">
 							<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="after:absolute after:inset-0 after:rounded-[var(--radius-lg)] after:content-[''] hover:underline focus-visible:underline focus-visible:outline-none">
 								<span className="line-clamp-2 min-w-0 wrap-anywhere">{entry.course.title}</span>
 							</Link>
 						</h3>
+					</div>
+					<div className="mt-auto flex min-w-0 items-end justify-between gap-x-1">
+						<div className="min-w-0 flex-1">
+							{entry.total > 0 ? (
+								<div className="flex flex-col gap-1.5">
+									{(entry.done > 0 || current >= 0) && (look.showProgress || entry.done > 0) && (
+										<LessonSegments done={entry.done} total={entry.total} current={current >= 0 ? current : undefined} />
+									)}
+									<p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
+										<span>{formatCount(entry.total, tr('lesson', 'aula'), tr('lessons', 'aulas'))}</span>
+										<span className={entry.status === 'completed' ? 'font-medium text-primary' : undefined}>{doneLabel}</span>
+									</p>
+								</div>
+							) : (
+								<p className="mt-auto text-xs text-muted-foreground">{tr('No lessons found', 'Sem aulas')}</p>
+							)}
+						</div>
 						{(studySyncSupported || manageable) && (
-							<div className="relative z-10 -mr-2 -mb-1 ml-auto flex shrink-0 items-center text-muted-foreground">
+							<div className="relative z-10 -mr-2 -mb-2 ml-auto flex shrink-0 items-center text-muted-foreground">
 								{studySyncSupported && (
 									<Button variant="ghost" size="icon" aria-pressed={entry.favorite} disabled={toggle.isPending} onClick={() => toggle.mutate({ courseId: entry.courseId, favorite: !entry.favorite })}
 										aria-label={entry.favorite ? tr(`Remove ${entry.course.title} from favorites`, `Remover ${entry.course.title} dos favoritos`) : tr(`Add ${entry.course.title} to favorites`, `Adicionar ${entry.course.title} aos favoritos`)}
@@ -131,19 +148,6 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 							</div>
 						)}
 					</div>
-					{entry.total > 0 ? (
-						<div className="mt-auto flex flex-col gap-1.5">
-							{(entry.done > 0 || current >= 0) && (look.showProgress || entry.done > 0) && (
-								<LessonSegments done={entry.done} total={entry.total} current={current >= 0 ? current : undefined} />
-							)}
-							<p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
-								<span>{formatCount(entry.total, tr('lesson', 'aula'), tr('lessons', 'aulas'))}</span>
-								<span className={entry.status === 'completed' ? 'font-medium text-primary' : undefined}>{doneLabel}</span>
-							</p>
-						</div>
-					) : (
-						<p className="mt-auto text-xs text-muted-foreground">{tr('No lessons found', 'Sem aulas')}</p>
-					)}
 					{favoriteError}
 				</div>
 			</li>

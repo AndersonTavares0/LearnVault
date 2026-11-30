@@ -151,7 +151,7 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 				<summary className={cn('flex min-h-11 cursor-pointer list-none items-center gap-3 border-b border-[var(--study-rule)] py-2 transition-colors duration-150 hover:text-foreground [&::-webkit-details-marker]:hidden', current && 'text-foreground')}>
 					{index !== undefined && <span className="w-6 shrink-0 text-right text-[12.5px] tabular-nums text-muted-foreground" aria-hidden="true">{index}</span>}
 					<span className={cn('min-w-0 flex-1 font-semibold', props.compact ? 'text-sm leading-snug' : 'text-[15px] tracking-tight')}>{node.title}{current && props.compact && <span className="sr-only">{tr(' (current module)', ' (módulo atual)')}</span>}</span>
-					{total > 0 && !props.compact && <span aria-hidden="true" className="hidden h-1 w-16 shrink-0 overflow-hidden rounded-full bg-[var(--study-rule)] sm:block"><span className="block h-full bg-primary" style={{ width: `${(done / total) * 100}%` }} /></span>}
+					{total > 0 && !props.compact && <span aria-hidden="true" className="hidden h-1 min-h-1 w-16 shrink-0 overflow-hidden rounded-full bg-[var(--track)] sm:block"><span className="block h-full bg-primary" style={{ width: `${(done / total) * 100}%` }} /></span>}
 						{total > 0 && <span className="shrink-0 text-[12.5px] tabular-nums text-muted-foreground">{tr(`${done} of ${total} done`, `${done} de ${total} concluídas`)}</span>}
 					{props.reorderMode && props.onMove && (
 						<ReorderControls title={node.title} siblingIndex={props.siblingIndex} siblingPaths={props.siblingPaths} parentPath={props.parentPath} disabled={props.reordering} onMove={props.onMove} />

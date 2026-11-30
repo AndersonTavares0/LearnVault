@@ -9,6 +9,8 @@ type Props = {
 	total: number;
 	/** Small thumbnails keep the gradient only: a title would be unreadable at that size. */
 	compact?: boolean;
+	/** Fixed gradient slot (0-9) for decorative covers; real courses omit it and keep the hash. */
+	slot?: number;
 };
 
 /**
@@ -16,10 +18,10 @@ type Props = {
  * a curated gradient chosen by hash plus the title in the serif. Gradient and serif are allowed
  * only here (DESIGN.md, "Generated covers"); the rest of the interface stays flat.
  */
-export function CoverArt({ title, courseId, total, compact = false }: Props) {
+export function CoverArt({ title, courseId, total, compact = false, slot }: Props) {
 	const lessons = total === 1 ? tr('1 lesson', '1 aula') : tr(`${total} lessons`, `${total} aulas`);
 	return (
-		<div aria-hidden="true" className={`cover-plate cover-g${coverIndex(courseId, title)} absolute inset-0 @container overflow-hidden`}>
+		<div aria-hidden="true" className={`cover-plate cover-g${slot ?? coverIndex(courseId, title)} absolute inset-0 @container overflow-hidden`}>
 			{!compact && (
 				<div className="absolute inset-0 flex flex-col justify-between" style={{ padding: '8cqi' }}>
 					<p className="line-clamp-4 hyphens-auto text-balance break-words font-[family-name:var(--font-reading)] font-semibold" style={{ fontSize: 'clamp(12px, 9cqi, 28px)', lineHeight: 1.2, overflowWrap: 'anywhere' }}>{title}</p>

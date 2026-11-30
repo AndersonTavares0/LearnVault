@@ -12,28 +12,28 @@ export type SegmentState = 'done' | 'current' | 'pending';
  * Pass `states` (one per lesson, in course order) when known; otherwise the first `done` lessons count as done
  * and `current` is the zero-based index of the lesson to resume.
  */
-export function LessonSegments({ done, total, current, states, className }: { done: number; total: number; current?: number; states?: readonly SegmentState[]; className?: string }) {
+export function LessonSegments({ done, total, current, states, className, tall = false }: { done: number; total: number; current?: number; states?: readonly SegmentState[]; className?: string; tall?: boolean }) {
 	const label = tr(`${done} of ${total} lessons done`, `${done} de ${total} aulas concluídas`);
 	const shared = { role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': done, 'aria-label': label } as const;
 	if (total <= 0) return null;
 	if (total > MAX_SEGMENTS) {
 		return (
-			<div {...shared} className={cn('flex h-2 items-end', className)}>
-				<div className="h-0.5 w-full rounded-full bg-[var(--study-rule)]">
-					<div className="h-1.5 -translate-y-1 rounded-full bg-primary" style={{ width: `${(done / total) * 100}%` }} />
+			<div {...shared} className={cn('flex items-end', 'h-2', className)}>
+				<div className={cn('w-full rounded-full bg-[var(--track)]', tall ? 'h-2' : 'h-0.5')}>
+					<div className={cn('rounded-full bg-primary', tall ? 'h-2' : 'h-1.5 -translate-y-1')} style={{ width: `${(done / total) * 100}%` }} />
 				</div>
 			</div>
 		);
 	}
 	return (
-		<div {...shared} className={cn('flex h-2 items-end gap-[3px]', className)}>
+		<div {...shared} className={cn('flex items-end gap-[3px]', 'h-2', className)}>
 			{Array.from({ length: total }, (_, index) => {
 				const state: SegmentState = states?.[index] ?? (index === current ? 'current' : index < done ? 'done' : 'pending');
 				return (
 					<span
 						key={index}
 						data-state={state}
-						className={cn('flex-1 rounded-full', state === 'done' ? 'h-1.5 bg-primary' : state === 'current' ? 'h-1.5 border border-primary bg-brand-soft' : 'h-0.5 bg-[var(--study-rule)]')}
+						className={cn('flex-1 rounded-full', tall ? 'h-2' : state === 'pending' ? 'h-0.5' : 'h-1.5', state === 'done' ? 'bg-primary' : state === 'current' ? 'border border-primary bg-brand-soft' : 'bg-[var(--track)]')}
 					/>
 				);
 			})}

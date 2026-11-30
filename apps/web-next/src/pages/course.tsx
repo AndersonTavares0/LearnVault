@@ -153,7 +153,9 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 		: (currentPath ?? lastStudied?.location?.lesson.path ?? entry?.next?.path);
 	const courseNotes = (notes.data ?? []).filter((note) => findLessonLocation(catalog.data ?? null, note.mediaId)?.courseId === courseId);
 	const customCategory = customCategories[course.courseId || course.path]?.trim() || null;
+	const folderName = course.sourceFolder === 'library' ? tr('Main library', 'Biblioteca principal') : course.sourceFolder;
 	const shownCategory = customCategory ?? (category && category.toLowerCase() !== 'library' ? category : null);
+	const sameAsFolder = !!shownCategory && (shownCategory === folderName || shownCategory === course.sourceFolder);
 	const primaryLabel = resumeLesson && resumeAt
 		? findLessonPdf(resumeLesson)
 			? tr(`Resume ${resumeLesson.title} on page ${resumeAt}`, `Retomar ${resumeLesson.title} na página ${resumeAt}`)
@@ -173,14 +175,14 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					<div className="min-w-0 flex-1 space-y-3">
 						<h1 className="study-editorial-title font-heading text-2xl leading-tight font-semibold tracking-tight wrap-anywhere text-balance sm:text-[2rem] sm:leading-[1.1]">{course.title}</h1>
 						<div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
-							<button type="button" onClick={() => setCategorizing(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--study-rule)] bg-card px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-[var(--border-strong)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+							{!sameAsFolder && <button type="button" onClick={() => setCategorizing(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--study-rule)] bg-card px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-[var(--border-strong)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
 								<Tag className="size-3 shrink-0" aria-hidden="true" />
 								{shownCategory ?? tr('Add category', 'Adicionar categoria')}
-							</button>
+							</button>}
 							<CourseCategoryDialog course={course} courseId={courseId} open={categorizing} onOpenChange={setCategorizing} />
 							{course.sourceFolder && (
 								<span data-source-chip className="inline-flex min-w-0 max-w-full items-center rounded-full border border-[var(--study-rule)] bg-card px-3 py-1.5">
-									<span className="truncate">{course.sourceFolder === 'library' ? tr('Main library', 'Biblioteca principal') : course.sourceFolder}</span>
+									<span className="truncate">{folderName}</span>
 									<span className="shrink-0">&nbsp;· {tr('Read only', 'Somente leitura')}</span>
 								</span>
 							)}
@@ -194,7 +196,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 				</div>
 				{lessons.length > 0 && (
 					<div className="space-y-2">
-						<LessonSegments done={doneLessons} total={lessons.length} states={lessonStates} className="h-2.5 max-w-md" />
+						<LessonSegments done={doneLessons} total={lessons.length} states={lessonStates} tall className="max-w-md" />
 						<p data-course-progress className="text-sm text-muted-foreground tabular-nums">{tr(`${doneLessons} of ${lessons.length} lessons · ${Math.round((doneLessons / lessons.length) * 100)}%`, `${doneLessons} de ${lessons.length} aulas · ${Math.round((doneLessons / lessons.length) * 100)}%`)}</p>
 					</div>
 				)}

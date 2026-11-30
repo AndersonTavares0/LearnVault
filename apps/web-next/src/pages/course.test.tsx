@@ -225,6 +225,15 @@ describe('course page', () => {
 		expect(cta.className).not.toContain('whitespace-nowrap');
 	});
 
+	it('shows one source chip and hides a category equal to the source folder', async () => {
+		const same: Catalog = { complete: true, looseFiles: [], nodes: [{ ...catalog.nodes[0], sourceFolder: '02 - Linguagens' }] };
+		renderApp('/course/rust', { catalog: same });
+		const heading = await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
+		const hero = heading.closest('[data-course-hero]') as HTMLElement;
+		expect(within(hero).getAllByText('02 - Linguagens')).toHaveLength(1);
+		expect(hero.querySelector('[data-source-chip]')?.textContent).toContain('Read only');
+	});
+
 	it('keeps course tabs and the category chip at least 44px tall (min-h-11)', async () => {
 		renderApp('/course/rust', { catalog });
 		const chip = await screen.findByRole('button', { name: 'Add category' });

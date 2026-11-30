@@ -41,16 +41,18 @@ export function LoginPage() {
 
 	const error = signIn.error?.message || session.data?.error;
 	const expired = location.state?.sessionExpired === true;
+	// Fixed, well-separated hues (cover-g0,1,3,5,7,8) instead of the hash, which repeated colours.
+	const SHELF_SLOTS = [0, 1, 3, 5, 7, 8];
 	const shelf = [tr('Languages', 'Idiomas'), tr('Mathematics', 'Matemática'), tr('Programming', 'Programação'), tr('Science', 'Ciências'), tr('History', 'História'), tr('Music', 'Música')];
 	return (
 		<div className="grid min-h-dvh bg-background lg:grid-cols-2">
 			<section aria-hidden="true" className="hidden flex-col justify-between gap-8 overflow-hidden bg-panel p-14 lg:flex" data-testid="brand-panel">
 				<p className="font-heading text-xl font-semibold">LearnVault</p>
-				<div className="grid max-w-[35rem] grid-cols-3 items-start gap-4">
+				<div className="mx-auto grid w-full max-w-[35rem] grid-cols-3 items-start gap-4">
 					{[0, 1, 2].map((column) => (
 						<div key={column} className={cn('flex flex-col gap-4', column === 1 && 'mt-10', column === 2 && 'mt-4')}>
-							{shelf.slice(column * 2, column * 2 + 2).map((title) => (
-								<div key={title} className="relative aspect-[4/3] overflow-hidden rounded-lg border border-border"><CoverArt title={title} total={0} /></div>
+							{shelf.slice(column * 2, column * 2 + 2).map((title, row) => (
+								<div key={title} className="relative aspect-[4/3] overflow-hidden rounded-lg border border-border"><CoverArt title={title} total={0} slot={SHELF_SLOTS[column * 2 + row]} /></div>
 							))}
 						</div>
 					))}

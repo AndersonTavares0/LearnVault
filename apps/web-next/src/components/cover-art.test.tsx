@@ -38,4 +38,9 @@ describe('CoverArt', () => {
 		expect(p?.className).toContain('break-words');
 		expect(p?.style.overflowWrap).toBe('anywhere');
 	});
+
+	it('honours an explicit slot instead of the hash', () => {
+		const { container } = render(<CoverArt title="Languages" total={0} slot={7} />);
+		expect(slot(container.firstElementChild)).toBe('cover-g7');
+	});
 });

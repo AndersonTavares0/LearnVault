@@ -46,4 +46,13 @@ describe('Login page', () => {
 		expect(panel.getAttribute('aria-hidden')).toBe('true');
 		expect(container.querySelectorAll('img, [src], [style*="url("]').length).toBe(0);
 	});
+
+	it('gives the six decorative covers distinct hues and centres the shelf', async () => {
+		renderApp('/login', { user: null });
+		await screen.findByRole('heading', { name: 'Sign in' });
+		const panel = document.querySelector('[data-testid="brand-panel"]')!;
+		const slots = [...panel.querySelectorAll('.cover-plate')].map((el) => el.className.match(/cover-g\d/)?.[0]);
+		expect(new Set(slots).size).toBe(6);
+		expect(panel.querySelector('.grid')!.className).toContain('mx-auto');
+	});
 });
