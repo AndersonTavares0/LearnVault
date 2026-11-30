@@ -65,11 +65,13 @@ describe('My learning', () => {
 		expect(within(resume).getByRole('heading', { name: 'Rust from zero' })).toBeTruthy();
 		expect(within(resume).getByText('Borrowing')).toBeTruthy();
 		expect(within(resume).getByText('Lesson 2 of 2')).toBeTruthy();
-		expect(within(resume).getByText('1 of 2 lessons · 50%')).toBeTruthy();
+		expect(within(resume).getByText('Stopped at 1:35')).toBeTruthy();
+		expect(within(resume).getByRole('progressbar', { name: '1 of 2 lessons' })).toBeTruthy();
+		expect(within(resume).queryByRole('link', { name: /^Next:/ })).toBeNull();
 		expect(within(resume).getByRole('link', { name: 'Resume at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
 		expect(within(resume).getByRole('link', { name: 'Open course' }).getAttribute('href')).toBe('/course/rust');
 		const today = screen.getByRole('region', { name: 'Today' });
-		expect(today.textContent).toMatch(/2 day/);
+		expect(today.textContent).toMatch(/2 days/);
 		expect(screen.getAllByRole('progressbar', { name: '1 of 2 lessons done' }).length).toBeGreaterThan(0);
 	});
 
@@ -188,7 +190,8 @@ describe('My learning', () => {
 		expect(sort.textContent).toContain('Recentes');
 		const today = screen.getByRole('region', { name: 'Hoje' });
 		expect(today.textContent).toContain('Emblemas');
-		expect(today.textContent).toContain('1 de 7 dias estudados');
+		expect(today.textContent).toContain('dias da meta semanal');
+		expect(within(today).getByRole('img', { name: '1 de 7 dias estudados nesta semana' })).toBeTruthy();
 		expect(today.textContent).not.toContain('conq.');
 	});
 });
@@ -205,28 +208,58 @@ describe('Sign in', () => {
 		expect(password.getAttribute('type')).toBe('text');
 	});
 
-	it('lists starred lessons as bookmarks and hides the section when empty', async () => {
+	it('lists starred lessons as favorite lessons and hides the section when empty', async () => {
 		renderApp('/', { catalog, rewards, favorites: { courseIds: [], mediaIds: ['r2'] } });
-		const bookmarks = await screen.findByRole('region', { name: 'Bookmarks' });
+		const bookmarks = await screen.findByRole('region', { name: 'Favorite lessons' });
 		expect(within(bookmarks).getByRole('link', { name: /Borrowing/ }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
 		cleanup();
 		renderApp('/', { catalog, rewards });
 		await screen.findByRole('region', { name: 'Your library' });
-		expect(screen.queryByRole('region', { name: 'Bookmarks' })).toBeNull();
+		expect(screen.queryByRole('region', { name: 'Favorite lessons' })).toBeNull();
 	});
 
-	it('puts Today and bookmarks above the library and leaves nothing after the grid', async () => {
+	it('puts Today and favorite lessons above the library and leaves nothing after the grid', async () => {
 		renderApp('/', { catalog, rewards, favorites: { courseIds: [], mediaIds: ['r2'] } });
 		const library = await screen.findByRole('region', { name: 'Your library' });
 		const today = screen.getByRole('region', { name: 'Today' });
-		const bookmarks = screen.getByRole('region', { name: 'Bookmarks' });
+		const bookmarks = screen.getByRole('region', { name: 'Favorite lessons' });
 		expect(today.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(bookmarks.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(screen.queryByRole('complementary', { name: 'Your habit and bookmarks' })).toBeNull();
 		expect(screen.queryByRole('list', { name: 'Your habit' })).toBeNull();
 		expect(library.nextElementSibling).toBeNull();
-		expect(within(today).getByText('Level 1 · 10 XP')).toBeTruthy();
+		expect(within(today).getByText('Level 1')).toBeTruthy();
+		expect(within(today).getByText('10 XP')).toBeTruthy();
+		expect(within(today).getByText('1/6')).toBeTruthy();
+		expect(today.contains(bookmarks)).toBe(false);
+		expect(today.compareDocumentPosition(bookmarks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(within(today).getByRole('link', { name: /View full progress/ }).getAttribute('href')).toBe('/progress');
+	});
+
+	it('leads with a full-width Continue hero and a four-cell strip, with Next: and View full progress', async () => {
+		renderApp('/', { catalog: { ...catalog, nodes: [course('rust', 'Rust from zero', [lesson('r1', 'Ownership'), lesson('r2', 'Borrowing'), lesson('r3', 'Lifetimes')])] }, rewards, recent: [{ mediaId: 'r1', positionSeconds: 23, completed: false, updatedAt: 2, recorded: true }] });
+		const resume = await screen.findByRole('region', { name: 'Continue learning' });
+		expect(within(resume).getByRole('heading', { name: 'Rust from zero' })).toBeTruthy();
+		expect(within(resume).getByRole('link', { name: 'Resume at 0:23' })).toBeTruthy();
+		expect(within(resume).getByRole('link', { name: 'Open course' })).toBeTruthy();
+		expect(within(resume).getByRole('link', { name: /^Next: Borrowing/ }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
+		expect(within(resume).getByRole('progressbar', { name: '0 of 3 lessons' })).toBeTruthy();
+		const today = screen.getByRole('region', { name: 'Today' });
+		expect(resume.compareDocumentPosition(today) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		for (const text of ['days of weekly goal', 'streak', 'Level 1', '1/6']) expect(within(today).getByText(text)).toBeTruthy();
+		expect(within(today).getByRole('link', { name: /View full progress/ })).toBeTruthy();
+	});
+
+	it('hides the strip when every habit setting is off', async () => {
+		const previous = appearanceStore.get();
+		try {
+			updateAppearance({ showGoal: false, showStreak: false, showXp: false, showBadges: false }, null);
+			renderApp('/', { catalog, rewards });
+			await screen.findByRole('region', { name: 'Your library' });
+			expect(screen.queryByRole('region', { name: 'Today' })).toBeNull();
+		} finally {
+			updateAppearance(previous, null);
+		}
 	});
 
 	it('draws the week as a seven-part ring with n of 7 days studied', async () => {
@@ -235,10 +268,10 @@ describe('Sign in', () => {
 		const ring = within(today).getByRole('img', { name: '3 of 7 days studied this week' });
 		expect(ring.querySelectorAll('path')).toHaveLength(7);
 		expect(ring.querySelectorAll('path.stroke-primary')).toHaveLength(3);
-		expect(ring.textContent).toBe('3/7');
-		expect(within(today).getByText('3 of 7 days studied')).toBeTruthy();
+		expect(within(today).getByText('3/7')).toBeTruthy();
+		expect(within(today).getByText('days of weekly goal')).toBeTruthy();
 		expect(within(today).getByText('Goal reached')).toBeTruthy();
-		expect(within(today).getByText(/2 day streak/)).toBeTruthy();
+		expect(within(today).getByText('2 days')).toBeTruthy();
 	});
 
 	it('honors the continue, goal and streak settings in the top strip', async () => {
@@ -249,14 +282,14 @@ describe('Sign in', () => {
 			renderApp('/', { catalog, rewards, recent });
 			const today = await screen.findByRole('region', { name: 'Today' });
 			expect(within(today).queryByRole('img')).toBeNull();
-			expect(within(today).getByText(/day streak/)).toBeTruthy();
+			expect(within(today).getByText(/^\d+ days?$/)).toBeTruthy();
 			cleanup();
 
 			updateAppearance({ showGoal: true, showStreak: false }, null);
 			renderApp('/', { catalog, rewards, recent });
 			const goalOnly = await screen.findByRole('region', { name: 'Today' });
 			expect(within(goalOnly).getByRole('img', { name: /days studied this week/ })).toBeTruthy();
-			expect(within(goalOnly).queryByText(/day streak/)).toBeNull();
+			expect(within(goalOnly).queryByText('streak')).toBeNull();
 			cleanup();
 
 			updateAppearance({ showStreak: true, showContinue: false }, null);
