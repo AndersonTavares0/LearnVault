@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, CircleCheck, Circle, FileText, Focus, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CircleCheck, Circle, FileText, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { safeStorage } from '@/app/preferences';
@@ -43,7 +43,7 @@ const AUTO_NEXT_SECONDS = 5;
 /**
  * Lesson page, laid out as a study workspace: the player, its title and the study
  * tools (Notes with timestamps, Cards) in the main column, and the course outline in a sticky column
- * beside it. On phones the outline becomes a third tab. Focus mode dims everything but the player. When a focus block ends the lesson pauses and a break
+ * beside it. On phones the outline becomes a third tab. When a focus block ends the lesson pauses and a break
  * screen covers the video (docs/design/redesign.md, "Player").
  */
 export function LessonPage({ course, courseId, lessonPath: requestedPath }: { course: CatalogNode; courseId: string; lessonPath: string }) {
@@ -61,7 +61,6 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const playerArea = useRef<HTMLDivElement>(null);
 	const [time, setTime] = useState(0);
 	const [tab, setTab] = useState('notes');
-	const [focus, setFocus] = useState(false);
 	// Cinema gives the picture the whole width; the course content can also be hidden. Both are remembered.
 	const [cinema, setCinema] = useStoredFlag('learnvault-cinema', false);
 	const [contentOpen, setContentOpen] = useStoredFlag('learnvault-lesson-content', true);
@@ -87,7 +86,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		const media = lesson?.media.find((file) => file.mediaId) ?? pdf;
 		return media?.mediaId ? findLessonLocation(catalog.data ?? null, media.mediaId) : null;
 	}, [catalog.data, lesson, pdf]);
-	const { previous, next } = neighboringLessons([course], lessonPath);
+	const { next } = neighboringLessons([course], lessonPath);
 	const playableMedia = lesson ? mediaAvailability(lesson.media) === 'playable' : false;
 	const preferredMediaId = linkedMediaId ?? preferences.lessons[lessonPreferenceKey(courseId, lessonPath)]?.mediaId;
 	const selectedMedia = lesson && !pdf && !text ? selectPlayableMedia(lesson.media, preferredMediaId) : null;
@@ -214,16 +213,15 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		playerArea.current?.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="t"]')?.focus({ preventScroll: true });
 	}, [setCinema]);
 	useEffect(() => {
-		if (!focus && !cinemaActive) return;
+		if (!cinemaActive) return;
 		const leave = (event: globalThis.KeyboardEvent) => {
 			if (event.key !== 'Escape' || event.defaultPrevented || document.fullscreenElement || breakPhase) return;
 			if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
-			if (focus) setFocus(false);
-			else exitCinema();
+			exitCinema();
 		};
 		window.addEventListener('keydown', leave);
 		return () => window.removeEventListener('keydown', leave);
-	}, [focus, cinemaActive, breakPhase, exitCinema]);
+	}, [cinemaActive, breakPhase, exitCinema]);
 
 	const missingTitle = tr('Lesson not found', 'Aula não encontrada');
 	const displayTitle = lesson ? displayLessonTitle(lesson.title, location?.moduleTitle) : missingTitle;
@@ -276,19 +274,15 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		</div>
 	);
 	return (
-		<div data-lesson-focus={focus ? 'on' : undefined} className="space-y-3.5 lg:space-y-5">
+		<div className="space-y-3.5 lg:space-y-5">
 			{!pdf && !text && <ShortcutsDialog />}
 			<header className="flex items-center justify-between gap-3 lg:flex-wrap lg:gap-x-6 lg:gap-y-3">
 				<nav aria-label={tr('Breadcrumb', 'Caminho')} className="flex min-w-0 flex-1 items-center gap-1.5 text-sm lg:max-w-full lg:flex-none">
 					<Link to={path(href('course', courseId))} className="inline-flex min-h-11 min-w-0 items-center gap-1 font-medium text-muted-foreground hover:text-foreground">
 						<ChevronLeft className="size-4 shrink-0" aria-hidden="true" /><span className="truncate">{course.title}</span>
 					</Link>
-					{moduleTitle && <><span aria-hidden="true" className="text-muted-foreground/60">/</span><span className="truncate text-muted-foreground">{moduleTitle}</span></>}
 				</nav>
 				<div className="flex shrink-0 items-center gap-2">
-					<Button variant="ghost" className="hidden lg:inline-flex" aria-pressed={focus} onClick={() => setFocus(!focus)}><Focus />{tr('Focus', 'Foco')}</Button>
-					<Button variant="ghost" className="size-11 px-0" title={tr('Previous lesson', 'Aula anterior')} disabled={!previous} onClick={() => previous && goTo(previous.path)}><ChevronLeft /><span className="sr-only">{tr('Previous', 'Anterior')}</span></Button>
-					<Button variant="ghost" className="size-11 px-0" disabled={!next} title={tr('Next lesson', 'Próxima aula')} onClick={() => next && goTo(next.path)}><span className="sr-only">{tr('Next', 'Próxima')}</span><ChevronRight /></Button>
 					{cinemaActive ? (
 						<Button variant="secondary" className="hidden lg:inline-flex" onClick={exitCinema}>{tr('Exit cinema', 'Sair do cinema')}</Button>
 					) : (
@@ -304,7 +298,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 				<div className="min-w-0 space-y-5">
 					<div className="space-y-1">
 						<h1 className="text-balance text-2xl leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{displayTitle}</h1>
-						{position >= 0 && <p className="text-[13px] text-muted-foreground tabular-nums">{tr(`Lesson ${position + 1} of ${sequence.length}`, `Aula ${position + 1} de ${sequence.length}`)}</p>}
+						{(moduleTitle || position >= 0) && <p className="text-sm text-muted-foreground">{moduleTitle}{moduleTitle && position >= 0 && <span aria-hidden="true"> · </span>}{position >= 0 && <span className="tabular-nums">{tr(`Lesson ${position + 1} of ${sequence.length}`, `Aula ${position + 1} de ${sequence.length}`)}</span>}</p>}
 					</div>
 					<div ref={playerArea} className={cn('relative', !pdf && !text && 'max-sm:-mx-5', !pdf && !text && playableMedia && 'max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:bg-background', cinemaActive && 'lg:rounded-[var(--radius-lg)] lg:bg-[#141210] lg:p-5')}>
 						{/* While the break screen is up, the player under it takes no focus or keys. */}
@@ -395,7 +389,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							<TabsTrigger value="contents" className="lg:hidden">{tr('Contents', 'Conteúdo')}</TabsTrigger>
 						</TabsList>
 						{hasNotes && mediaId && (
-							<TabsContent value="notes" keepMounted className="space-y-8 py-5">
+							<TabsContent value="notes" keepMounted className="space-y-4 py-4">
 								<StudyNotes
 									key={mediaId}
 									mediaId={mediaId}

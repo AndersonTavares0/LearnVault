@@ -194,7 +194,7 @@ export function AppShell() {
 								)}
 							>
 								{collapsed && (
-									<span aria-hidden="true" className="hidden text-xl lg:inline">L</span>
+									<span aria-hidden="true" className="hidden text-base tracking-tight lg:inline">LV</span>
 								)}
 								<span className={cn(collapsed && 'lg:sr-only')}>LearnVault</span>
 							</Link>

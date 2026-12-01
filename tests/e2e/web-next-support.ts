@@ -12,7 +12,7 @@ export const PASSWORD = 'uma senha local muito segura';
 
 export async function signIn(page: Page, origin: string) {
 	await page.goto(`${origin}/#/login`);
-	await page.getByLabel('Username').fill('admin');
+	await page.getByLabel('Username', { exact: true }).fill('admin');
 	await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page.getByRole('heading', { name: 'My learning' })).toBeVisible();

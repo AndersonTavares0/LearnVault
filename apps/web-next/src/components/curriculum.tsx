@@ -18,6 +18,8 @@ type Props = {
 	favorites: ReadonlySet<string>;
 	/** Lesson open in the player: highlighted, and its modules start expanded. */
 	activePath?: string | null;
+	/** Opens the starting lesson’s module without marking the lesson as active. */
+	initialOpenPath?: string | null;
 	/** Bumping `n` opens or closes every module at once (the Expand all / Collapse all buttons). */
 	signal?: { open: boolean; n: number };
 	/** Tighter rows for the player sidebar: shorter lessons and modules. */
@@ -126,7 +128,7 @@ function ReorderControls({ title, siblingIndex, siblingPaths, parentPath, disabl
 }
 
 function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { node: CatalogNode; index?: number; moduleTitle?: string }) {
-	const [open, setOpen] = useState(() => contains(node, props.activePath));
+	const [open, setOpen] = useState(() => contains(node, props.activePath ?? props.initialOpenPath));
 	const [seen, setSeen] = useState(props.signal?.n ?? 0);
 	if (props.signal && props.signal.n !== seen) {
 		setSeen(props.signal.n);

@@ -64,7 +64,8 @@ async function openReader(page: Page, origin: string, name = 'Continuous') {
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.getByRole('link', { name: 'Course' }).first().click();
-	await page.getByRole('button', { name: 'Expand all' }).click();
+	await page.getByRole('button', { name: 'Module actions' }).click();
+	await page.getByRole('menuitem', { name: 'Expand all' }).click();
 	await page.getByRole('link', { name: new RegExp(name) }).first().click();
 	await expect(reader(page)).toBeVisible();
 	await expect(page.locator('[data-page="1"] .pdf-text-layer')).toContainText('Page one: ownership.', { timeout: 15_000 });

@@ -150,7 +150,8 @@ test('the PDF editor searches, marks, takes a note and exports the marks', async
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await openCourse(page, origin);
 	await setTheme(page, 'light');
-	await page.getByRole('button', { name: 'Expand all' }).click();
+	await page.getByRole('button', { name: 'Module actions' }).click();
+	await page.getByRole('menuitem', { name: 'Expand all' }).click();
 	await page.getByRole('link', { name: 'Guide' }).first().click();
 	await expect(page.getByRole('toolbar', { name: 'PDF controls' })).toBeVisible();
 	const text = page.locator('.pdf-text-layer span').first();
@@ -268,7 +269,21 @@ test('a module row opens to show its lessons and closes again', async ({ page, o
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await openCourse(page, origin);
 	const lesson = page.getByRole('link', { name: /^Open lesson.*Video/ });
-	await page.getByRole('button', { name: 'Collapse all' }).click();
+	const main = page.getByRole('main');
+	const menu = main.getByRole('button', { name: 'Module actions' });
+	for (const theme of ['light', 'dark'] as const) {
+		await setTheme(page, theme);
+		for (const width of [375, 1440]) {
+			await page.setViewportSize({ width, height: 900 });
+			expect(await main.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+			await menu.press('Enter');
+			await expect(page.getByRole('menuitem', { name: 'Expand all' })).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(menu).toBeFocused();
+		}
+	}
+	await page.getByRole('button', { name: 'Module actions' }).click();
+	await page.getByRole('menuitem', { name: 'Collapse all' }).click();
 	await expect(lesson).toBeHidden();
 	await page.locator('summary', { hasText: 'Video' }).click();
 	await expect(lesson).toBeVisible();
@@ -301,7 +316,8 @@ async function expectBarMatchesVideo(page: Page) {
 
 async function openPair(page: Page, origin: string) {
 	await openCourse(page, origin);
-	await page.getByRole('button', { name: 'Expand all' }).click();
+	await page.getByRole('button', { name: 'Module actions' }).click();
+	await page.getByRole('menuitem', { name: 'Expand all' }).click();
 	await page.getByRole('link', { name: /^Both/ }).first().click();
 	await expect(page.getByRole('slider', { name: 'Seek' })).toBeVisible();
 }
@@ -384,7 +400,8 @@ for (const name of ['script', 'cycle', 'truncated']) {
 		const popups: string[] = [];
 		page.on('popup', (popup) => popups.push(popup.url()));
 		await openCourse(page, origin);
-		await page.getByRole('button', { name: 'Expand all' }).click();
+		await page.getByRole('button', { name: 'Module actions' }).click();
+		await page.getByRole('menuitem', { name: 'Expand all' }).click();
 		await page.getByRole('link', { name: new RegExp(`^${name}`) }).first().click();
 		// The reader either draws the file or says it cannot open it; both are fine, a hang is not.
 		await expect(page.getByRole('toolbar', { name: 'PDF controls' }).or(page.getByRole('alert')).first()).toBeVisible({ timeout: 15_000 });

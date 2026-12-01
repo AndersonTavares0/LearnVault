@@ -95,7 +95,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 	const error = notes.error?.message || create.error?.message || update.error?.message || remove.error?.message;
 
 	return (
-		<div className="max-w-[70ch] space-y-4">
+		<div className="max-w-[70ch] space-y-3">
 			{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 			{draft ? (
 				<div ref={draftEditor} className="space-y-2">
@@ -109,16 +109,16 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 						</div>
 					</div>
 				</div>
-			) : (
+			) : items.length > 0 ? (
 				<Button ref={(button) => restoreFocus(button)} className="max-sm:w-full" onClick={() => setDraft({ position: onSeek ? Math.floor(currentTime) : 0, content: '' })}>
-					<PenLine aria-hidden="true" />{onSeek ? tr(`Write a note at ${formatDuration(currentTime)}`, `Escrever uma nota em ${formatDuration(currentTime)}`) : tr('Write a note', 'Escrever uma nota')}
+					<PenLine aria-hidden="true" />{onSeek ? tr(`Add note at ${formatDuration(currentTime)}`, `Adicionar nota em ${formatDuration(currentTime)}`) : tr('Add note', 'Adicionar nota')}
 				</Button>
-			)}
+			) : null}
 			<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:hidden">{saved ? tr('Note saved', 'Nota salva') : ''}</p>
 			{notes.isPending ? (
 				<p role="status" className="text-sm text-muted-foreground">{tr('Loading notes…', 'Carregando notas…')}</p>
-			) : items.length === 0 && !draft ? (
-				<p className="text-sm text-muted-foreground">{onSeek ? tr('No notes yet. Each note is tied to a moment, so you can jump back to it.', 'Ainda não há notas. Cada nota fica presa a um momento, para você voltar a ele.') : tr('No notes in this lesson yet.', 'Ainda não há notas nesta aula.')}</p>
+			) : items.length === 0 ? (
+				!draft && <p className="text-sm text-muted-foreground">{onSeek ? tr('No notes yet. Use + Note in the player to save this moment.', 'Ainda não há notas. Use + Nota no player para salvar este momento.') : tr('No notes in this lesson yet.', 'Ainda não há notas nesta aula.')}</p>
 			) : (
 				<ul className="divide-y divide-[var(--study-rule)]">
 					{items.map((note) => (
