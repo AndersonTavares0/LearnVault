@@ -200,16 +200,16 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 						</div>
 					</div>
 				</div>
-				<Panel className="rounded-[var(--radius-lg)] p-3 sm:p-3">
-					<div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+				<Panel className="rounded-[var(--radius-lg)] p-3 sm:p-4">
+					<div className="grid gap-x-5 gap-y-3 xl:grid-cols-[11rem_minmax(0,1fr)_auto] xl:items-center">
 						{lessons.length > 0 && (
-							<div className="w-full space-y-1.5 xl:w-44 xl:shrink-0">
+							<div className="space-y-1.5 xl:w-44">
 								<p data-course-progress className="text-sm text-muted-foreground tabular-nums">{tr(`${doneLessons} of ${lessons.length} lessons · ${Math.round((doneLessons / lessons.length) * 100)}%`, `${doneLessons} de ${lessons.length} aulas · ${Math.round((doneLessons / lessons.length) * 100)}%`)}</p>
 								<LessonSegments done={doneLessons} total={lessons.length} states={lessonStates} />
 							</div>
 						)}
 						{(nextLesson || lastStudied?.location || readingOnly) && (
-							<div className="w-full space-y-1 xl:w-auto xl:min-w-48 xl:flex-1">
+							<div className="min-w-0 space-y-1">
 								{nextLesson && (
 									<>
 										<p className="text-xs font-medium text-muted-foreground tabular-nums">{tr(`Lesson ${nextLessonIndex + 1} of ${lessons.length}`, `Aula ${nextLessonIndex + 1} de ${lessons.length}`)}</p>
@@ -228,7 +228,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 								)}
 							</div>
 						)}
-						<div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 xl:ml-auto">
+						<div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 xl:justify-self-end">
 							{continuePath ? (
 								<Link to={path(href('course', courseId, continuePath, resumeLesson ? resumeAt : null))} className="inline-flex min-h-11 w-full items-center justify-center rounded-[var(--radius)] bg-primary px-5 py-2 text-center text-sm font-semibold wrap-anywhere text-primary-foreground hover:bg-brand-deep focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:w-auto">
 									{primaryLabel}

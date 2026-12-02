@@ -360,7 +360,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						</div>
 					)}
 
-					<div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
 						{studySyncSupported && mediaId && (
 							<Button variant="outline" aria-pressed={isDone} disabled={setCompleted.isPending} title={tr('Mark or unmark this lesson completed regardless of playback position', 'Marcar ou desmarcar esta aula como concluída, independente da posição do vídeo')} onClick={() => setCompleted.mutate({ mediaId, completed: !isDone }, { onSuccess: (updated) => client.setQueryData(['progress', mediaId], updated) })}>
 								{isDone ? <CircleCheck className="text-primary" /> : <Circle />}{isDone ? tr('Completed', 'Concluída') : tr('Mark as completed', 'Marcar como concluída')}
@@ -369,17 +369,14 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						{!pdf && playableMedia && resumeAt !== null && time < resumeAt && (
 							<Button variant="secondary" onClick={() => player.current?.seek(resumeAt)}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>
 						)}
-						{next && <Button variant="ghost" onClick={() => goTo(next.path)} className="min-w-0 max-w-full px-2.5"><span className="text-muted-foreground">{tr('Up next', 'A seguir')}:</span><span className="truncate font-medium">{next.title}</span><ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" /></Button>}
-						<div className="flex w-full items-center justify-between gap-2 lg:ml-auto lg:w-auto lg:justify-end">
-							{materialCount > 0 && <Button variant="ghost" className="px-2 text-xs sm:px-3 sm:text-sm lg:hidden" onClick={() => setTab('contents')}>{tr(`Materials (${materialCount})`, `Materiais (${materialCount})`)}</Button>}
-							<label className="ml-auto inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 px-1.5 text-xs font-medium whitespace-nowrap text-foreground/85 hover:text-foreground has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 sm:gap-2.5 sm:px-2 sm:text-sm" title={tr('When playback ends, mark completed and advance after 5 s', 'Ao chegar ao fim, marca como concluída e avança em 5 s')}>
-								<input type="checkbox" className="peer sr-only" checked={preferences.autoNext} onChange={(event) => savePreferences({ ...preferences, autoNext: event.target.checked })} />
-								<span aria-hidden="true" className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full bg-border-strong/45 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] peer-checked:bg-primary">
-									<span className={cn('size-3.5 translate-x-0.5 rounded-full bg-card shadow-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]', preferences.autoNext && 'translate-x-[1.125rem]')} />
-								</span>
-								{tr('Autoplay next', 'Reproduzir a próxima')}
-							</label>
-						</div>
+						{next && <Button variant="ghost" onClick={() => goTo(next.path)} className="min-w-0 max-w-full px-2.5 lg:ml-auto"><span className="text-muted-foreground">{tr('Up next', 'A seguir')}:</span><span className="truncate font-medium">{next.title}</span><ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" /></Button>}
+						<label className="ml-auto inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 px-1.5 text-xs font-medium whitespace-nowrap text-foreground/85 hover:text-foreground has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 sm:gap-2.5 sm:px-2 sm:text-sm" title={tr('When playback ends, mark completed and advance after 5 s', 'Ao chegar ao fim, marca como concluída e avança em 5 s')}>
+							<input type="checkbox" className="peer sr-only" checked={preferences.autoNext} onChange={(event) => savePreferences({ ...preferences, autoNext: event.target.checked })} />
+							<span aria-hidden="true" className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full bg-border-strong/45 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] peer-checked:bg-primary">
+								<span className={cn('size-3.5 translate-x-0.5 rounded-full bg-card shadow-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]', preferences.autoNext && 'translate-x-[1.125rem]')} />
+							</span>
+							{tr('Autoplay next', 'Reproduzir a próxima')}
+						</label>
 					</div>
 
 					<Tabs value={activeTab} onValueChange={(value) => setTab(String(value))} className={cn('gap-0', !hasCards && 'lg:hidden')}>
