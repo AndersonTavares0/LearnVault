@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { destinationAfterLogin, cleanMediaTitle, findCourse, findLesson, findLessonLocation, href, locationFromHash, routeFromHash } from './router';
+import { destinationAfterLogin, cleanMediaTitle, findCourse, findLesson, findLessonLocation, findLessonLocations, href, locationFromHash, routeFromHash } from './router';
 import type { Catalog, CatalogNode, FileEntry } from './transport';
 
 function course(id: string, children: CatalogNode[] = []): CatalogNode {
@@ -225,6 +225,22 @@ describe('hash router', () => {
 
 		expect(findLessonLocation(data, 'm1')).toMatchObject({ courseId: 'course-1', moduleTitle: 'Modulo 1' });
 		expect(findLessonLocation(data, 'm2')).toMatchObject({ courseId: 'course-2', moduleTitle: null });
+	});
+
+	it('bulk-resolves in the same preorder as individual lookups, including loose and missing files', () => {
+		const duplicate = lessonNode('first/aula', 'same');
+		duplicate.files[0].availability = 'missing';
+		const first = course('first', [moduleNode('Outer', 'outer', [duplicate])]);
+		first.looseFiles = [looseMedia('root', '01 - Root.mp4'), looseMedia('same', 'late-root.mp4')];
+		const second = course('second', [lessonNode('second/aula', 'same')]);
+		const data = catalog([first, second]);
+		const locations = findLessonLocations(data, ['same', 'root', 'absent']);
+
+		expect([...locations.keys()]).toEqual(['same', 'root']);
+		expect(locations.get('same')).toEqual(findLessonLocation(data, 'same'));
+		expect(locations.get('same')).toMatchObject({ courseId: 'first', moduleTitle: 'Outer', lesson: { path: 'first/aula' } });
+		expect(locations.get('root')).toEqual(findLessonLocation(data, 'root'));
+		expect(locations.get('root')?.lesson.title).toBe('Root');
 	});
 
 	it('keeps an unknown media id in the not-found state', () => {
