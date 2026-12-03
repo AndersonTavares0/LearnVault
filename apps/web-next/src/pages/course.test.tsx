@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { transport, type Catalog, type CatalogNode, type FileEntry } from '@/lib/transport';
+import { keys } from '@/app/data';
 import { renderApp } from '@/test/render-app';
 
 const file = (name: string, kind: string, availability = 'available'): FileEntry => ({ name, path: `rust/${name}`, size: 1, mediaId: kind === 'media' ? name : undefined, kind, availability });
@@ -140,6 +141,49 @@ describe('course page', () => {
 	it('explains a course that is gone', async () => {
 		renderApp('/course/unknown', { catalog });
 		expect(await screen.findByRole('heading', { name: 'Course not found' })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+	});
+
+	it('keeps a cached course visible when its catalog refresh fails', async () => {
+		const loadCatalog = vi.spyOn(transport, 'catalog').mockRejectedValue(new Error('offline'));
+		const { client } = renderApp('/course/rust', { catalog });
+		try {
+			await client.refetchQueries({ queryKey: keys.catalog });
+			expect(await screen.findByRole('heading', { level: 1, name: 'Rust from zero' })).toBeTruthy();
+			expect((await screen.findByRole('alert')).textContent).toContain('Could not refresh the course.');
+			expect(screen.queryByRole('heading', { name: 'Course not found' })).toBeNull();
+		} finally {
+			loadCatalog.mockRestore();
+		}
+	});
+
+	it('treats a failed refresh of a cached catalog without the course as unavailable', async () => {
+		const loadCatalog = vi.spyOn(transport, 'catalog').mockRejectedValue(new Error('offline'));
+		const { client } = renderApp('/course/unknown', { catalog: { complete: true, looseFiles: [], nodes: [] } });
+		try {
+			await client.refetchQueries({ queryKey: keys.catalog });
+			expect((await screen.findByRole('alert')).textContent).toContain('Could not load the course.');
+			expect(screen.queryByRole('heading', { name: 'Course not found' })).toBeNull();
+		} finally {
+			loadCatalog.mockRestore();
+		}
+	});
+
+	it('retries an unavailable catalog and opens the requested course after it loads', async () => {
+		const loadCatalog = vi.spyOn(transport, 'catalog')
+			.mockRejectedValueOnce(new Error('offline'))
+			.mockResolvedValueOnce(catalog);
+		renderApp('/course/rust', { catalog: null });
+
+		try {
+			expect((await screen.findByRole('alert')).textContent).toContain('Could not load the course.');
+			expect(loadCatalog).toHaveBeenCalledTimes(1);
+			fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+			expect(await screen.findByRole('heading', { level: 1, name: 'Rust from zero' })).toBeTruthy();
+			expect(loadCatalog).toHaveBeenCalledTimes(2);
+		} finally {
+			loadCatalog.mockRestore();
+		}
 	});
 
 	it.each([true, false])('shows detailed cover art, but keeps the title card for a flat image (detail: %s)', async (detail) => {
