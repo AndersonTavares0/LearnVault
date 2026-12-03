@@ -49,15 +49,16 @@ export function previewIntervalLabel(intervalDays: number, rating: ReviewRating)
 export const MAX_IMPORT_CARDS = 500;
 
 const MAX_CARD_LENGTH = 4000;
-const CLOZE_RE = /\{\{c([1-9]\d*)::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g;
+const CLOZE_RE = /\{\{c([1-9]\d*)::((?:(?!::|\}\})[\s\S])*)(?:::((?:(?!::|\}\})[\s\S])*))?\}\}/g;
 const CLOZE_INDEX_RE = /\{\{c([1-9]\d*)::/g;
 const ANKI_SOUND_RE = /\[sound:[^\]]+\]/gi;
 const HTML_TAG_HINT_RE = /<\/?(?:br|b|strong|i|em|u|code|pre|ul|ol|li|p|div)\b[^>]*>/i;
-const HTML_TAG_STRIP_RE = /<\/?[a-z][a-z0-9-]*(?:\s+[^>]*)?\s*\/?>/gi;
-const HTML_ENTITY_RE = /&(lt|gt|quot|apos|nbsp|amp|#39|#\d+|#x[0-9a-f]+);/gi;
 
 const escapeHtml = (text: string) =>
 	text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\t/g, ' ');
+
+const escapeHtmlAttribute = (text: string) =>
+	escapeHtml(text).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 const quoted = (text: string) => `"${text.replace(/"/g, '""')}"`;
 
@@ -92,7 +93,8 @@ function blockToHtml(block: Block): string {
 		return `<${tag}>${items}</${tag}>`;
 	}
 	if (block.kind === 'code') {
-		const langAttr = block.language ? ` class="language-${escapeHtml(block.language)}"` : '';
+		const language = /^[a-z0-9_+-]+$/i.test(block.language ?? '') ? block.language : '';
+		const langAttr = language ? ` class="language-${escapeHtmlAttribute(language)}"` : '';
 		return `<pre><code${langAttr}>${escapeHtml(block.code).replace(/\n/g, '<br>')}</code></pre>`;
 	}
 	return block.lines.map((line) => inlineToHtml(line)).join('<br>');
@@ -170,31 +172,6 @@ export function cardsToMarkdown(cards: (CardText & { deckName?: string; lessonTi
 	return `${lines.join('\n').trimEnd()}\n`;
 }
 
-function decodeHtmlEntities(text: string): string {
-	return text.replace(HTML_ENTITY_RE, (full, entity: string) => {
-		const lower = entity.toLowerCase();
-		switch (lower) {
-			case 'lt': return '<';
-			case 'gt': return '>';
-			case 'quot': return '"';
-			case 'apos':
-			case '#39': return "'";
-			case 'nbsp': return ' ';
-			case 'amp': return '&';
-			default: {
-				if (lower.startsWith('#x')) {
-					const code = Number.parseInt(lower.slice(2), 16);
-					if (Number.isFinite(code) && code >= 32 && code <= 0x10ffff) return String.fromCodePoint(code);
-				} else if (lower.startsWith('#')) {
-					const code = Number.parseInt(lower.slice(1), 10);
-					if (Number.isFinite(code) && code >= 32 && code <= 0x10ffff) return String.fromCodePoint(code);
-				}
-				return full;
-			}
-		}
-	});
-}
-
 function wrapInlineLines(inner: string, marker: string): string {
 	if (!inner.trim()) return inner;
 	if (!inner.includes('\n')) {
@@ -210,85 +187,54 @@ function wrapInlineLines(inner: string, marker: string): string {
 }
 
 function htmlToMarkdown(raw: string): string {
+	const root = new DOMParser().parseFromString(raw, 'text/html').body;
 	let sentinel = '\uE000';
-	while (raw.includes(sentinel)) sentinel += '\uE000';
+	while (raw.includes(sentinel) || (root.textContent ?? '').includes(sentinel)) sentinel += '\uE000';
 	const placeholders: string[] = [];
 	const stash = (replacement: string) => {
 		const token = `${sentinel}${placeholders.length}${sentinel}`;
 		placeholders.push(replacement);
 		return token;
 	};
-
-	let text = raw
-		.replace(/<!--[\s\S]*?-->/g, '')
-		.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-		.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '');
-
-	text = text.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_, inner: string) => {
-		let lang = '';
-		let body = inner;
-		const codeMatch = /^\s*<code\b([^>]*)>([\s\S]*?)<\/code>\s*$/i.exec(inner);
-		if (codeMatch) {
-			const langMatch = /\blanguage-([a-z0-9_+-]+)/i.exec(codeMatch[1]);
-			if (langMatch) lang = langMatch[1];
-			body = codeMatch[2];
+	const childrenText = (node: Node, depth: number): string => Array.from(node.childNodes).map((child) => render(child, depth + 1)).join('');
+	const render = (node: Node, depth = 0): string => {
+		if (node.nodeType === 3) return (node.nodeValue ?? '').replace(/\u00a0/g, ' ');
+		if (!(node instanceof Element)) return '';
+		const tag = node.tagName.toLowerCase();
+		if (tag === 'script' || tag === 'style') return '';
+		if (depth >= 100) return node.textContent ?? '';
+		if (tag === 'br') return '\n';
+		if (tag === 'pre') {
+			const code = node.querySelector('code');
+			const lang = code?.getAttribute('class')?.split(/\s+/).find((name) => /^language-[a-z0-9_+-]+$/i.test(name))?.slice('language-'.length) ?? '';
+			const body = (code ? childrenText(code, depth + 1) : childrenText(node, depth + 1)).replace(/^\n+|\n+$/g, '');
+			return stash(`\n\`\`\`${lang}\n${body}\n\`\`\`\n`);
 		}
-		const decoded = decodeHtmlEntities(
-			body.replace(/<br\s*\/?>/gi, '\n').replace(HTML_TAG_STRIP_RE, '')
-		).replace(/^\n+|\n+$/g, '');
-		return stash(`\n\`\`\`${lang}\n${decoded}\n\`\`\`\n`);
-	});
-
-	text = text.replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_, inner: string) => {
-		const cleaned = decodeHtmlEntities(
-			inner.replace(/<br\s*\/?>/gi, ' ').replace(HTML_TAG_STRIP_RE, '').replace(/\r?\n/g, ' ')
-		).trim();
-		return cleaned ? stash(`\`${cleaned}\``) : '';
-	});
-
-	text = text
-		.replace(/<(div|p)\b[^>]*>\s*<br\s*\/?>\s*<\/\1>/gi, '\n')
-		.replace(/<br\s*\/?>/gi, '\n');
-
-	for (let pass = 0; pass < 3; pass += 1) {
-		const next = text
-			.replace(/<(b|strong)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_, _tag, inner: string) => wrapInlineLines(inner, '**'))
-			.replace(/<(i|em)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_, _tag, inner: string) => wrapInlineLines(inner, '*'))
-			.replace(/<u\b[^>]*>([\s\S]*?)<\/u>/gi, (_, inner: string) => wrapInlineLines(inner, '__'));
-		if (next === text) break;
-		text = next;
+		if (tag === 'code') {
+			const code = childrenText(node, depth).replace(/\r?\n/g, ' ').trim();
+			return code ? stash(`\`${code}\``) : '';
+		}
+		const inner = childrenText(node, depth);
+		if (tag === 'b' || tag === 'strong') return wrapInlineLines(inner, '**');
+		if (tag === 'i' || tag === 'em') return wrapInlineLines(inner, '*');
+		if (tag === 'u') return wrapInlineLines(inner, '__');
+		if (/^h[1-6]$/.test(tag)) {
+			const heading = inner.trim();
+			return heading ? `\n${Number(tag[1]) >= 3 ? '###' : '##'} ${heading}\n` : '';
+		}
+		if (tag === 'ul' || tag === 'ol') {
+			const items = Array.from(node.children).filter((child) => child.tagName.toLowerCase() === 'li');
+			return `\n${items.map((item, index) => `${tag === 'ol' ? index + 1 + '.' : '-'} ${childrenText(item, depth + 1).trim()}`).join('\n')}\n`;
+		}
+		if (tag === 'li') return `\n- ${inner.trim()}\n`;
+		if (tag === 'p') return `\n\n${inner}\n\n`;
+		if (['div', 'blockquote', 'section', 'article', 'header', 'footer', 'tr', 'hr'].includes(tag)) return `\n${inner}\n`;
+		return inner;
+	};
+	let text = childrenText(root, 0).replace(/\n{3,}/g, '\n\n').trim();
+	for (let idx = 0; idx < placeholders.length; idx += 1) {
+		text = text.replaceAll(`${sentinel}${idx}${sentinel}`, placeholders[idx]);
 	}
-
-	text = text
-		.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, level: string, inner: string) => {
-			const prefix = Number(level) >= 3 ? '###' : '##';
-			const headingText = inner.replace(HTML_TAG_STRIP_RE, '').trim();
-			return headingText ? `\n${prefix} ${headingText}\n` : '';
-		})
-		.replace(/<ol\b[^>]*>([\s\S]*?)<\/ol>/gi, (_, inner: string) => {
-			let index = 0;
-			const items = inner.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (__, item: string) => {
-				index += 1;
-				return `\n${index}. ${item.replace(HTML_TAG_STRIP_RE, '').trim()}`;
-			});
-			return `\n${items.replace(HTML_TAG_STRIP_RE, '').trim()}\n`;
-		})
-		.replace(/<ul\b[^>]*>([\s\S]*?)<\/ul>/gi, (_, inner: string) => {
-			const items = inner.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (__, item: string) => `\n- ${item.replace(HTML_TAG_STRIP_RE, '').trim()}`);
-			return `\n${items.replace(HTML_TAG_STRIP_RE, '').trim()}\n`;
-		})
-		.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_, item: string) => `\n- ${item.trim()}\n`)
-		.replace(/<\/div>[ \t]*<div\b[^>]*>/gi, '\n')
-		.replace(/<\/p>[ \t]*<p\b[^>]*>/gi, '\n\n')
-		.replace(/<\/?(?:div|blockquote|section|article|header|footer|tr|hr)\b[^>]*\/?>/gi, '\n')
-		.replace(/<\/?p\b[^>]*>/gi, '\n\n')
-		.replace(HTML_TAG_STRIP_RE, '');
-
-	text = decodeHtmlEntities(text).replace(/\n{3,}/g, '\n\n');
-
-	const placeholderRe = new RegExp(`${sentinel}(\\d+)${sentinel}`, 'g');
-	text = text.replace(placeholderRe, (_, idx: string) => placeholders[Number(idx)] ?? '');
-
 	return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 

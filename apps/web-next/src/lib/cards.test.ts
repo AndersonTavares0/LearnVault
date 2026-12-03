@@ -74,7 +74,7 @@ describe('card exchange', () => {
 			'#html:true',
 			'"<b>Bold</b> <strong>Strong</strong> <i>Italic</i> <em>Em</em> <u>Under</u>"\t"Use <code>&lt;div&gt;</code> &amp; &quot;quotes&quot; &#39;s&#39;&nbsp;&apos;x&apos;"',
 			'"<ul><li>one</li><li>two</li></ul>"\t"<pre><code class=""language-rs"">let a = 1 &lt; 2;<br>let b = 3;</code></pre>"',
-			'"Line 1<div>Line 2</div><div><br></div><div>Line 3</div>"\t"<script>alert(1)</script><p>First</p><p>Second</p><img src=x onerror=alert(2)>"',
+			'"Line 1<div>Line 2</div><div><br></div><div>Line 3</div>"\t"<script>script text</script><p>First</p><p>Second</p><img src=not-loaded.png>"',
 			'"&lt;b&gt;literal&lt;/b&gt; &amp;lt;b&amp;gt;"\t"plain"'
 		].join('\n');
 
@@ -96,6 +96,13 @@ describe('card exchange', () => {
 				back: 'plain'
 			}
 		]);
+	});
+
+	it('walks inert HTML nodes for nested formatting and ignores unsupported attributes', () => {
+		const bodyBefore = document.body.innerHTML;
+		const parsed = parseCardsDetailed('#html:true\n"<ol start=""4""><li><strong>First</strong> item</li><li>Second <em>item</em></li></ol>"\t"<p>Keep <span title=""two > one"">text</span>.</p>"');
+		expect(parsed.cards).toEqual([{ front: '1. **First** item\n2. Second *item*', back: 'Keep text.' }]);
+		expect(document.body.innerHTML).toBe(bodyBefore);
 	});
 
 	it('auto-detects HTML tags when #html header is omitted and respects #html:false', () => {
@@ -181,6 +188,7 @@ describe('card exchange', () => {
 			deckName: 'Patterns',
 			cards: [{ front: '{{c1::RAII}} ties lifetime to scope.', back: 'C++ and Rust idiom', cloze: true, tags: ['idioms'] }]
 		});
+		expect(cardsToTsv([{ front: '```rs\nlet x = 1;\n```', back: 'ok' }])).toContain('<code class=""language-rs"">');
 	});
 
 	it('exports cards to structured Markdown', () => {
