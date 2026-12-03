@@ -10,7 +10,7 @@ services:
   # updater's access; it does not make it harmless: creating containers is still possible.
   docker-proxy:
     # Pinned by digest; bump it deliberately.
-    image: tecnativa/docker-socket-proxy@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    image: tecnativa/docker-socket-proxy@sha256:be1ac64f33bd82043beb504822a17ba6b71668ea1ad7cf51a9a01d27bb7ab047
     container_name: learnvault-docker-proxy
     restart: unless-stopped
     profiles:
