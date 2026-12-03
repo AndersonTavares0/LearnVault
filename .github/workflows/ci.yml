@@ -257,6 +257,7 @@ jobs:
         with:
           context: .
           file: deploy/container/Containerfile
+          no-cache-filters: runtime
           load: true
           tags: learnvault-rust-validation:local
           cache-from: type=gha,scope=rust-oci
