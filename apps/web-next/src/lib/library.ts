@@ -2,7 +2,7 @@ import { courseProgress, getCourseProgressStatus } from './catalog';
 import { resolveCourseCategory, type CourseCategoryMap } from './course-categories';
 import { getLocale } from './i18n';
 import { defaultLessonPath } from './navigation';
-import { findLesson, findLessonLocation, type LessonLocation } from './router';
+import { findLesson, findLessonLocations, type LessonLocation } from './router';
 import { filterCatalog } from './search';
 import { courseIdOf, type Catalog, type CatalogNode, type StudyProgress } from './transport';
 
@@ -46,9 +46,10 @@ export function buildLibrary(input: {
 	const completed = new Set(input.recent.filter((item) => item.completed).map((item) => item.mediaId));
 	const started = new Set(input.recent.filter((item) => !item.completed && item.positionSeconds > 0).map((item) => item.mediaId));
 	const recentIds = input.recent.map((item) => item.mediaId);
+	const locations = findLessonLocations(input.catalog ?? null, recentIds);
 	const lastStudied = new Map<string, number>();
 	for (const progress of input.recent) {
-		const location = findLessonLocation(input.catalog ?? null, progress.mediaId);
+		const location = locations.get(progress.mediaId);
 		if (location) lastStudied.set(location.courseId, Math.max(lastStudied.get(location.courseId) ?? 0, progress.updatedAt ?? 0));
 	}
 
@@ -94,7 +95,7 @@ export function buildLibrary(input: {
 	const resume: ResumeEntry[] = [];
 	for (const progress of input.recent) {
 		if (progress.completed) continue;
-		const location = findLessonLocation(input.catalog ?? null, progress.mediaId);
+		const location = locations.get(progress.mediaId);
 		if (!location || seen.has(location.courseId)) continue;
 		seen.add(location.courseId);
 		const entry = byId.get(location.courseId);
