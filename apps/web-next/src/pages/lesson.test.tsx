@@ -44,9 +44,9 @@ describe('lesson page', () => {
 		renderApp('/course/c/c%2FOne', { catalog });
 		expect(await screen.findByRole('heading', { level: 1, name: 'One' })).toBeTruthy();
 		expect(screen.getByLabelText('Lesson player: One').getAttribute('src')).toBe('/api/media?course=c&path=c%2Fone.mp4');
-		expect((screen.getByRole('button', { name: /Previous/ }) as HTMLButtonElement).disabled).toBe(true);
-		expect((screen.getByRole('button', { name: /Next/ }) as HTMLButtonElement).disabled).toBe(false);
-		expect(screen.queryByText('Lesson 1 of 3')).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Previous' })).toBeNull();
+		expect((screen.getByRole('button', { name: /^Up next:/ }) as HTMLButtonElement).disabled).toBe(false);
+		expect(screen.getByText(/Lesson 1 of/)).toBeTruthy();
 		// The outline sits in its own column on desktop; the tabs under the video are the study tools.
 		const outline = within(screen.getByRole('complementary', { name: 'Course outline' }));
 		expect(await outline.findByRole('link', { name: /Two/ })).toBeTruthy();
@@ -386,16 +386,12 @@ describe('lesson page', () => {
 			await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 		});
 
-		it('puts the lesson in focus and leaves it with the button or Escape', async () => {
+		it('can hide and show the course outline', async () => {
 			renderApp('/course/c/c%2FOne', { catalog });
-			const focus = await screen.findByRole('button', { name: 'Focus' });
-			expect(focus.getAttribute('aria-pressed')).toBe('false');
-			fireEvent.click(focus);
-			expect(focus.getAttribute('aria-pressed')).toBe('true');
-			expect(document.querySelector('[data-lesson-focus="on"]')).not.toBeNull();
-			fireEvent.keyDown(document, { key: 'Escape' });
-			expect(focus.getAttribute('aria-pressed')).toBe('false');
-			expect(document.querySelector('[data-lesson-focus]')).toBeNull();
+			fireEvent.click(await screen.findByRole('button', { name: 'Hide contents' }));
+			expect(screen.getByRole('button', { name: 'Show contents' }).getAttribute('aria-pressed')).toBe('false');
+			fireEvent.click(screen.getByRole('button', { name: 'Show contents' }));
+			expect(screen.getByRole('button', { name: 'Hide contents' }).getAttribute('aria-pressed')).toBe('true');
 		});
 
 		it('creates a card at the current player time', async () => {
@@ -637,7 +633,7 @@ describe('lesson page', () => {
 		fireEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
 		expect(screen.getByText('Back 1')).toBeTruthy();
 
-		fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+		fireEvent.click(screen.getByRole('button', { name: /^Up next:/ }));
 		expect(await screen.findByRole('heading', { level: 1, name: 'Two' })).toBeTruthy();
 		expect(await screen.findByText('Front 2')).toBeTruthy();
 		expect(screen.queryByText('Back 2')).toBeNull();

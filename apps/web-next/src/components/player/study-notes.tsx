@@ -1,3 +1,4 @@
+import { QueryFailure } from '@/components/query-failure';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PenLine, Pencil, SquarePlus, Trash2 } from 'lucide-react';
 import { Link } from 'react-router';
@@ -92,10 +93,11 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 		}
 	};
 	const items: StudyNote[] = [...(notes.data ?? [])].sort((a, b) => a.positionSeconds - b.positionSeconds);
-	const error = notes.error?.message || create.error?.message || update.error?.message || remove.error?.message;
+	const error = create.error?.message || update.error?.message || remove.error?.message;
 
 	return (
 		<div className="max-w-[70ch] space-y-3">
+			{notes.isRefetchError && <QueryFailure message={notes.error.message} retry={() => void notes.refetch()} />}
 			{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 			{draft ? (
 				<div ref={draftEditor} className="space-y-2">
@@ -109,16 +111,18 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 						</div>
 					</div>
 				</div>
-			) : items.length > 0 ? (
-				<Button ref={(button) => restoreFocus(button)} className="max-sm:w-full" onClick={() => setDraft({ position: onSeek ? Math.floor(currentTime) : 0, content: '' })}>
-					<PenLine aria-hidden="true" />{onSeek ? tr(`Add note at ${formatDuration(currentTime)}`, `Adicionar nota em ${formatDuration(currentTime)}`) : tr('Add note', 'Adicionar nota')}
+			) : !notes.isPending && (!notes.isError || notes.data) ? (
+				<Button ref={(button) => restoreFocus(button)} variant="outline" onClick={() => setDraft({ position: onSeek ? Math.floor(currentTime) : 0, content: '' })}>
+					<PenLine aria-hidden="true" />{onSeek ? tr(`Write a note at ${formatDuration(currentTime)}`, `Escrever uma nota em ${formatDuration(currentTime)}`) : tr('Write a note', 'Escrever uma nota')}
 				</Button>
 			) : null}
 			<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:hidden">{saved ? tr('Note saved', 'Nota salva') : ''}</p>
 			{notes.isPending ? (
 				<p role="status" className="text-sm text-muted-foreground">{tr('Loading notes…', 'Carregando notas…')}</p>
+			) : notes.isError && !notes.data ? (
+				<QueryFailure message={notes.error.message} retry={() => void notes.refetch()} />
 			) : items.length === 0 ? (
-				!draft && <p className="text-sm text-muted-foreground">{onSeek ? tr('No notes yet. Use + Note in the player to save this moment.', 'Ainda não há notas. Use + Nota no player para salvar este momento.') : tr('No notes in this lesson yet.', 'Ainda não há notas nesta aula.')}</p>
+				!draft && <p className="text-sm text-muted-foreground">{tr('No notes in this lesson yet.', 'Ainda não há notas nesta aula.')}</p>
 			) : (
 				<ul className="divide-y divide-[var(--study-rule)]">
 					{items.map((note) => (

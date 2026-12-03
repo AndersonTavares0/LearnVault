@@ -1,6 +1,7 @@
 import { Play, Plus, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
+import { QueryFailure } from '@/components/query-failure';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -19,12 +20,12 @@ export function Bookmarks({ mediaId, currentTime, onSeek }: { mediaId: string; c
 		event.preventDefault();
 		if (draft?.label.trim() && !create.isPending) create.mutate({ positionSeconds: draft.position, label: draft.label.trim() }, { onSuccess: () => setDraft(null) });
 	};
-	const error = bookmarks.error?.message || create.error?.message || remove.error?.message;
+	const error = create.error?.message || remove.error?.message;
 	const items = bookmarks.data ?? [];
 
 	return (
 		<div className="space-y-4">
-			{!draft && (
+			{!draft && !bookmarks.isPending && !bookmarks.isError && (
 				<Button variant="ghost" size="sm" className="-mx-2 text-muted-foreground" onClick={() => setDraft({ position: Math.floor(currentTime), label: '' })}>
 					<Plus />{tr(`Add timestamp at ${formatDuration(currentTime)}`, `Marcar em ${formatDuration(currentTime)}`)}
 				</Button>
@@ -42,9 +43,12 @@ export function Bookmarks({ mediaId, currentTime, onSeek }: { mediaId: string; c
 					</div>
 				</form>
 			)}
+			{bookmarks.isRefetchError && <QueryFailure message={bookmarks.error.message} retry={() => void bookmarks.refetch()} />}
 			{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 			{bookmarks.isPending ? (
 				<p role="status" className="text-sm text-muted-foreground">{tr('Loading timestamps…', 'Carregando marcadores…')}</p>
+			) : bookmarks.isError && !bookmarks.data ? (
+				<QueryFailure message={bookmarks.error.message} retry={() => void bookmarks.refetch()} />
 			) : items.length === 0 && !draft ? (
 				<p className="text-sm text-muted-foreground">{tr('No timestamps yet.', 'Ainda não há marcadores.')}</p>
 			) : (

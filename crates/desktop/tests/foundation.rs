@@ -347,6 +347,9 @@ fn capability_grants_only_the_core_default_and_the_app_commands() {
     assert!(permissions.contains(&"allow-desktop-create-note"));
     assert!(permissions.contains(&"allow-desktop-update-note"));
     assert!(permissions.contains(&"allow-desktop-delete-note"));
+    assert!(permissions.contains(&"allow-desktop-list-bookmarks"));
+    assert!(permissions.contains(&"allow-desktop-create-bookmark"));
+    assert!(permissions.contains(&"allow-desktop-delete-bookmark"));
     assert!(permissions.contains(&"allow-desktop-list-pdf-annotations"));
     assert!(permissions.contains(&"allow-desktop-create-pdf-annotation"));
     assert!(permissions.contains(&"allow-desktop-update-pdf-annotation"));
@@ -357,6 +360,8 @@ fn capability_grants_only_the_core_default_and_the_app_commands() {
     assert!(permissions.contains(&"allow-desktop-update-flashcard"));
     assert!(permissions.contains(&"allow-desktop-delete-flashcard"));
     assert!(permissions.contains(&"allow-desktop-review-flashcard"));
+    assert!(permissions.contains(&"allow-desktop-list-flashcard-reviews"));
+    assert!(permissions.contains(&"allow-desktop-due-flashcard-count"));
     assert!(permissions.contains(&"allow-desktop-list-favorites"));
     assert!(permissions.contains(&"allow-desktop-set-course-favorite"));
     assert!(permissions.contains(&"allow-desktop-set-lesson-favorite"));
@@ -386,7 +391,7 @@ fn capability_grants_only_the_core_default_and_the_app_commands() {
     assert!(permissions.contains(&"allow-desktop-sync-now"));
     assert_eq!(
         permissions.len(),
-        60,
+        65,
         "the capability must not extend beyond the core, the titlebar controls and the app commands: {permissions:?}"
     );
 }
@@ -568,6 +573,48 @@ fn invoke_handler_registers_only_the_desktop_commands() {
             "the handler must register the command '{command}': {commands}"
         );
     }
+}
+
+#[test]
+fn desktop_handlers_match_the_main_window_permissions() {
+    use std::collections::BTreeSet;
+
+    let root = crate_root();
+    let lib = read(&root.join("src/lib.rs"));
+    let handler = lib.split_once("generate_handler![").unwrap().1;
+    let handlers: BTreeSet<_> = handler
+        .split_once(']')
+        .unwrap()
+        .0
+        .split(',')
+        .filter_map(|entry| entry.trim().strip_prefix("command::"))
+        .collect();
+    let manifest = read(&root.join("build.rs"));
+    let declared: BTreeSet<_> = manifest
+        .split('"')
+        .filter(|entry| entry.starts_with("desktop_"))
+        .collect();
+    let capability = read(&root.join("capabilities/default.json"));
+    let permissions: BTreeSet<_> = capability
+        .split('"')
+        .filter_map(|entry| entry.strip_prefix("allow-desktop-"))
+        .map(|entry| format!("desktop_{}", entry.replace('-', "_")))
+        .collect();
+
+    let missing: Vec<_> = handlers.difference(&declared).collect();
+    assert!(
+        missing.is_empty(),
+        "IPC commands missing from manifest: {missing:?}"
+    );
+    assert!(
+        handlers == declared,
+        "The manifest includes unregistered IPC commands"
+    );
+    let allowed = permissions.iter().map(String::as_str).collect();
+    assert_eq!(
+        handlers, allowed,
+        "Main window permissions must match registered commands"
+    );
 }
 
 #[test]

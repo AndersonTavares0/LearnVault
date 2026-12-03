@@ -1,3 +1,4 @@
+import { QueryFailure } from '@/components/query-failure';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, ChevronDown, Eye, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
@@ -99,7 +100,7 @@ export function Flashcards({
 	const all = cards.data ?? [];
 	const due = all.filter((card) => card.nextDue <= now);
 	const current = due[0] ?? null;
-	const error = cards.error?.message || review.error?.message || save.error?.message || remove.error?.message;
+	const error = review.error?.message || save.error?.message || remove.error?.message;
 
 	const frontHasCloze = Boolean(form && hasCloze(form.front));
 	const resolvedBack = form
@@ -152,6 +153,7 @@ export function Flashcards({
 				</div>
 			)}
 			<p role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{message}</p>
+			{cards.isRefetchError && <QueryFailure message={cards.error.message} retry={() => void cards.refetch()} />}
 			{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
 			{form && (
@@ -194,6 +196,8 @@ export function Flashcards({
 
 			{cards.isPending ? (
 				<p role="status" className="text-sm text-muted-foreground">{tr('Loading cards…', 'Carregando cartões…')}</p>
+			) : cards.isError && !cards.data ? (
+				<QueryFailure message={cards.error.message} retry={() => void cards.refetch()} />
 			) : (
 				<>
 					<div className="flex min-h-11 items-center justify-between gap-3 border-t border-[var(--study-rule)] pt-2">
