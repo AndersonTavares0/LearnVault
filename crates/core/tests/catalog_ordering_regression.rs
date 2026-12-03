@@ -56,13 +56,14 @@ fn natural_order_handles_unicode_and_arbitrarily_large_digit_runs() -> TestResul
     let catalog = build_catalog(&db, LIB)?;
     let course = &catalog.categories[0];
     let names: Vec<&str> = course.children.iter().map(|n| n.path.as_str()).collect();
+    // Accent folding makes Éclair sort under E, before Parte.
     assert_eq!(
         names,
         [
-            "Curso/Parte 8888888888888888888888888888888888888888",
-            "Curso/Parte 9999999999999999999999999999999999999999",
             "Curso/Éclair 2",
             "Curso/Éclair 10",
+            "Curso/Parte 8888888888888888888888888888888888888888",
+            "Curso/Parte 9999999999999999999999999999999999999999",
             "Curso/東京 2",
             "Curso/東京 10",
         ]
