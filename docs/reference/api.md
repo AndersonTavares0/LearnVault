@@ -35,7 +35,7 @@ Before bootstrapping or running migrations, the server checks for legacy Go data
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/api/catalog` | Session | Returns top-level course nodes (`role: course` with opaque `course_id` and `title`), with modules, lessons, and materials. Carries a content `ETag` and `Cache-Control: private, no-cache`; a request with a matching `If-None-Match` gets `304 Not Modified` with an empty body |
-| `POST` | `/api/admin/courses` | Admin Session | Accepts `{ "path": "..." }` to register a course folder. Path must exist, be readable, and not be a symlink |
+| `POST` | `/api/admin/courses` | Admin Session | Accepts `{ "path": "..." }` or `{ "folder": "..." }` (under `--library-root`) to register a course folder. Path must exist, be readable, and not be a symlink; an exact duplicate is `400 course_already_registered` and a path that is a parent or child of a registered course is `409 overlapping_course` |
 | `DELETE` | `/api/admin/courses/{id}` | Admin Session | Unregisters a course folder without deleting course files or study progress |
 | `POST` | `/api/admin/catalog/rescan` | Admin Session | Explicitly rescans all registered courses in a preserving manner: registers new files, confirms known ones, marks missing ones without deleting records |
 | `GET` | `/api/indexing` | Session | Returns the background indexing job: `status` (`idle`/`running`/`done`/`cancelled`/`error`), `started_at`, `finished_at`, `progress` (`files_seen`, `added`, `changed`, `removed`, `moved`), course counters, and a stable `last_error` code |
@@ -109,7 +109,7 @@ A `CourseSource` walk descends at most 32 directory levels (deeper folders count
 and rejects a scan of more than 200,000 accepted files. A `read_range` call returns at most 8 MiB.
 A single WebDAV or SMB directory listing is limited to 100,000 entries. Registered local folders use
 the local scanner instead. A connection attempt times out after 10 seconds and each listing or read
-block after 30 seconds; the whole remote walk is limited to 120 seconds and a connection test to
+block after 30 seconds; the whole remote walk is limited to 600 seconds and a connection test to
 20 seconds.
 
 Configuration lives in `sources.json` next to the database, next to `courses.json`. Passwords are
@@ -121,7 +121,7 @@ ciphertext is preserved until the key is restored.
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/api/admin/sources` | Admin Session | Returns `{ sources: [{ id, name, url, username, has_password, credential_error }] }`; never returns the secret |
-| `POST` | `/api/admin/sources` | Admin Session | Accepts `{ name, url, username?, password? }` and returns `201` with the sanitized source |
+| `POST` | `/api/admin/sources` | Admin Session | Accepts `{ name, url, username?, password? }` and returns `201` with the sanitized source; a source with the same normalized URL and username returns `409 duplicate_source` |
 | `DELETE` | `/api/admin/sources/{id}` | Admin Session | Removes the source configuration and detaches its roots (their media returns to the source library); returns `{ removed: bool }` and touches no remote file |
 | `POST` | `/api/admin/sources/{id}/test` | Admin Session | Validates reachability and authentication with a root listing (`PROPFIND` or SMB directory enumeration); returns `404` (empty) for an unknown source, and otherwise HTTP `200` with `{ ok: true, entries }` or `{ ok: false, error }` for a failed probe too (`unreachable`, `denied`, `not_found`, `invalid_response`, `limit_exceeded`, `credentials_unavailable`, `invalid_source`, `timeout`). Needs the same origin |
 | `POST` | `/api/admin/sources/{id}/scan` | Admin Session | Walks the remote tree and applies it to the catalog as a course; returns the same rescan counters as the local rescan |
@@ -140,7 +140,7 @@ The library's "Refresh courses" button therefore also calls `POST /api/admin/sou
 source whose password can be read, one request at a time, and treats `400` as fine when remote sources
 exist, so a server with only remote sources can still be refreshed from the library page.
 
-The server also reads remote sources by itself: the first round starts 30 seconds after startup, sources are scanned one after another with a 5 second pause after each attempt, and the server sleeps an hour after each round. A source whose credentials cannot be read, or that is skipped because a scan holds the shared lock, waits for the next round. A walk lists up to 8 folders at once and is limited to 120 seconds; the HTTP timeout of both scan endpoints is 130 seconds.
+The server also reads remote sources by itself: the first round starts 30 seconds after startup, sources are scanned one after another with a 5 second pause after each attempt, and the server sleeps an hour after each round. A source whose credentials cannot be read, or that is skipped because a scan holds the shared lock, waits for the next round. A walk lists up to 8 folders at once and is limited to 600 seconds (a share of about 3,300 folders and 16,000 files took 72 seconds over SMB on a home LAN); the HTTP timeout of both scan endpoints is 610 seconds. A reverse proxy in front of the server needs a read timeout at least that long for the manual refresh; the automatic hourly refresh does not go through it.
 
 A source that is a whole library (categories, sub-categories, then courses) is split into one course per
 course folder by its scan (`course_detect`, ADR 0004). The detector looks at the folders that contain media
@@ -181,7 +181,7 @@ the others are still applied and the request reports the failure, and the next s
 | `POST` | `/api/study/completed` | Session | Sets completion `{ "media_id", "completed" }` |
 | `GET` | `/api/study/summary` | Session | Streaks and activity: `{ current_streak, longest_streak, today, today_active, at_risk, week_active_days, completed_lessons, days: [{ day, active }], active_days_year }` |
 | `GET` | `/api/focus/sessions` | Session | Lists the user's focus sessions |
-| `POST` | `/api/focus/sessions` | Session | Records a focus session `{ id, kind, planned_seconds, actual_seconds, completed, started_at, ended_at }` |
+| `POST` | `/api/focus/sessions` | Session | Records a focus session `{ id, kind, planned_seconds, actual_seconds, completed, started_at, ended_at }`; `actual_seconds` must fit in `ended_at - started_at`, and only focus sessions of at least 300 actual seconds grant XP or count toward focus missions |
 | `GET` | `/api/focus/summary` | Session | Focus totals, completion rate, best day, and per-day minutes |
 | `GET` | `/api/rewards/summary` | Session | XP, completed lessons, weekly goal, and daily missions |
 | `POST` | `/api/rewards/missions/{mission_id}/claim` | Session | Claims a daily mission reward; returns `{ "claimed": <bool> }` |
@@ -211,6 +211,8 @@ the others are still applied and the request reports the failure, and the next s
 | `POST` | `/api/study/flashcards/{id}/review` | Session | Records flashcard review grade and calculates next interval |
 | `DELETE` | `/api/study/flashcards/{id}` | Session | Deletes a flashcard |
 
+Notes, bookmarks and flashcards accept `position_seconds` from 0 to 86400 (`422` otherwise) and their JSON bodies up to 64 KiB; a larger body is `413 {"error":"payload_too_large"}`. Reviewing a card that is not yet due records the review but keeps its interval and due date (only `again` resets it). `GET /api/study/flashcards` and `/due` skip cards of unregistered courses.
+
 A card may carry `position_seconds` (the lesson moment it came from), returned on every card, and stays linked to its lesson through `media_id`. Each review appends a history row with the rating, the previous interval and the next due date, in the same transaction that updates the schedule.
 
 The history endpoint is owner-scoped and read-only. `limit` defaults to 20 and is capped at `MAX_FLASHCARD_REVIEWS` (100). The response is `{ "items": [{ "review_id", "card_id", "rating", "previous_interval_days", "next_due", "reviewed_at" }], "total": <n> }`, where `total` counts the whole append-only log. The due count uses the same predicate as the review queue (`next_due <= now`) and only counts lessons the session user may still open; cards that were never reviewed are included.
@@ -225,7 +227,7 @@ Media files stay in the course library.
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `POST` | `/api/sync/push` | Session | Accepts `{ "device_id": "...", "operations": [...] }` and applies each new operation, returning `{ applied, duplicated, cursor }` |
+| `POST` | `/api/sync/push` | Session | Accepts `{ "device_id": "...", "operations": [...] }` and applies each new operation, returning `{ applied, duplicated, rejected, cursor }`; an operation that breaks the REST rules (non-UUID `op_id`, negative `client_at`, empty or over-long text, `position_seconds` outside 0-86400) is counted in `rejected` and neither applied nor journaled; a `device_id` with whitespace, control characters or path separators fails the push |
 | `GET` | `/api/sync/pull?device=<id>&cursor=<seq>&limit=<n>` | Session | Returns `{ cursor, has_more, items }` (`limit` defaults to 100 and is clamped to 1-500; each item has `seq`, `op_id`, `device_id`, `client_at`, `payload`) with the operations after `cursor`, excluding the requesting device and, for non-admin users, operations on media of courses the user can no longer open (the cursor still advances past them) |
 
 Writes made in a browser reach the journal too (ADR 0005). Once an owner has registered a device (any push
@@ -301,11 +303,45 @@ is refused as `404 media_not_found`. The push body accepts up to 200 operations 
 | `DELETE` | `/api/admin/users/{id}` | Admin Session | Deletes a user |
 | `GET`, `PUT`, `DELETE` | `/api/user/avatar` | Session | Reads, replaces (raw image body up to 2 MiB) or removes the user's avatar |
 | `PUT`, `DELETE` | `/api/admin/courses/{id}/order` | Admin Session | Saves or resets a manual lesson order for a course |
-| `GET` | `/api/admin/backup` | Admin Session | Downloads a transactional backup of the database; non-administrators get a plain-text `403` |
+| `GET` | `/api/admin/backup` | Admin Session | Downloads a transactional backup of the database; non-administrators get `403`, and concurrent restores return `503` |
+| `POST` | `/api/admin/backup/encrypted` | Admin Session, same origin | Body `{ "passphrase": "..." }` (at least 12 characters, else `400 passphrase_too_short`). Returns `learnvault-backup-<ts>.lvbackup`, the same backup encrypted as described below. A database above 1 GiB gets `413 backup_too_large` |
+| `POST` | `/api/admin/backup/restore` | Admin Session, same origin | Replaces the running database with the raw request body: a `.sqlite` backup or a `.lvbackup` file (up to 1 GiB plaintext plus the 66-byte `.lvbackup` envelope, else `413 backup_too_large`). For `.lvbackup`, send the passphrase percent-encoded (`encodeURIComponent`) in the `X-Backup-Passphrase` header. Returns `{ "restored": true, "safety_copy": "<file name>" }` |
 | `GET` | `/api/update` | Session | Update check result `{ current, enabled, available, latest, releasedAt, url, changelog, checkedAt, error }`; `?force=1` or `?force=true` bypasses the interval for administrators only |
 | `GET` | `/api/update/history` | Admin Session | Entries the Compose updater wrote to `update-history.json` on the data volume |
 | `GET` | `/api/media/capabilities` | Session | Reports whether on-demand transcoding is available (`ffmpeg` found) |
 | `GET`, `HEAD` | `/api/media/transcode?course=...&path=...` | Session | Streams a transcoded lesson video; `start` seeks and `reencode=true` forces H.264 encoding |
+
+### Encrypted backups and restore
+
+`.lvbackup` layout (all integers little-endian):
+
+| Bytes | Content |
+| --- | --- |
+| 10 | Magic `LVBACKUP1\n` |
+| 12 | Argon2id `m` (KiB), `t`, `p` as three `u32` (written as 65536, 3, 1; readers accept at most 524288, 10, 4) |
+| 16 | Random salt |
+| 12 | Random ChaCha20-Poly1305 nonce |
+| rest | Ciphertext of the SQLite backup plus the 16-byte tag |
+
+The key is `Argon2id(passphrase UTF-8, salt)`, 32 bytes. The first 50 bytes (the header) are the AEAD associated data, so editing any header byte or the ciphertext fails authentication. Salt and nonce come from the OS random source. A lost passphrase cannot be recovered.
+
+Restore detects the magic: a `.lvbackup` is decrypted, anything else must start with `SQLite format 3`. Failures leave the running database untouched and return JSON `{ "error": code }`:
+
+| Status | Code | Cause |
+| --- | --- | --- |
+| `400` | `backup_decrypt_failed` | Wrong or missing passphrase, tampered or truncated file (deliberately indistinguishable) |
+| `400` | `backup_integrity_failed` | SQLite integrity check failed or the file is unreadable |
+| `400` | `backup_schema_too_new` | Backup comes from a newer LearnVault |
+| `400` | `backup_not_learnvault` | Not SQLite, or not a LearnVault schema |
+| `400` | `backup_legacy` | Legacy Go database; use `migrate-go` |
+| `403` | `csrf_failed` | Cross-origin request |
+| `409` | none | A catalog or source scan holds the rescan lock; retry later |
+| `413` | `backup_too_large` | Over 1 GiB (plus 66-byte `.lvbackup` framing limit) |
+| `422` | `no_admin_user` | Restored database has no administrator account |
+| `422` | `invalid_backup_database` | Non-loopback listener would restore default `admin/admin` or forced-change credentials |
+| `503` | `server busy` | Server capacity saturated or another backup/restore is running |
+
+On success the previous database is kept next to the live one as `<name>.rollback.<timestamp>.bak` (reported as `safety_copy`; delete it manually when no longer needed), every session is deleted so everyone signs in again, and the response has the usual `private, no-store` policy. The course registry, ordering and remote-source files next to the database are not part of a backup and are not changed by a restore.
 
 ## Search
 
