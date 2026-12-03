@@ -105,12 +105,17 @@ test('a standalone update records readable history in the running service data m
     const f = fixture(t);
     delete f.env.DATA_DIR;
     const history = join(f.directory, 'update-history.json');
-    for (let attempt = 0; attempt < 2; attempt++) {
-        rmSync(f.env.TEST_COUNTER, { force: true });
-        const result = spawnSync('sh', ['-c', 'umask 077; exec sh "$@"', 'test', join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
-            env: f.env, encoding: 'utf8', timeout: 2000,
-        });
-        assert.equal(result.status, 0, result.stdout + result.stderr);
+    const prevUmask = process.umask(0o077);
+    try {
+        for (let attempt = 0; attempt < 2; attempt++) {
+            rmSync(f.env.TEST_COUNTER, { force: true });
+            const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
+                env: f.env, encoding: 'utf8', timeout: 2000,
+            });
+            assert.equal(result.status, 0, result.stdout + result.stderr);
+        }
+    } finally {
+        process.umask(prevUmask);
     }
     assert.deepEqual(JSON.parse(readFileSync(history, 'utf8')).map(entry => entry.status), ['success', 'success']);
     assert.equal(statSync(history).mode & 0o777, 0o644);
