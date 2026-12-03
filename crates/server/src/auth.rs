@@ -64,6 +64,15 @@ pub(crate) fn hash_password_unchecked(password: &str) -> Result<String, AuthErro
         .map_err(|_| AuthError::PasswordHashing)
 }
 
+/// Fixed Argon2id hash with the production parameters, computed once for unknown-user logins.
+pub(crate) fn dummy_hash() -> &'static str {
+    static HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    HASH.get_or_init(|| {
+        hash_password_unchecked("learnvault-dummy-password")
+            .expect("fixed Argon2id parameters must hash dummy password")
+    })
+}
+
 /// Verifies a password without telling a wrong password from an invalid persisted hash.
 pub fn verify_password(password: &str, encoded_hash: &str) -> Result<bool, AuthError> {
     let Ok(parsed) = PasswordHash::new(encoded_hash) else {
@@ -301,7 +310,9 @@ pub(crate) async fn login(
                 .into_response(),
         );
     }
-    if validate_username(&request.username).is_err() || request.password.is_empty() {
+    if validate_username(&request.username).is_err()
+        || validate_current_password(&request.password).is_err()
+    {
         return no_store(invalid_credentials());
     }
     let user = match state.user(request.username).await {
@@ -309,11 +320,12 @@ pub(crate) async fn login(
         Err(StateError::Capacity) => return no_store(service_unavailable()),
         Err(_) => return no_store(invalid_credentials()),
     };
-    let Some(user) = user else {
-        return no_store(invalid_credentials());
-    };
     let password = request.password;
-    let hash = user.password_hash.clone();
+    // An unknown user verifies against a dummy hash so both paths cost the same Argon2 time.
+    let hash = user.as_ref().map_or_else(
+        || dummy_hash().to_owned(),
+        |user| user.password_hash.clone(),
+    );
     let Some(blocking_task) = state.try_acquire_blocking_task() else {
         return no_store(service_unavailable());
     };
@@ -323,9 +335,9 @@ pub(crate) async fn login(
     })
     .await
     .unwrap_or(false);
-    if !valid {
+    let Some(user) = user.filter(|_| valid) else {
         return no_store(invalid_credentials());
-    }
+    };
     let Ok(token) = generate_session_token() else {
         return no_store(StatusCode::INTERNAL_SERVER_ERROR.into_response());
     };
@@ -404,6 +416,19 @@ fn forwarded_client_ip(headers: &HeaderMap, trusted_proxies: &[IpAddr]) -> Optio
 
 fn parse_ip(value: &str) -> Option<IpAddr> {
     value.trim().trim_matches(['[', ']']).parse().ok()
+}
+
+#[cfg(test)]
+mod dummy_hash_tests {
+    use super::{dummy_hash, verify_password};
+
+    #[test]
+    fn the_dummy_hash_is_a_real_argon2id_hash_so_unknown_users_pay_the_verify_cost() {
+        let hash = dummy_hash();
+        assert!(hash.starts_with("$argon2id$"));
+        assert!(verify_password("learnvault-dummy-password", hash).unwrap());
+        assert!(!verify_password("anything-else", hash).unwrap());
+    }
 }
 
 #[cfg(test)]

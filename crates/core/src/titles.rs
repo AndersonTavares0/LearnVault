@@ -19,9 +19,14 @@ const RELEASE_TAGS: &[&str] = &[
 /// input, so the node never ends up with no title.
 pub fn presentable(title: &str) -> String {
     let mut spaced = title.replace('_', " ");
-    // shortcut: a title with no spaces and 2+ dots is a release-style name ("Go.Golang.Course");
-    // one dot ("Node.js") or a title with spaces keeps its dots.
-    if !spaced.trim().contains(char::is_whitespace) && spaced.matches('.').count() >= 2 {
+    // shortcut: a title with no spaces and 2+ dots, or one dot and a group tag ("Redes.Wi-Fi-CL"),
+    // is a release-style name; "Node.js" or a title with spaces keeps its dots.
+    let dots = spaced.matches('.').count();
+    let tag = group_tag_start(spaced.trim());
+    if !spaced.trim().contains(char::is_whitespace) && (dots >= 2 || (dots == 1 && tag.is_some())) {
+        if let Some(at) = tag {
+            spaced = spaced.trim()[..at].to_owned();
+        }
         spaced = spaced.replace('.', " ");
     }
     let kept: Vec<&str> = spaced
@@ -84,6 +89,19 @@ fn is_release_tag(token: &str) -> bool {
     !word.is_empty() && (RELEASE_TAGS.contains(&word.as_str()) || is_resolution(&word))
 }
 
+/// Where a trailing release-group tag starts in a release-style name: `-CL` in
+/// `Curso.Excel-CL`, two to five capitals or digits with at least one capital.
+fn group_tag_start(name: &str) -> Option<usize> {
+    let (head, tag) = name.rsplit_once('-')?;
+    let valid = !head.is_empty()
+        && (2..=5).contains(&tag.len())
+        && tag
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+        && tag.bytes().any(|byte| byte.is_ascii_uppercase());
+    valid.then_some(head.len())
+}
+
 /// `720p`, `1080p`, `2160p`: three or four digits followed by `p`.
 fn is_resolution(word: &str) -> bool {
     word.strip_suffix('p').is_some_and(|digits| {
@@ -112,8 +130,16 @@ mod tests {
     fn turns_the_dots_of_a_release_style_name_into_spaces() {
         assert_eq!(
             presentable("Algoritmos.e.Logica.de.Programacao-O.Curso.COMPLETO-CL"),
-            "Algoritmos e Logica de Programacao-O Curso COMPLETO-CL"
+            "Algoritmos e Logica de Programacao-O Curso COMPLETO"
         );
+        assert_eq!(presentable("Redes.Wi-Fi-CL"), "Redes Wi-Fi");
+        assert_eq!(
+            presentable("Curso.Excel.do.Basico-CL"),
+            "Curso Excel do Basico"
+        );
+        // A tag only goes with release-style names: spaced titles and single words keep it.
+        assert_eq!(presentable("Docker Compose-CL"), "Docker Compose-CL");
+        assert_eq!(presentable("Wi-Fi"), "Wi-Fi");
         assert_eq!(presentable("Node.js"), "Node.js");
         assert_eq!(presentable("Python 3.12.1 basics"), "Python 3.12.1 basics");
     }

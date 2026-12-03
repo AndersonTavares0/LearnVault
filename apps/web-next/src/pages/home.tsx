@@ -6,6 +6,7 @@ import { CourseCover } from '@/components/course-cover';
 import { CourseCard, routerPath } from '@/components/course-card';
 import { lessonMediaId } from '@/components/curriculum';
 import { LessonSegments } from '@/components/lesson-segments';
+import { QueryFailure } from '@/components/query-failure';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -90,7 +91,7 @@ export function HomePage() {
 	}, [library.visible, sort]);
 
 	if (catalog.isPending) return <p role="status" className="text-muted-foreground">{tr('Loading your courses…', 'Carregando seus cursos…')}</p>;
-	if (catalog.isError) return <p role="alert" className="text-destructive">{catalog.error.message}</p>;
+	if (catalog.isError && !catalog.data) return <QueryFailure message={tr('Could not load your library.', 'Não foi possível carregar sua biblioteca.')} retry={() => void catalog.refetch()} />;
 
 	const profile = user?.userId ?? '';
 	const filtered = Boolean(query || filter !== 'all' || category);

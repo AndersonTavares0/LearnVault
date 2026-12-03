@@ -9,10 +9,10 @@ import type { Catalog, RewardSummary, StudyFavorites, StudyProgress, User } from
 export const admin: User = { userId: 'u1', username: 'admin', role: 'admin', isAdmin: true, mustChangeCredentials: false };
 
 /** Renders the real routes with query data seeded, so no test touches the network. */
-export function renderApp(path: string, seed: { user?: User | null; catalog?: Catalog; recent?: StudyProgress[]; favorites?: StudyFavorites; rewards?: RewardSummary } = {}) {
+export function renderApp(path: string, seed: { user?: User | null; catalog?: Catalog | null; recent?: StudyProgress[]; favorites?: StudyFavorites; rewards?: RewardSummary } = {}) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 	client.setQueryData(keys.session, { user: seed.user === undefined ? admin : seed.user, error: '' });
-	client.setQueryData(keys.catalog, seed.catalog ?? { complete: true, looseFiles: [], nodes: [] });
+	if (seed.catalog !== null) client.setQueryData(keys.catalog, seed.catalog ?? { complete: true, looseFiles: [], nodes: [] });
 	client.setQueryData(keys.recent, seed.recent ?? []);
 	client.setQueryData(keys.favorites, seed.favorites ?? { courseIds: [], mediaIds: [] });
 	client.setQueryData(PLAYBACK_PREFERENCES_KEY, { videoSpeed: 1, audioSpeed: 1, subtitleLanguage: '' });

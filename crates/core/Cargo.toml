@@ -19,6 +19,7 @@ sha2 = "0.11"
 # Lists several remote directories at once while scanning a source.
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 thiserror = "2"
+unicode-normalization = "0.1"
 uuid = { version = "1.28", features = ["v5", "v7"] }
 walkdir = "2.5"
 

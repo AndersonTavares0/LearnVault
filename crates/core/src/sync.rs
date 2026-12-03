@@ -296,6 +296,8 @@ pub struct PushOutcome {
     pub applied: usize,
     /// Operations already known by `op_id` (replay).
     pub duplicated: usize,
+    /// Operations refused because they break the rules of the REST endpoints; never journaled.
+    pub rejected: usize,
     /// Highest cursor of the owner after the push.
     pub cursor: i64,
 }
@@ -350,8 +352,13 @@ pub fn push_operations(
     journal::register_device(&transaction, owner_id, device_id)?;
     let mut applied = 0_usize;
     let mut duplicated = 0_usize;
+    let mut rejected = 0_usize;
     for operation in operations {
         validate_id(&operation.op_id, "op")?;
+        if !operation_is_valid(operation) {
+            rejected += 1;
+            continue;
+        }
         // A device clock far ahead must not win last-write-wins indefinitely: the received
         // instant is capped at the server receive time.
         let client_at = operation.client_at.clamp(0, now_unix_seconds());
@@ -403,6 +410,7 @@ pub fn push_operations(
     Ok(PushOutcome {
         applied,
         duplicated,
+        rejected,
         cursor,
     })
 }
@@ -1739,20 +1747,24 @@ fn apply_review(
         return Ok(());
     };
     let reviewed_at = reviewed_at.max(0);
-    let previous: Option<i64> = conn
+    let previous: Option<(i64, i64)> = conn
         .query_row(
-            "SELECT interval_days FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
+            "SELECT interval_days, next_due FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
             params![owner_id, card_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let Some(previous_interval) = previous else {
+    let Some((previous_interval, previous_due)) = previous else {
         // Cards travel now, but the create may reference media this device does not have
         // yet. The review stays only in the journal and is audited when the card appears.
         return Ok(());
     };
     let (next_interval, next_due) =
-        crate::study::schedule_review(previous_interval, rating, reviewed_at);
+        if previous_due > reviewed_at && rating != crate::study::ReviewRating::Again {
+            (previous_interval, previous_due)
+        } else {
+            crate::study::schedule_review(previous_interval, rating, reviewed_at)
+        };
     conn.execute(
         "UPDATE flashcard
             SET interval_days = ?1, next_due = ?2, updated_at = MAX(updated_at, ?3)
@@ -1821,8 +1833,58 @@ fn media_known(conn: &Connection, media_id: &str) -> Result<bool> {
         .is_some())
 }
 
+/// Same limits as the REST endpoints: a pushed operation must not store what they refuse.
+fn operation_is_valid(operation: &SyncOperationInput) -> bool {
+    let position_ok = |p: i64| (0..=MAX_SYNC_POSITION_SECONDS).contains(&p);
+    let note_ok = |c: &str| {
+        let c = c.trim();
+        !c.is_empty() && c.chars().count() <= 10000
+    };
+    operation.client_at >= 0
+        && match &operation.payload {
+            SyncPayload::Progress {
+                position_seconds, ..
+            } => position_ok(*position_seconds),
+            SyncPayload::Note {
+                position_seconds,
+                content,
+                ..
+            } => position_ok(*position_seconds) && note_ok(content),
+            SyncPayload::Bookmark {
+                position_seconds,
+                label,
+                ..
+            } => {
+                let label = label.trim();
+                position_ok(*position_seconds)
+                    && !label.is_empty()
+                    && label.chars().count() <= crate::study::MAX_BOOKMARK_LABEL_CHARS
+            }
+            SyncPayload::FlashcardCreated {
+                position_seconds,
+                front,
+                back,
+                ..
+            } => {
+                position_seconds.is_none_or(position_ok)
+                    && crate::study::validate_card_text(front).is_ok()
+                    && crate::study::validate_card_text(back).is_ok()
+            }
+            SyncPayload::FlashcardUpdated { front, back, .. } => {
+                crate::study::validate_card_text(front).is_ok()
+                    && crate::study::validate_card_text(back).is_ok()
+            }
+            _ => true,
+        }
+}
+
 fn validate_id(value: &str, field: &'static str) -> Result<()> {
-    if value.trim().is_empty() || value.chars().count() > MAX_SYNC_ID_CHARS {
+    if value.trim().is_empty()
+        || value.chars().count() > MAX_SYNC_ID_CHARS
+        || value
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '/' || c == '\\')
+    {
         return Err(Error::InvalidSyncOperation { reason: field });
     }
     Ok(())

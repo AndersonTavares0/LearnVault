@@ -268,25 +268,23 @@ fn progress_is_last_write_wins_with_clamping_and_monotonic_completion() -> TestR
     )?;
     assert_eq!((position, completed), (40, 1));
 
-    // Out-of-range values are clamped, not refused.
-    push_operations(
+    // Out-of-range values are rejected like the REST endpoints do, and never journaled.
+    let outcome = push_operations(
         &db,
         OWNER,
         "device-a",
-        &[input("op-7", 500, progress("m1", -50, false))],
+        &[
+            input("op-7", 500, progress("m1", -50, false)),
+            input("op-8", 600, progress("m1", i64::MAX, false)),
+        ],
     )?;
-    push_operations(
-        &db,
-        OWNER,
-        "device-a",
-        &[input("op-8", 600, progress("m1", i64::MAX, false))],
-    )?;
+    assert_eq!((outcome.applied, outcome.rejected), (0, 2));
     let position: i64 = db.connection().query_row(
         "SELECT position_seconds FROM study_state WHERE owner_id = ?1",
         [OWNER],
         |row| row.get(0),
     )?;
-    assert_eq!(position, learnvault_core::MAX_SYNC_POSITION_SECONDS);
+    assert_eq!(position, 40);
     Ok(())
 }
 
@@ -1369,5 +1367,102 @@ fn a_legacy_sync_peer_can_read_old_grades_but_cannot_acknowledge_new_ones() -> T
             .items
             .is_empty()
     );
+    Ok(())
+}
+
+fn note_at(id: &str, position_seconds: i64) -> SyncPayload {
+    SyncPayload::Note {
+        note_id: id.to_owned(),
+        media_id: "m1".to_owned(),
+        position_seconds,
+        content: "ok".to_owned(),
+        created_at: 1_000,
+        updated_at: 10,
+    }
+}
+
+#[test]
+fn push_rejects_what_the_rest_endpoints_refuse() -> TestResult {
+    let db = database();
+    let outcome = push_operations(
+        &db,
+        OWNER,
+        "device-a",
+        &[
+            input("op-1", 100, note("n1", "   ", 10)),
+            input("op-2", 100, note("n2", &"x".repeat(10001), 10)),
+            input("op-3", 100, note_at("n3", -1)),
+            input("op-4", 100, note_at("n4", 86_401)),
+            input("op-5", -1, note("n5", "ok", 10)),
+            input("op-6", 100, note("n6", "ok", 10)),
+        ],
+    )?;
+    assert_eq!((outcome.applied, outcome.rejected), (1, 5));
+    for bad in ["a/b", "a b", "a\\b", "a\nb"] {
+        assert!(push_operations(&db, OWNER, bad, &[]).is_err(), "{bad:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn apply_review_preserves_schedule_when_reviewed_early_except_again() -> TestResult {
+    let db = database();
+    let card = learnvault_core::create_flashcard(&db, OWNER, "m1", "front", "back", None)?;
+    let review = |rating: &str, reviewed_at: i64| SyncPayload::FlashcardReview {
+        card_id: card.card_id.clone(),
+        rating: rating.to_owned(),
+        reviewed_at,
+    };
+
+    // First due review at `card.next_due` sets interval_days = 1, next_due = first_at + 86_400.
+    let first_at = card.next_due;
+    push_operations(
+        &db,
+        OWNER,
+        "device-a",
+        &[input("op-first", first_at, review("good", first_at))],
+    )?;
+    let (interval_after_first, due_after_first): (i64, i64) = db.connection().query_row(
+        "SELECT interval_days, next_due FROM flashcard WHERE card_id = ?1",
+        [&card.card_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!(
+        (interval_after_first, due_after_first),
+        (1, first_at + 86_400)
+    );
+
+    // Early "good" review before next_due preserves (interval_days, next_due).
+    let early_at = first_at + 100;
+    push_operations(
+        &db,
+        OWNER,
+        "device-b",
+        &[input("op-early-good", early_at, review("good", early_at))],
+    )?;
+    let (interval_after_early, due_after_early): (i64, i64) = db.connection().query_row(
+        "SELECT interval_days, next_due FROM flashcard WHERE card_id = ?1",
+        [&card.card_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!(
+        (interval_after_early, due_after_early),
+        (1, first_at + 86_400)
+    );
+
+    // Early "again" resets the schedule.
+    let reset_at = first_at + 200;
+    push_operations(
+        &db,
+        OWNER,
+        "device-b",
+        &[input("op-early-again", reset_at, review("again", reset_at))],
+    )?;
+    let (interval_after_again, due_after_again): (i64, i64) = db.connection().query_row(
+        "SELECT interval_days, next_due FROM flashcard WHERE card_id = ?1",
+        [&card.card_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!((interval_after_again, due_after_again), (0, reset_at + 600));
     Ok(())
 }

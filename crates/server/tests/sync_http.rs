@@ -156,7 +156,7 @@ async fn push_requires_the_same_origin() {
                 .header("cookie", &cookie)
                 .header("content-type", "application/json")
                 .body(Body::from(
-                    json!({ "device_id": "d1", "operations": [progress("op-1", 5, false)] })
+                    json!({ "device_id": "d1", "operations": [progress("fb10961c-7a64-5fd8-8cc3-e2b62e6215d3", 5, false)] })
                         .to_string(),
                 ))
                 .unwrap(),
@@ -174,7 +174,7 @@ async fn push_is_idempotent_and_pull_skips_the_same_device() {
     let app = build_router(AppState::initialize(config(&temp)).await.unwrap());
     let cookie = login(&app, ADMIN, ADMIN_PASSWORD).await;
 
-    let body = json!({ "device_id": "device-a", "operations": [progress("op-1", 90, true)] });
+    let body = json!({ "device_id": "device-a", "operations": [progress("fb10961c-7a64-5fd8-8cc3-e2b62e6215d3", 90, true)] });
     let first = app
         .clone()
         .oneshot(push_request(&cookie, body.clone()))
@@ -213,7 +213,7 @@ async fn push_is_idempotent_and_pull_skips_the_same_device() {
     let pulled = json_body(other).await;
     let items = pulled["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["op_id"], "op-1");
+    assert_eq!(items[0]["op_id"], "fb10961c-7a64-5fd8-8cc3-e2b62e6215d3");
     assert_eq!(items[0]["device_id"], "device-a");
     assert_eq!(items[0]["payload"]["kind"], "progress");
     assert_eq!(pulled["has_more"], false);
@@ -232,7 +232,7 @@ async fn operations_are_isolated_per_session_user() {
         .clone()
         .oneshot(push_request(
             &admin_cookie,
-            json!({ "device_id": "device-a", "operations": [progress("op-admin", 10, false)] }),
+            json!({ "device_id": "device-a", "operations": [progress("136cea27-37d5-5cb9-8e24-aee8836d5045", 10, false)] }),
         ))
         .await
         .unwrap();
@@ -241,7 +241,7 @@ async fn operations_are_isolated_per_session_user() {
         .clone()
         .oneshot(push_request(
             &reader_cookie,
-            json!({ "device_id": "device-b", "operations": [progress("op-reader", 20, false)] }),
+            json!({ "device_id": "device-b", "operations": [progress("1f6dbdc9-2b4b-5ee9-afca-aa64eab6c1d7", 20, false)] }),
         ))
         .await
         .unwrap();
@@ -262,7 +262,7 @@ async fn operations_are_isolated_per_session_user() {
         .iter()
         .map(|item| item["op_id"].as_str().unwrap())
         .collect();
-    assert_eq!(op_ids, vec!["op-reader"]);
+    assert_eq!(op_ids, vec!["1f6dbdc9-2b4b-5ee9-afca-aa64eab6c1d7"]);
 
     let admin_pull = app
         .oneshot(pull_request(
@@ -278,7 +278,7 @@ async fn operations_are_isolated_per_session_user() {
         .iter()
         .map(|item| item["op_id"].as_str().unwrap())
         .collect();
-    assert_eq!(op_ids, vec!["op-admin"]);
+    assert_eq!(op_ids, vec!["136cea27-37d5-5cb9-8e24-aee8836d5045"]);
 }
 
 #[tokio::test]
@@ -308,7 +308,7 @@ async fn an_operation_for_unknown_media_is_logged_without_a_progress_row() {
             json!({
                 "device_id": "device-a",
                 "operations": [{
-                    "op_id": "op-ghost",
+                    "op_id": "4427f04d-d81d-5583-a785-e21dec2793ae",
                     "client_at": 100,
                     "payload": { "kind": "progress", "media_id": "ghost", "position_seconds": 5, "completed": true }
                 }]
@@ -555,21 +555,40 @@ async fn pull_applies_the_current_course_grant_and_restores_on_regrant() {
         &app,
         &cookie,
         "device-a",
-        vec![note("op-note"), note_deleted("op-free")],
+        vec![
+            note("fd2be7f8-e95b-5c4a-8123-16e693011cbf"),
+            note_deleted("30032a87-4aa4-58af-99aa-1e4900a23ea7"),
+        ],
     )
     .await;
     let before = pull_json(&app, &cookie, "device=device-b&cursor=0").await;
-    assert_eq!(op_ids(&before), ["op-note", "op-free"]);
+    assert_eq!(
+        op_ids(&before),
+        [
+            "fd2be7f8-e95b-5c4a-8123-16e693011cbf",
+            "30032a87-4aa4-58af-99aa-1e4900a23ea7"
+        ]
+    );
 
     // The grant is revoked: the course-linked note is no longer served to another device.
     set_course_access(&temp, "reader-id", Some("library-2"));
     let after = pull_json(&app, &cookie, "device=device-c&cursor=0").await;
-    assert_eq!(op_ids(&after), ["op-free"], "{after}");
+    assert_eq!(
+        op_ids(&after),
+        ["30032a87-4aa4-58af-99aa-1e4900a23ea7"],
+        "{after}"
+    );
 
     // Granting the course again makes the journal entry visible to a device that has not passed it.
     set_course_access(&temp, "reader-id", Some("library-1"));
     let again = pull_json(&app, &cookie, "device=device-d&cursor=0").await;
-    assert_eq!(op_ids(&again), ["op-note", "op-free"]);
+    assert_eq!(
+        op_ids(&again),
+        [
+            "fd2be7f8-e95b-5c4a-8123-16e693011cbf",
+            "30032a87-4aa4-58af-99aa-1e4900a23ea7"
+        ]
+    );
 }
 
 #[tokio::test]
@@ -584,7 +603,11 @@ async fn pull_advances_the_cursor_across_a_page_made_only_of_filtered_operations
         &app,
         &cookie,
         "device-a",
-        vec![note("n1"), note("n2"), note("n3")],
+        vec![
+            note("00000000-0000-4000-8000-000000000001"),
+            note("00000000-0000-4000-8000-000000000002"),
+            note("00000000-0000-4000-8000-000000000003"),
+        ],
     )
     .await;
     set_course_access(&temp, "reader-id", Some("library-2"));
@@ -600,9 +623,19 @@ async fn pull_advances_the_cursor_across_a_page_made_only_of_filtered_operations
     assert_eq!(next["cursor"], cursor);
 
     // A visible operation behind a full page of filtered ones is still reached with a small limit.
-    push_ops(&app, &cookie, "device-a", vec![note_deleted("after")]).await;
+    push_ops(
+        &app,
+        &cookie,
+        "device-a",
+        vec![note_deleted("394d9865-3b36-5f95-8fb5-08fa0ba93354")],
+    )
+    .await;
     let reached = pull_json(&app, &cookie, "device=device-e&cursor=0&limit=2").await;
-    assert_eq!(op_ids(&reached), ["after"], "{reached}");
+    assert_eq!(
+        op_ids(&reached),
+        ["394d9865-3b36-5f95-8fb5-08fa0ba93354"],
+        "{reached}"
+    );
     assert_eq!(reached["has_more"], false);
 }
 
@@ -612,7 +645,13 @@ async fn pull_for_an_administrator_ignores_course_access_rows() {
     seed(&temp);
     let app = build_router(AppState::initialize(config(&temp)).await.unwrap());
     let cookie = login(&app, ADMIN, ADMIN_PASSWORD).await;
-    push_ops(&app, &cookie, "device-a", vec![note("op-note")]).await;
+    push_ops(
+        &app,
+        &cookie,
+        "device-a",
+        vec![note("fd2be7f8-e95b-5c4a-8123-16e693011cbf")],
+    )
+    .await;
     let admin_id: String = Database::open(temp.path().join("sync.sqlite"))
         .unwrap()
         .connection()
@@ -624,7 +663,7 @@ async fn pull_for_an_administrator_ignores_course_access_rows() {
         .unwrap();
     set_course_access(&temp, &admin_id, Some("library-2"));
     let pulled = pull_json(&app, &cookie, "device=device-b&cursor=0").await;
-    assert_eq!(op_ids(&pulled), ["op-note"]);
+    assert_eq!(op_ids(&pulled), ["fd2be7f8-e95b-5c4a-8123-16e693011cbf"]);
 }
 
 #[tokio::test]
@@ -640,9 +679,9 @@ async fn push_enforces_current_course_grants_for_updates_reviews_and_deletions()
         &cookie,
         "device-a",
         vec![
-            note("1"),
+            note("00000000-0000-4000-8000-000000000009"),
             json!({
-                "op_id": "op-seed-bookmark",
+                "op_id": "456cb387-24d6-52aa-a3dc-d279e745dab5",
                 "client_at": 100,
                 "payload": {
                     "kind": "bookmark",
@@ -654,7 +693,7 @@ async fn push_enforces_current_course_grants_for_updates_reviews_and_deletions()
                 }
             }),
             json!({
-                "op_id": "op-seed-card",
+                "op_id": "300125c2-f363-576e-85f6-ecf7af7a3616",
                 "client_at": 100,
                 "payload": {
                     "kind": "flashcard_created",
@@ -693,17 +732,17 @@ async fn push_enforces_current_course_grants_for_updates_reviews_and_deletions()
 
     let blocked = [
         json!({
-            "op_id": "op-del-note",
+            "op_id": "509b166a-dc12-529d-8e52-af59f6d9e9e0",
             "client_at": 200,
-            "payload": { "kind": "note_deleted", "note_id": "note-1" }
+            "payload": { "kind": "note_deleted", "note_id": "note-00000000-0000-4000-8000-000000000009" }
         }),
         json!({
-            "op_id": "op-del-bookmark",
+            "op_id": "98406630-528b-5b5f-bac4-209c0d60f1e8",
             "client_at": 200,
             "payload": { "kind": "bookmark_deleted", "bookmark_id": "bookmark-1" }
         }),
         json!({
-            "op_id": "op-upd-card",
+            "op_id": "a7370eb0-4d72-5bb9-b6a1-e32ec364bc79",
             "client_at": 200,
             "payload": {
                 "kind": "flashcard_updated",
@@ -714,7 +753,7 @@ async fn push_enforces_current_course_grants_for_updates_reviews_and_deletions()
             }
         }),
         json!({
-            "op_id": "op-rev-card",
+            "op_id": "de8575b5-0e24-5870-b43c-5665eefb7f9d",
             "client_at": 200,
             "payload": {
                 "kind": "flashcard_review",
@@ -724,22 +763,22 @@ async fn push_enforces_current_course_grants_for_updates_reviews_and_deletions()
             }
         }),
         json!({
-            "op_id": "op-del-card",
+            "op_id": "500a72ce-9e8a-5a3e-9199-c4ed8d06781b",
             "client_at": 200,
             "payload": { "kind": "flashcard_deleted", "card_id": "card-1" }
         }),
         json!({
-            "op_id": "op-del-note-trimmed",
+            "op_id": "387bcd9c-7b0e-5276-9d0b-48ca28c5d92b",
             "client_at": 200,
-            "payload": { "kind": "note_deleted", "note_id": " note-1 " }
+            "payload": { "kind": "note_deleted", "note_id": " note-00000000-0000-4000-8000-000000000009 " }
         }),
         json!({
-            "op_id": "op-del-bookmark-trimmed",
+            "op_id": "a74ccb45-4a8f-5223-97e8-424018975486",
             "client_at": 200,
             "payload": { "kind": "bookmark_deleted", "bookmark_id": " bookmark-1 " }
         }),
         json!({
-            "op_id": "op-upd-card-trimmed",
+            "op_id": "2feb2ade-e8cd-5232-b270-2e6f29557274",
             "client_at": 200,
             "payload": {
                 "kind": "flashcard_updated",
@@ -750,16 +789,16 @@ async fn push_enforces_current_course_grants_for_updates_reviews_and_deletions()
             }
         }),
         json!({
-            "op_id": "op-del-card-trimmed",
+            "op_id": "3523170f-7bbc-5229-9916-57fec534e488",
             "client_at": 200,
             "payload": { "kind": "flashcard_deleted", "card_id": " card-1 " }
         }),
         json!({
-            "op_id": "op-rebind-note",
+            "op_id": "caf9d820-8bf0-5b79-9270-4ca73aa71df4",
             "client_at": 200,
             "payload": {
                 "kind": "note",
-                "note_id": " note-1 ",
+                "note_id": " note-00000000-0000-4000-8000-000000000009 ",
                 "media_id": "m2",
                 "position_seconds": 9,
                 "content": "rebound",
@@ -768,7 +807,7 @@ async fn push_enforces_current_course_grants_for_updates_reviews_and_deletions()
             }
         }),
         json!({
-            "op_id": "op-rebind-card",
+            "op_id": "f328c926-ce1e-56bb-a2d8-b8096ec590f5",
             "client_at": 200,
             "payload": {
                 "kind": "flashcard_created",
@@ -780,7 +819,7 @@ async fn push_enforces_current_course_grants_for_updates_reviews_and_deletions()
             }
         }),
         json!({
-            "op_id": "op-rebind-legacy-note",
+            "op_id": "b842aa0d-c1c7-5825-a520-f03deac6c070",
             "client_at": 200,
             "payload": {
                 "kind": "note",
@@ -803,7 +842,7 @@ async fn push_enforces_current_course_grants_for_updates_reviews_and_deletions()
             ))
             .await
             .unwrap();
-        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{op}");
         assert_eq!(json_body(resp).await["error"], "media_not_found");
     }
 
@@ -814,17 +853,17 @@ async fn push_enforces_current_course_grants_for_updates_reviews_and_deletions()
         "device-a",
         vec![
             json!({
-                "op_id": "op-offline-del-bookmark",
+                "op_id": "e1727c75-084d-52ec-b562-d70871f80f19",
                 "client_at": 201,
                 "payload": { "kind": "bookmark_deleted", "bookmark_id": "bookmark-offline" }
             }),
             json!({
-                "op_id": "op-offline-del-card",
+                "op_id": "c7ada498-7935-5d8f-a5e6-2413db94a69a",
                 "client_at": 201,
                 "payload": { "kind": "flashcard_deleted", "card_id": "card-offline" }
             }),
             json!({
-                "op_id": "op-other-user-note-probe",
+                "op_id": "ad432ce6-673e-53cb-be8a-dea91db0dc57",
                 "client_at": 201,
                 "payload": { "kind": "note_deleted", "note_id": "note-admin-secret" }
             }),
@@ -836,7 +875,7 @@ async fn push_enforces_current_course_grants_for_updates_reviews_and_deletions()
     let conn = db.connection();
     let note_count: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM study_note WHERE note_id = 'note-1'",
+            "SELECT COUNT(*) FROM study_note WHERE note_id = 'note-00000000-0000-4000-8000-000000000009'",
             [],
             |r| r.get(0),
         )
@@ -866,4 +905,54 @@ async fn push_enforces_current_course_grants_for_updates_reviews_and_deletions()
     assert_eq!(bookmark_count, 1);
     assert_eq!(card_front, "Question");
     assert_eq!(review_count, 0);
+}
+
+#[tokio::test]
+async fn push_rejects_operations_whose_op_id_is_not_a_uuid() {
+    let temp = tempfile::tempdir().unwrap();
+    seed(&temp);
+    let app = build_router(AppState::initialize(config(&temp)).await.unwrap());
+    let cookie = login(&app, ADMIN, ADMIN_PASSWORD).await;
+    let body = json!({ "device_id": "dev-1", "operations": [progress("not-a-uuid", 5, false)] });
+    let response = app
+        .clone()
+        .oneshot(push_request(&cookie, body))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let outcome = json_body(response).await;
+    assert_eq!(
+        (outcome["applied"].as_i64(), outcome["rejected"].as_i64()),
+        (Some(0), Some(1))
+    );
+}
+
+#[tokio::test]
+async fn push_rejects_oversized_batch_even_when_malformed_ops_would_shrink_it() {
+    let temp = tempfile::tempdir().unwrap();
+    seed(&temp);
+    let app = build_router(AppState::initialize(config(&temp)).await.unwrap());
+    let cookie = login(&app, ADMIN, ADMIN_PASSWORD).await;
+
+    let mut ops = Vec::with_capacity(learnvault_core::MAX_SYNC_BATCH + 1);
+    for idx in 0..learnvault_core::MAX_SYNC_BATCH - 1 {
+        ops.push(progress(
+            &format!("00000000-0000-4000-8000-{idx:012}"),
+            idx as i64,
+            false,
+        ));
+    }
+    ops.push(progress("not-a-uuid-1", 1, false));
+    ops.push(progress("not-a-uuid-2", 2, false));
+    assert_eq!(ops.len(), learnvault_core::MAX_SYNC_BATCH + 1);
+
+    let response = app
+        .oneshot(push_request(
+            &cookie,
+            json!({ "device_id": "dev-1", "operations": ops }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(json_body(response).await["error"], "invalid_sync_operation");
 }

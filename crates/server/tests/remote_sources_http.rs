@@ -279,6 +279,20 @@ async fn remote_source_flow_keeps_the_secret_out_of_responses_and_streams_ranges
         "2345"
     );
 
+    let deleted = app
+        .clone()
+        .oneshot(
+            Request::delete(format!("/api/admin/sources/{id}"))
+                .header("origin", "http://localhost")
+                .header("cookie", cookie.clone())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(deleted.status(), StatusCode::OK);
+    assert_eq!(json_body(deleted).await["removed"], true);
+
     let wrong = create_source(&app, &cookie, &url, WRONG_PASSWORD).await;
     assert_eq!(wrong.status(), StatusCode::CREATED);
     let wrong = json_body(wrong).await;
@@ -301,21 +315,21 @@ async fn remote_source_flow_keeps_the_secret_out_of_responses_and_streams_ranges
     assert!(tested_text.contains("denied"));
     assert!(!tested_text.contains(WRONG_PASSWORD));
 
-    let deleted = app
-        .clone()
-        .oneshot(
-            Request::delete(format!("/api/admin/sources/{id}"))
-                .header("origin", "http://localhost")
-                .header("cookie", cookie)
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(deleted.status(), StatusCode::OK);
-    assert_eq!(json_body(deleted).await["removed"], true);
-
     server.abort();
+}
+
+#[tokio::test]
+async fn a_duplicate_normalized_source_url_is_a_conflict() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = AppState::initialize(config(&temp)).await.unwrap();
+    let app = build_router(state);
+    let cookie = login(&app).await;
+
+    let first = create_source(&app, &cookie, "dav://10.255.255.1/x", PASSWORD).await;
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let second = create_source(&app, &cookie, "DAV://10.255.255.1/x/", PASSWORD).await;
+    assert_eq!(second.status(), StatusCode::CONFLICT);
+    assert_eq!(json_body(second).await["error"], "duplicate_source");
 }
 
 #[tokio::test]

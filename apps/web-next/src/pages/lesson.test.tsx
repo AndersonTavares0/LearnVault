@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pauseTimer, pomodoro, startTimer } from '@/lib/pomodoro-store';
 import { clearProgressOutbox, progressOutboxKey, readProgressOutbox } from '@/lib/progress-outbox';
-import { DesktopStub, transport, type Catalog, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
+import { DesktopTransport, transport, type Catalog, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -62,7 +62,7 @@ describe('lesson page', () => {
 	});
 
 	it.each([true, false, undefined])('shows the system player action only with a confirmed capability (%s)', async (systemPlayer) => {
-		const desktop = new DesktopStub();
+		const desktop = new DesktopTransport();
 		vi.spyOn(transport, 'mediaCapabilities').mockImplementation(() => desktop.mediaCapabilities());
 		if (systemPlayer === undefined) vi.mocked(invoke).mockRejectedValueOnce(new Error('IPC unavailable'));
 		else vi.mocked(invoke).mockResolvedValueOnce({ transcoding: false, systemPlayer });
@@ -364,7 +364,7 @@ describe('lesson page', () => {
 			const remove = vi.spyOn(transport, 'deleteFlashcard').mockResolvedValue(undefined);
 			renderApp('/course/c/c%2FOne', { catalog });
 			fireEvent.click(await screen.findByRole('tab', { name: 'Cards' }));
-			fireEvent.click(await screen.findByRole('button', { name: 'Manage' }));
+			fireEvent.click(await screen.findByText('All cards in this lesson (1)'));
 			fireEvent.click(await screen.findByRole('button', { name: 'Delete card: Question' }));
 			expect(remove).not.toHaveBeenCalled();
 			fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete card' }));

@@ -49,5 +49,20 @@ async fn run_server(config: learnvault_server::Config) {
 }
 
 async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = terminate.recv() => {}
+                }
+                return;
+            }
+            Err(error) => eprintln!("could not register SIGTERM handler: {error}"),
+        }
+    }
     let _ = tokio::signal::ctrl_c().await;
 }

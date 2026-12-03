@@ -14,13 +14,25 @@ set -eu
 
 CONTAINER="${LEARNVAULT_CONTAINER:-learnvault}"
 DATABASE_PATH="/data/learnvault.sqlite"
-DATA_DIR="${DATA_DIR:-/data}"
-HISTORY_FILE="${DATA_DIR}/update-history.json"
+state_dir="${LEARNVAULT_UPDATE_STATE_DIR:-${DATA_DIR:-}}"
+if [ -z "$state_dir" ]; then
+    # The host shell does not inherit DATA_DIR from the Compose project's .env file.
+    state_dir=$(docker inspect --format='{{range .Mounts}}{{if and (eq .Destination "/data") (eq .Type "bind")}}{{.Source}}{{end}}{{end}}' "$CONTAINER")
+    if [ -z "$state_dir" ] || [ ! -d "$state_dir" ]; then
+        printf '%s\n' 'Could not locate the local /data bind mount; update aborted.' >&2
+        exit 1
+    fi
+fi
+case "$state_dir" in
+    /*) ;;
+    *) state_dir="$(pwd -P)/$state_dir" ;;
+esac
+HISTORY_FILE="$state_dir/update-history.json"
 TARGET_VERSION="${1:-}"
 
 # Serialize updates sharing the same persistent data directory.
-mkdir -p "$DATA_DIR"
-UPDATE_LOCK="${DATA_DIR}/.update.lock"
+mkdir -p "$state_dir"
+UPDATE_LOCK="$state_dir/.update.lock"
 if ! mkdir "$UPDATE_LOCK" 2>/dev/null; then
     printf '%s\n' "Another update holds $UPDATE_LOCK; update aborted." >&2
     exit 1
@@ -57,28 +69,49 @@ record_history() {
     msg="$4"
     timestamp=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
     
-    mkdir -p "$(dirname "$HISTORY_FILE")"
     entry="{\"timestamp\":\"${timestamp}\",\"status\":\"${status}\",\"from\":\"${from_ver}\",\"to\":\"${to_ver}\",\"message\":\"${msg}\"}"
-    
-    if [ ! -f "$HISTORY_FILE" ] || [ ! -s "$HISTORY_FILE" ]; then
-        printf "[\n  %s\n]\n" "$entry" > "$HISTORY_FILE"
-    else
-        tmp_history=$(mktemp)
-        # Remove the last line, which closes the array ']'
+
+    tmp_history=$(mktemp "$state_dir/.update-history.XXXXXX")
+    if [ -s "$HISTORY_FILE" ]; then
+        # Remove the closing bracket before appending the new entry.
         sed '$d' "$HISTORY_FILE" > "$tmp_history"
-        printf "  ,%s\n]\n" "$entry" >> "$tmp_history"
-        mv "$tmp_history" "$HISTORY_FILE"
+        printf '  ,%s\n]\n' "$entry" >> "$tmp_history"
+    else
+        printf '[\n  %s\n]\n' "$entry" > "$tmp_history"
     fi
+    # The application's unprivileged user reads this file via the admin API.
+    chmod 0644 "$tmp_history"
+    mv -f "$tmp_history" "$HISTORY_FILE"
 }
 
 log "Starting the LearnVault update check..."
 
-# 1. Look up the current version
-current_health=$(docker compose exec -T "$CONTAINER" wget -q -O - http://127.0.0.1:8090/api/healthz 2>/dev/null || true)
-CURRENT_VERSION=$(printf "%s" "$current_health" | grep -o '"version":"[^"]*"' | cut -d'"' -f4 || echo "unknown")
+# Replay the exact Compose project and ordered file list that created the running service.
+compose_project=$(docker inspect --format='{{index .Config.Labels "com.docker.compose.project"}}' "$CONTAINER")
+compose_files=$(docker inspect --format='{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$CONTAINER")
+compose_dir=$(docker inspect --format='{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$CONTAINER")
+if [ -z "$compose_project" ] || [ -z "$compose_files" ] || [ -z "$compose_dir" ] || ! cd "$compose_dir"; then
+    log "Could not locate the running Compose project; update aborted."
+    exit 1
+fi
+export COMPOSE_PROJECT_NAME="$compose_project" COMPOSE_FILE="$compose_files" COMPOSE_PATH_SEPARATOR=,
+export LEARNVAULT_COMPOSE_DIR="$compose_dir"
+if ! docker compose config --quiet; then
+    log "Could not load the running project's Compose files; update aborted."
+    exit 1
+fi
+
+read_service_endpoint() {
+    docker compose exec -T "$CONTAINER" sh -c 'wget -q -O - "http://127.0.0.1:${PORT:-8090}/api/$1"' sh "$1"
+}
+
+# 1. Look up the current version before making changes to the service or database.
+current_health=$(read_service_endpoint healthz 2>/dev/null || true)
+CURRENT_VERSION=$(printf "%s" "$current_health" | grep -o '"version":"[^"]*"' | cut -d'"' -f4)
 
 if [ -z "$CURRENT_VERSION" ] || [ "$CURRENT_VERSION" = "unknown" ]; then
-    log "Could not read the current version of the running container."
+    log "Could not read the current version of the running container; update aborted."
+    exit 1
 fi
 
 log "Installed version: ${CURRENT_VERSION}"
@@ -89,7 +122,7 @@ if [ -z "$TARGET_VERSION" ]; then
     REPO="${LEARNVAULT_GITHUB_REPO:-AndersonTavares0/LearnVault}"
     if [ "$CHANNEL" = "stable" ]; then
         # The server only reports published stable releases, which is exactly this channel.
-        update_info=$(docker compose exec -T "$CONTAINER" wget -q -O - http://127.0.0.1:8090/api/update 2>/dev/null || true)
+        update_info=$(read_service_endpoint update 2>/dev/null || true)
         if [ -n "$update_info" ]; then
             TARGET_VERSION=$(printf "%s" "$update_info" | grep -o '"latest": *"[^"]*"' | cut -d'"' -f4 | sed 's/^v//' || true)
         fi
@@ -172,6 +205,15 @@ fi
 
 log "Preparing the update from ${CURRENT_VERSION} to ${TARGET_VERSION}..."
 
+# Stop if the original settings cannot be reproduced (e.g. missing env-file or shell overrides).
+running_image=$(docker inspect --format='{{.Config.Image}}' "$CONTAINER")
+running_hash=$(docker inspect --format='{{index .Config.Labels "com.docker.compose.config-hash"}}' "$CONTAINER")
+if [ -z "$running_image" ] || [ -z "$running_hash" ] ||
+    [ "$(LEARNVAULT_IMAGE="$running_image" docker compose config --hash "$CONTAINER")" != "$CONTAINER $running_hash" ]; then
+    log "Compose settings do not match the running service; update aborted. Recreate it with the intended files and environment first."
+    exit 1
+fi
+
 # 1b. Only an image signed by this project's release workflow is accepted (cosign keyless).
 # The signature is checked before anything is backed up, downloaded or changed, and the image
 # that is then pulled and started is the verified digest, not the mutable tag. Set
@@ -205,7 +247,7 @@ if [ "$VERIFY_SIGNATURE" = "true" ]; then
         record_history "failed_verification" "$CURRENT_VERSION" "$TARGET_VERSION" "cosign unavailable; signature not checked"
         exit 1
     fi
-    verify_errors="${DATA_DIR}/.cosign-verify.err"
+    verify_errors="$state_dir/.cosign-verify.err"
     if ! verified=$(cosign verify "${IMAGE_REPO}:${TARGET_VERSION}" \
         --certificate-oidc-issuer https://token.actions.githubusercontent.com \
         --certificate-identity-regexp "$(signer_identity_regex "$SIGNER_REPO")" 2>"$verify_errors"); then
@@ -224,6 +266,13 @@ if [ "$VERIFY_SIGNATURE" = "true" ]; then
     log "Image signature verified (${verified_digest})."
 fi
 
+# The deployment must use the release image rather than an overlay that pins a local build.
+NEW_IMAGE="${VERIFIED_IMAGE:-${IMAGE_REPO}:${TARGET_VERSION}}"
+if [ "$(LEARNVAULT_IMAGE="$NEW_IMAGE" docker compose config --images "$CONTAINER")" != "$NEW_IMAGE" ]; then
+    log "Compose does not select the target release image; update aborted."
+    exit 1
+fi
+
 # 2. Pre-update backup with an integrity check
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 BACKUP_PATH="/data/backups/pre-update-${CURRENT_VERSION}-${TIMESTAMP}.sqlite"
@@ -237,10 +286,6 @@ fi
 log "Pre-update backup created successfully."
 
 # 3. Pull the image of the new version
-NEW_IMAGE="${IMAGE_REPO}:${TARGET_VERSION}"
-if [ -n "$VERIFIED_IMAGE" ]; then
-    NEW_IMAGE="$VERIFIED_IMAGE"
-fi
 log "Pulling the new image: ${NEW_IMAGE}..."
 
 if ! docker pull "$NEW_IMAGE" 2>/dev/null; then
@@ -279,7 +324,7 @@ while [ "$started" -eq 1 ] && [ "$attempts" -lt "$max_attempts" ]; do
 done
 
 if [ "$healthy" -eq 1 ]; then
-    new_health=$(docker compose exec -T "$CONTAINER" wget -q -O - http://127.0.0.1:8090/api/healthz 2>/dev/null || true)
+    new_health=$(read_service_endpoint healthz 2>/dev/null || true)
     NEW_ACTIVE_VERSION=$(printf "%s" "$new_health" | grep -o '"version":"[^"]*"' | cut -d'"' -f4 || true)
     NEW_ACTIVE_VERSION=${NEW_ACTIVE_VERSION#v}
     [ "$NEW_ACTIVE_VERSION" = "$TARGET_VERSION" ] || healthy=0

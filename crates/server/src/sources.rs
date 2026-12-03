@@ -45,7 +45,9 @@ const SOURCES_VERSION: u32 = 1;
 /// Character limit of the displayed name.
 const MAX_SOURCE_NAME_CHARS: usize = 120;
 /// Maximum time to walk a remote source.
-const SOURCE_SCAN_TIMEOUT: Duration = Duration::from_secs(120);
+// A NAS share with a few thousand folders takes over a minute to walk over SMB; 10 minutes
+// leaves room for large libraries and slow links without letting a hung walk run forever.
+const SOURCE_SCAN_TIMEOUT: Duration = Duration::from_secs(600);
 /// Maximum time of the connection test.
 pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -409,6 +411,10 @@ pub(crate) async fn create(
     let outcome = tokio::task::spawn_blocking(move || {
         let _blocking_task = blocking_task;
         let mut guard = sources.write().map_err(|_| SourcesError::WriteFailed)?;
+        // `url` is already normalized (scheme case, trailing slash) by `parse_source_url`.
+        if guard.iter().any(|s| s.url == url && s.username == username) {
+            return Ok(None);
+        }
         let source = RemoteSource {
             id: format!("src-{}", uuid::Uuid::new_v4().simple()),
             name,
@@ -422,12 +428,13 @@ pub(crate) async fn create(
         next.push(source.clone());
         store_sources(&sources_file, &key_path, &next)?;
         *guard = next;
-        Ok::<_, SourcesError>(source)
+        Ok::<_, SourcesError>(Some(source))
     })
     .await;
 
     match outcome {
-        Ok(Ok(source)) => private_no_store(
+        Ok(Ok(None)) => json_error(StatusCode::CONFLICT, "duplicate_source"),
+        Ok(Ok(Some(source))) => private_no_store(
             (StatusCode::CREATED, Json(SourceResponse::from(&source))).into_response(),
         ),
         Ok(Err(_)) | Err(_) => internal_error("source_registry_unavailable"),

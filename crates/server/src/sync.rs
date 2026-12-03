@@ -57,10 +57,19 @@ pub(crate) async fn push(
     let owner = user.user_id;
     let admin = user.is_admin;
     let device_id = request.device_id;
-    let operations = request.operations;
+    if request.operations.len() > learnvault_core::MAX_SYNC_BATCH {
+        return error_response(StatusCode::UNPROCESSABLE_ENTITY, "invalid_sync_operation");
+    }
+    // Devices mint UUID op ids; anything else is rejected without being journaled.
+    let (operations, malformed): (Vec<_>, Vec<_>) = request
+        .operations
+        .into_iter()
+        .partition(|operation| uuid::Uuid::parse_str(&operation.op_id).is_ok());
+    let malformed = malformed.len();
     match run_study(&state, move |db| {
         require_sync_access(db, &owner, admin, &operations)?;
-        let outcome = learnvault_core::push_operations(db, &owner, &device_id, &operations)?;
+        let mut outcome = learnvault_core::push_operations(db, &owner, &device_id, &operations)?;
+        outcome.rejected += malformed;
         prune_once_a_day(db);
         Ok(outcome)
     })

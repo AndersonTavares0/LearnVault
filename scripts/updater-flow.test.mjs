@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -31,20 +31,34 @@ function fixture(t, settings = {}) {
     mkdirSync(bin);
     writeFileSync(join(bin, 'docker'), `#!/bin/sh
 printf '%s|%s\\n' "\${LEARNVAULT_IMAGE:-}" "$*" >> "$TEST_LOG"
+case "$1" in compose) printf '%s|%s|%s|%s\\n' "$COMPOSE_PROJECT_NAME" "$COMPOSE_FILE" "$COMPOSE_PATH_SEPARATOR" "$*" >> "$TEST_COMPOSE_LOG";; esac
 case "$*" in
-  'compose exec -T learnvault wget'*)
-    if [ ! -f "$TEST_COUNTER" ]; then
-      touch "$TEST_COUNTER"
-      printf '{"version":"v1.0.0"}'
-    else
-      printf '{"version":"%s"}' "$TEST_ACTIVE_VERSION"
-    fi ;;
+  'compose exec -T learnvault wget'*|'compose exec -T learnvault sh -c '*)
+    shift 4
+    PORT="$TEST_CONTAINER_PORT" exec "$@" ;;
   'compose exec -T learnvault /app/learnvault-server backup'*) exit "$TEST_BACKUP_EXIT" ;;
   'pull '*) exit "$TEST_PULL_EXIT" ;;
   'inspect --format={{.Image}} learnvault') printf 'sha256:previous' ;;
+  'inspect --format={{.Config.Image}} learnvault') printf 'sha256:running' ;;
+  *'.Destination "/data"'*) printf '%s' "$TEST_DATA_MOUNT" ;;
+  *com.docker.compose.project.config_files*) printf '%s' "$TEST_COMPOSE_FILES" ;;
+  *com.docker.compose.project.working_dir*) printf '%s' "$HOME" ;;
+  *com.docker.compose.project*) printf 'study-live' ;;
+  *com.docker.compose.config-hash*) printf 'running-hash' ;;
+  'compose config --hash learnvault') printf 'learnvault %s\\n' "$TEST_COMPOSE_HASH" ;;
+  'compose config --images learnvault') printf '%s\\n' "\${TEST_PINNED_IMAGE:-$LEARNVAULT_IMAGE}" ;;
   'inspect --format='*) printf 'healthy' ;;
   'compose up -d --no-build '*) exit "$TEST_START_EXIT" ;;
 esac
+`, { mode: 0o700 });
+    writeFileSync(join(bin, 'wget'), `#!/bin/sh
+[ "$4" = "http://127.0.0.1:$TEST_CONTAINER_PORT/api/healthz" ] || exit 1
+if [ ! -f "$TEST_COUNTER" ]; then
+  touch "$TEST_COUNTER"
+  printf '{"version":"%s"}' "$TEST_INSTALLED_VERSION"
+else
+  printf '{"version":"%s"}' "$TEST_ACTIVE_VERSION"
+fi
 `, { mode: 0o700 });
     writeFileSync(join(bin, 'sleep'), '#!/bin/sh\nexit 99\n', { mode: 0o700 });
     // A stand-in for cosign: it records how it was called and exits with TEST_COSIGN_EXIT.
@@ -53,15 +67,59 @@ esac
     if (!settings.NO_COSIGN) writeFileSync(join(bin, 'cosign'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$TEST_COSIGN_LOG"\nif [ "${TEST_COSIGN_EXIT:-0}" != 0 ]; then echo "no matching signatures" >&2; exit "$TEST_COSIGN_EXIT"; fi\nprintf \'[{"critical":{"image":{"docker-manifest-digest":"sha256:%s"}}}]\' "${TEST_COSIGN_DIGEST}"\n', { mode: 0o700 });
     const log = join(directory, 'docker.log');
     writeFileSync(log, '');
+    const composeLog = join(directory, 'compose.log');
+    writeFileSync(composeLog, '');
     const env = {
         PATH: `${bin}:${process.env.PATH}`, HOME: directory,
         DATA_DIR: directory, TEST_LOG: log, TEST_COUNTER: join(directory, 'counter'),
         TEST_COSIGN_LOG: cosignLog, TEST_COSIGN_EXIT: '0', TEST_COSIGN_DIGEST: 'a'.repeat(64),
+        TEST_COMPOSE_LOG: composeLog, TEST_COMPOSE_FILES: `${directory}/compose.yaml`,
+        TEST_COMPOSE_HASH: 'running-hash',
+        TEST_CONTAINER_PORT: '8090', TEST_INSTALLED_VERSION: 'v1.0.0', TEST_DATA_MOUNT: directory,
         TEST_ACTIVE_VERSION: 'v1.0.1', TEST_START_EXIT: '0', TEST_PULL_EXIT: '0', TEST_BACKUP_EXIT: '0',
         ...settings,
     };
-    return { env, log, directory, cosignLog };
+    return { env, log, directory, cosignLog, composeLog };
 }
+
+test('update reads both versions through the port configured in the service', t => {
+    const f = fixture(t, { PORT: '8090', TEST_CONTAINER_PORT: '18096' });
+    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
+        env: f.env, encoding: 'utf8', timeout: 2000,
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /Installed version: v1\.0\.0/);
+    assert.match(result.stdout, /updated to version 1\.0\.1 and validated/);
+});
+
+test('an unreadable installed version leaves the service and database untouched', t => {
+    const f = fixture(t, { TEST_INSTALLED_VERSION: '' });
+    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
+        env: f.env, encoding: 'utf8', timeout: 2000,
+    });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.doesNotMatch(readFileSync(f.log, 'utf8'), /backup|pull |compose up|compose stop/);
+});
+
+test('a standalone update records readable history in the running service data mount', t => {
+    const f = fixture(t);
+    delete f.env.DATA_DIR;
+    const history = join(f.directory, 'update-history.json');
+    const prevUmask = process.umask(0o077);
+    try {
+        for (let attempt = 0; attempt < 2; attempt++) {
+            rmSync(f.env.TEST_COUNTER, { force: true });
+            const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
+                env: f.env, encoding: 'utf8', timeout: 2000,
+            });
+            assert.equal(result.status, 0, result.stdout + result.stderr);
+        }
+    } finally {
+        process.umask(prevUmask);
+    }
+    assert.deepEqual(JSON.parse(readFileSync(history, 'utf8')).map(entry => entry.status), ['success', 'success']);
+    assert.equal(statSync(history).mode & 0o777, 0o644);
+});
 
 for (const settings of [
     { AUTO_UPDATE_WINDOW: '25:00-01:00' },
@@ -121,6 +179,46 @@ for (const [name, settings, expectedStatus, rollback] of [
         if (settings.LEARNVAULT_VERIFY_SIGNATURE || settings.LEARNVAULT_GITHUB_REPO || settings.LEARNVAULT_IMAGE_REPO) return; // refused as a bad setting, before any history entry
         const history = JSON.parse(readFileSync(join(fixtureData.directory, 'update-history.json'), 'utf8'));
         assert.equal(history[0].status, expectedStatus === 0 ? 'success' : rollback ? 'rollback' : (settings.TEST_COSIGN_EXIT || settings.NO_COSIGN) ? 'failed_verification' : (settings.LEARNVAULT_VERIFY_SIGNATURE || settings.LEARNVAULT_GITHUB_REPO) ? null : settings.TEST_PULL_EXIT ? 'failed_download' : 'failed_pre_backup');
+    });
+}
+
+test('update and rollback use the running project and all its Compose overlays in order', t => {
+    const f = fixture(t, { COMPOSE_PROJECT_NAME: 'incorrect', COMPOSE_FILE: 'compose.yaml', TEST_START_EXIT: '1' });
+    const overlays = ['compose.yaml', 'compose.secrets.yaml', 'compose.proxy.yaml'].map(file => join(f.directory, file)).join(',');
+    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
+        env: { ...f.env, TEST_COMPOSE_FILES: overlays }, encoding: 'utf8', timeout: 2000,
+    });
+    assert.equal(result.status, 1, result.stderr);
+    const calls = readFileSync(f.composeLog, 'utf8').trim().split('\n');
+    for (const command of ['compose up -d --no-build learnvault', 'compose stop learnvault', 'compose run --rm', 'compose up -d learnvault']) {
+        assert.ok(calls.some(call => call.startsWith(`study-live|${overlays}|,|${command}`)), calls.join('\n'));
+    }
+});
+
+test('relative updater state stays in the invoking directory when Compose runs elsewhere', t => {
+    const f = fixture(t, { DATA_DIR: 'state' });
+    const caller = join(f.directory, 'caller');
+    mkdirSync(caller);
+    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
+        cwd: caller, env: f.env, encoding: 'utf8', timeout: 2000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(readFileSync(join(caller, 'state', 'update-history.json'), 'utf8'))[0].status, 'success');
+    assert.throws(() => readFileSync(join(caller, 'state', '.update.lock')), { code: 'ENOENT' });
+});
+
+for (const [settings, message] of [
+    [{ TEST_COMPOSE_HASH: 'different' }, /Compose settings do not match/],
+    [{ TEST_PINNED_IMAGE: 'learnvault-rust:local' }, /Compose does not select the target release image/],
+]) {
+    test(`refuses to replace the service: ${message.source}`, t => {
+        const f = fixture(t, settings);
+        const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
+            env: f.env, encoding: 'utf8', timeout: 2000,
+        });
+        assert.equal(result.status, 1, result.stderr);
+        assert.match(result.stdout, message);
+        assert.doesNotMatch(readFileSync(f.log, 'utf8'), /backup|pull |compose up|compose stop/);
     });
 }
 

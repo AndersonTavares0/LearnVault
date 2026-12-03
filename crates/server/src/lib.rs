@@ -7,6 +7,7 @@ use std::io::Write;
 mod auth;
 mod avatars;
 mod backup;
+mod backup_crypto;
 mod catalog;
 mod config;
 mod courses;
@@ -168,19 +169,19 @@ pub fn build_router(state: AppState) -> Router {
             "/api/study/notes",
             get(study::list_notes)
                 .post(study::create_note)
-                .layer(DefaultBodyLimit::max(16 * 1024)),
+                .layer(DefaultBodyLimit::max(STUDY_TEXT_BODY_LIMIT)),
         )
         .route(
             "/api/study/notes/{id}",
             axum::routing::put(study::update_note)
                 .delete(study::delete_note)
-                .layer(DefaultBodyLimit::max(16 * 1024)),
+                .layer(DefaultBodyLimit::max(STUDY_TEXT_BODY_LIMIT)),
         )
         .route(
             "/api/study/bookmarks",
             get(study::list_bookmarks)
                 .post(study::create_bookmark)
-                .layer(DefaultBodyLimit::max(16 * 1024)),
+                .layer(DefaultBodyLimit::max(STUDY_TEXT_BODY_LIMIT)),
         )
         .route(
             "/api/study/bookmarks/{id}",
@@ -203,13 +204,13 @@ pub fn build_router(state: AppState) -> Router {
             "/api/study/flashcards",
             get(study::list_flashcards)
                 .post(study::create_flashcard)
-                .layer(DefaultBodyLimit::max(16 * 1024)),
+                .layer(DefaultBodyLimit::max(STUDY_TEXT_BODY_LIMIT)),
         )
         .route(
             "/api/study/flashcards/{id}",
             axum::routing::put(study::update_flashcard)
                 .delete(study::delete_flashcard)
-                .layer(DefaultBodyLimit::max(16 * 1024)),
+                .layer(DefaultBodyLimit::max(STUDY_TEXT_BODY_LIMIT)),
         )
         .route(
             "/api/study/flashcards/{id}/review",
@@ -258,6 +259,16 @@ pub fn build_router(state: AppState) -> Router {
             axum::routing::delete(source_roots::remove),
         )
         .route("/api/admin/backup", get(backup::download_backup))
+        .route(
+            "/api/admin/backup/encrypted",
+            post(backup::download_encrypted_backup),
+        )
+        .route(
+            "/api/admin/backup/restore",
+            post(backup::restore_backup).layer(DefaultBodyLimit::max(
+                usize::try_from(backup::MAX_RESTORE_BYTES).unwrap_or(usize::MAX),
+            )),
+        )
         .route("/api/update", get(update::update))
         .route("/api/update/history", get(update::update_history))
         .fallback(spa::serve)
@@ -273,8 +284,8 @@ pub fn build_router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// A source scan walks a remote tree and has its own 120 s limit; the request limit must not cut it short.
-const SOURCE_SCAN_REQUEST_TIMEOUT: Duration = Duration::from_secs(130);
+/// A source scan walks a remote tree and has its own 600 s limit; the request limit must not cut it short.
+const SOURCE_SCAN_REQUEST_TIMEOUT: Duration = Duration::from_secs(610);
 /// Full database backup generation runs synchronously; allow larger databases without timing out at 30 s.
 const BACKUP_REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -288,7 +299,7 @@ fn with_request_limits(router: Router, timeout: Duration) -> Router {
                     || path == "/api/admin/catalog/rescan";
                 let limit = if is_scan {
                     timeout.max(SOURCE_SCAN_REQUEST_TIMEOUT)
-                } else if path == "/api/admin/backup" {
+                } else if path.starts_with("/api/admin/backup") {
                     timeout.max(BACKUP_REQUEST_TIMEOUT)
                 } else {
                     timeout
@@ -301,6 +312,9 @@ fn with_request_limits(router: Router, timeout: Duration) -> Router {
     )
 }
 
+/// 10000 note characters or two 4000-character card sides, at 4 bytes each, plus JSON overhead.
+const STUDY_TEXT_BODY_LIMIT: usize = 64 * 1024;
+
 /// Guarantees that no `/api` response can be stored, including the
 /// rejections produced before the handler (`Json` and `DefaultBodyLimit`) and the
 /// responses of healthz or of unknown routes. A handler that already chose
@@ -308,6 +322,24 @@ fn with_request_limits(router: Router, timeout: Duration) -> Router {
 async fn api_cache_headers(request: Request, next: Next) -> Response {
     let is_api = request.uri().path() == "/api" || request.uri().path().starts_with("/api/");
     let mut response = next.run(request).await;
+    let is_json = response
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(';')
+                .next()
+                .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
+        });
+    if is_api && response.status() == StatusCode::PAYLOAD_TOO_LARGE && !is_json {
+        // The body-limit rejection is plain text; the API speaks JSON errors.
+        response = (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            axum::Json(serde_json::json!({ "error": "payload_too_large" })),
+        )
+            .into_response();
+    }
     if is_api && !response.headers().contains_key(CACHE_CONTROL) {
         response
             .headers_mut()

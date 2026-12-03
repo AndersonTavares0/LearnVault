@@ -1,9 +1,22 @@
-// Tauri's `invoke` enters only the desktop bundle: in the HTTP bundle the `DesktopStub` is
+// Tauri's `invoke` enters only the desktop bundle: in the HTTP bundle the `DesktopTransport` is
 // eliminated by dead-code elimination together with this import, so neither Tauri enters
 // the web SPA nor does a `fetch` enter the desktop.
 import { invoke } from '@tauri-apps/api/core';
 import { isSourceFailure, sourceFailure } from '@/lib/source-failure';
 import { tr } from './i18n';
+
+/** What the learner reads when the server cannot be reached at all; the browser's "Failed to fetch" never reaches the UI. */
+export const unreachableMessage = () => tr('Cannot reach the LearnVault server. Check your connection and try again.', 'Não foi possível falar com o servidor do LearnVault. Verifique sua conexão e tente novamente.');
+
+// Every HTTP call below goes through this: a network failure (a TypeError from the browser) becomes a
+// readable, translated error, while a cancellation (AbortError) still passes through as it is.
+const fetch = async (...request: Parameters<typeof globalThis.fetch>): Promise<Response> => {
+	try {
+		return await globalThis.fetch(...request);
+	} catch (error) {
+		throw error instanceof TypeError ? new Error(unreachableMessage(), { cause: error }) : error;
+	}
+};
 
 /** Stable code the server answers with (403) until the temporary credentials are replaced. */
 export const CREDENTIALS_CHANGE_CODE = 'credentials_change_required';
@@ -265,6 +278,10 @@ export interface Transport {
 	listSourceRoots?(sourceId: string): Promise<SourceRootEntry[]>;
 	chooseSourceRoots?(sourceId: string, path: string, mode: 'course' | 'children'): Promise<SourceRootsResult>;
 	removeSourceRoot?(sourceId: string, rootId: string): Promise<boolean>;
+	// Server admin: downloads a passphrase-encrypted backup (.lvbackup); the passphrase never leaves the request body.
+	downloadEncryptedBackup?(passphrase: string): Promise<void>;
+	// Server admin: replaces the whole database with a .sqlite or .lvbackup file; everyone must sign in again.
+	restoreBackup?(file: File, passphrase?: string): Promise<{ safetyCopy: string | null }>;
 	scanSource?(sourceId: string): Promise<SourceScanSummary>;
 	studyProgress(mediaId: string): Promise<StudyProgress>;
 	recordPosition(mediaId: string, positionSeconds: number): Promise<StudyProgress>;
@@ -1141,9 +1158,13 @@ async function responseError(response: Response): Promise<string | null> {
 	}
 }
 
+// Server code 'payload_too_large' (HTTP 413) on study creates.
+const tooLargeMessage = () => tr('This is too long to save. Shorten it and try again.', 'Isto é longo demais para salvar. Encurte e tente de novo.');
+
 async function importErrorMessage(response: Response): Promise<string> {
 	switch (await responseError(response)) {
 		case 'invalid_course_path': return tr('The specified folder does not exist or cannot be read on the server.', 'A pasta informada não existe ou não pode ser lida no servidor.');
+		case 'overlapping_course': return tr('This folder is inside, or contains, a course that is already in the library.', 'Esta pasta está dentro de um curso já importado, ou contém um.');
 		case 'course_already_registered': return tr('This course is already imported.', 'Este curso já está importado.');
 		default: return response.status === 503 ? tr('The server is busy; please try again in a moment.', 'O servidor está ocupado; tente de novo em instantes.') : tr('Could not import course.', 'Não foi possível importar o curso.');
 	}
@@ -1156,11 +1177,38 @@ async function sourceErrorMessage(response: Response): Promise<string> {
 		case 'unsupported_source_scheme': return tr('Use a dav://, davs://, http:// or https:// address.', 'Use um endereço dav://, davs://, http:// ou https://.');
 		case 'source_url_contains_credentials': return tr('Remove the username and password from the address.', 'Remova o usuário e a senha do endereço.');
 		case 'invalid_source_url': return tr('Enter a valid WebDAV address.', 'Informe um endereço WebDAV válido.');
+		case 'duplicate_source': return tr('This source is already added.', 'Esta fonte já foi adicionada.');
 		case 'username_required': return tr('A username is required when a password is set.', 'Um usuário é obrigatório quando há senha.');
 		default: return response.status === 503 ? tr('The server is busy; please try again in a moment.', 'O servidor está ocupado; tente de novo em instantes.') : tr('Could not add the source.', 'Não foi possível adicionar a fonte.');
 	}
 }
 
+
+// Stable codes from the backup endpoints, translated once at the transport seam.
+export async function backupErrorMessage(response: Response): Promise<string> {
+	const code = await responseError(response);
+	if (response.status === 403) {
+		if (code === 'csrf_failed') return tr('The request was refused because it came from another site. Reload the page and try again.', 'A solicitação foi recusada porque veio de outro site. Recarregue a página e tente de novo.');
+		if (code === CREDENTIALS_CHANGE_CODE) return credentialsChangeMessage();
+	}
+	switch (code) {
+		case 'passphrase_too_short': return tr('Use a password of at least 12 characters.', 'Use uma senha de pelo menos 12 caracteres.');
+		case 'backup_decrypt_failed': return tr('Wrong password, or the file is damaged or has been changed.', 'Senha incorreta, ou o arquivo está danificado ou foi alterado.');
+		case 'backup_integrity_failed': return tr('The backup file is damaged and failed its integrity check.', 'O arquivo de backup está danificado e falhou na verificação de integridade.');
+		case 'backup_schema_too_new': return tr('This backup comes from a newer LearnVault version. Update this server first.', 'Este backup vem de uma versão mais nova do LearnVault. Atualize este servidor primeiro.');
+		case 'backup_not_learnvault': return tr('This file is not a LearnVault backup.', 'Este arquivo não é um backup do LearnVault.');
+		case 'backup_legacy': return tr('This is a legacy (Go) database. Migrate it with the command line first.', 'Este é um banco legado (Go). Migre-o primeiro pela linha de comando.');
+		case 'invalid_backup_database': return tr('The backup database is invalid or damaged.', 'O banco de dados do backup é inválido ou está danificado.');
+		case 'no_admin_user': return tr('This backup does not contain an administrator account.', 'Este backup não contém uma conta de administrador.');
+		case 'restore_failed_rolled_back': return tr('The backup could not be opened, so the previous data was put back.', 'Não foi possível abrir o backup, então os dados anteriores foram restaurados.');
+		case 'payload_too_large':
+		case 'backup_too_large': return tr('The backup is larger than the 1 GiB limit.', 'O backup excede o limite de 1 GiB.');
+		default:
+			if (response.status === 409) return tr('A library scan is running. Try again when it finishes.', 'Uma varredura da biblioteca está em andamento. Tente de novo quando terminar.');
+			if (response.status === 413) return tr('The backup is larger than the 1 GiB limit.', 'O backup excede o limite de 1 GiB.');
+			return response.status === 503 ? tr('The server is busy; please try again in a moment.', 'O servidor está ocupado; tente de novo em instantes.') : tr('The backup request failed. Your current data was not changed.', 'A solicitação de backup falhou. Seus dados atuais não foram alterados.');
+	}
+}
 
 // Stable codes from the course-root endpoints, translated once at the transport seam.
 async function rootsErrorMessage(response: Response, fallback: string): Promise<string> {
@@ -1320,6 +1368,25 @@ export class HttpTransport implements Transport {
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 404 ? tr('Source not found.', 'Fonte não encontrada.') : response.status === 503 ? tr('The server is busy; please try again in a moment.', 'O servidor está ocupado; tente de novo em instantes.') : tr('Could not test the source.', 'Não foi possível testar a fonte.'));
 		return normalizeSourceConnectionTest(await response.json());
 	}
+	async downloadEncryptedBackup(passphrase: string): Promise<void> {
+		const response = await fetch('/api/admin/backup/encrypted', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passphrase }) });
+		if (!response.ok) throw new Error(await backupErrorMessage(response));
+		const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'learnvault-backup.lvbackup';
+		const url = URL.createObjectURL(await response.blob());
+		const link = document.createElement('a');
+		link.href = url;
+		link.download = name;
+		link.click();
+		setTimeout(() => URL.revokeObjectURL(url), 60_000);
+	}
+	async restoreBackup(file: File, passphrase?: string): Promise<{ safetyCopy: string | null }> {
+		// Percent-encoded so any Unicode password survives as an HTTP header value.
+		const headers: Record<string, string> = passphrase ? { 'X-Backup-Passphrase': encodeURIComponent(passphrase) } : {};
+		const response = await fetch('/api/admin/backup/restore', { method: 'POST', headers, body: file });
+		if (!response.ok) throw new Error(await backupErrorMessage(response));
+		const payload = await response.json() as { safety_copy?: unknown };
+		return { safetyCopy: typeof payload.safety_copy === 'string' ? payload.safety_copy : null };
+	}
 	async deleteSource(sourceId: string): Promise<boolean> {
 		const response = await fetch(`/api/admin/sources/${encodeURIComponent(sourceId)}`, { method: 'DELETE' });
 		if (!response.ok) throw new Error(tr('Could not remove the source.', 'Não foi possível remover a fonte.'));
@@ -1405,7 +1472,7 @@ export class HttpTransport implements Transport {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ media_id: mediaId, position_seconds: positionSeconds, content })
 		});
-		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Invalid note content.', 'Conteúdo da anotação inválido.') : tr('Could not save note.', 'Não foi possível salvar a anotação.'));
+		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Invalid note content.', 'Conteúdo da anotação inválido.') : response.status === 413 ? tooLargeMessage() : tr('Could not save note.', 'Não foi possível salvar a anotação.'));
 		return normalizeStudyNote(await response.json());
 	}
 	async updateNote(noteId: string, content: string) {
@@ -1435,7 +1502,7 @@ export class HttpTransport implements Transport {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ media_id: mediaId, position_seconds: positionSeconds, label })
 		});
-		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Invalid timestamp label.', 'Rótulo do marcador inválido.') : tr('Could not save timestamp.', 'Não foi possível salvar o marcador.'));
+		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Invalid timestamp label.', 'Rótulo do marcador inválido.') : response.status === 413 ? tooLargeMessage() : tr('Could not save timestamp.', 'Não foi possível salvar o marcador.'));
 		return normalizeBookmark(await response.json());
 	}
 	async deleteBookmark(bookmarkId: string): Promise<void> {
@@ -1482,7 +1549,7 @@ export class HttpTransport implements Transport {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ media_id: mediaId, front, back, position_seconds: positionSeconds ?? null })
 		});
-		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Invalid flashcard content.', 'Conteúdo do cartão inválido.') : tr('Could not save flashcard.', 'Não foi possível salvar o cartão.'));
+		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Invalid flashcard content.', 'Conteúdo do cartão inválido.') : response.status === 413 ? tooLargeMessage() : tr('Could not save flashcard.', 'Não foi possível salvar o cartão.'));
 		return normalizeFlashcard(await response.json());
 	}
 	async updateFlashcard(cardId: string, front: string, back: string): Promise<Flashcard> {
@@ -1732,7 +1799,7 @@ function desktopError(cause: unknown, fallback: string): Error {
 	return new Error(fallback);
 }
 
-export class DesktopStub implements Transport {
+export class DesktopTransport implements Transport {
 	me() { return Promise.resolve(null); }
 	login() { return Promise.reject(new Error(tr('Desktop transport not yet implemented.', 'Transporte desktop ainda não implementado.'))); }
 	logout() { return Promise.resolve(); }
@@ -2092,4 +2159,4 @@ export class DesktopStub implements Transport {
 }
 
 export const transportKind: TransportKind = __LEARNVAULT_TRANSPORT__ === 'desktop' ? 'desktop' : 'http';
-export const transport: Transport = transportKind === 'desktop' ? new DesktopStub() : new HttpTransport();
+export const transport: Transport = transportKind === 'desktop' ? new DesktopTransport() : new HttpTransport();

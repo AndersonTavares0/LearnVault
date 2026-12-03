@@ -457,6 +457,7 @@ jobs:
           context: .
           file: deploy/container/Containerfile
           platforms: linux/${{ matrix.arch }}
+          no-cache-filters: runtime
           cache-from: type=gha,scope=container-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=container-${{ matrix.arch }}
           build-args: |
