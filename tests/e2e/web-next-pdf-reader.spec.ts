@@ -61,7 +61,13 @@ const pageField = (page: Page) => page.getByLabel('Page', { exact: true });
 
 async function openReader(page: Page, origin: string, name = 'Continuous') {
 	await signIn(page, origin);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
+	const refreshButton = page.getByRole('button', { name: 'Refresh courses' });
+	if (await refreshButton.isVisible()) {
+		await refreshButton.click();
+	} else {
+		await page.getByRole('button', { name: 'More library actions' }).click();
+		await page.getByRole('menuitem', { name: 'Refresh courses' }).click();
+	}
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.getByRole('link', { name: 'Course' }).first().click();
 	await page.getByRole('button', { name: 'Module actions' }).click();

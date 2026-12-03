@@ -13,7 +13,7 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 	await page.goto(`${origin}/#/notes`);
 	await expect(page.getByRole('heading', { name: 'Sign in', level: 1 })).toBeVisible();
 	await expectNoAxeViolations(page, 'login');
-	await page.getByLabel('Username').fill('admin');
+	await page.getByLabel('Username', { exact: true }).fill('admin');
 	await page.getByLabel('Password', { exact: true }).fill('wrong password');
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page.getByRole('alert')).toHaveText('Incorrect username or password.');
@@ -106,7 +106,7 @@ test('opens a lesson from a search hit on a file inside its folder', async ({ pa
 	await page.getByRole('group', { name: 'Lessons' }).getByRole('option').click();
 
 	await expect(page.getByRole('heading', { level: 1, name: 'Ownership' })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
+	await expect(page.getByRole('button', { name: /^Up next:/ })).toBeEnabled();
 	const source = page.getByLabel('Video', { exact: true });
 	await expect(source.locator('option:checked')).toHaveText('Supplement.mp4');
 	await source.selectOption({ label: 'Lesson.mp4' });
@@ -156,13 +156,13 @@ test('customizing the look passes axe for every accent and breaks no CSP rule', 
 	for (const theme of ['Light', 'Dark']) {
 		await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: theme }).click();
 		await expect(page.locator('html')).toHaveAttribute('data-theme', theme.toLowerCase());
-		for (const accent of ['Petrol', 'Ink', 'Brown', 'Amber', 'Forest', 'Terracotta', 'Navy', 'Plum', 'Teal', 'Slate']) {
+		for (const accent of ['Ink', 'Cobalt', 'Petrol', 'Forest', 'Terracotta', 'Plum']) {
 			await page.getByRole('group', { name: 'Accent color' }).getByRole('button', { name: accent }).click();
 			brand.add(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()));
 			await expectNoAxeViolations(page, `settings/${theme}/${accent}`);
 		}
 	}
-	expect(brand.size).toBe(20);
+	expect(brand.size).toBe(12);
 	await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light' }).click();
 	await page.getByText('Advanced', { exact: true }).click();
 	for (const choice of [['Corners', 'Round'], ['Density', 'Compact'], ['Text size', 'Large'], ['Font', 'System font']]) {
@@ -185,7 +185,7 @@ test('every surface palette passes axe on the light and the dark page', async ({
 	await page.goto(`${origin}/#/settings`);
 	await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 
-	const surfaces = [['Reading room', 'paper'], ['Lamplight', 'lamplight'], ['Warm paper', 'warm'], ['Cool stone', 'stone'], ['Crisp contrast', 'crisp'], ['Kindle sepia', 'sepia'], ['Forest mist', 'sage'], ['Nord frost', 'nord'], ['Rosé pine', 'rose'], ['Solarized', 'solarized']];
+	const surfaces = [['Reading room', 'paper'], ['Warm paper', 'warm'], ['Cool stone', 'stone'], ['Crisp contrast', 'crisp'], ['Kindle sepia', 'sepia']];
 	for (const theme of ['Light', 'Dark']) {
 		await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: theme }).click();
 		await expect(page.locator('html')).toHaveAttribute('data-theme', theme.toLowerCase());
@@ -273,7 +273,7 @@ test('admin settings pass axe and new accounts start with no course access', asy
 
 	const form = page.locator('form', { has: page.getByRole('heading', { name: 'New account' }) });
 	await expect(form.getByRole('checkbox', { name: /All courses/ })).not.toBeChecked();
-	await form.getByLabel('Username').fill('ana');
+	await form.getByLabel('Username', { exact: true }).fill('ana');
 	await form.getByLabel('Password (12+ characters)', { exact: true }).fill('a long student passphrase');
 	await form.getByRole('button', { name: 'Create account' }).click();
 	await expect(page.getByText('Account “ana” created.')).toBeVisible();
@@ -281,7 +281,7 @@ test('admin settings pass axe and new accounts start with no course access', asy
 	await page.getByRole('button', { name: 'Account: admin' }).click();
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
 	await expect(page.getByRole('heading', { name: 'Sign in', level: 1 })).toBeVisible();
-	await page.getByLabel('Username').fill('ana');
+	await page.getByLabel('Username', { exact: true }).fill('ana');
 	await page.getByLabel('Password', { exact: true }).fill('a long student passphrase');
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page.getByText('Bring in the courses you already have')).toBeVisible();
@@ -331,19 +331,19 @@ test('the account menu opens appearance after sign-in and keeps the chosen palet
 	await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#17181B');
 	await page.screenshot({ path: testInfo.outputPath('account-graphite-default-375.png') });
 	await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark', exact: true }).click();
-	await page.getByRole('group', { name: 'Surface palette' }).getByRole('button', { name: 'Forest mist' }).click();
+	await page.getByRole('group', { name: 'Surface palette' }).getByRole('button', { name: 'Kindle sepia' }).click();
 	await page.emulateMedia({ colorScheme: 'light' });
 	await page.reload();
 	await expect(root).toHaveAttribute('data-theme', 'dark');
-	await expect(root).toHaveAttribute('data-surface', 'sage');
-	await page.getByRole('group', { name: 'Surface palette' }).getByRole('button', { name: 'Forest mist' }).focus();
-	await expectNoAxeViolations(page, 'account appearance/Forest mist/dark');
+	await expect(root).toHaveAttribute('data-surface', 'sepia');
+	await page.getByRole('group', { name: 'Surface palette' }).getByRole('button', { name: 'Kindle sepia' }).focus();
+	await expectNoAxeViolations(page, 'account appearance/Kindle sepia/dark');
 	await page.screenshot({ path: testInfo.outputPath('account-palette-375.png') });
 });
 
 test('the sign-in form works from the keyboard alone', async ({ page, origin }) => {
 	await page.goto(`${origin}/#/login`);
-	await page.getByLabel('Username').focus();
+	await page.getByLabel('Username', { exact: true }).focus();
 	await page.keyboard.type('admin');
 	await page.keyboard.press('Tab');
 	await expect(page.getByLabel('Password', { exact: true })).toBeFocused();
@@ -380,7 +380,7 @@ test('an expired session sends the visitor back to sign in and returns them to t
 	await page.getByRole('group', { name: 'Idioma' }).getByRole('button', { name: 'English' }).click();
 	// One check answers the question; a loop of checks was the bug.
 	expect(sessionChecks).toBeLessThanOrEqual(2);
-	await page.getByLabel('Username').fill('admin');
+	await page.getByLabel('Username', { exact: true }).fill('admin');
 	await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page.getByRole('heading', { name: 'Notes', level: 1 })).toBeVisible();

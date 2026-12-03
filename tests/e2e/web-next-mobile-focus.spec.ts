@@ -57,7 +57,8 @@ test('mobile bottom navigation does not obscure focused course controls (issue #
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 
 	await signIn(page, origin);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
+	await page.getByRole('button', { name: 'More library actions' }).click();
+	await page.getByRole('menuitem', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 
 	await page.getByRole('link', { name: new RegExp(LONG_COURSE_TITLE) }).first().click();

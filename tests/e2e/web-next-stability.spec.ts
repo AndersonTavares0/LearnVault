@@ -69,7 +69,7 @@ test('plain sqlite backup downloads and restores without requiring a password, a
 
 	await expect(page.getByText(/Backup restored/)).toBeVisible();
 	await page.getByRole('button', { name: 'Sign in' }).click();
-	await page.getByLabel('Username').fill('admin');
+	await page.getByLabel('Username', { exact: true }).fill('admin');
 	await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page.getByRole('link', { name: 'My learning' }).first()).toBeVisible();

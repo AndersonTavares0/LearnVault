@@ -297,6 +297,15 @@ function StatusFilter({ counts, filter, onFilter }: { counts: Record<LibraryFilt
 
 type UpNext = { courseId: string; course: CatalogNode; lesson: CatalogNode; title: string; index: number; lessons: CatalogNode[]; done: number; position: number | null };
 
+function findLessonNode(node: CatalogNode, path: string): CatalogNode | null {
+	if (node.role === 'lesson' && node.path === path) return node;
+	for (const child of node.children) {
+		const hit = findLessonNode(child, path);
+		if (hit) return hit;
+	}
+	return null;
+}
+
 /**
  * The lesson to study next. The newest study that is not finished resumes where it stopped; a
  * finished lesson hands over to the next unfinished lesson of its course, as the course page does.
@@ -312,8 +321,23 @@ function upNext(catalog: Catalog | undefined, recent: StudyProgress[]): UpNext |
 		if (!location || !course) continue;
 		const lessons = playableLessons(course);
 		const studied = lessons.findIndex((node) => node.path === location.lesson.path);
-		if (studied < 0) continue;
 		const done = lessons.filter(isDone).length;
+		if (studied < 0) {
+			const pdfNode = !item.completed ? findLessonNode(course, location.lesson.path) : null;
+			if (pdfNode && lessonPdfId(pdfNode)) {
+				return {
+					courseId: courseIdOf(course),
+					course,
+					lesson: pdfNode,
+					title: displayLessonTitle(pdfNode.title, location.moduleTitle),
+					index: 0,
+					lessons: lessons.length > 0 ? lessons : [pdfNode],
+					done,
+					position: item.positionSeconds
+				};
+			}
+			continue;
+		}
 		const index = !item.completed ? studied : [...lessons.keys()].find((i) => i > studied && !isDone(lessons[i])) ?? lessons.findIndex((node) => !isDone(node));
 		if (index < 0) continue;
 		const lesson = lessons[index];
@@ -711,7 +735,7 @@ function Filters(props: { categories: string[]; category: string | null; onCateg
 				</Select>
 			)}
 			<Select items={sortItems} value={props.sort} onValueChange={(value) => { if (value) props.onSort(value as LibrarySort); }}>
-				<SelectTrigger aria-label={tr('Sort', 'Ordenar')} className="min-h-11 min-w-0 max-w-full max-lg:min-w-32 max-lg:flex-1">
+				<SelectTrigger aria-label={tr('Sort', 'Ordenar')} className="min-h-11 min-w-0 max-w-full max-lg:min-w-20 max-lg:flex-1">
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent align="start">
