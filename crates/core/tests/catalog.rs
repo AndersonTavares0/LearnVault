@@ -879,6 +879,73 @@ fn numbered_videos_inside_a_nested_folder_are_individual_lessons() -> TestResult
 }
 
 #[test]
+fn dotted_numbered_videos_inside_a_nested_folder_are_individual_lessons() -> TestResult {
+    let db = library_db()?;
+    for (id, file) in [
+        ("video-10", "0.10 - Summary.mp4"),
+        ("video-2", "0.2 - Topic.mp4"),
+        ("video-1", "0.1 - Intro.mp4"),
+        ("plain-10", "10 - Plain Summary.mp4"),
+        ("plain-2", "2 - Plain Topic.mp4"),
+        ("plain-1", "1 - Plain Intro.mp4"),
+    ] {
+        media(&db, id, &format!("Foundation/Module 02/{file}"))?;
+    }
+
+    let (children, _) = shape_course_catalog(build_catalog(&db, LIB)?);
+    let module = node(&children[0].children, "Foundation/Module 02");
+    assert_eq!(module.role, NodeRole::Module);
+    assert_eq!(
+        module
+            .children
+            .iter()
+            .map(|lesson| lesson.files[0].media_id.as_str())
+            .filter(|media_id| media_id.starts_with("video-"))
+            .collect::<Vec<_>>(),
+        ["video-1", "video-2", "video-10"]
+    );
+    assert!(
+        module
+            .children
+            .iter()
+            .all(|lesson| lesson.role == NodeRole::Lesson)
+    );
+    assert_eq!(module.role, NodeRole::Module);
+    assert_eq!(
+        module
+            .children
+            .iter()
+            .map(|lesson| lesson.files[0].media_id.as_str())
+            .filter(|media_id| media_id.starts_with("plain-"))
+            .collect::<Vec<_>>(),
+        ["plain-1", "plain-2", "plain-10"]
+    );
+
+    let alternatives = library_db()?;
+    for (id, file) in [
+        ("main", "0.1 - Intro.mp4"),
+        ("alternate", "0.1 - Intro alternate.mp4"),
+        ("generic-1", "0.1.mp4"),
+        ("generic-2", "0.2.mp4"),
+    ] {
+        let module = if id.starts_with("generic-") {
+            "Module 04"
+        } else {
+            "Module 03"
+        };
+        media(&alternatives, id, &format!("Foundation/{module}/{file}"))?;
+    }
+    let (children, _) = shape_course_catalog(build_catalog(&alternatives, LIB)?);
+    let module = node(&children[0].children, "Foundation/Module 03");
+    assert_eq!(module.role, NodeRole::Lesson);
+    assert_eq!(module.files.len(), 2);
+    let generic = node(&children[0].children, "Foundation/Module 04");
+    assert_eq!(generic.role, NodeRole::Lesson);
+    assert_eq!(generic.files.len(), 2);
+    Ok(())
+}
+
+#[test]
 fn flat_course_root_media_is_shaped_into_first_level_lessons() {
     let catalog = Catalog {
         complete: true,
