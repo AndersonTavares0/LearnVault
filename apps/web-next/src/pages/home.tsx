@@ -266,7 +266,7 @@ function StatusFilter({ counts, filter, onFilter }: { counts: Record<LibraryFilt
 	const options: { value: LibraryFilter; label: string }[] = [
 		{ value: 'all', label: tr('All', 'Todos') },
 		{ value: 'in_progress', label: tr('In progress', 'Em andamento') },
-		{ value: 'not_started', label: tr('Not started', 'Não iniciados') },
+		{ value: 'not_started', label: tr('Not started', 'Por iniciar') },
 		{ value: 'completed', label: tr('Completed', 'Concluídos') }
 	];
 	if (studySyncSupported) options.push({ value: 'favorites', label: tr('Favorites', 'Favoritos') });
@@ -565,7 +565,7 @@ function CourseList({ batchKey, entries, profile, canManage, variant, className 
 function Shelf({ resultsKey, entries, profile, canManage }: { resultsKey: string; entries: CourseEntry[]; profile: string; canManage: boolean }) {
 	const groups = [
 		{ status: 'in_progress', label: tr('In progress', 'Em andamento') },
-		{ status: 'not_started', label: tr('Not started', 'Não iniciados') },
+		{ status: 'not_started', label: tr('Not started', 'Por iniciar') },
 		{ status: 'completed', label: tr('Completed', 'Concluídos') }
 	] as const;
 	return (
