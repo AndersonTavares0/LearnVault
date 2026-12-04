@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Check, ChevronDown, Star, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, FileText, Headphones, Pencil, Star, TriangleAlert, Video } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,8 @@ type Props = {
 	courseId: string;
 	completed: ReadonlySet<string>;
 	favorites: ReadonlySet<string>;
+	/** Lessons that hold at least one note; they get a small marker in the course page list. */
+	noted?: ReadonlySet<string>;
 	/** Lesson open in the player: highlighted, and its modules start expanded. */
 	activePath?: string | null;
 	/** Opens the starting lesson’s module without marking the lesson as active. */
@@ -41,6 +43,14 @@ type NodeProps = Props & {
 	siblingPaths: string[];
 	siblingIndex: number;
 };
+
+const AUDIO = /\.(mp3|m4a|aac|wav|flac|ogg|oga|opus)$/i;
+/** A lesson's first media file decides between audio and video; a PDF or text lesson reads as a document. */
+function lessonKind(node: CatalogNode): 'audio' | 'video' | 'document' {
+	const media = [...node.files, ...node.looseFiles].find((file) => file.kind === 'media');
+	if (!media) return 'document';
+	return AUDIO.test(media.name) ? 'audio' : 'video';
+}
 
 export const lessonMediaId = (node: CatalogNode) => [...node.files, ...node.looseFiles].find((file) => file.kind === 'media' && file.mediaId)?.mediaId ?? lessonPdfId(node);
 const moduleMediaIds = (node: CatalogNode): string[] => {
@@ -193,7 +203,15 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 	);
 }
 
-function LessonRow({ node, moduleTitle, courseId, completed, favorites, activePath, compact, resumeSeconds, numbers, reorderMode, reordering, onMove, parentPath, siblingPaths, siblingIndex }: NodeProps & { node: CatalogNode; moduleTitle?: string }) {
+function KindIcon({ node }: { node: CatalogNode }) {
+	const kind = lessonKind(node);
+	const className = 'size-4 shrink-0 text-muted-foreground';
+	if (kind === 'audio') return <Headphones className={className} aria-hidden="true" />;
+	if (kind === 'video') return <Video className={className} aria-hidden="true" />;
+	return <FileText className={className} aria-hidden="true" />;
+}
+
+function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, activePath, compact, resumeSeconds, numbers, reorderMode, reordering, onMove, parentPath, siblingPaths, siblingIndex }: NodeProps & { node: CatalogNode; moduleTitle?: string }) {
 	const setCompleted = useSetLessonCompleted();
 	const toggleFavorite = useToggleLessonFavorite();
 	const mediaId = lessonMediaId(node);
@@ -228,8 +246,7 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, activePa
 		: null;
 
 	return (
-		<li ref={row} className="relative flex min-h-11 items-center gap-1 border-b border-[var(--study-rule)] pr-1 transition-colors duration-150">
-			{current && <span aria-hidden="true" className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-primary" />}
+		<li ref={row} className={cn('relative flex min-h-11 items-center gap-1 border-b border-[var(--study-rule)] pr-1 transition-colors duration-150', current && !compact && 'bg-muted/60')}>
 			<span className="w-7 shrink-0 text-right text-[12.5px] tabular-nums text-muted-foreground" aria-hidden="true">{numbers.get(node.path)}</span>
 			{studySyncSupported && mediaId && !missing ? (
 				<Button variant="ghost" size="icon" className="shrink-0" aria-pressed={isDone} disabled={setCompleted.isPending} onClick={() => setCompleted.mutate({ mediaId, completed: !isDone })}
@@ -239,6 +256,7 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, activePa
 			) : (
 				<span className="grid size-11 shrink-0 place-items-center" aria-hidden="true">{missing ? <TriangleAlert className="size-4 text-muted-foreground" /> : mark}</span>
 			)}
+			{!compact && !missing && <KindIcon node={node} />}
 			{missing ? (
 				<div className="flex min-h-11 min-w-0 flex-1 items-center gap-3 py-2 text-muted-foreground">
 					<span className="min-w-0 flex-1">{label}</span>
@@ -250,6 +268,7 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, activePa
 						{singleInModule && <span className="sr-only">{tr('Open lesson ', 'Abrir aula ')}</span>}
 						<span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{label}</span>
 					</Link>
+					{!compact && mediaId && noted?.has(mediaId) && <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-muted px-2 text-xs text-muted-foreground"><Pencil className="size-3" aria-hidden="true" />{tr('Note', 'Nota')}</span>}
 					{status && <span className={cn('shrink-0 text-[12.5px] tabular-nums', isDone ? 'text-muted-foreground' : 'text-primary')}>{status}</span>}
 				</>
 			)}

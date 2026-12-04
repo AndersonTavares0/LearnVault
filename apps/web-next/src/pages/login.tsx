@@ -74,18 +74,18 @@ export function LoginPage() {
 
 	const error = signIn.error?.message || session.data?.error;
 	const expired = location.state?.sessionExpired === true;
-	const fieldLabel = 'text-xs font-semibold tracking-wider text-muted-foreground uppercase';
+	const fieldLabel = 'text-sm font-medium text-foreground';
 	// Ledger-style field: underline only, 48px tall, keeps the Input's focus ring.
-	const fieldLine = 'h-12 rounded-none border-0 border-b-[1.5px] border-border-strong bg-transparent px-0.5 text-base shadow-none dark:bg-transparent';
+	const fieldLine = 'h-12 rounded-lg border border-border-strong bg-background px-3.5 text-base shadow-none focus-visible:border-foreground focus-visible:ring-3 focus-visible:ring-ring/25 dark:bg-background';
 	const footerButton = 'inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
 	return (
 		<div className="flex min-h-dvh flex-col gap-6 px-4 py-6 sm:px-6">
-			<main id="main" className="mx-auto flex w-full max-w-[24rem] min-w-0 flex-1 flex-col justify-center gap-8">
+			<main id="main" className="mx-auto flex w-full max-w-[25rem] min-w-0 flex-1 flex-col justify-center gap-6">
 				<p className="text-center font-heading text-[1.75rem] font-semibold tracking-[-0.02em]">LearnVault</p>
-				<form onSubmit={submit} className="space-y-5 sm:rounded-md sm:border sm:border-border sm:bg-card sm:p-7">
-					<div>
-						<h1 className="font-heading text-2xl font-semibold">{tr('Sign in', 'Entrar')}</h1>
-						<p className="mt-1 text-sm text-muted-foreground">{tr("Use the account created by this server's administrator.", 'Use a conta criada pelo administrador deste servidor.')}</p>
+				<form onSubmit={submit} className="space-y-5 sm:rounded-xl sm:border sm:border-border sm:bg-card sm:p-8 sm:shadow-sm">
+					<div className="space-y-2">
+						<h1 className="font-heading text-[1.625rem] leading-8 font-semibold tracking-[-0.02em]">{tr('Sign in', 'Entrar')}</h1>
+						<p className="text-[15px] leading-[22px] text-muted-foreground">{tr("Use the account created by this server's administrator.", 'Use a conta criada pelo administrador deste servidor.')}</p>
 					</div>
 					{expired && !error && (
 						<p role="status" className="flex items-start gap-3 rounded-lg bg-info-tint p-3 text-sm text-info">
@@ -118,7 +118,7 @@ export function LoginPage() {
 					</Button>
 				</form>
 			</main>
-			<footer className="mx-auto flex w-full max-w-[24rem] flex-wrap items-center justify-between gap-x-4 text-xs text-muted-foreground sm:max-w-[40rem]">
+			<footer className="mx-auto flex w-full max-w-[24rem] flex-wrap items-center justify-between gap-x-4 text-[13px] text-muted-foreground">
 				<span className="min-w-0 truncate">{window.location.host}</span>
 				<div className="flex flex-wrap items-center">
 					<div role="group" aria-label={tr('Language', 'Idioma')} className="flex items-center">
