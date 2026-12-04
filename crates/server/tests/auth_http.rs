@@ -718,3 +718,28 @@ async fn credentials_change_is_rate_limited_without_affecting_login() {
     assert_eq!(allowed.status(), StatusCode::OK);
     assert_eq!(body(allowed).await["username"], "owner");
 }
+
+#[tokio::test]
+async fn login_rejects_passwords_over_1024_characters() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = build_router(AppState::initialize(config(&temp, true)).await.unwrap());
+
+    let response = app
+        .oneshot(
+            Request::post("/api/login")
+                .header("content-type", "application/json")
+                .header("origin", "http://localhost")
+                .body(Body::from(
+                    serde_json::json!({
+                        "username": "admin",
+                        "password": "a".repeat(1025),
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(body(response).await["error"], "invalid credentials");
+}

@@ -11,6 +11,7 @@ import { LessonSegments, type SegmentState } from '@/components/lesson-segments'
 import { Markdown } from '@/components/markdown';
 import { Materials } from '@/components/materials';
 import { NoteEditor } from '@/components/note-editor';
+import { QueryFailure } from '@/components/query-failure';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -57,8 +58,9 @@ export function CourseRoute() {
 	useLocale();
 	const { courseId = '', '*': lessonPath } = useParams();
 	const catalog = useCatalog();
-	if (catalog.isPending) return <p role="status" className="text-muted-foreground">{tr('Loading course…', 'Carregando curso…')}</p>;
+	if (catalog.isPending && !catalog.data) return <p role="status" className="text-muted-foreground">{tr('Loading course…', 'Carregando curso…')}</p>;
 	const course = findCourse(catalog.data ?? null, courseId);
+	if (catalog.isError && !course) return <QueryFailure message={tr('Could not load the course.', 'Não foi possível carregar o curso.')} retry={() => void catalog.refetch()} />;
 	if (!course) return <NotFound />;
 	if (lessonPath) return <LessonPage course={course} courseId={courseId} lessonPath={lessonPath} />;
 	return <CourseOverview course={course} courseId={courseId} />;
@@ -161,6 +163,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 
 	return (
 		<div className="space-y-8">
+			{catalog.isError && <QueryFailure message={tr('Could not refresh the course.', 'Não foi possível atualizar o curso.')} retry={() => void catalog.refetch()} />}
 			<section
 				data-course-hero
 				className="relative grid grid-cols-[minmax(0,1fr)_5.5rem] items-start gap-x-4 gap-y-5 border-b border-[var(--study-rule)] pb-7 sm:grid-cols-[minmax(0,1fr)_12rem] lg:grid-cols-[minmax(0,1fr)_272px] lg:gap-x-10 lg:pt-2"
@@ -250,8 +253,8 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 										<Button variant="ghost" size="sm" onClick={() => setSignal(({ n }) => ({ open: false, n: n + 1 }))}>{tr('Collapse all', 'Recolher tudo')}</Button>
 									</span>
 								</div>
-								{setCourseOrder.error && <p role="alert" className="text-sm text-destructive">{setCourseOrder.error.message}</p>}
-								{batchComplete.error && <p role="alert" className="text-sm text-destructive">{batchComplete.error.message}</p>}
+								{setCourseOrder.error && <p role="alert" className="text-sm text-destructive">{tr('Could not save the lesson order. Try moving the lesson again.', 'Não foi possível salvar a ordem das aulas. Tente mover a aula novamente.')}</p>}
+								{batchComplete.error && <p role="alert" className="text-sm text-destructive">{tr('Could not update lesson progress. Try the action again.', 'Não foi possível atualizar o progresso das aulas. Tente a ação novamente.')}</p>}
 								{filteredNodes.length === 0 ? (
 									<p role="status" className="py-4 text-sm text-muted-foreground">{tr('No lessons match that filter.', 'Nenhuma aula corresponde a esse filtro.')}</p>
 								) : (
@@ -423,7 +426,7 @@ function CourseNotes({ course, courseId }: { course: CatalogNode; courseId: stri
 					</a>
 				)}
 			</div>
-			{update.error && <p role="alert" className="text-sm text-destructive">{update.error.message}</p>}
+			{update.error && <p role="alert" className="text-sm text-destructive">{tr('Could not save the note. Try saving it again.', 'Não foi possível salvar a nota. Tente salvá-la novamente.')}</p>}
 			{visible.length === 0 ? (
 				<p className="text-sm text-muted-foreground">{tr('No notes match that search.', 'Nenhuma nota corresponde à busca.')}</p>
 			) : (

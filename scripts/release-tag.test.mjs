@@ -144,11 +144,10 @@ for (const name of ['Confirm release tag did not move', 'Confirm container relea
     }
 }
 
-test('restore commands override the image entrypoint before selecting the restore subcommand', () => {
-    for (const name of ['restore.sh', 'update.sh']) {
-        const script = readFileSync(join(root, 'deploy/scripts', name), 'utf8');
-        assert.match(script, /docker compose run --rm --entrypoint \/app\/learnvault-server "\$CONTAINER" restore --backup/);
-    }
+// restore.sh is exercised with a fake Docker CLI in deploy-scripts.test.mjs.
+test('update rollback overrides the image entrypoint before selecting the restore subcommand', () => {
+    const script = readFileSync(join(root, 'deploy/scripts/update.sh'), 'utf8');
+    assert.match(script, /docker compose run --rm --entrypoint \/app\/learnvault-server "\$CONTAINER" restore --backup/);
 });
 
 test('release tags accept strict stable versions only', t => {

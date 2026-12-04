@@ -495,6 +495,11 @@ fn access_predicate(course_column: &str) -> String {
 /// Every term is a quoted string, so FTS5 operators are literal text; embedded double
 /// quotes are doubled as FTS5 requires. Diacritics are handled by the index tokenizer.
 pub fn fts_query(query: &str) -> Option<String> {
+    // NUL and other control characters make SQLite binding fail; drop them.
+    let query: String = query
+        .chars()
+        .filter(|c| !c.is_control() || c.is_whitespace())
+        .collect();
     let trimmed: String = query.trim().chars().take(MAX_SEARCH_QUERY_CHARS).collect();
     if trimmed.chars().count() < MIN_SEARCH_QUERY_CHARS {
         return None;
@@ -528,6 +533,12 @@ mod tests {
         );
         assert_eq!(fts_query("a\"b").as_deref(), Some("\"a\"\"b\"*"));
         assert_eq!(fts_query("-*").as_deref(), None);
+    }
+
+    #[test]
+    fn control_characters_are_stripped_from_the_query() {
+        assert_eq!(fts_query("ab\0").as_deref(), Some("\"ab\"*"));
+        assert_eq!(fts_query("\0\u{1}\0").as_deref(), None);
     }
 
     #[test]

@@ -17,7 +17,10 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppState,
     catalog::private_no_store,
-    study::{require_media_access, run_study, study_failure_response, user_or_response},
+    study::{
+        registered_library_ids, require_media_access, run_study, study_failure_response,
+        user_or_response,
+    },
 };
 
 /// Default number of reviews returned when the query omits `limit`.
@@ -115,8 +118,10 @@ pub(crate) async fn due_count(State(state): State<AppState>, headers: HeaderMap)
     };
     let owner = user.user_id;
     let admin = user.is_admin;
+    let registry = state.clone();
 
     match run_study(&state, move |db| {
+        let registered = registered_library_ids(db, &registry)?;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
@@ -129,6 +134,10 @@ pub(crate) async fn due_count(State(state): State<AppState>, headers: HeaderMap)
             .into_iter()
             .filter(|card| {
                 card.next_due <= now
+                    && learnvault_core::find_media_library_id(db, &card.media_id)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|library| registered.contains(&library))
                     && require_media_access(db, &owner, admin, &card.media_id).is_ok()
             })
             .count();

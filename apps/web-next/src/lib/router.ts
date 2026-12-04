@@ -207,38 +207,47 @@ export function cleanMediaTitle(name: string): string {
  */
 export function findLessonLocation(catalog: Catalog | null, mediaId: string | null): LessonLocation | null {
 	if (!catalog || !mediaId) return null;
-	for (const course of catalog.nodes) {
-		const found = locateInCourse(course, mediaId);
-		if (found) return found;
-	}
-	return null;
+	return findLessonLocations(catalog, [mediaId]).get(mediaId) ?? null;
 }
 
-function locateInCourse(course: CatalogNode, mediaId: string): LessonLocation | null {
-	function visit(node: CatalogNode, moduleTitle: string | null, isRoot: boolean): { moduleTitle: string | null; lesson: Lesson } | null {
-		if (node.role === 'lesson' && [...node.files, ...node.looseFiles].some((file) => file.mediaId === mediaId)) {
-			return { moduleTitle, lesson: lessonFromNode(node) };
+/** Resolve many media IDs in one preorder walk, keeping the first match for each ID. */
+export function findLessonLocations(catalog: Catalog | null, mediaIds: Iterable<string>): Map<string, LessonLocation> {
+	const pending = new Set([...mediaIds].filter(Boolean));
+	const found = new Map<string, LessonLocation>();
+	if (!catalog || pending.size === 0) return found;
+	for (const course of catalog.nodes) {
+		function visit(node: CatalogNode, moduleTitle: string | null, isRoot: boolean): void {
+			if (pending.size === 0) return;
+			if (node.role === 'lesson') {
+				let lesson: Lesson | undefined;
+				for (const file of [...node.files, ...node.looseFiles]) {
+					const id = file.mediaId;
+					if (id !== undefined && pending.has(id)) {
+						lesson ??= lessonFromNode(node);
+						found.set(id, { courseId: courseIdOf(course), courseTitle: course.title, moduleTitle, lesson });
+						pending.delete(id);
+					}
+				}
+			}
+			// The course root itself never counts as a module: only the grouping below it.
+			const nested = !isRoot && groupsLessons(node) ? node.title : moduleTitle;
+			for (const child of node.children) {
+				visit(child, nested, false);
+				if (pending.size === 0) return;
+			}
 		}
-		// The course root itself never counts as a module: only the grouping below it.
-		const nested = !isRoot && groupsLessons(node) ? node.title : moduleTitle;
-		for (const child of node.children) {
-			const found = visit(child, nested, false);
-			if (found) return found;
+		visit(course, null, true);
+		// Root loose files historically lose to every lesson in this course.
+		for (const file of course.looseFiles) {
+			const id = file.mediaId;
+			if (id !== undefined && pending.has(id) && playableMedia(file)) {
+				found.set(id, { courseId: courseIdOf(course), courseTitle: course.title, moduleTitle: null, lesson: { title: cleanMediaTitle(file.name), path: file.path, media: [file], subtitles: [], materials: [] } });
+				pending.delete(id);
+			}
 		}
-		return null;
+		if (pending.size === 0) break;
 	}
-	const found = visit(course, null, true);
-	if (found) return { courseId: courseIdOf(course), courseTitle: course.title, moduleTitle: found.moduleTitle, lesson: found.lesson };
-	const loose = course.looseFiles.find((file) => playableMedia(file) && file.mediaId === mediaId);
-	if (loose) {
-		return {
-			courseId: courseIdOf(course),
-			courseTitle: course.title,
-			moduleTitle: null,
-			lesson: { title: cleanMediaTitle(loose.name), path: loose.path, media: [loose], subtitles: [], materials: [] }
-		};
-	}
-	return null;
+	return found;
 }
 
 // Media files outside a lesson use the same player, without navigating to the raw URL.

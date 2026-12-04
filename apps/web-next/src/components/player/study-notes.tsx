@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PenLine, Pencil, SquarePlus, Trash2 } from 'lucide-react';
 import { Link } from 'react-router';
-import { useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { Markdown } from '@/components/markdown';
 import { NoteEditor } from '@/components/note-editor';
@@ -28,10 +28,30 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 	const [deleting, setDeleting] = useState<StudyNote | null>(null);
 	const [lastRequest, setLastRequest] = useState(addRequest);
 	const [saved, setSaved] = useState(false);
+	const draftEditor = useRef<HTMLDivElement>(null);
+	const editEditor = useRef<HTMLFormElement>(null);
+	const focusAfterClose = useRef<{ noteId?: string } | null>(null);
+	const rememberFocus = (editor: HTMLElement | null, noteId?: string) => {
+		const active = document.activeElement;
+		if (active === document.body || editor?.contains(active)) focusAfterClose.current = { noteId };
+	};
+	const restoreFocus = (button: HTMLElement | null, noteId?: string) => {
+		if (!button || !focusAfterClose.current || focusAfterClose.current.noteId !== noteId) return;
+		focusAfterClose.current = null;
+		button.focus();
+	};
+	const closeDraft = () => {
+		rememberFocus(draftEditor.current);
+		setDraft(null);
+	};
+	const closeEdit = (noteId: string) => {
+		rememberFocus(editEditor.current, noteId);
+		setEditing(null);
+	};
 	const refresh = () => Promise.all([client.invalidateQueries({ queryKey: lessonNotesKey(mediaId) }), client.invalidateQueries({ queryKey: ['notes'], exact: true })]);
-	const create = useMutation({ mutationFn: (note: { position: number; content: string }) => transport.createNote(mediaId, note.position, note.content), onSuccess: () => { setDraft(null); setSaved(true); return refresh(); } });
+	const create = useMutation({ mutationFn: (note: { position: number; content: string }) => transport.createNote(mediaId, note.position, note.content), onSuccess: () => { closeDraft(); setSaved(true); return refresh(); } });
 	// The lesson's timestamp is not part of an edit: updateNote changes only the text.
-	const update = useMutation({ mutationFn: ({ id, content }: { id: string; content: string }) => transport.updateNote(id, content), onSuccess: () => { setEditing(null); setSaved(true); return refresh(); } });
+	const update = useMutation({ mutationFn: ({ id, content }: { id: string; content: string }) => transport.updateNote(id, content), onSuccess: (_, note) => { closeEdit(note.id); setSaved(true); return refresh(); } });
 	const remove = useMutation({ mutationFn: (noteId: string) => transport.deleteNote(noteId), onSuccess: () => { setDeleting(null); setSaved(false); return refresh(); } });
 
 	// The `n` shortcut asks the panel to open a draft at the current time.
@@ -69,20 +89,20 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 			</div>
 			{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 			{draft ? (
-				<div className="space-y-3 rounded-xl border border-[var(--study-rule)] bg-background p-3">
+				<div ref={draftEditor} className="space-y-3 rounded-xl border border-[var(--study-rule)] bg-background p-3">
 					{onSeek && <span className={chip}>{formatDuration(draft.position)}</span>}
 					<NoteEditor id="note-draft" label={onSeek ? tr(`Note at ${formatDuration(draft.position)}`, `Nota em ${formatDuration(draft.position)}`) : tr('Note text', 'Texto da nota')} focusOnOpen rows={3} value={draft.content} onChange={(content) => setDraft({ ...draft, content })} onKeyDown={onKeyDown} describedBy="note-draft-hint" />
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<p id="note-draft-hint" className="text-xs text-muted-foreground">{tr('Ctrl+Enter saves the note.', 'Ctrl+Enter salva a nota.')}</p>
 						<div className="flex gap-2">
-							<Button variant="outline" onClick={() => setDraft(null)} disabled={create.isPending}>{tr('Cancel', 'Cancelar')}</Button>
+							<Button variant="outline" onClick={closeDraft} disabled={create.isPending}>{tr('Cancel', 'Cancelar')}</Button>
 							<Button onClick={save} disabled={create.isPending || !draft.content.trim()}>{create.isPending ? tr('Saving…', 'Salvando…') : tr('Save note', 'Salvar nota')}</Button>
 						</div>
 					</div>
 				</div>
 			) : (
 				// Desktop: standard secondary outline trigger. Phone: primary filled action.
-				<button type="button" onClick={() => setDraft({ position: onSeek ? Math.floor(currentTime) : 0, content: '' })} className={`${buttonVariants({ variant: 'outline' })} w-full justify-center max-lg:border-primary max-lg:bg-primary max-lg:font-semibold max-lg:text-primary-foreground max-lg:hover:bg-primary/90 dark:max-lg:border-primary dark:max-lg:bg-primary dark:max-lg:text-primary-foreground dark:max-lg:hover:bg-primary/90`}>
+				<button ref={(button) => restoreFocus(button)} type="button" onClick={() => setDraft({ position: onSeek ? Math.floor(currentTime) : 0, content: '' })} className={`${buttonVariants({ variant: 'outline' })} w-full justify-center max-lg:border-primary max-lg:bg-primary max-lg:font-semibold max-lg:text-primary-foreground max-lg:hover:bg-primary/90 dark:max-lg:border-primary dark:max-lg:bg-primary dark:max-lg:text-primary-foreground dark:max-lg:hover:bg-primary/90`}>
 					<PenLine className="size-4 shrink-0" aria-hidden="true" />{onSeek ? tr(`Write a note at ${formatDuration(currentTime)}`, `Escrever uma nota em ${formatDuration(currentTime)}`) : tr('Write a note', 'Escrever uma nota')}
 				</button>
 			)}
@@ -101,10 +121,10 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 							)}
 							<div className="min-w-0 flex-1 space-y-1">
 								{editing?.id === note.noteId ? (
-									<form className="space-y-2" onSubmit={(event) => { event.preventDefault(); saveEdit(); }}>
+									<form ref={editEditor} className="space-y-2" onSubmit={(event) => { event.preventDefault(); saveEdit(); }}>
 										<NoteEditor id={`edit-${note.noteId}`} label={tr('Note text', 'Texto da nota')} focusOnOpen rows={3} value={editing.content} onChange={(content) => setEditing({ ...editing, content })} onKeyDown={onEditKeyDown} />
 										<div className="flex justify-end gap-2">
-											<Button type="button" variant="outline" onClick={() => setEditing(null)} disabled={update.isPending}>{tr('Cancel', 'Cancelar')}</Button>
+											<Button type="button" variant="outline" onClick={() => closeEdit(note.noteId)} disabled={update.isPending}>{tr('Cancel', 'Cancelar')}</Button>
 											<Button type="submit" disabled={update.isPending || !editing.content.trim()}>{update.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}</Button>
 										</div>
 									</form>
@@ -118,7 +138,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 									<SquarePlus />{tr('Card', 'Cartão')}
 								</Button>
 							)}
-							<Button variant="ghost" size="icon" onClick={() => setEditing({ id: note.noteId, content: note.content })} aria-label={tr(`Edit note at ${formatDuration(note.positionSeconds)}`, `Editar nota em ${formatDuration(note.positionSeconds)}`)}>
+							<Button ref={(button) => restoreFocus(button, note.noteId)} variant="ghost" size="icon" onClick={() => setEditing({ id: note.noteId, content: note.content })} aria-label={tr(`Edit note at ${formatDuration(note.positionSeconds)}`, `Editar nota em ${formatDuration(note.positionSeconds)}`)}>
 								<Pencil />
 							</Button>
 							<Button variant="ghost" size="icon" onClick={() => setDeleting(note)} disabled={remove.isPending} aria-label={tr(`Delete note at ${formatDuration(note.positionSeconds)}`, `Excluir nota em ${formatDuration(note.positionSeconds)}`)}>

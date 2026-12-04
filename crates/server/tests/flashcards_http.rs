@@ -354,3 +354,47 @@ async fn flashcards_crud_and_review_flow() {
     let after_json: serde_json::Value = serde_json::from_slice(&after_body).unwrap();
     assert_eq!(after_json["items"].as_array().unwrap().len(), 0);
 }
+
+#[tokio::test]
+async fn max_size_multibyte_cards_fit_and_oversized_bodies_get_a_json_413() {
+    let temp = TempDir::new().unwrap();
+    let config = test_config(&temp);
+    seed_database(&temp);
+    let app = build_router(AppState::initialize(config).await.unwrap());
+    let cookie = login(&app, ADMIN, ADMIN_PASSWORD).await;
+    let post = |body: String| {
+        let app = app.clone();
+        let cookie = cookie.clone();
+        async move {
+            app.oneshot(
+                Request::post("/api/study/flashcards")
+                    .header("origin", "http://localhost")
+                    .header("content-type", "application/json")
+                    .header("cookie", cookie)
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+        }
+    };
+
+    let side = "😀".repeat(4000);
+    let ok = post(format!(
+        r#"{{"media_id":"media-1","front":"{side}","back":"{side}"}}"#
+    ))
+    .await;
+    assert_eq!(ok.status(), StatusCode::CREATED);
+
+    let huge = "a".repeat(70 * 1024);
+    let rejected = post(format!(
+        r#"{{"media_id":"media-1","front":"{huge}","back":"x"}}"#
+    ))
+    .await;
+    assert_eq!(rejected.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let body = rejected.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap()["error"],
+        "payload_too_large"
+    );
+}

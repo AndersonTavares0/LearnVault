@@ -1,8 +1,8 @@
-import { BookOpen, Check, Cloud, Database, Download, Flame, Info, Palette, RefreshCw, Server, Settings, Timer, UserRound, Users } from 'lucide-react';
+import { BookOpen, Check, Cloud, Database, Flame, Info, Palette, RefreshCw, Server, Settings, Timer, UserRound, Users } from 'lucide-react';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { Panel } from '@/components/panel';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { useLocale } from '@/hooks/use-locale';
 import { cn } from '@/lib/utils';
 import { getLocale, LOCALE_LABELS, LOCALES, setLocale, tr } from '@/lib/i18n';
@@ -14,6 +14,7 @@ import { PageHeader } from '@/app/shell';
 import { AboutSettings } from './about';
 import { AppearanceSettings } from './appearance';
 import { AvatarSettings, CredentialsForm } from './account';
+import { BackupSettings } from './backup';
 import { FocusSettings } from './focus';
 import { SourceSettings } from './sources';
 import { SyncSettings } from './sync';
@@ -129,8 +130,8 @@ export function SettingsPage() {
 					<Section id="sources" title={tr('Remote sources', 'Fontes remotas')} description={tr('Read-only WebDAV or SMB folders outside this machine.', 'Pastas WebDAV ou SMB somente leitura fora desta máquina.')}>
 						<SourceSettings />
 					</Section>
-					<Section id="backup" title={tr('Backup', 'Backup')} description={tr('Download a consistent copy of the database (progress, notes, accounts), checked for integrity. Course files are not included.', 'Baixe uma cópia consistente do banco (progresso, notas, contas), verificada quanto à integridade. Os arquivos dos cursos não entram.')}>
-						<a href="/api/admin/backup" download className={buttonVariants({ variant: 'outline' })}><Download />{tr('Download backup (.sqlite)', 'Baixar backup (.sqlite)')}</a>
+					<Section id="backup" title={tr('Backup', 'Backup')} description={tr('Download a consistent copy of the database (progress, notes, accounts), checked for integrity, or restore from one. Course files are not included.', 'Baixe uma cópia consistente do banco (progresso, notas, contas), verificada quanto à integridade, ou restaure a partir de uma. Os arquivos dos cursos não entram.')}>
+						<BackupSettings />
 					</Section>
 				</>
 			)}

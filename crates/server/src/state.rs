@@ -57,6 +57,8 @@ pub struct AppState {
     pub(crate) login_attempts: Arc<Mutex<HashMap<String, (u32, Instant)>>>,
     pub(crate) credential_attempts: Arc<Mutex<HashMap<String, (u32, Instant)>>>,
     pub(crate) rescan_lock: Arc<Mutex<()>>,
+    /// Coordinates live database replacement during backup restore with concurrent readers.
+    pub(crate) restore_lock: Arc<tokio::sync::RwLock<()>>,
     /// Automatic indexing job. Inert until [`Indexer::start`] is called by the server.
     pub(crate) indexer: Indexer,
     pub(crate) inline_script_hashes: Arc<[String]>,
@@ -66,6 +68,7 @@ pub struct AppState {
     spa_shell: Option<Arc<SpaShell>>,
     spa_shell_too_large: bool,
     blocking_tasks: Arc<Semaphore>,
+    backup_ops: Arc<Semaphore>,
     spa_asset_streams: Arc<Semaphore>,
     spa_shell_streams: Arc<Semaphore>,
     media_streams: Arc<Semaphore>,
@@ -121,8 +124,10 @@ impl AppState {
             login_attempts: Arc::new(Mutex::new(HashMap::new())),
             credential_attempts: Arc::new(Mutex::new(HashMap::new())),
             rescan_lock: Arc::new(Mutex::new(())),
+            restore_lock: Arc::new(tokio::sync::RwLock::new(())),
             indexer: Indexer::default(),
             blocking_tasks: Arc::new(Semaphore::new(MAX_BLOCKING_TASKS)),
+            backup_ops: Arc::new(Semaphore::new(1)),
             spa_asset_streams: Arc::new(Semaphore::new(MAX_SPA_ASSET_STREAMS)),
             spa_shell_streams: Arc::new(Semaphore::new(MAX_SPA_SHELL_STREAMS)),
             media_streams: Arc::new(Semaphore::new(MAX_MEDIA_STREAMS)),
@@ -153,6 +158,13 @@ impl AppState {
             {
                 std::fs::create_dir_all(parent).map_err(|_| StateError::DatabaseDirectory)?;
             }
+            let data_dir = setup
+                .database_path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            sweep_orphaned_backup_temps(data_dir);
+            let _ = crate::auth::dummy_hash();
             // The registry is loaded next to the database; the seeded roots only come into
             // play when no registry has been persisted yet, and are never rewritten
             // here: an explicit removal of a seeded course does not come back on the next start.
@@ -249,12 +261,14 @@ impl AppState {
             login_attempts: Arc::new(Mutex::new(HashMap::new())),
             credential_attempts: Arc::new(Mutex::new(HashMap::new())),
             rescan_lock: Arc::new(Mutex::new(())),
+            restore_lock: Arc::new(tokio::sync::RwLock::new(())),
             indexer: Indexer::default(),
             inline_script_hashes: inline_script_hashes.into(),
             inline_style_hashes: inline_style_hashes.into(),
             spa_shell,
             spa_shell_too_large,
             blocking_tasks: Arc::new(Semaphore::new(MAX_BLOCKING_TASKS)),
+            backup_ops: Arc::new(Semaphore::new(1)),
             spa_asset_streams: Arc::new(Semaphore::new(MAX_SPA_ASSET_STREAMS)),
             spa_shell_streams: Arc::new(Semaphore::new(MAX_SPA_SHELL_STREAMS)),
             media_streams: Arc::new(Semaphore::new(MAX_MEDIA_STREAMS)),
@@ -302,6 +316,11 @@ impl AppState {
         self.blocking_tasks.clone().try_acquire_owned().ok()
     }
 
+    /// Reserves the single backup/encrypt/restore permit so heavy snapshots are serialized.
+    pub(crate) fn try_acquire_backup_op(&self) -> Option<OwnedSemaphorePermit> {
+        self.backup_ops.clone().try_acquire_owned().ok()
+    }
+
     /// Cheap capacity peek to avoid holding mutexes when the server
     /// is already saturated. It is only a check (subject to a race); the real
     /// acquisition still goes through `try_acquire_*` after the locks.
@@ -312,14 +331,19 @@ impl AppState {
     /// Checks the database's readiness without exposing the persistence error to the client.
     ///
     /// The health check uses an independent read-only connection so an active writer
-    /// does not make the database appear unavailable.
+    /// does not make the database appear unavailable, while yielding while a restore swaps
+    /// the live database file.
     pub(crate) async fn database_ready(&self) -> bool {
+        let Ok(restore_guard) = self.restore_lock.clone().try_read_owned() else {
+            return false;
+        };
         let blocking_task = match self.try_acquire_blocking_task() {
             Some(blocking_task) => blocking_task,
             None => return false,
         };
         let database_path = self.config.database_path.clone();
         tokio::task::spawn_blocking(move || {
+            let _restore_guard = restore_guard;
             let _blocking_task = blocking_task;
             learnvault_core::file_has_current_schema(database_path).unwrap_or(false)
         })
@@ -509,6 +533,30 @@ impl AppState {
         .await
         .map_err(StateError::Blocking)?
         .map_err(StateError::Database)
+    }
+}
+
+fn sweep_orphaned_backup_temps(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with(".learnvault-backup-")
+            && !name.starts_with(".learnvault-restore-")
+            && !name.starts_with(".learnvault-staging-")
+        {
+            continue;
+        }
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_dir() {
+            let _ = fs::remove_dir_all(entry.path());
+        } else {
+            let _ = fs::remove_file(entry.path());
+        }
     }
 }
 

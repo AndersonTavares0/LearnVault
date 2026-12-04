@@ -1,10 +1,46 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, existsSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path, { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
+
+for (const { name, running, restoreStatus } of [
+    { name: 'restores with the installed image, user and mounts', running: true, restoreStatus: 0 },
+    { name: 'restarts a running service when the backup is rejected', running: true, restoreStatus: 3 },
+    { name: 'leaves a stopped service stopped', running: false, restoreStatus: 0 },
+]) {
+    test(`Compose restore ${name}`, t => {
+        const directory = mkdtempSync(resolve(tmpdir(), 'learnvault-restore-cli-'));
+        t.after(() => rmSync(directory, { recursive: true, force: true }));
+        const log = resolve(directory, 'docker.log');
+        writeFileSync(resolve(directory, 'docker'), `#!/bin/sh
+printf '%s\\n' "$*" >> "$RESTORE_TEST_LOG"
+case "$*" in
+  'compose ps --all --quiet learnvault') printf 'abc123' ;;
+  'inspect --format={{.Image}} abc123') printf 'sha256:installed-image' ;;
+  'inspect --format={{.Config.User}} abc123') printf '10001:10001' ;;
+  'inspect --format={{.State.Running}} abc123') printf '%s' "$RESTORE_TEST_RUNNING" ;;
+  'stop abc123'|'start abc123') ;;
+  'run --rm --user 10001:10001 --volumes-from abc123 --entrypoint /app/learnvault-server sha256:installed-image restore --backup /data/backups/working.sqlite --database /data/learnvault.sqlite') exit "$RESTORE_TEST_STATUS" ;;
+  *) exit 42 ;;
+esac
+`, { mode: 0o700 });
+        const result = spawnSync('sh', [resolve(root, 'deploy/scripts/restore.sh'), '/data/backups/working.sqlite'], {
+            env: {
+                ...process.env, PATH: `${directory}:${process.env.PATH}`, RESTORE_TEST_LOG: log,
+                RESTORE_TEST_RUNNING: String(running), RESTORE_TEST_STATUS: String(restoreStatus),
+            },
+            encoding: 'utf8',
+        });
+        const commands = readFileSync(log, 'utf8').split('\n').filter(line => /^(stop|run|start) /.test(line));
+        assert.equal(result.status, restoreStatus, result.stdout + result.stderr + commands.join('\n'));
+        assert.deepEqual(commands.map(line => line.split(' ')[0]), running ? ['stop', 'run', 'start'] : ['run']);
+        assert.equal(result.stdout.includes('Restore completed successfully.'), restoreStatus === 0);
+    });
+}
 
 function normalizeCopyPath(rawPath) {
     return rawPath.trim().replace(/^\.\/+/, '').replace(/\/+$/, '');
@@ -219,10 +255,16 @@ test('deploy scripts and configs exist and have proper security settings', () =>
     assert.ok(existsSync(updaterComposePath), 'compose.updater.yaml deve existir');
     const updaterComposeContent = readFileSync(updaterComposePath, 'utf8');
     assert.match(updaterComposeContent, /image:\s*docker:cli/, 'updater must use the docker:cli image');
-    assert.match(updaterComposeContent, /working_dir:\s*\/compose/, 'updater must have working_dir /compose');
     assert.match(updaterComposeContent, /docker-proxy:/, 'updater must use the Docker proxy');
     const proxyService = updaterComposeContent.match(/^  docker-proxy:\n[\s\S]*?(?=^  updater:)/m)?.[0] ?? '';
     const updaterService = updaterComposeContent.match(/^  updater:\n[\s\S]*?(?=^networks:)/m)?.[0] ?? '';
+    const workingDir = updaterService.match(/^\s+working_dir:\s*(\$\{LEARNVAULT_COMPOSE_DIR:\?[^}]+\})$/m)?.[1];
+    assert.ok(workingDir, 'updater must require the host Compose directory');
+    assert.deepEqual(
+        [...updaterService.matchAll(/^\s+(?:source|target):\s*(.+)$/gm)].map((match) => match[1]),
+        [workingDir, workingDir],
+        'Compose must resolve relative bind mounts at the same path on the host and in the updater',
+    );
     assert.match(proxyService, /- \/var\/run\/docker\.sock:\/var\/run\/docker\.sock:ro/, 'only the proxy may mount the Docker socket');
     assert.match(proxyService, /- \/tmp:rw,noexec,nosuid,size=1m/, 'a read-only proxy must have a tmpfs for HAProxy temporary files');
     assert.match(updaterService, /DOCKER_HOST:\s*tcp:\/\/docker-proxy:2375/, 'updater must point at the proxy');
