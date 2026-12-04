@@ -15,26 +15,6 @@
 
 [advisories]
 ignore = [
-    # RUSTSEC-2024-0429 = GHSA-wrw7-89jp-8q8g (unsound)
-    # glib >= 0.15.0, < 0.20.0 | first patched version: 0.20.0
-    # "Unsoundness in `Iterator` and `DoubleEndedIterator` impls for
-    # `glib::VariantStrIter`". Only
-    # glib::VariantStrIter::{next,nth,last,next_back,nth_back} is affected.
-    #
-    # Why it is accepted today (2026-10-18):
-    # - Cargo.lock resolves glib 0.18.5 through
-    #   learnvault-desktop -> tauri 2.12.4 -> gtk 0.18.2 -> glib ^0.18.
-    # - The fix only exists from glib 0.20.0, reachable only through
-    #   gtk 0.19.0 -> glib 0.22, a breaking jump in the GTK/Tauri stack.
-    # - There is no non-breaking upgrade path. The product owner decided not to
-    #   take the upgrade now; Dependabot alert #16 stays open and tracked in its
-    #   own issue.
-    #
-    # Removal condition: drop this entry as soon as the desktop stack
-    # (Tauri/GTK) can consume glib >= 0.20.0, or immediately if the workspace
-    # starts using glib::VariantStrIter directly.
-    "RUSTSEC-2024-0429",
-
     # RUSTSEC-2023-0071 (medium, 5.9) — "Marvin Attack: potential key recovery
     # through timing sidechannels" in `rsa`.
     # rsa 0.10.0-rc.18 | first patched version: 0.10.0

@@ -23,12 +23,12 @@ publish = false
 # (Ed25519) through GitHub Releases on Windows/Desktop.
 
 [dependencies]
-# Tauri 2.12.x. The Tauri crates do not share the minor number: `tauri` is at
-# 2.12.4 and `tauri-build` at 2.7.3, which is the newest build version of the 2 line.
+# Tauri 2.13.0 moves Linux from GTK 0.18 / WebKitGTK 2 to GTK 0.19 / WebKitGTK 3,
+# which updates glib past the RUSTSEC-2024-0429 affected range.
 # The resolved versions are pinned in the workspace's `Cargo.lock`. The Tauri CLI
 # manages the `features` list according to `tauri.conf.json` on every `tauri dev`/`tauri build`;
 # keeping it explicit prevents the manifest from being rewritten on the first `pnpm dev:tauri`.
-tauri = { version = "2.12.4", features = [] }
+tauri = { version = "2.13.0", features = [] }
 tauri-plugin-updater = "2"
 # Shared core: catalog and the domain's SQLite database.
 learnvault-core = { path = "../core" }
@@ -42,7 +42,7 @@ reqwest = { version = "0.13", default-features = false, features = ["blocking", 
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [build-dependencies]
-tauri-build = { version = "2.7.3", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [dev-dependencies]
 # The integration tests build in-memory and temporary databases through the core.

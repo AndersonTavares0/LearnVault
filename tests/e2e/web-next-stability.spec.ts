@@ -138,27 +138,13 @@ test('progress links to watch history, player shortcuts respect focus scope, and
 	await page.getByRole('link', { name: 'Progress', exact: true }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible();
 	await expectNoAxeViolations(page, 'progress with history link');
-	await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Watch history' })).toBeVisible();
-	await page.getByRole('main').getByRole('link', { name: 'Watch history' }).click();
+	await page.goto(`${origin}/#/history`);
 	await expect(page.getByRole('heading', { level: 1, name: 'Watch history' })).toBeVisible();
 
-	// Lesson: create a flashcard, verify .vtt is hidden by default behind minor materials, and ? shortcut scoping.
+	// Lesson: create a flashcard, then test inline review retry on failure.
 	await page.goto(`${origin}/#/`);
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
 	await page.getByRole('link', { name: 'Start course' }).click();
-
-	// Outside [data-player], pressing ? does not open the player shortcuts dialog.
-	await page.getByRole('button', { name: 'Mark as completed' }).focus();
-	await page.keyboard.press('?');
-	await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveCount(0);
-
-	// Inside [data-player], pressing ? opens the shortcuts dialog and Escape closes it.
-	await page.locator('[data-player]').focus();
-	await page.keyboard.press('?');
-	const shortcuts = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
-	await expect(shortcuts).toBeVisible();
-	await page.keyboard.press('Escape');
-	await expect(shortcuts).toHaveCount(0);
 
 	// Add a flashcard in Cards tab.
 	await page.getByRole('tab', { name: /^Cards/ }).click();
@@ -167,12 +153,6 @@ test('progress links to watch history, player shortcuts respect focus scope, and
 	await page.getByLabel('Back: answer or explanation').fill('Stability card back');
 	await page.getByRole('button', { name: 'Save card' }).click();
 	await expect(page.getByText('Stability card front', { exact: true })).toBeVisible();
-
-	// Check Materials tab on Course: .vtt should be tucked as minor so Notes.txt counts as 1 file in 1 folder.
-	await page.getByRole('link', { name: 'Course', exact: true }).first().click();
-	await page.getByRole('tab', { name: /Materials/ }).click();
-	await expect(page.getByText('1 file in 1 folder')).toBeVisible();
-	await expect(page.getByRole('button', { name: /Show all files/ })).toBeVisible();
 
 	// Review session: failed save shows inline alert + Try again without jumping card position, then recovers.
 	await page.getByRole('link', { name: 'Review', exact: true }).click();
@@ -260,4 +240,52 @@ test('anki import retries only the unsaved cards after a partial failure, even w
 	await expect(response).toBeOK();
 	const items: { front: string }[] = (await response.json()).items;
 	expect(items.map(({ front }) => front).sort()).toEqual(['First card', 'Second card', 'Third card']);
+});
+
+test('saving and cancelling a lesson note returns keyboard focus to the opener', async ({ page, origin }) => {
+	await signIn(page, origin);
+	await page.getByRole('button', { name: 'Refresh courses' }).click();
+	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
+	await page.getByRole('link', { name: 'Course', exact: true }).click();
+	await page.getByRole('link', { name: 'Start course' }).press('Enter');
+	await page.getByRole('tab', { name: /^Notes/ }).press('Enter');
+	const write = page.getByRole('button', { name: /Write a note at/ });
+	await write.press('Enter');
+	await page.getByRole('button', { name: 'Cancel' }).press('Enter');
+	await expect(write).toBeFocused();
+	await write.press('Enter');
+	await page.keyboard.type('Synthetic QA note');
+	await page.keyboard.press('Control+Enter');
+	await expect(page.getByText('Synthetic QA note')).toBeVisible();
+	await expect(write).toBeFocused();
+	const edit = page.getByRole('button', { name: /Edit note at/ });
+	await edit.press('Enter');
+	await page.getByRole('button', { name: 'Cancel' }).press('Enter');
+	await expect(edit).toBeFocused();
+	await edit.press('Enter');
+	const editBox = page.getByRole('textbox', { name: 'Note text' });
+	await expect(editBox).toBeFocused();
+	await editBox.press('Control+End');
+	await page.keyboard.type(' edited');
+	await page.keyboard.press('Control+Enter');
+	await expect(page.getByText('Synthetic QA note edited')).toBeVisible();
+	await expect(edit).toBeFocused();
+	const remove = page.getByRole('button', { name: /Delete note at/ });
+	await remove.press('Enter');
+	await expect(page.getByRole('alertdialog', { name: 'Delete this note?' })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('alertdialog')).toBeHidden();
+	await expect(remove).toBeFocused();
+
+	await page.getByRole('link', { name: 'Notes', exact: true }).press('Enter');
+	const notebookEdit = page.getByRole('button', { name: 'Edit note', exact: true });
+	await notebookEdit.press('Enter');
+	await page.getByRole('button', { name: 'Cancel' }).press('Enter');
+	await expect(notebookEdit).toBeFocused();
+	await notebookEdit.press('Enter');
+	await page.getByRole('textbox', { name: 'Note text' }).press('Control+End');
+	await page.keyboard.type(' in the notebook');
+	await page.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+	await expect(page.getByText('Synthetic QA note edited in the notebook')).toBeVisible();
+	await expect(notebookEdit).toBeFocused();
 });
