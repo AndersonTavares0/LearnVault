@@ -43,11 +43,12 @@ describe('course page', () => {
 		renderApp('/course/rust', { catalog: sourced, recent: [{ mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }] });
 		const heading = await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
 		const hero = heading.closest('[data-course-hero]') as HTMLElement;
-		expect(hero.querySelector('span.aspect-\\[4\\/3\\]')?.className).toContain('sm:w-28');
-		expect(within(hero).getByText('1 of 2 lessons · 50%')).toBeTruthy();
+		const rail = document.querySelector('[data-course-rail]') as HTMLElement;
+		expect(rail.querySelector('span.aspect-video')).toBeTruthy();
+		expect(within(rail).getByText('1 of 2 lessons · 50%')).toBeTruthy();
 		// The label and the module count come from the same single total.
-		expect(within(hero).getByRole('progressbar', { name: '1 of 2 lessons done' })).toBeTruthy();
-		expect(within(hero).getByText(/Last activity:/)).toBeTruthy();
+		expect(within(rail).getByRole('progressbar', { name: '1 of 2 lessons done' })).toBeTruthy();
+		expect(within(rail).getByText(/Last activity:/)).toBeTruthy();
 		expect(hero.querySelector('[data-source-chip]')?.textContent).toContain('Read only');
 		// No data for total duration or study time: nothing is invented.
 		const glance = within(hero).getByRole('group', { name: 'Course at a glance' }).textContent!;
@@ -58,7 +59,7 @@ describe('course page', () => {
 	it('shows the first lesson and opens its module before any study activity', async () => {
 		renderApp('/course/rust', { catalog });
 		const start = await screen.findByRole('link', { name: 'Start course' });
-		const hero = within(start.closest('[data-course-hero]') as HTMLElement);
+		const hero = within(start.closest('[data-course-rail]') as HTMLElement);
 		expect(hero.getByText('Lesson 1 of 2')).toBeTruthy();
 		expect(hero.getByText('Ownership')).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'Ownership' }).closest('details')?.open).toBe(true);
@@ -68,7 +69,7 @@ describe('course page', () => {
 	it('keeps every curriculum control and a mini progress bar on each module', async () => {
 		renderApp('/course/rust', { catalog });
 		await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
-		expect(screen.getByRole('button', { name: 'Incomplete only' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: /^Incomplete/ })).toBeTruthy();
 		fireEvent.click(screen.getByRole('button', { name: 'Module actions' }));
 		for (const name of ['Reorder', 'Expand all', 'Collapse all']) expect(await screen.findByRole('menuitem', { name })).toBeTruthy();
 		expect(screen.getByRole('searchbox', { name: 'Find a lesson' })).toBeTruthy();
@@ -100,9 +101,9 @@ describe('course page', () => {
 
 	it('summarizes materials by type in the overview and opens the Materials tab from it', async () => {
 		renderApp('/course/rust', { catalog });
-		const aside = await screen.findByRole('complementary', { name: 'About this course' });
+		const aside = await screen.findByRole('complementary', { name: 'Continue studying' });
 		expect(within(aside).getByText('1 PDF')).toBeTruthy();
-		fireEvent.click(within(aside).getByRole('button', { name: /Browse all 1 files/ }));
+		fireEvent.click(within(aside).getByRole('button', { name: 'Open' }));
 		expect(screen.getByRole('tab', { name: /Materials/ }).getAttribute('aria-selected')).toBe('true');
 	});
 
@@ -190,7 +191,8 @@ describe('course page', () => {
 		const withCover: Catalog = { complete: true, looseFiles: [], nodes: [{ ...catalog.nodes[0], coverVersion: 3 }] };
 		renderApp('/course/rust', { catalog: withCover });
 		const heading = await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
-		const hero = heading.closest('[data-course-hero]')!;
+		expect(heading).toBeTruthy();
+		const hero = document.querySelector('[data-course-rail]')!;
 		const covers = hero.querySelectorAll<HTMLImageElement>('img[src*="/cover"]');
 		expect(covers).toHaveLength(1);
 		const data = new Uint8ClampedArray(8 * 8 * 4);
@@ -221,10 +223,10 @@ describe('course page', () => {
 			await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
 
 			// Filter incomplete lessons
-			fireEvent.click(screen.getByRole('button', { name: 'Incomplete only' }));
+			fireEvent.click(screen.getByRole('button', { name: /^Incomplete/ }));
 			expect(screen.queryByRole('link', { name: /^Ownership/ })).toBeNull();
 			expect(screen.getByRole('link', { name: /^Borrowing/ })).toBeTruthy();
-			fireEvent.click(screen.getByRole('button', { name: 'Incomplete only' }));
+			fireEvent.click(screen.getByRole('button', { name: /^Incomplete/ }));
 
 			// Expand all and mark Basics module complete (Ownership + Borrowing)
 			fireEvent.click(screen.getByRole('button', { name: 'Module actions' }));
