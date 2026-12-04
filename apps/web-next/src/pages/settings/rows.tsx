@@ -8,7 +8,7 @@ export function SettingsGroup({ title, description, children, className }: { tit
 		<section aria-labelledby={title ? id : undefined} className={cn('space-y-1', className)}>
 			{title && <h3 id={id} className="text-sm font-semibold">{title}</h3>}
 			{description && <p className="text-sm text-muted-foreground">{description}</p>}
-			<div className="divide-y divide-[var(--study-rule,var(--border))] border-y border-[var(--study-rule,var(--border))]">{children}</div>
+			<div className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">{children}</div>
 		</section>
 	);
 }
@@ -27,5 +27,18 @@ export function SettingsRow({ label, help, htmlFor, group = false, children, cla
 			{text}
 			<div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">{children}</div>
 		</div>
+	);
+}
+
+/** Segmented single choice; keeps `aria-pressed` buttons inside a named group. */
+export function Segmented<T extends string>({ label, help, options, value, text, disabled = false, onChange }: { label: string; help?: ReactNode; options: readonly T[]; value: T; text: (value: T) => string; disabled?: boolean; onChange: (value: T) => void }) {
+	return (
+		<SettingsRow label={label} help={help} group>
+			<div className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
+				{options.map((option) => (
+					<button key={option} type="button" aria-pressed={option === value} disabled={disabled} onClick={() => onChange(option)} className={cn('min-h-11 min-w-11 rounded-md px-3 text-sm transition-colors focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50', option === value ? 'bg-card font-semibold text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{text(option)}</button>
+				))}
+			</div>
+		</SettingsRow>
 	);
 }

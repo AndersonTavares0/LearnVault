@@ -56,33 +56,47 @@ describe('My learning', () => {
 		expect(within(courses).getByRole('link', { name: 'Course 499' })).toBeTruthy();
 		expect(within(courses).queryByRole('button', { name: 'Show more courses' })).toBeNull();
 		fireEvent.change(search, { target: { value: '' } });
-		expect(within(courses).getAllByRole('heading', { level: 3 })).toHaveLength(60);
-	});
+		expect(within(courses).getAllByRole('heading', { level: 3 })).toHaveLength(120);
+	}, 20_000); // 500 courses render slowly when the whole suite runs in parallel
 
 	it('puts the last unfinished lesson first and shows course progress', async () => {
 		renderApp('/', { catalog, rewards, recent: [{ mediaId: 'r2', positionSeconds: 95, completed: false, updatedAt: 2, recorded: true }, { mediaId: 'r1', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }] });
 		const resume = await screen.findByRole('region', { name: 'Continue learning' });
-		expect(within(resume).getByRole('heading', { name: 'Borrowing' })).toBeTruthy();
+		expect(within(resume).getByRole('heading', { name: 'Rust from zero' })).toBeTruthy();
+		expect(within(resume).getByText('Borrowing')).toBeTruthy();
 		expect(within(resume).getByText('Lesson 2 of 2')).toBeTruthy();
-		expect(within(resume).getByText('You stopped at 1:35.')).toBeTruthy();
+		expect(within(resume).getByText('Stopped at 1:35')).toBeTruthy();
+		expect(within(resume).getByRole('progressbar', { name: '1 of 2 lessons' })).toBeTruthy();
+		expect(within(resume).queryByRole('link', { name: /^Next:/ })).toBeNull();
 		expect(within(resume).getByRole('link', { name: 'Resume at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
 		expect(within(resume).getByRole('link', { name: 'Open course' }).getAttribute('href')).toBe('/course/rust');
-		expect(screen.getByRole('list', { name: 'Your habit' }).textContent).toMatch(/Streak.*2|2.*Streak/);
+		const today = screen.getByRole('region', { name: 'Today' });
+		expect(today.textContent).toMatch(/2 days/);
 		expect(screen.getAllByRole('progressbar', { name: '1 of 2 lessons done' }).length).toBeGreaterThan(0);
 	});
 
 	it('hands Up next to the next unfinished lesson once the last one is completed, and hides it when the course is done', async () => {
 		renderApp('/', { catalog, rewards, recent: [{ mediaId: 'r1', positionSeconds: 0, completed: true, updatedAt: 2, recorded: true }] });
 		const resume = await screen.findByRole('region', { name: 'Continue learning' });
-		expect(within(resume).getByRole('heading', { name: 'Borrowing' })).toBeTruthy();
+		expect(within(resume).getByRole('heading', { name: 'Rust from zero' })).toBeTruthy();
+		expect(within(resume).getByText('Borrowing')).toBeTruthy();
 		expect(within(resume).getByText('Lesson 2 of 2')).toBeTruthy();
-		expect(within(resume).queryByText(/You stopped at/)).toBeNull();
+		expect(within(resume).queryByRole('link', { name: /^Resume at/ })).toBeNull();
 		expect(within(resume).getByRole('link', { name: 'Start lesson' }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
 		cleanup();
 
 		renderApp('/', { catalog, rewards, recent: [{ mediaId: 'r1', positionSeconds: 0, completed: true, updatedAt: 2, recorded: true }, { mediaId: 'r2', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }] });
 		await screen.findByRole('region', { name: 'Your library' });
 		expect(screen.queryByRole('region', { name: 'Continue learning' })).toBeNull();
+	});
+
+	it('resumes the next lesson at its saved position after another lesson is completed', async () => {
+		renderApp('/', { catalog, rewards, recent: [
+			{ mediaId: 'r1', positionSeconds: 0, completed: true, updatedAt: 2, recorded: true },
+			{ mediaId: 'r2', positionSeconds: 95, completed: false, updatedAt: 1, recorded: true }
+		] });
+		const resume = within(await screen.findByRole('region', { name: 'Continue learning' }));
+		expect(resume.getByRole('link', { name: 'Resume at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
 	});
 
 	it('filters by progress and offers to clear when nothing matches', async () => {
@@ -100,8 +114,12 @@ describe('My learning', () => {
 		cleanup();
 		renderApp('/?q=nothing-matches', { catalog });
 		expect(await screen.findByText('No results found')).toBeTruthy();
+		const search = screen.getByRole('searchbox', { name: 'Search courses' }) as HTMLInputElement;
+		expect(search.value).toBe('nothing-matches');
 		fireEvent.click(screen.getByRole('button', { name: 'Clear filters and search' }));
 		expect(await screen.findByRole('heading', { name: 'Rust from zero' })).toBeTruthy();
+		// The field keeps its own text while typing, but still follows a reset from elsewhere.
+		expect(search.value).toBe('');
 	});
 
 	it('shows admin actions only to admins and explains an empty library', async () => {
@@ -161,6 +179,21 @@ describe('My learning', () => {
 		fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 		expect(screen.queryByRole('dialog')).toBeNull();
 	});
+
+	it('labels the mobile picker, desktop filters and sorting in Portuguese', async () => {
+		setLocale('pt-BR');
+		renderApp('/', { catalog, rewards });
+		const filters = await screen.findByRole('group', { name: 'Mostrar' });
+		expect(within(filters).getByRole('button', { name: /Concluídos/ })).toBeTruthy();
+		expect(within(filters).getByRole('button', { name: /^Todos/ })).toBeTruthy();
+		const sort = screen.getByRole('combobox', { name: 'Ordenar' });
+		expect(sort.textContent).toContain('Recentes');
+		const today = screen.getByRole('region', { name: 'Hoje' });
+		expect(today.textContent).toContain('Emblemas');
+		expect(today.textContent).toContain('dias da meta semanal');
+		expect(within(today).getByRole('img', { name: '1 de 7 dias estudados nesta semana' })).toBeTruthy();
+		expect(today.textContent).not.toContain('conq.');
+	});
 });
 
 describe('Sign in', () => {
@@ -175,27 +208,124 @@ describe('Sign in', () => {
 		expect(password.getAttribute('type')).toBe('text');
 	});
 
-	it('lists starred lessons as bookmarks, or says there are none', async () => {
+	it('lists starred lessons as favorite lessons and hides the section when empty', async () => {
 		renderApp('/', { catalog, rewards, favorites: { courseIds: [], mediaIds: ['r2'] } });
-		const bookmarks = await screen.findByRole('region', { name: 'Bookmarks' });
+		const bookmarks = await screen.findByRole('region', { name: 'Favorite lessons' });
 		expect(within(bookmarks).getByRole('link', { name: /Borrowing/ }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
 		cleanup();
 		renderApp('/', { catalog, rewards });
-		expect(await screen.findByText(/Nothing saved yet/)).toBeTruthy();
+		await screen.findByRole('region', { name: 'Your library' });
+		expect(screen.queryByRole('region', { name: 'Favorite lessons' })).toBeNull();
 	});
 
-	it('lays out the habit strip full-width below resume in list view', async () => {
-		localStorage.setItem('learnvault-library-view', 'list');
+	it('puts Today and favorite lessons above the library and leaves nothing after the grid', async () => {
 		renderApp('/', { catalog, rewards, favorites: { courseIds: [], mediaIds: ['r2'] } });
-		const habit = await screen.findByLabelText('Your habit');
-		expect(habit.tagName).toBe('DL');
-		expect(habit.className).toContain('lg:grid-cols-5');
-		expect(within(habit).getByText('Streak')).toBeTruthy();
-		expect(within(habit).getByText('Level 1')).toBeTruthy();
-		expect(within(habit).getByText('Goal')).toBeTruthy();
-		expect(within(habit).getByText('Badges')).toBeTruthy();
-		expect(within(habit).getByText('Bookmarks')).toBeTruthy();
-		localStorage.removeItem('learnvault-library-view');
+		const library = await screen.findByRole('region', { name: 'Your library' });
+		const today = screen.getByRole('region', { name: 'Today' });
+		const bookmarks = screen.getByRole('region', { name: 'Favorite lessons' });
+		expect(today.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(bookmarks.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(screen.queryByRole('complementary', { name: 'Your habit and bookmarks' })).toBeNull();
+		expect(screen.queryByRole('list', { name: 'Your habit' })).toBeNull();
+		expect(library.nextElementSibling).toBeNull();
+		expect(within(today).getByText('Level 1')).toBeTruthy();
+		expect(within(today).getByText('10 XP')).toBeTruthy();
+		expect(within(today).getByText('1/6')).toBeTruthy();
+		expect(today.contains(bookmarks)).toBe(false);
+		expect(today.compareDocumentPosition(bookmarks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(within(today).getByRole('link', { name: /View full progress/ }).getAttribute('href')).toBe('/progress');
+	});
+
+	it('leads with a full-width Continue hero and a four-cell strip, with Next: and View full progress', async () => {
+		renderApp('/', { catalog: { ...catalog, nodes: [course('rust', 'Rust from zero', [lesson('r1', 'Ownership'), lesson('r2', 'Borrowing'), lesson('r3', 'Lifetimes')])] }, rewards, recent: [{ mediaId: 'r1', positionSeconds: 23, completed: false, updatedAt: 2, recorded: true }] });
+		const resume = await screen.findByRole('region', { name: 'Continue learning' });
+		expect(within(resume).getByRole('heading', { name: 'Rust from zero' })).toBeTruthy();
+		expect(within(resume).getByRole('link', { name: 'Resume at 0:23' })).toBeTruthy();
+		expect(within(resume).getByRole('link', { name: 'Open course' })).toBeTruthy();
+		expect(within(resume).getByRole('link', { name: /^Next: Borrowing/ }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
+		expect(within(resume).getByRole('progressbar', { name: '0 of 3 lessons' })).toBeTruthy();
+		const today = screen.getByRole('region', { name: 'Today' });
+		expect(resume.compareDocumentPosition(today) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		for (const text of ['days of weekly goal', 'streak', 'Level 1', '1/6']) expect(within(today).getByText(text)).toBeTruthy();
+		expect(within(today).getByRole('link', { name: /View full progress/ })).toBeTruthy();
+	});
+
+	it('hides the strip when every habit setting is off', async () => {
+		const previous = appearanceStore.get();
+		try {
+			updateAppearance({ showGoal: false, showStreak: false, showXp: false, showBadges: false }, null);
+			renderApp('/', { catalog, rewards });
+			await screen.findByRole('region', { name: 'Your library' });
+			expect(screen.queryByRole('region', { name: 'Today' })).toBeNull();
+		} finally {
+			updateAppearance(previous, null);
+		}
+	});
+
+	it('draws the week as a seven-part ring with n of 7 days studied', async () => {
+		renderApp('/', { catalog, rewards: { ...rewards, study: { ...rewards.study!, weekActiveDays: 3 } } });
+		const today = await screen.findByRole('region', { name: 'Today' });
+		const ring = within(today).getByRole('img', { name: '3 of 7 days studied this week' });
+		expect(ring.querySelectorAll('path')).toHaveLength(7);
+		expect(ring.querySelectorAll('path.stroke-primary')).toHaveLength(3);
+		expect(within(today).getByText('3/7')).toBeTruthy();
+		expect(within(today).getByText('days of weekly goal')).toBeTruthy();
+		expect(within(today).getByText('Goal reached')).toBeTruthy();
+		expect(within(today).getByText('2 days')).toBeTruthy();
+	});
+
+	it('honors the continue, goal and streak settings in the top strip', async () => {
+		const previous = appearanceStore.get();
+		const recent = [{ mediaId: 'r2', positionSeconds: 95, completed: false, updatedAt: 2, recorded: true }];
+		try {
+			updateAppearance({ showGoal: false }, null);
+			renderApp('/', { catalog, rewards, recent });
+			const today = await screen.findByRole('region', { name: 'Today' });
+			expect(within(today).queryByRole('img')).toBeNull();
+			expect(within(today).getByText(/^\d+ days?$/)).toBeTruthy();
+			cleanup();
+
+			updateAppearance({ showGoal: true, showStreak: false }, null);
+			renderApp('/', { catalog, rewards, recent });
+			const goalOnly = await screen.findByRole('region', { name: 'Today' });
+			expect(within(goalOnly).getByRole('img', { name: /days studied this week/ })).toBeTruthy();
+			expect(within(goalOnly).queryByText('streak')).toBeNull();
+			cleanup();
+
+			updateAppearance({ showStreak: true, showContinue: false }, null);
+			renderApp('/', { catalog, rewards, recent });
+			await screen.findByRole('region', { name: 'Today' });
+			expect(screen.queryByRole('region', { name: 'Continue learning' })).toBeNull();
+		} finally {
+			updateAppearance(previous, null);
+		}
+	});
+
+	it('keeps all five tabs, four view modes, category and every sort option', async () => {
+		renderApp('/', { catalog: { ...catalog, nodes: [{ ...catalog.nodes[0], sourceFolder: 'Code' }, { ...catalog.nodes[1], sourceFolder: 'Art' }] }, rewards });
+		await screen.findByRole('region', { name: 'Your library' });
+		const tabs = screen.getByRole('group', { name: 'Show' });
+		expect(within(tabs).getAllByRole('button').map((button) => button.textContent?.replace(/\d+$/, ''))).toEqual(['All', 'In progress', 'Not started', 'Completed', 'Favorites']);
+		const views = screen.getByRole('group', { name: 'View' });
+		expect(within(views).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Grid', 'List', 'Compact', 'Shelf']);
+		expect(screen.getByRole('combobox', { name: 'Category' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('combobox', { name: 'Sort' }));
+		expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Recent', 'Title', 'Progress']);
+	});
+
+	it('groups the admin actions in a menu for narrow screens with the same labels', async () => {
+		renderApp('/', { catalog });
+		await screen.findByRole('region', { name: 'Your library' });
+		fireEvent.click(screen.getByRole('button', { name: 'More library actions' }));
+		expect(await screen.findByRole('menuitem', { name: 'Refresh courses' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('menuitem', { name: 'Import course' }));
+		expect(await screen.findByRole('dialog', { name: 'Import a course' })).toBeTruthy();
+	});
+
+	it('shows a loading state before declaring the library empty and explains it to students', async () => {
+		renderApp('/', { user: { userId: 'u2', username: 'ana', role: 'user', isAdmin: false, mustChangeCredentials: false } });
+		expect(await screen.findByText('Courses are added by an administrator. When one is added, it shows up here.')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: /Import/ })).toBeNull();
 	});
 
 	describe('Refresh courses', () => {

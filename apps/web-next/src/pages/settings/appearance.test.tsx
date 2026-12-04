@@ -18,10 +18,6 @@ describe('AppearanceSettings', () => {
 		['Surface palette', 'Cool stone', 'surface', 'stone'],
 		['Surface palette', 'Crisp contrast', 'surface', 'crisp'],
 		['Surface palette', 'Kindle sepia', 'surface', 'sepia'],
-		['Surface palette', 'Forest mist', 'surface', 'sage'],
-		['Surface palette', 'Nord frost', 'surface', 'nord'],
-		['Surface palette', 'Rosé pine', 'surface', 'rose'],
-		['Surface palette', 'Solarized', 'surface', 'solarized'],
 		['Corners', 'Square', 'radius', 'square'],
 		['Corners', 'Round', 'radius', 'round'],
 		['Card style', 'Elevated', 'cardStyle', 'elevated'],
@@ -30,7 +26,7 @@ describe('AppearanceSettings', () => {
 		['Page width', 'Wide', 'pageWidth', 'wide'],
 		['Text size', 'Large', 'textSize', 'large'],
 		['Text size', 'Small', 'textSize', 'small'],
-		['Font', 'Clean sans-serif', 'font', 'modern'],
+		['Font', 'All sans-serif', 'font', 'modern'],
 		['Font', 'System font', 'font', 'system'],
 		['Font', 'Reading serif', 'font', 'serif'],
 		['Default My learning view', 'List', 'homeLayout', 'list'],
@@ -53,10 +49,10 @@ describe('AppearanceSettings', () => {
 		render(<AppearanceSettings />);
 		press('Theme', 'Dark');
 		expect(root.dataset.theme).toBe('dark');
-		expect(root.style.getPropertyValue('--brand')).toBe('#4EC0B3');
+		expect(root.style.getPropertyValue('--brand')).toBe('#C9B594');
 		press('Theme', 'Light');
 		expect(root.dataset.theme).toBe('light');
-		expect(root.style.getPropertyValue('--brand')).toBe('#115E59');
+		expect(root.style.getPropertyValue('--brand')).toBe('#1C1815');
 	});
 
 	it('follows the reward colour choice', () => {
@@ -81,7 +77,7 @@ describe('AppearanceSettings', () => {
 		['Course categories', 'showCategories']
 	] as const)('the %s toggle saves %s', (label, key) => {
 		render(<AppearanceSettings />);
-		const box = screen.getByRole('checkbox', { name: label }) as HTMLInputElement;
+		const box = screen.getByRole('switch', { name: label }) as HTMLInputElement;
 		expect(box.checked).toBe(true);
 		fireEvent.click(box);
 		expect(saved()[key]).toBe(false);
@@ -91,6 +87,9 @@ describe('AppearanceSettings', () => {
 
 	it('uses a custom colour only when it is a full #RRGGBB value', () => {
 		render(<AppearanceSettings />);
+		const swatch = screen.getByLabelText('Pick a color');
+		expect(swatch.className).toContain('ring-1');
+		expect(swatch.className).toContain('ring-border');
 		const field = screen.getByLabelText('Your own color');
 		const use = screen.getByRole('button', { name: 'Use this color' }) as HTMLButtonElement;
 		fireEvent.change(field, { target: { value: '#12' } });
@@ -111,7 +110,7 @@ describe('AppearanceSettings', () => {
 
 	it('toggles reduced motion cleanly on the root element', () => {
 		render(<AppearanceSettings />);
-		const toggle = screen.getByRole('checkbox', { name: 'Reduce motion & animations' }) as HTMLInputElement;
+		const toggle = screen.getByRole('switch', { name: 'Reduce motion & animations' }) as HTMLInputElement;
 		expect(toggle.checked).toBe(false);
 		fireEvent.click(toggle);
 		expect(root.dataset.motion).toBe('reduced');

@@ -78,7 +78,7 @@ test('hygiene checker normalizes Windows backslash paths', () => {
 });
 
 test('hygiene checker enforces vector-only branding assets', () => {
-	const valid = ['docs/design/branding/learnvault-banner.svg', 'docs/design/branding/README.md'];
+	const valid = ['docs/design/branding/learnvault-icon.svg', 'docs/design/branding/README.md'];
 	assert.deepEqual(checkTrackedFiles(valid, { root }), []);
 
 	const invalid = ['docs/design/branding/banner.png', 'docs/design/branding/logo.webp'];

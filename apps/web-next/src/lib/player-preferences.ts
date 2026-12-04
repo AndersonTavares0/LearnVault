@@ -33,10 +33,12 @@ export type PlayerPreferences = {
 	/** Reading surface of the PDF reader, remembered per user. */
 	pdfTheme: PdfTheme;
 	lessons: Record<string, LessonPlayerPreference>;
+	/** Speed last chosen inside a course; wins over the global audio/video speed there. */
+	courseSpeeds: Record<string, PlaybackSpeed>;
 };
 
 export function createDefaultPlayerPreferences(): PlayerPreferences {
-	return { audioSpeed: 1, videoSpeed: 1, autoNext: false, subtitleLanguage: '', pdfView: 'continuous', pdfTheme: 'paper', lessons: {} };
+	return { audioSpeed: 1, videoSpeed: 1, autoNext: false, subtitleLanguage: '', pdfView: 'continuous', pdfTheme: 'paper', lessons: {}, courseSpeeds: {} };
 }
 
 /** Web preferences are separated per user; the desktop has a fixed local profile. */
@@ -103,6 +105,12 @@ function normalizePreferences(value: unknown): PlayerPreferences {
 			if (normalized) lessons[key] = normalized;
 		}
 	}
+	const courseSpeeds: Record<string, PlaybackSpeed> = {};
+	if (isRecord(value.courseSpeeds)) {
+		for (const [id, speed] of Object.entries(value.courseSpeeds).slice(0, MAX_LESSONS)) {
+			if (validIdentifier(id) && typeof speed === 'number') courseSpeeds[id] = clampSpeed(speed);
+		}
+	}
 	return {
 		audioSpeed: clampSpeed(typeof value.audioSpeed === 'number' ? value.audioSpeed : 1),
 		videoSpeed: clampSpeed(typeof value.videoSpeed === 'number' ? value.videoSpeed : 1),
@@ -110,7 +118,8 @@ function normalizePreferences(value: unknown): PlayerPreferences {
 		subtitleLanguage: normalizeSubtitleLanguage(value.subtitleLanguage),
 		pdfView: value.pdfView === 'single' ? 'single' : 'continuous',
 		pdfTheme: value.pdfTheme === 'sepia' || value.pdfTheme === 'night' ? value.pdfTheme : 'paper',
-		lessons
+		lessons,
+		courseSpeeds
 	};
 }
 

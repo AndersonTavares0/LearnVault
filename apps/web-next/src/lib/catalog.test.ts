@@ -72,6 +72,11 @@ describe('countCatalogNode', () => {
 		expect(countCatalogNode(category)).toEqual({ modules: 0, lessons: 1, missingLessons: 0, videos: 0, materials: 2 });
 	});
 
+	it('counts a category inside a course as a module, as the curriculum shows it', () => {
+		const course = node('course', 'Física', [node('category', 'A01 Cinemática', [node('lesson', 'Aula 1'), node('lesson', 'Aula 2')]), node('module', 'Extras', [node('lesson', 'Aula 3')])]);
+		expect(countCatalogNode(course)).toMatchObject({ modules: 2, lessons: 3 });
+	});
+
 	it('returns zeros for an empty node', () => {
 		expect(countCatalogNode(node('category', 'Vazia'))).toEqual({ modules: 0, lessons: 0, missingLessons: 0, videos: 0, materials: 0 });
 	});

@@ -3,39 +3,39 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CoverArt } from './cover-art';
 
 afterEach(cleanup);
+const slot = (el: Element | null) => el?.className.match(/cover-g\d+/)?.[0];
 
 describe('CoverArt', () => {
-	it('sets the course title and lesson count on a studio plate, with no monogram', () => {
-		const { container } = render(<CoverArt title="Rust from Zero" done={2} total={4} />);
-		expect(container.textContent).toContain('Rust from Zero');
-		expect(container.textContent).toContain('4 lessons');
-		expect(container.textContent).not.toContain('RF');
-		expect(container.querySelector('svg')).toBeNull();
-		expect(container.firstElementChild?.getAttribute('style')).toContain('--cover-hue');
+	it('sets the course title and lesson count in the serif, with no monogram', () => {
+		const { container } = render(<CoverArt title="Rust from Zero" total={4} />);
+		expect(container.textContent).toBe('Rust from Zero4 lessons');
+		expect(container.querySelector('p')?.className).toContain('--font-reading');
 	});
 
-	it('uses the singular for a one-lesson course and omits the count when there are no lessons', () => {
-		const { container, unmount } = render(<CoverArt title="Intro" done={0} total={1} />);
-		expect(container.textContent).toContain('1 lesson');
-		unmount();
-		const empty = render(<CoverArt title="Intro" done={0} total={0} />);
-		expect(empty.container.textContent).not.toContain('lesson');
+	it('uses the singular for one lesson and omits the count for none', () => {
+		const one = render(<CoverArt title="Intro" total={1} />);
+		expect(one.container.textContent).toContain('1 lesson');
+		one.unmount();
+		expect(render(<CoverArt title="Intro" total={0} />).container.textContent).toBe('Intro');
 	});
 
-	it('keeps the same ground for the same course', () => {
-		const first = render(<CoverArt title="Rust from Zero" courseId="c1" done={0} total={4} />);
-		const second = render(<CoverArt title="Rust from Zero" courseId="c1" done={0} total={4} />);
-		expect(first.container.firstElementChild?.getAttribute('style')).toBe(second.container.firstElementChild?.getAttribute('style'));
+	it('keeps the same gradient slot for the same course', () => {
+		const a = render(<CoverArt title="Rust from Zero" courseId="c1" total={4} />);
+		const b = render(<CoverArt title="Rust from Zero" courseId="c1" total={4} />);
+		expect(slot(a.container.firstElementChild)).toBe(slot(b.container.firstElementChild));
+		expect(slot(a.container.firstElementChild)).toMatch(/^cover-g\d$/);
 	});
 
-	it('shows only the first letter on small thumbnails', () => {
-		const { container } = render(<CoverArt title="Rust from Zero" done={0} total={4} compact />);
-		expect(container.textContent).toBe('R');
-	});
-
-	it('draws one block per lesson in map mode and no title', () => {
-		const { container } = render(<CoverArt title="Rust from Zero" done={1} total={6} map />);
-		expect(container.querySelectorAll('rect[rx="3"]')).toHaveLength(6);
+	it('never draws a single centred letter, even on small thumbnails', () => {
+		const { container } = render(<CoverArt title="Rust from Zero" total={4} compact />);
 		expect(container.textContent).toBe('');
+	});
+
+	it('clamps and safely wraps very long titles', () => {
+		const title = 'Supercalifragilisticexpialidocious'.repeat(6) + ' ' + 'palavra '.repeat(40);
+		const p = render(<CoverArt title={title} total={9} />).container.querySelector('p');
+		expect(p?.className).toContain('line-clamp-4');
+		expect(p?.className).toContain('break-words');
+		expect(p?.style.overflowWrap).toBe('anywhere');
 	});
 });

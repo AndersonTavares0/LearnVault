@@ -43,7 +43,9 @@ describe('indexing indicator', () => {
 
 		renderApp('/', { user: { userId: 'u2', username: 'sam', role: 'member', isAdmin: false, mustChangeCredentials: false } });
 		const region = await screen.findByRole('region', { name: 'Library indexing' });
-		expect(region.textContent).toContain('Some courses could not be indexed');
+		expect(region.textContent).toContain('A course source could not be reached');
+		expect(region.textContent).toContain('1 of 2 courses indexed.');
+		expect(screen.queryByRole('link', { name: 'Open library' })).toBeNull();
 		expect(screen.queryByRole('button', { name: 'Cancel indexing' })).toBeNull();
 		expect(cancel).not.toHaveBeenCalled();
 	});

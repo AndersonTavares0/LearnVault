@@ -32,7 +32,7 @@ describe('review', () => {
 		await screen.findByRole('link', { name: /^Rust/ });
 		const links = screen.getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/review?course=') && !link.getAttribute('href')?.includes('__all'));
 		// Most due first.
-		expect(links.map((link) => link.textContent)).toEqual(['Rust: 2 due · 2 total', 'Go: 1 card']);
+		expect(links.map((link) => link.textContent)).toEqual(['Rust2 cards2 due', 'Go1 cardNothing due']);
 		expect(screen.getByRole('link', { name: 'Start review' }).getAttribute('href')).toBe('/review?course=__all&start=1');
 		expect(transport.listFlashcards).toHaveBeenCalledWith();
 		cleanup();
@@ -40,7 +40,7 @@ describe('review', () => {
 		renderApp('/review', { catalog });
 		expect(await screen.findByText('2 cartões vencem agora')).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'Começar revisão' })).toBeTruthy();
-		expect(screen.getByText('1 cartão')).toBeTruthy();
+		expect(screen.getByText('Nada vence')).toBeTruthy();
 		cleanup();
 		setLocale('en');
 		renderApp('/review?course=rust', { catalog });
@@ -121,11 +121,13 @@ describe('review', () => {
 		expect(link.getAttribute('href')).toBe('/course/rust/c%2Fown?t=125');
 	});
 
-	it('lists courses even when they have no cards yet', async () => {
+	it('hides courses without cards until asked', async () => {
 		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1)]);
 		renderApp('/review', { catalog });
 		expect(await screen.findByRole('link', { name: /^Rust/ })).toBeTruthy();
-		expect(screen.getByRole('link', { name: /^Go/ }).getAttribute('href')).toBe('/review?course=go');
+		expect(screen.queryByRole('link', { name: 'Go' })).toBeNull();
+		fireEvent.click(screen.getByRole('button', { name: 'Show 1 course without cards' }));
+		expect(screen.getByRole('link', { name: 'Go' }).getAttribute('href')).toBe('/course/go');
 	});
 
 	it('explains how to make cards when there are none, and is in the navigation', async () => {

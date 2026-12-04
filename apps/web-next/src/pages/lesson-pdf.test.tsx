@@ -28,9 +28,11 @@ afterEach(() => {
 });
 
 describe('PDF lesson', () => {
-	it('says it is a PDF, reads it in the page and resumes on the saved page', async () => {
+	it('says it is a PDF, reads it in the page, keeps the mobile gutter and resumes on the saved page', async () => {
 		renderApp('/course/c/c%2FReading', { catalog });
-		expect(await screen.findByText('PDF document')).toBeTruthy();
+		const pill = await screen.findByText('PDF document');
+		expect(pill).toBeTruthy();
+		expect(pill.closest('.max-sm\\:-mx-5')).toBeNull();
 		expect(screen.getByText('1.2 MB')).toBeTruthy();
 		expect(screen.getByRole('note').textContent).toContain('the original file is never changed');
 		expect((await screen.findByLabelText('Page') as HTMLInputElement).value).toBe('3');
@@ -40,13 +42,23 @@ describe('PDF lesson', () => {
 	it('keeps cards and untimed notes while omitting video timestamps', async () => {
 		renderApp('/course/c/c%2FReading', { catalog });
 		await screen.findByText('PDF document');
-		expect(screen.getByRole('tab', { name: 'Cards' })).toBeTruthy();
-		expect(screen.getByRole('tab', { name: 'Notes' })).toBeTruthy();
-		expect(screen.getByRole('button', { name: 'Write a note' })).toBeTruthy();
+		expect(screen.getByRole('tab', { name: /^Cards/ })).toBeTruthy();
+		expect(screen.getByRole('tab', { name: /^Notes/ })).toBeTruthy();
+		expect(await screen.findByRole('button', { name: 'Write a note' })).toBeTruthy();
 		expect(screen.queryByRole('region', { name: 'Timestamps' })).toBeNull();
-		fireEvent.click(screen.getByRole('tab', { name: 'Cards' }));
+		fireEvent.click(screen.getByRole('tab', { name: /^Cards/ }));
 		fireEvent.click(screen.getByRole('button', { name: 'New card' }));
 		expect(await screen.findByRole('form', { name: 'New card' })).toBeTruthy();
+	});
+
+	it('opens only the PDF reader\'s shortcut sheet with ?', async () => {
+		renderApp('/course/c/c%2FReading', { catalog });
+		await screen.findByText('PDF document');
+		fireEvent.keyDown(await screen.findByRole('group', { name: 'PDF page' }), { key: '?', shiftKey: true });
+		const dialogs = await screen.findAllByRole('dialog', { name: 'Keyboard shortcuts' });
+		expect(dialogs).toHaveLength(1);
+		expect(dialogs[0].textContent).toContain('Next / previous page');
+		expect(screen.queryByText('Play / Pause')).toBeNull();
 	});
 
 	it('keeps the player for a lesson with media and leaves its PDF as a material', async () => {

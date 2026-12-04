@@ -85,7 +85,7 @@ export function AvatarSettings({ user }: { user: User }) {
 
 	const src = version && !failed ? transport.userAvatarUrl(version) : '';
 	return (
-		<div className="flex flex-wrap items-center gap-4">
+		<div className="flex flex-wrap items-center gap-4 border-y border-[var(--study-rule)] py-4">
 			{preview ? <PreviewCanvas file={preview} label={tr('Preview of the new photo', 'Prévia da nova foto')} /> : src ? <img src={src} alt={tr(`Photo of ${user.username}`, `Foto de ${user.username}`)} onError={() => setFailed(true)} className="size-20 rounded-full object-cover" /> : <CircleUser className="size-20 text-muted-foreground" aria-hidden="true" />}
 			<div className="flex flex-wrap gap-2">
 				<input ref={input} type="file" accept={AVATAR_TYPES.join(',')} onChange={choose} className="sr-only" id="avatar-file" tabIndex={-1} aria-hidden="true" />
@@ -129,7 +129,7 @@ export function CredentialsForm({ user }: { user: User }) {
 		if (!tooShort && !save.isPending) save.mutate();
 	};
 	return (
-		<form onSubmit={submit} className="max-w-md space-y-4">
+		<form onSubmit={submit} className="max-w-md space-y-5">
 			<PasswordField id="current-password" label={tr('Current password', 'Senha atual')} autoComplete="current-password" required value={current} onChange={(event) => setCurrent(event.target.value)} />
 			<div className="space-y-2">
 				<Label htmlFor="new-username">{tr('Username', 'Usuário')}</Label>

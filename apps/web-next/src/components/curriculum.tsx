@@ -18,6 +18,8 @@ type Props = {
 	favorites: ReadonlySet<string>;
 	/** Lesson open in the player: highlighted, and its modules start expanded. */
 	activePath?: string | null;
+	/** Opens the starting lesson’s module without marking the lesson as active. */
+	initialOpenPath?: string | null;
 	/** Bumping `n` opens or closes every module at once (the Expand all / Collapse all buttons). */
 	signal?: { open: boolean; n: number };
 	/** Tighter rows for the player sidebar: shorter lessons and modules. */
@@ -126,7 +128,7 @@ function ReorderControls({ title, siblingIndex, siblingPaths, parentPath, disabl
 }
 
 function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { node: CatalogNode; index?: number; moduleTitle?: string }) {
-	const [open, setOpen] = useState(() => contains(node, props.activePath));
+	const [open, setOpen] = useState(() => contains(node, props.activePath ?? props.initialOpenPath));
 	const [seen, setSeen] = useState(props.signal?.n ?? 0);
 	if (props.signal && props.signal.n !== seen) {
 		setSeen(props.signal.n);
@@ -151,7 +153,8 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 				<summary className={cn('flex min-h-11 cursor-pointer list-none items-center gap-3 border-b border-[var(--study-rule)] py-2 transition-colors duration-150 hover:text-foreground [&::-webkit-details-marker]:hidden', current && 'text-foreground')}>
 					{index !== undefined && <span className="w-6 shrink-0 text-right text-[12.5px] tabular-nums text-muted-foreground" aria-hidden="true">{index}</span>}
 					<span className={cn('min-w-0 flex-1 font-semibold', props.compact ? 'text-sm leading-snug' : 'text-[15px] tracking-tight')}>{node.title}{current && props.compact && <span className="sr-only">{tr(' (current module)', ' (módulo atual)')}</span>}</span>
-					{total > 0 && <span className="shrink-0 text-[12.5px] tabular-nums text-muted-foreground">{tr(`${done} of ${total} done`, `${done} de ${total} concluídas`)}</span>}
+					{total > 0 && !props.compact && <span aria-hidden="true" className="hidden h-1 min-h-1 w-16 shrink-0 overflow-hidden rounded-full bg-[var(--study-rule)] ring-1 ring-inset ring-[var(--track)] sm:block"><span className="block h-full bg-primary" style={{ width: `${(done / total) * 100}%` }} /></span>}
+						{total > 0 && <span className="shrink-0 text-[12.5px] tabular-nums text-muted-foreground">{tr(`${done} of ${total} done`, `${done} de ${total} concluídas`)}</span>}
 					{props.reorderMode && props.onMove && (
 						<ReorderControls title={node.title} siblingIndex={props.siblingIndex} siblingPaths={props.siblingPaths} parentPath={props.parentPath} disabled={props.reordering} onMove={props.onMove} />
 					)}
@@ -203,10 +206,10 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, activePa
 	const label = /^(lesson|aula)(\s+\d+)?$/i.test(node.title.trim()) && moduleTitle ? moduleTitle : node.title;
 	const singleInModule = !compact && moduleTitle === label;
 	const row = useRef<HTMLLIElement>(null);
-	// In the player sidebar, bring the open lesson into view inside the panel (never the page).
+	// In the player sidebar, bring the open lesson into view inside the outline column (never the page).
 	useEffect(() => {
 		const element = row.current;
-		const box = compact && active ? element?.closest('aside') : null;
+		const box = compact && active ? element?.closest('[data-outline-scroll]') : null;
 		if (!element || !box || box.scrollHeight <= box.clientHeight) return;
 		box.scrollTop += element.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2 + element.clientHeight / 2;
 	}, [active, compact]);
@@ -250,7 +253,7 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, activePa
 					{status && <span className={cn('shrink-0 text-[12.5px] tabular-nums', isDone ? 'text-muted-foreground' : 'text-primary')}>{status}</span>}
 				</>
 			)}
-			{studySyncSupported && mediaId && !missing && (
+			{studySyncSupported && mediaId && !missing && !compact && (
 				<Button variant="ghost" size="icon" className="shrink-0" aria-pressed={isFavorite} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ mediaId, favorite: !isFavorite })}
 					aria-label={isFavorite ? tr(`Remove “${node.title}” from favorites`, `Remover “${node.title}” dos favoritos`) : tr(`Add “${node.title}” to favorites`, `Adicionar “${node.title}” aos favoritos`)}>
 					<Star className={cn(isFavorite ? 'fill-primary text-primary' : 'text-muted-foreground')} />

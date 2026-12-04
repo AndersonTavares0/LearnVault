@@ -50,10 +50,10 @@ test('classifies documentation and release metadata changes as skippable', () =>
 })
 
 test('treats non-markdown branding assets as runtime inputs, not docs-only', () => {
-  assert.equal(classifyDocsReleaseOnly(['docs/design/branding/learnvault-seal.svg']), false)
-  assert.equal(classifyDocsReleaseOnly(['docs/design/branding/learnvault-seal-dark.svg']), false)
+  assert.equal(classifyDocsReleaseOnly(['docs/design/branding/learnvault-icon.svg']), false)
+  assert.equal(classifyDocsReleaseOnly(['docs/design/branding/learnvault-icon-alt.svg']), false)
   assert.equal(
-    classifyDocsReleaseOnly(['docs/design/branding/README.md', 'docs/design/branding/learnvault-seal.svg']),
+    classifyDocsReleaseOnly(['docs/design/branding/README.md', 'docs/design/branding/learnvault-icon.svg']),
     false,
   )
   assert.equal(classifyDocsReleaseOnly(['docs/design/branding/README.md']), true)
