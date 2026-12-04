@@ -220,7 +220,7 @@ export function HomePage() {
 	);
 }
 
-/** Status filters stay on a single clean horizontal baseline without wrapping on mobile. */
+/** Status filters wrap into touch-sized controls when the available width is narrow. */
 function FilterTabs({ counts, filter, onFilter }: { counts: Record<LibraryFilter, number>; filter: LibraryFilter; onFilter: (value: LibraryFilter) => void }) {
 	const options: [LibraryFilter, string, string][] = [
 		['all', tr('All courses', 'Todos os cursos'), tr('All', 'Todos')],
@@ -230,7 +230,7 @@ function FilterTabs({ counts, filter, onFilter }: { counts: Record<LibraryFilter
 		...(studySyncSupported ? [['favorites', tr('Favorites', 'Favoritos'), tr('Favorites', 'Favoritos')] as [LibraryFilter, string, string]] : [])
 	];
 	return (
-		<div role="group" aria-label={tr('Show', 'Mostrar')} className="flex flex-nowrap items-center gap-x-1.5 overflow-x-auto border-b border-[var(--study-rule)] sm:gap-x-5">
+		<div role="group" aria-label={tr('Show', 'Mostrar')} className="flex flex-wrap items-center gap-x-1.5 border-b border-[var(--study-rule)] sm:gap-x-5">
 			{options.map(([value, label, compact]) => (
 				<button
 					key={value}
@@ -238,7 +238,7 @@ function FilterTabs({ counts, filter, onFilter }: { counts: Record<LibraryFilter
 					aria-pressed={filter === value}
 					onClick={() => onFilter(value)}
 					className={cn(
-						'inline-flex min-h-11 shrink-0 items-center gap-0.5 border-b-2 px-0 text-[11px] whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none sm:gap-1.5 sm:px-0.5 sm:text-sm',
+						'inline-flex min-h-11 min-w-11 shrink-0 items-center gap-0.5 border-b-2 px-1 text-[11px] whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none sm:gap-1.5 sm:px-0.5 sm:text-sm',
 						filter === value ? 'border-primary font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'
 					)}
 				>
