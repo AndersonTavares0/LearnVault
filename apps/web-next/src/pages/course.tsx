@@ -267,7 +267,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 
 			<Tabs value={tab} onValueChange={setTab}>
 				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--study-rule)] pb-2">
-					<TabsList variant="line" aria-label={tr('Course sections', 'Seções do curso')} className="h-auto min-h-12">
+					<TabsList variant="line" aria-label={tr('Course sections', 'Seções do curso')} className="h-auto min-h-12 max-w-full overflow-x-auto">
 						<TabsTrigger value="overview" className="min-h-11">{tr('Overview', 'Visão geral')}</TabsTrigger>
 						<TabsTrigger value="content" className="min-h-11">{tr('Content', 'Conteúdo')}</TabsTrigger>
 						<TabsTrigger value="materials" className="min-h-11">{tr('Materials', 'Materiais')}{materials.length > 0 && <span className="tabular-nums">{materials.length}</span>}</TabsTrigger>
