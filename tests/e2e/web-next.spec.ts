@@ -10,7 +10,8 @@ const test = createTest(basicLibrary);
 test('wraps library status filters for mobile and keeps them keyboard accessible', async ({ page, origin }) => {
 	await signIn(page, origin);
 	await page.setViewportSize({ width: 320, height: 800 });
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
+	await page.getByRole('button', { name: 'More library actions' }).click();
+	await page.getByRole('menuitem', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 
 	const group = page.getByRole('group', { name: 'Show' });
