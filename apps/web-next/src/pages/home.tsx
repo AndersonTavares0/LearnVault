@@ -271,7 +271,7 @@ function StatusFilter({ counts, filter, onFilter }: { counts: Record<LibraryFilt
 	];
 	if (studySyncSupported) options.push({ value: 'favorites', label: tr('Favorites', 'Favoritos') });
 	return (
-		<div role="group" aria-label={tr('Show', 'Mostrar')} className="tab-scroll -mx-4 flex items-center gap-x-1 overflow-x-auto border-b border-[var(--study-rule)] px-4 sm:mx-0 sm:px-0">
+		<div role="group" aria-label={tr('Show', 'Mostrar')} className="flex flex-wrap items-center gap-x-1 border-b border-[var(--study-rule)]">
 			{options.map(({ value, label }) => (
 				<button
 					key={value}
@@ -279,7 +279,7 @@ function StatusFilter({ counts, filter, onFilter }: { counts: Record<LibraryFilt
 					aria-pressed={filter === value}
 					onClick={() => onFilter(value)}
 					className={cn(
-						'inline-flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none',
+						'inline-flex min-h-11 min-w-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none',
 						filter === value ? 'border-primary font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'
 					)}
 				>
