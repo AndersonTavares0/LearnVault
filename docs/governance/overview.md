@@ -132,8 +132,8 @@ dependency audit jobs skip. The `CI gate` fails on unexpected skips, cancellatio
 - `Windows core tests`: formatting, clippy, and tests for `crates/core` on Windows.
 - `Desktop crate compile and guards`: compiles `crates/desktop` and runs its tests.
 - `Container build (Rust)`: builds and validates the OCI image and scans it with Trivy for HIGH and CRITICAL findings.
-- `Rust dependency audit`: `cargo audit --deny unsound` on `Cargo.lock`. `.cargo/audit.toml` accepts two advisories
-  with a written rationale and a removal condition: `RUSTSEC-2024-0429` (`glib`) and `RUSTSEC-2023-0071` (`rsa`).
+- `Rust dependency audit`: `cargo audit --deny unsound` on `Cargo.lock`. `.cargo/audit.toml` accepts one advisory
+  (`RUSTSEC-2023-0071`, `rsa`) with a written rationale and a removal condition.
   This job feeds the `CI gate` and is not itself a required check.
 
 Promoting any check to mandatory requires an explicit maintainer decision.

@@ -7,6 +7,62 @@ import { basicLibrary, collectCspViolations, createTest, expectNoAxeViolations, 
 // Folded into server.spec.ts at cutover (#340).
 const test = createTest(basicLibrary);
 
+test('wraps library status filters for mobile and keeps them keyboard accessible', async ({ page, origin }) => {
+	await signIn(page, origin);
+	await page.setViewportSize({ width: 320, height: 800 });
+	await page.getByRole('button', { name: 'Refresh courses' }).click();
+	await expect(page.getByText('Catalog updated.')).toBeVisible();
+
+	const group = page.getByRole('group', { name: 'Show' });
+	const notStarted = group.getByRole('button', { name: /Not started/ });
+	await expect(notStarted).toBeVisible();
+	await expect(notStarted).toContainText('1');
+	const mobile = await group.getByRole('button').evaluateAll((buttons) => {
+		const rects = buttons.map((button) => button.getBoundingClientRect());
+		const groupRect = buttons[0].parentElement!.getBoundingClientRect();
+		return {
+			sizes: rects.map(({ width, height }) => [width, height]),
+			rows: new Set(rects.map(({ top }) => top)).size,
+			withinBounds: rects.every(({ left, right }) => left >= groupRect.left && right <= groupRect.right && left >= 0 && right <= innerWidth)
+		};
+	});
+	expect(mobile.sizes.every(([width, height]) => width >= 44 && height >= 44)).toBe(true);
+	expect(mobile.rows).toBeGreaterThan(1);
+	expect(mobile.withinBounds).toBe(true);
+
+	await group.getByRole('button').first().focus();
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Tab');
+	await expect(notStarted).toBeFocused();
+	expect(await notStarted.evaluate((button) => getComputedStyle(button).boxShadow)).not.toBe('none');
+	await page.keyboard.press('Enter');
+	await expect(notStarted).toHaveAttribute('aria-pressed', 'true');
+	await expect(page).toHaveURL(/filter=not_started/);
+
+	await page.evaluate(() => localStorage.setItem('learnvault-locale', 'pt-BR'));
+	await page.reload();
+	const portuguese = page.getByRole('group', { name: 'Mostrar' });
+	const porIniciar = portuguese.getByRole('button', { name: /Por iniciar/ });
+	await expect(porIniciar).toBeVisible();
+	await expect(porIniciar).toHaveAttribute('aria-pressed', 'true');
+	const portugueseLayout = await portuguese.getByRole('button').evaluateAll((buttons) => {
+		const rects = buttons.map((button) => button.getBoundingClientRect());
+		const groupRect = buttons[0].parentElement!.getBoundingClientRect();
+		return {
+			sizes: rects.map(({ width, height }) => [width, height]),
+			rows: new Set(rects.map(({ top }) => top)).size,
+			withinBounds: rects.every(({ left, right }) => left >= groupRect.left && right <= groupRect.right && left >= 0 && right <= innerWidth)
+		};
+	});
+	expect(portugueseLayout.sizes.every(([width, height]) => width >= 44 && height >= 44)).toBe(true);
+	expect(portugueseLayout.rows).toBeGreaterThan(1);
+	expect(portugueseLayout.withinBounds).toBe(true);
+
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const desktop = await portuguese.getByRole('button').evaluateAll((buttons) => new Set(buttons.map((button) => button.getBoundingClientRect().top)).size);
+	expect(desktop).toBe(1);
+});
+
 test('signs in, indexes the library and resumes a lesson from My learning', async ({ page, origin }) => {
 	const violations = collectCspViolations(page);
 	await page.emulateMedia({ reducedMotion: 'reduce' });

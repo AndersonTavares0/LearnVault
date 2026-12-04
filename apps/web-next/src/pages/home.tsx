@@ -21,6 +21,7 @@ import { getLocale, tr } from '@/lib/i18n';
 import { buildLibrary, type CourseEntry, type LibraryFilter } from '@/lib/library';
 import { LIBRARY_VIEW_STORAGE_KEY, parseLibraryView, persistLibrarySort, persistLibraryView, readLibrarySort, type LibrarySort, type LibraryView } from '@/lib/library-view';
 import { formatDuration, studySyncSupported } from '@/lib/player';
+import { lessonPdfId } from '@/lib/pdf';
 import { findLessonLocation, href, type LessonLocation } from '@/lib/router';
 import { courseIdOf, isCredentialsChange, transportKind, type Catalog, type CatalogNode, type DiscoveredCourse, type RewardSummary, type StudyProgress } from '@/lib/transport';
 import { cn } from '@/lib/utils';
@@ -220,7 +221,7 @@ export function HomePage() {
 	);
 }
 
-/** Status filters stay on a single clean horizontal baseline without wrapping on mobile. */
+/** Status filters wrap into touch-sized controls when the available width is narrow. */
 function FilterTabs({ counts, filter, onFilter }: { counts: Record<LibraryFilter, number>; filter: LibraryFilter; onFilter: (value: LibraryFilter) => void }) {
 	const options: [LibraryFilter, string, string][] = [
 		['all', tr('All courses', 'Todos os cursos'), tr('All', 'Todos')],
@@ -230,7 +231,7 @@ function FilterTabs({ counts, filter, onFilter }: { counts: Record<LibraryFilter
 		...(studySyncSupported ? [['favorites', tr('Favorites', 'Favoritos'), tr('Favorites', 'Favoritos')] as [LibraryFilter, string, string]] : [])
 	];
 	return (
-		<div role="group" aria-label={tr('Show', 'Mostrar')} className="flex flex-nowrap items-center gap-x-1.5 overflow-x-auto border-b border-[var(--study-rule)] sm:gap-x-5">
+		<div role="group" aria-label={tr('Show', 'Mostrar')} className="flex flex-wrap items-center gap-x-1.5 border-b border-[var(--study-rule)] sm:gap-x-5">
 			{options.map(([value, label, compact]) => (
 				<button
 					key={value}
@@ -238,7 +239,7 @@ function FilterTabs({ counts, filter, onFilter }: { counts: Record<LibraryFilter
 					aria-pressed={filter === value}
 					onClick={() => onFilter(value)}
 					className={cn(
-						'inline-flex min-h-11 shrink-0 items-center gap-0.5 border-b-2 px-0 text-[11px] whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none sm:gap-1.5 sm:px-0.5 sm:text-sm',
+						'inline-flex min-h-11 min-w-11 shrink-0 items-center gap-0.5 border-b-2 px-1 text-[11px] whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none sm:gap-1.5 sm:px-0.5 sm:text-sm',
 						filter === value ? 'border-primary font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'
 					)}
 				>
@@ -299,6 +300,7 @@ function ResumeCard({ next, profile }: { next: UpNext | null; profile: string })
 	const look = useStore(appearanceStore);
 	if (!next || !look.showContinue) return null;
 	const { courseId, course, lesson, title, index, lessons, done, position } = next;
+	const pdfResume = lessonPdfId(lesson) !== null;
 	return (
 		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="grid rounded-xl border border-[var(--study-rule)] bg-card p-4 sm:grid-cols-[minmax(9rem,22%)_minmax(0,1fr)] sm:items-center sm:gap-6 sm:p-5">
 			<div className="relative hidden aspect-video overflow-hidden rounded-xl border border-[var(--study-rule)] sm:block" aria-hidden="true">
@@ -311,10 +313,10 @@ function ResumeCard({ next, profile }: { next: UpNext | null; profile: string })
 					<span className="tabular-nums">{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</span>
 				</p>
 				<h2 className="mt-2 text-2xl font-semibold tracking-tight break-words text-balance sm:text-3xl sm:leading-tight">{title}</h2>
-				{position !== null && position > 0 && <p className="mt-3 max-w-[42ch] text-sm text-muted-foreground">{tr(`You stopped at ${formatDuration(position)}.`, `Você parou em ${formatDuration(position)}.`)}</p>}
+				{position !== null && position > 0 && <p className="mt-3 max-w-[42ch] text-sm text-muted-foreground">{pdfResume ? tr(`You stopped on page ${position}.`, `Você parou na página ${position}.`) : tr(`You stopped at ${formatDuration(position)}.`, `Você parou em ${formatDuration(position)}.`)}</p>}
 				<div className="mt-4 flex flex-wrap gap-2.5 sm:mt-5">
 					<Link to={routerPath(href('course', courseId, lesson.path, position))} className={buttonVariants({ className: 'font-semibold' })}>
-						<Play className="size-4 fill-current" aria-hidden="true" />{position ? tr(`Resume at ${formatDuration(position)}`, `Retomar em ${formatDuration(position)}`) : tr('Start lesson', 'Começar aula')}
+						<Play className="size-4 fill-current" aria-hidden="true" />{position ? pdfResume ? tr(`Resume on page ${position}`, `Retomar na página ${position}`) : tr(`Resume at ${formatDuration(position)}`, `Retomar em ${formatDuration(position)}`) : tr('Start lesson', 'Começar aula')}
 					</Link>
 					<Link to={routerPath(href('course', courseId))} className={buttonVariants({ variant: 'outline' })}>{tr('Open course', 'Abrir curso')}</Link>
 				</div>
