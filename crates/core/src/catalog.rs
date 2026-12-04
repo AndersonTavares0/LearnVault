@@ -465,18 +465,32 @@ fn has_numbered_lessons(files: &[CatalogFile]) -> bool {
     let mut sequence = std::collections::BTreeSet::new();
     for file in files.iter().filter(|file| file.kind == MediaKind::Media) {
         let stem = file_stem(&file.name);
-        let Some(end) = stem.find([' ', '_', '-', '.']) else {
+        let prefix = dotted_numbered_prefix(stem).or_else(|| {
+            let end = stem.find([' ', '_', '-', '.'])?;
+            let prefix = &stem[..end];
+            (prefix.ends_with(|c: char| c.is_ascii_digit())
+                && prefix.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+            .then_some(prefix)
+        });
+        let Some(prefix) = prefix else {
             return false;
         };
-        let prefix = &stem[..end];
-        if !prefix.ends_with(|c: char| c.is_ascii_digit())
-            || !prefix.bytes().all(|byte| byte.is_ascii_alphanumeric())
-            || !sequence.insert(prefix.to_ascii_lowercase())
-        {
+        if !sequence.insert(prefix.to_ascii_lowercase()) {
             return false;
         }
     }
     sequence.len() > 1
+}
+
+/// Dotted numeric prefixes need a title separator so generic names such as `0.1.mp4` stay files.
+fn dotted_numbered_prefix(stem: &str) -> Option<&str> {
+    let boundary = stem.find([' ', '_', '-'])?;
+    let prefix = &stem[..boundary];
+    (prefix.contains('.')
+        && prefix
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())))
+    .then_some(prefix)
 }
 
 fn promote_loose_media_to_lessons(

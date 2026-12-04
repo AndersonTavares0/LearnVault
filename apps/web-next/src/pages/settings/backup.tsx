@@ -45,7 +45,7 @@ function EncryptedDownload() {
 	const mismatch = confirm !== '' && confirm !== password;
 	return (
 		<>
-			<SwitchCard label={tr('Encrypt with a password', 'Criptografar com senha')} help={tr('Protects the file if it is copied or stored elsewhere.', 'Protege o arquivo se ele for copiado ou guardado em outro lugar.')} checked={enabled} onChange={setEnabled} />
+			<SwitchCard role="switch" label={tr('Encrypt with a password', 'Criptografar com senha')} help={tr('Protects the file if it is copied or stored elsewhere.', 'Protege o arquivo se ele for copiado ou guardado em outro lugar.')} checked={enabled} onChange={setEnabled} />
 			{enabled && (
 				<form className="max-w-xl space-y-4 py-4" onSubmit={(event: FormEvent) => { event.preventDefault(); if (canEncrypt(password, confirm)) download.mutate(); }}>
 					<p className="flex gap-2 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{tr('This password cannot be recovered. If you lose it, the backup cannot be opened by anyone, including us.', 'Esta senha não pode ser recuperada. Se você a perder, ninguém conseguirá abrir o backup, nem nós.')}</p>
