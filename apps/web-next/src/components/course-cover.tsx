@@ -16,13 +16,11 @@ type Props = {
 	profile: string;
 	className?: string;
 	eager?: boolean;
-	/** Lessons finished and total lessons, drawn as the bar under the generated title. */
+	/** Lessons finished (unused by the cover) and total, shown under the generated title. */
 	done?: number;
 	total?: number;
-	/** Small thumbnails draw the first letter instead of the title. */
+	/** Small thumbnails draw the gradient only. */
 	compact?: boolean;
-	/** Draw the lessons as a map instead of the title, where the course name is already the heading. */
-	map?: boolean;
 };
 
 /** A low-resolution check avoids displaying nearly solid frames as course artwork. */
@@ -46,7 +44,7 @@ function hasImageDetail(image: HTMLImageElement): boolean {
 }
 
 /** Decorative course art: a detailed source image or a generated cover. */
-export function CourseCover({ course, profile, className, eager = false, done = 0, total = 0, compact = false, map = false }: Props) {
+export function CourseCover({ course, profile, className, eager = false, total = 0, compact = false }: Props) {
 	const element = useRef<HTMLSpanElement>(null);
 	const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
 	const manualCoverUrl = transport.coverUrl(courseIdOf(course), course.coverVersion ?? null);
@@ -74,10 +72,9 @@ export function CourseCover({ course, profile, className, eager = false, done = 
 
 	const image = source === 'manual' ? manualCoverUrl : source === 'thumbnail' ? thumbnailUrl : null;
 	return (
-		<span ref={element} aria-hidden="true" className={cn('relative block aspect-[4/3] overflow-hidden rounded-[var(--radius)] bg-muted ring-1 ring-inset ring-foreground/10', className)}>
-			<CoverArt title={course.title} courseId={courseIdOf(course)} done={done} total={total} compact={compact} map={map} />
-			{map && !compact && <span className="sr-only">{course.title}</span>}
-			{image && <img key={image} src={image} alt="" width={600} height={400} loading={eager ? 'eager' : 'lazy'} decoding="async" className="absolute inset-0 size-full object-cover opacity-0 data-[ready]:opacity-100" onLoad={({ currentTarget }) => {
+		<span ref={element} aria-hidden="true" className={cn('relative block aspect-[4/3] overflow-hidden rounded-[var(--radius)] bg-muted ring-1 ring-inset ring-foreground/10 dark:ring-white/12', className)}>
+			<CoverArt title={course.title} courseId={courseIdOf(course)} total={total} compact={compact} />
+			{image && <img key={image} src={image} alt="" width={600} height={400} loading={eager ? 'eager' : 'lazy'} decoding="async" className="absolute inset-0 size-full object-cover opacity-0 data-[ready]:opacity-100 dark:brightness-[1.02] dark:saturate-[1.04]" onLoad={({ currentTarget }) => {
 				if (hasImageDetail(currentTarget)) currentTarget.dataset.ready = '';
 			}} />}
 		</span>

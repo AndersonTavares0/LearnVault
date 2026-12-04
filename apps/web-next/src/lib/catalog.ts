@@ -93,7 +93,8 @@ export function countMissingVideos(node: CatalogNode): number {
 export function countCatalogNode(node: CatalogNode): CatalogCounts {
 	const counts: CatalogCounts = { modules: 0, lessons: 0, missingLessons: 0, videos: 0, materials: 0 };
 	function walk(current: CatalogNode): void {
-		if (current.role === 'module') counts.modules += 1;
+		// Inside a course, a folder the server calls a category (it holds lesson folders) is a module to the learner.
+		if (current.role === 'module' || (current.role === 'category' && current !== node)) counts.modules += 1;
 		if (current.role === 'lesson') {
 			if (isLessonMissing(current)) counts.missingLessons += 1;
 			else counts.lessons += 1;
@@ -173,22 +174,26 @@ export function getCourseProgressStatus(
 	return 'not_started';
 }
 
-/** Completed and total playable lessons of a course; a lesson counts once even with several videos. */
-export function courseProgress(courseNode: CatalogNode, completedMediaIds: ReadonlySet<string>): { done: number; total: number } {
-	let done = 0;
-	let total = 0;
+/**
+ * The one list of lessons a course has: every non-missing lesson folder at any depth that holds at
+ * least one media file, in tree order. A folder is one lesson however many videos it holds.
+ * Every count, position and progress bar must come from this list so the totals always agree.
+ */
+export function playableLessons(node: CatalogNode): CatalogNode[] {
+	const out: CatalogNode[] = [];
 	const walk = (current: CatalogNode): void => {
-		if (current.role === 'lesson' && !isLessonMissing(current)) {
-			const ids = [...current.files, ...current.looseFiles].flatMap((file) => (file.kind === 'media' && file.mediaId ? [file.mediaId] : []));
-			if (ids.length > 0) {
-				total += 1;
-				if (ids.some((id) => completedMediaIds.has(id))) done += 1;
-			}
-		}
+		if (current.role === 'lesson' && !isLessonMissing(current) && [...current.files, ...current.looseFiles].some((file) => file.kind === 'media' && file.mediaId)) out.push(current);
 		current.children.forEach(walk);
 	};
-	walk(courseNode);
-	return { done, total };
+	walk(node);
+	return out;
+}
+
+/** Completed and total playable lessons of a course; a lesson counts once even with several videos. */
+export function courseProgress(courseNode: CatalogNode, completedMediaIds: ReadonlySet<string>): { done: number; total: number } {
+	const lessons = playableLessons(courseNode);
+	const done = lessons.filter((lesson) => [...lesson.files, ...lesson.looseFiles].some((file) => file.kind === 'media' && file.mediaId && completedMediaIds.has(file.mediaId))).length;
+	return { done, total: lessons.length };
 }
 
 function joinParts(parts: string[]): string {

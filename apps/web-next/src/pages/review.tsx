@@ -672,19 +672,7 @@ export function ReviewPage() {
 					onImported={() => { syncNow(); setHubImportOpen(false); }}
 				/>
 			)}
-			<CoursePicker
-				icon={Layers}
-				title={tr('Decks', 'Baralhos')}
-				footer={(id) => {
-					const stat = decks.get(id);
-					if (!stat) return tr('0 cards', '0 cartões');
-					const totalLabel = stat.total === 1 ? tr('1 card', '1 cartão') : tr(`${stat.total} cards`, `${stat.total} cartões`);
-					return stat.due > 0
-						? tr(`${stat.due} due · ${stat.total} total`, `${stat.due} para revisar · ${stat.total} no total`)
-						: totalLabel;
-				}}
-				to={(id) => `/review?course=${encodeURIComponent(id)}`}
-			/>
+			<CoursePicker stats={decks} to={(id) => `/review?course=${encodeURIComponent(id)}`} />
 			{(exportTsvUrl || exportMdUrl) && (
 				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--study-rule)] pt-4 text-sm text-muted-foreground">
 					<p className="mr-auto">{tr('Create cards in a lesson’s Cards tab, inside any deck, or import an Anki export above.', 'Crie cartões na aba Cartões de uma aula, dentro de qualquer baralho, ou importe um arquivo do Anki acima.')}</p>

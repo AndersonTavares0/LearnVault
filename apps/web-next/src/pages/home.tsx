@@ -1,17 +1,23 @@
-import { Award, ChevronRight, Flame, FolderPlus, Play, RefreshCw, Search, Sparkles, Star, Target, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Award, BookOpen, ChevronRight, Flame, FolderPlus, LayoutGrid, List, MoreHorizontal, Play, RefreshCw, Rows3, Search, Sparkles, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { Link, useNavigate, useSearchParams } from 'react-router';
-import { CourseCover } from '@/components/course-cover';
+import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { CourseCard, routerPath } from '@/components/course-card';
 import { lessonMediaId } from '@/components/curriculum';
 import { LessonSegments } from '@/components/lesson-segments';
 import { QueryFailure } from '@/components/query-failure';
+import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Hero } from '@/components/panel';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { displayLessonTitle, isLessonMissing } from '@/lib/catalog';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { CourseCover } from '@/components/course-cover';
+import { displayLessonTitle, formatCount, playableLessons } from '@/lib/catalog';
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
 import { appearanceStore } from '@/lib/appearance';
@@ -20,8 +26,8 @@ import { buildGamification } from '@/lib/gamification';
 import { getLocale, tr } from '@/lib/i18n';
 import { buildLibrary, type CourseEntry, type LibraryFilter } from '@/lib/library';
 import { LIBRARY_VIEW_STORAGE_KEY, parseLibraryView, persistLibrarySort, persistLibraryView, readLibrarySort, type LibrarySort, type LibraryView } from '@/lib/library-view';
-import { formatDuration, studySyncSupported } from '@/lib/player';
 import { lessonPdfId } from '@/lib/pdf';
+import { formatDuration, studySyncSupported } from '@/lib/player';
 import { findLessonLocation, href, type LessonLocation } from '@/lib/router';
 import { courseIdOf, isCredentialsChange, transportKind, type Catalog, type CatalogNode, type DiscoveredCourse, type RewardSummary, type StudyProgress } from '@/lib/transport';
 import { cn } from '@/lib/utils';
@@ -33,6 +39,20 @@ import { safeStorage } from '@/app/preferences';
 
 const LIBRARY_RETURN_KEY = 'learnvault-library-return';
 const COURSE_BATCH_SIZE = 60;
+
+/** True from `lg` up. Without matchMedia (tests, old engines) the desktop layout is assumed, as Bookmarks does. */
+function useWide(): boolean {
+	return useSyncExternalStore(
+		(notify) => {
+			if (typeof window.matchMedia !== 'function') return () => {};
+			const query = window.matchMedia('(min-width: 1024px)');
+			query.addEventListener?.('change', notify);
+			return () => query.removeEventListener?.('change', notify);
+		},
+		() => typeof window.matchMedia !== 'function' || window.matchMedia('(min-width: 1024px)').matches,
+		() => true
+	);
+}
 
 export function HomePage() {
 	useLocale();
@@ -55,6 +75,7 @@ export function HomePage() {
 		}
 	});
 	const [sort, setSort] = useState<LibrarySort>(() => readLibrarySort(safeStorage()));
+	const wide = useWide();
 	const [message, setMessage] = useState('');
 	const [discovered, setDiscovered] = useState<DiscoveredCourse[]>([]);
 	const importDiscovered = useImportCourse();
@@ -74,6 +95,16 @@ export function HomePage() {
 		else next.delete(key);
 		setParams(next, { replace: true });
 	};
+	// The field keeps its own text: the URL updates a render later, and reading it back while typing
+	// fast drops letters. It follows the URL only when something else changes it (Clear filters).
+	const [queryText, setQueryText] = useState(query);
+	const sentQuery = useRef(query);
+	useEffect(() => {
+		if (query !== sentQuery.current) {
+			sentQuery.current = query;
+			setQueryText(query);
+		}
+	}, [query]);
 	const changeView = (next: LibraryView) => {
 		setView(next);
 		persistLibraryView(safeStorage(), next);
@@ -91,39 +122,53 @@ export function HomePage() {
 		return list;
 	}, [library.visible, sort]);
 
-	if (catalog.isPending) return <p role="status" className="text-muted-foreground">{tr('Loading your courses…', 'Carregando seus cursos…')}</p>;
+	if (catalog.isPending) return <LibrarySkeleton />;
 	if (catalog.isError && !catalog.data) return <QueryFailure message={tr('Could not load your library.', 'Não foi possível carregar sua biblioteca.')} retry={() => void catalog.refetch()} />;
 
 	const profile = user?.userId ?? '';
 	const filtered = Boolean(query || filter !== 'all' || category);
-	const wide = view === 'list' || view === 'compact';
 	const resultsKey = JSON.stringify([view, query, filter, category, sort]);
 
 	const completedCourses = library.entries.filter((entry) => entry.status === 'completed').length;
-	const resume = !filtered && studySyncSupported && library.entries.length > 0 ? <ResumeCard next={upNext(catalog.data, recent.data ?? [])} profile={profile} /> : null;
-	const pills = library.entries.length > 0 ? <FilterTabs counts={library.counts} filter={filter} onFilter={(value) => setParam('filter', value === 'all' ? null : value)} /> : null;
+	const showStrip = !filtered && library.entries.length > 0;
+	const next = showStrip && studySyncSupported && look.showContinue ? upNext(catalog.data, recent.data ?? []) : null;
+	// From lg up the library leads with a wide hero and a habit strip; below it the phone layout is unchanged.
+	const strip = showStrip && wide ? (
+		<div className="flex min-w-0 flex-col gap-4">
+			{next && <WideResume next={next} catalog={catalog.data} profile={profile} />}
+			<HabitStrip rewards={rewards.data} completedCourses={completedCourses} />
+			{studySyncSupported && look.showBookmarks && <FavoriteLessons mediaIds={favorites.data?.mediaIds ?? []} catalog={catalog.data} />}
+		</div>
+	) : showStrip && (
+		<div className="grid min-w-0 gap-3 lg:grid-cols-3 lg:gap-4">
+			{next && <ResumeCard next={next} profile={profile} />}
+			<div className={cn('flex min-w-0 flex-col gap-3 empty:hidden', next ? 'lg:col-span-1' : 'lg:col-span-3')}>
+				<Today rewards={rewards.data} completedCourses={completedCourses} />
+				{studySyncSupported && look.showBookmarks && <Bookmarks mediaIds={favorites.data?.mediaIds ?? []} catalog={catalog.data} />}
+			</div>
+		</div>
+	);
+	const status = <StatusFilter counts={library.counts} filter={filter} onFilter={(value) => setParam('filter', value === 'all' ? null : value)} />;
 	const search = (
-		<div role="search" className="relative min-w-0 flex-[1_1_15rem]">
+		<div role="search" className="relative min-w-0 lg:max-w-md lg:flex-1">
 			<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-			<Input type="search" value={query} onChange={(event) => setParam('q', event.target.value || null)} placeholder={tr('Search courses and lessons', 'Buscar cursos e aulas')} aria-label={tr('Search courses', 'Buscar cursos')} className="pl-9" />
+			<Input type="search" value={queryText} onChange={(event) => { const text = event.target.value; setQueryText(text); sentQuery.current = text; setParam('q', text || null); }} placeholder={tr('Search courses', 'Buscar cursos')} aria-label={tr('Search courses', 'Buscar cursos')} className="h-11 pl-9" />
 		</div>
 	);
 	const tools = <Filters categories={library.categories} category={category} onCategory={(value) => setParam('category', value)} view={view} onView={changeView} sort={sort} onSort={changeSort} />;
 
 	return (
-		<div className="space-y-7 sm:space-y-8">
-			<div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-3">
-				<h1 className="study-page-title">{tr('My learning', 'Meu aprendizado')}</h1>
-				{user?.isAdmin && library.entries.length > 0 && (
-					<div className="flex flex-wrap items-center justify-end gap-2">
-						<p role="status" aria-live="polite" className="order-last w-full text-right text-xs font-medium text-muted-foreground empty:hidden sm:order-first sm:w-auto sm:text-left">{message}</p>
-						<LibraryActions onMessage={setMessage} onDiscovered={setDiscovered} />
+		<div className="flex flex-col gap-4 sm:gap-6">
+			<div className="flex flex-col gap-2">
+				<div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+					<h1 className="study-page-title">{tr('My learning', 'Meu aprendizado')}</h1>
+					<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+						<Link to="/history" aria-label={tr('Watch history', 'Histórico de aulas')} className={cn(buttonVariants({ variant: 'ghost' }), 'px-2 lg:hidden')}>{tr('History', 'Histórico')}</Link>
+						{user?.isAdmin && library.entries.length > 0 && <LibraryActions onMessage={setMessage} onDiscovered={setDiscovered} />}
 					</div>
-				)}
+				</div>
+				<p role="status" aria-live="polite" className="text-xs font-medium text-muted-foreground empty:hidden">{message}</p>
 			</div>
-			{(!user?.isAdmin || library.entries.length === 0) && (
-				<p role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{message}</p>
-			)}
 			{user?.isAdmin && discovered.length > 0 && (
 				<section aria-label={tr('New course folders found', 'Novas pastas de cursos encontradas')} className="study-surface flex flex-col gap-3 p-4">
 					<div className="flex items-start justify-between gap-3">
@@ -163,31 +208,31 @@ export function HomePage() {
 				</section>
 			)}
 
-			{wide && library.entries.length > 0 ? (
-				<div className="grid gap-4 empty:hidden">
-					{resume}
-					<HabitStrip rewards={rewards.data} completedCourses={completedCourses} bookmarks={favorites.data?.mediaIds.length ?? 0} />
-				</div>
-			) : resume}
+			{strip}
 
-			<section aria-labelledby="courses-heading" className="space-y-4">
-				<div className="flex flex-wrap items-baseline justify-between gap-2">
-					<h2 id="courses-heading" className={library.entries.length ? 'text-lg font-semibold tracking-tight' : 'sr-only'}>{filtered ? tr('Results', 'Resultados') : tr('Your library', 'Sua biblioteca')}</h2>
-					{filtered && library.visible.length > 0 && (
-						<div className="flex items-center gap-2 text-xs text-muted-foreground">
-							<span className="tabular-nums">{tr(`${sorted.length} shown`, `${sorted.length} exibidos`)}</span>
-							<Button type="button" variant="ghost" size="xs" onClick={() => setParams({}, { replace: true })}>{tr('Clear filters', 'Limpar filtros')}</Button>
-						</div>
-					)}
-				</div>
-				{pills}
-				{library.entries.length > 0 && <div className="flex flex-wrap items-center gap-2">{search}{tools}</div>}
+			<section aria-labelledby="courses-heading" className="flex min-w-0 flex-col gap-3 sm:gap-4">
+				<h2 id="courses-heading" className={library.entries.length > 0 ? 'text-lg font-semibold tracking-tight sm:text-xl' : 'sr-only'}>{filtered ? tr('Results', 'Resultados') : tr('Your library', 'Sua biblioteca')}</h2>
+				{library.entries.length > 0 && (
+					<div className="flex min-w-0 flex-col gap-2.5">
+						<div className="flex min-w-0 flex-col gap-2.5 lg:flex-row lg:items-center">
+								{search}
+								{tools}
+							</div>
+							{status}
+						{filtered && library.visible.length > 0 && (
+							<div className="flex flex-wrap items-center justify-between gap-x-2 text-sm text-muted-foreground">
+								<span className="tabular-nums">{formatCount(sorted.length, tr('course found', 'curso encontrado'), tr('courses found', 'cursos encontrados'))}</span>
+								<Button type="button" variant="ghost" size="xs" className="min-h-11" onClick={() => setParams({}, { replace: true })}>{tr('Clear filters', 'Limpar filtros')}</Button>
+							</div>
+						)}
+					</div>
+				)}
 				{library.entries.length === 0 ? (
 					<EmptyLibrary isAdmin={Boolean(user?.isAdmin)} onMessage={setMessage} onDiscovered={setDiscovered} />
 				) : library.visible.length === 0 ? (
 					<EmptyResults filter={query || category ? 'all' : filter} onClear={() => setParams({}, { replace: true })} />
 				) : view === 'shelf' ? (
-					<Shelf key={resultsKey} entries={sorted} profile={profile} canManage={Boolean(user?.isAdmin)} />
+					<Shelf key={resultsKey} resultsKey={resultsKey} entries={sorted} profile={profile} canManage={Boolean(user?.isAdmin)} />
 				) : (
 					<div>
 						{view === 'list' && (
@@ -202,57 +247,47 @@ export function HomePage() {
 						)}
 						<CourseList
 							key={resultsKey}
+							batchKey={resultsKey}
 							entries={sorted}
 							profile={profile}
 							canManage={Boolean(user?.isAdmin)}
 							variant={view === 'covers' ? 'grid' : view}
-							className={view === 'covers' ? 'grid grid-cols-1 gap-x-6 sm:grid-cols-2 xl:grid-cols-3' : view === 'compact' ? 'divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]' : ''}
+							className={view === 'covers' ? 'grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] sm:gap-4' : view === 'compact' ? 'divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]' : ''}
 						/>
 					</div>
 				)}
 			</section>
-			{library.entries.length > 0 && !wide && (
-				<aside aria-label={tr('Your habit and bookmarks', 'Seu hábito e favoritos')} className="grid gap-x-10 gap-y-6 border-t border-[var(--study-rule)] pt-6 md:grid-cols-2">
-					<Habit rewards={rewards.data} completedCourses={completedCourses} />
-					{studySyncSupported && look.showBookmarks && <Bookmarks mediaIds={favorites.data?.mediaIds ?? []} catalog={catalog.data} />}
-				</aside>
-			)}
 		</div>
 	);
 }
 
-/** Status filters wrap into touch-sized controls when the available width is narrow. */
-function FilterTabs({ counts, filter, onFilter }: { counts: Record<LibraryFilter, number>; filter: LibraryFilter; onFilter: (value: LibraryFilter) => void }) {
-	const options: [LibraryFilter, string, string][] = [
-		['all', tr('All courses', 'Todos os cursos'), tr('All', 'Todos')],
-		['in_progress', tr('In progress', 'Em andamento'), tr('In progress', 'Em curso')],
-		['not_started', tr('Not started', 'Não iniciados'), tr('Not started', 'Por iniciar')],
-		['completed', tr('Completed', 'Concluídos'), tr('Completed', 'Concluídos')],
-		...(studySyncSupported ? [['favorites', tr('Favorites', 'Favoritos'), tr('Favorites', 'Favoritos')] as [LibraryFilter, string, string]] : [])
+/** Tabs with counters; on phones they scroll sideways instead of stacking or hiding options. */
+function StatusFilter({ counts, filter, onFilter }: { counts: Record<LibraryFilter, number>; filter: LibraryFilter; onFilter: (value: LibraryFilter) => void }) {
+	const options: { value: LibraryFilter; label: string }[] = [
+		{ value: 'all', label: tr('All', 'Todos') },
+		{ value: 'in_progress', label: tr('In progress', 'Em andamento') },
+		{ value: 'not_started', label: tr('Not started', 'Por iniciar') },
+		{ value: 'completed', label: tr('Completed', 'Concluídos') }
 	];
+	if (studySyncSupported) options.push({ value: 'favorites', label: tr('Favorites', 'Favoritos') });
 	return (
-		<div role="group" aria-label={tr('Show', 'Mostrar')} className="flex flex-wrap items-center gap-x-1.5 border-b border-[var(--study-rule)] sm:gap-x-5">
-			{options.map(([value, label, compact]) => (
+		<div role="group" aria-label={tr('Show', 'Mostrar')} className="flex flex-wrap items-center gap-x-1 border-b border-[var(--study-rule)]">
+			{options.map(({ value, label }) => (
 				<button
 					key={value}
 					type="button"
 					aria-pressed={filter === value}
 					onClick={() => onFilter(value)}
 					className={cn(
-						'inline-flex min-h-11 min-w-11 shrink-0 items-center gap-0.5 border-b-2 px-1 text-[11px] whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none sm:gap-1.5 sm:px-0.5 sm:text-sm',
+						'inline-flex min-h-11 min-w-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none',
 						filter === value ? 'border-primary font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'
 					)}
 				>
-					{compact !== label ? (
-						<>
-							<span className="sm:hidden">{compact}</span>
-							<span className="hidden sm:inline">{label}</span>
-						</>
-					) : label}
+					{label}
 					{counts[value] > 0 && (
-						<span className="rounded-full bg-muted px-1 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums sm:px-1.5 sm:text-[11px]">
+						<Badge variant={filter === value ? 'default' : 'secondary'} className="h-5 min-w-5 px-1.5 text-xs tabular-nums">
 							{counts[value]}
-						</span>
+						</Badge>
 					)}
 				</button>
 			))}
@@ -260,13 +295,16 @@ function FilterTabs({ counts, filter, onFilter }: { counts: Record<LibraryFilter
 	);
 }
 
-/** Lessons of a course in order, as the course page counts them: playable lessons only. */
-const courseLessons = (course: CatalogNode): CatalogNode[] => {
-	const walk = (node: CatalogNode): CatalogNode[] => (node.role === 'lesson' ? [node] : node.children.flatMap(walk));
-	return walk(course).filter((node) => !isLessonMissing(node));
-};
-
 type UpNext = { courseId: string; course: CatalogNode; lesson: CatalogNode; title: string; index: number; lessons: CatalogNode[]; done: number; position: number | null };
+
+function findLessonNode(node: CatalogNode, path: string): CatalogNode | null {
+	if (node.role === 'lesson' && node.path === path) return node;
+	for (const child of node.children) {
+		const hit = findLessonNode(child, path);
+		if (hit) return hit;
+	}
+	return null;
+}
 
 /**
  * The lesson to study next. The newest study that is not finished resumes where it stopped; a
@@ -281,63 +319,231 @@ function upNext(catalog: Catalog | undefined, recent: StudyProgress[]): UpNext |
 		const location = findLessonLocation(catalog, item.mediaId);
 		const course = catalog.nodes.find((node) => courseIdOf(node) === location?.courseId);
 		if (!location || !course) continue;
-		const lessons = courseLessons(course);
+		const lessons = playableLessons(course);
 		const studied = lessons.findIndex((node) => node.path === location.lesson.path);
-		if (studied < 0) continue;
 		const done = lessons.filter(isDone).length;
+		if (studied < 0) {
+			const pdfNode = !item.completed ? findLessonNode(course, location.lesson.path) : null;
+			if (pdfNode && lessonPdfId(pdfNode)) {
+				return {
+					courseId: courseIdOf(course),
+					course,
+					lesson: pdfNode,
+					title: displayLessonTitle(pdfNode.title, location.moduleTitle),
+					index: 0,
+					lessons: lessons.length > 0 ? lessons : [pdfNode],
+					done,
+					position: item.positionSeconds
+				};
+			}
+			continue;
+		}
 		const index = !item.completed ? studied : [...lessons.keys()].find((i) => i > studied && !isDone(lessons[i])) ?? lessons.findIndex((node) => !isDone(node));
 		if (index < 0) continue;
 		const lesson = lessons[index];
 		const media = [...lesson.files, ...lesson.looseFiles].find((file) => file.kind === 'media' && file.mediaId);
 		const source = index === studied ? location : findLessonLocation(catalog, media?.mediaId ?? null);
-		return { courseId: courseIdOf(course), course, lesson, title: displayLessonTitle(lesson.title, source?.moduleTitle), index, lessons, done, position: !item.completed ? item.positionSeconds : null };
+		const position = !item.completed ? item.positionSeconds : recent.find((progress) => progress.mediaId === media?.mediaId && !progress.completed)?.positionSeconds ?? null;
+		return { courseId: courseIdOf(course), course, lesson, title: displayLessonTitle(lesson.title, source?.moduleTitle), index, lessons, done, position };
 	}
 	return null;
 }
 
-/** The next unfinished lesson and its course progress. */
-function ResumeCard({ next, profile }: { next: UpNext | null; profile: string }) {
-	const look = useStore(appearanceStore);
-	if (!next || !look.showContinue) return null;
+/** The next unfinished lesson: the course is the headline, the lesson says where to pick up. */
+function ResumeCard({ next, profile }: { next: UpNext; profile: string }) {
 	const { courseId, course, lesson, title, index, lessons, done, position } = next;
-	const pdfResume = lessonPdfId(lesson) !== null;
+	const percent = lessons.length ? Math.round((done / lessons.length) * 100) : 0;
 	return (
-		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="grid rounded-xl border border-[var(--study-rule)] bg-card p-4 sm:grid-cols-[minmax(9rem,22%)_minmax(0,1fr)] sm:items-center sm:gap-6 sm:p-5">
-			<div className="relative hidden aspect-video overflow-hidden rounded-xl border border-[var(--study-rule)] sm:block" aria-hidden="true">
-				<CourseCover course={course} profile={profile} eager done={done} total={lessons.length} className="size-full rounded-none ring-0" />
-			</div>
-			<div className="min-w-0">
-				<p className="flex flex-wrap gap-x-3.5 text-[13px] text-muted-foreground">
-					<span>{tr('Up next', 'A seguir')}</span>
-					<span>{course.title}</span>
-					<span className="tabular-nums">{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</span>
-				</p>
-				<h2 className="mt-2 text-2xl font-semibold tracking-tight break-words text-balance sm:text-3xl sm:leading-tight">{title}</h2>
-				{position !== null && position > 0 && <p className="mt-3 max-w-[42ch] text-sm text-muted-foreground">{pdfResume ? tr(`You stopped on page ${position}.`, `Você parou na página ${position}.`) : tr(`You stopped at ${formatDuration(position)}.`, `Você parou em ${formatDuration(position)}.`)}</p>}
-				<div className="mt-4 flex flex-wrap gap-2.5 sm:mt-5">
-					<Link to={routerPath(href('course', courseId, lesson.path, position))} className={buttonVariants({ className: 'font-semibold' })}>
-						<Play className="size-4 fill-current" aria-hidden="true" />{position ? pdfResume ? tr(`Resume on page ${position}`, `Retomar na página ${position}`) : tr(`Resume at ${formatDuration(position)}`, `Retomar em ${formatDuration(position)}`) : tr('Start lesson', 'Começar aula')}
-					</Link>
-					<Link to={routerPath(href('course', courseId))} className={buttonVariants({ variant: 'outline' })}>{tr('Open course', 'Abrir curso')}</Link>
+		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="min-w-0 lg:col-span-2">
+			<Hero className="h-full p-4 sm:p-5">
+				<div className="grid h-full grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-center sm:gap-x-5">
+					<CourseCover course={course} profile={profile} eager total={lessons.length} className="aspect-[4/3] w-full" />
+					<div className="flex min-w-0 flex-col gap-1.5">
+						<p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{tr('Continue', 'Continuar')}</p>
+						<h2 className="text-lg leading-tight font-semibold tracking-tight wrap-anywhere sm:text-2xl">{course.title}</h2>
+						<p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
+							<span className="min-w-0 font-medium wrap-anywhere">{title}</span>
+							<span className="text-xs tabular-nums">{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</span>
+						</p>
+					</div>
+					<div className="col-span-2 flex min-w-0 flex-col gap-3 sm:col-span-2">
+						<div className="flex flex-col gap-1.5">
+							<LessonSegments done={done} total={lessons.length} current={index} />
+							<p className="text-xs text-muted-foreground tabular-nums">{tr(`${done} of ${lessons.length} lessons · ${percent}%`, `${done} de ${lessons.length} aulas · ${percent}%`)}</p>
+						</div>
+						<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+							<Link to={routerPath(href('course', courseId, lesson.path, position))} className={cn(buttonVariants(), 'max-[360px]:gap-1.5 max-[360px]:px-2.5')}>
+								<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{position
+									? lessonPdfId(lesson)
+										? tr(`Resume on page ${position}`, `Retomar na página ${position}`)
+										: tr(`Resume at ${formatDuration(position)}`, `Retomar em ${formatDuration(position)}`)
+									: tr('Start lesson', 'Começar aula')}
+							</Link>
+							<Link to={routerPath(href('course', courseId))} className={cn(buttonVariants({ variant: 'ghost' }), 'max-[360px]:px-1')}>{tr('Open course', 'Abrir curso')}</Link>
+						</div>
+					</div>
 				</div>
-				<LessonSegments className="mt-4 max-w-[300px] sm:mt-6" done={done} total={lessons.length} current={index} />
+			</Hero>
+		</section>
+	);
+}
+
+/** Desktop lead: the course thumbnail with a decorative play mark and a progress line, then what to resume. */
+function WideResume({ next, catalog, profile }: { next: UpNext; catalog: Catalog | undefined; profile: string }) {
+	const { courseId, course, lesson, title, index, lessons, done, position } = next;
+	const pdf = Boolean(lessonPdfId(lesson));
+	const following = lessons[index + 1];
+	const followingMedia = following && [...following.files, ...following.looseFiles].find((file) => file.kind === 'media' && file.mediaId);
+	const followingTitle = following && displayLessonTitle(following.title, findLessonLocation(catalog ?? null, followingMedia?.mediaId ?? null)?.moduleTitle);
+	const action = 'h-12 px-5 text-[0.9375rem]';
+	return (
+		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="flex min-w-0 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--study-rule)] bg-card">
+			<div className="relative aspect-video w-[22.5rem] shrink-0 overflow-hidden">
+				<CourseCover course={course} profile={profile} eager total={lessons.length} className="absolute inset-0" />
+				<span aria-hidden="true" className="absolute right-4 bottom-5 flex size-12 items-center justify-center rounded-full bg-foreground text-background"><Play className="size-[1.125rem] fill-current" /></span>
+				<div role="progressbar" aria-label={tr(`${done} of ${lessons.length} lessons`, `${done} de ${lessons.length} aulas`)} aria-valuemin={0} aria-valuemax={lessons.length} aria-valuenow={done} className="absolute inset-x-0 bottom-0 h-[5px] bg-foreground/20">
+					<div className="h-full bg-foreground" style={{ width: `${lessons.length ? (done / lessons.length) * 100 : 0}%` }} />
+				</div>
+			</div>
+			<div className="flex min-w-0 flex-1 flex-col gap-2 px-7 py-5">
+				<p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{tr('Continue', 'Continuar')}</p>
+				<h2 className="font-[family-name:var(--font-reading)] text-2xl leading-tight font-semibold tracking-tight wrap-anywhere">{course.title}</h2>
+				<p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+					<span className="min-w-0 font-semibold wrap-anywhere">{title}</span>
+					<span aria-hidden="true" className="text-muted-foreground">·</span>
+					<span className="text-muted-foreground tabular-nums">{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</span>
+				</p>
+				{position ? <p className="text-[0.8125rem] text-muted-foreground tabular-nums">{pdf ? tr(`Page ${position}`, `Página ${position}`) : tr(`Stopped at ${formatDuration(position)}`, `Parou em ${formatDuration(position)}`)}</p> : null}
+				<div className="mt-auto flex flex-wrap items-center gap-x-2.5 gap-y-2 pt-2">
+					<Link to={routerPath(href('course', courseId, lesson.path, position))} className={cn(buttonVariants(), action)}>
+						<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{position
+							? pdf
+								? tr(`Resume on page ${position}`, `Retomar na página ${position}`)
+								: tr(`Resume at ${formatDuration(position)}`, `Retomar em ${formatDuration(position)}`)
+							: tr('Start lesson', 'Começar aula')}
+					</Link>
+					<Link to={routerPath(href('course', courseId))} className={cn(buttonVariants({ variant: 'outline' }), action)}>{tr('Open course', 'Abrir curso')}</Link>
+					{following && (
+						<Link to={routerPath(href('course', courseId, following.path))} className="ml-2 inline-flex min-h-11 min-w-0 items-center gap-1 rounded-md text-[0.8125rem] text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+							<span className="truncate">{tr(`Next: ${followingTitle}`, `Próxima: ${followingTitle}`)}</span><ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+						</Link>
+					)}
+				</div>
 			</div>
 		</section>
 	);
 }
 
-function CourseList({ entries, profile, canManage, variant, className }: {
+/**
+ * Desktop Today: one horizontal strip of cells. Each cell follows its own setting. When all four are
+ * hidden the strip goes away; "View full progress" then stays reachable from the Progress item of the app navigation.
+ */
+function HabitStrip({ rewards, completedCourses }: { rewards: RewardSummary | undefined; completedCourses: number }) {
+	const look = useStore(appearanceStore);
+	const study = rewards?.study;
+	if (!rewards || !study || !(look.showStreak || look.showXp || look.showGoal || look.showBadges)) return null;
+	const game = buildGamification({ rewards, completedCourses });
+	const days = Math.min(7, study.weekActiveDays);
+	const goalMet = study.weekActiveDays >= rewards.weeklyGoal;
+	const streak = study.currentStreak;
+	const earned = game.badges.filter((badge) => badge.earned).length;
+	const cell = 'flex min-w-0 flex-1 items-center gap-3 border-r border-[var(--study-rule)] px-4 py-2.5 last-of-type:border-r-0';
+	const value = 'text-[0.9375rem] font-semibold tabular-nums';
+	const label = 'text-xs text-muted-foreground';
+	return (
+		<section aria-labelledby="today-heading" className="flex min-w-0 items-center rounded-[var(--radius-xl)] border border-[var(--study-rule)] bg-card px-2 py-1.5">
+			<h2 id="today-heading" className="sr-only">{tr('Today', 'Hoje')}</h2>
+			{look.showGoal && (
+				<div className={cell}>
+					<WeekRing small days={days} label={tr(`${study.weekActiveDays} of 7 days studied this week`, `${study.weekActiveDays} de 7 dias estudados nesta semana`)} />
+					<div className="min-w-0">
+						<p className={value}>{days}/7</p>
+						<p className={label}>{tr('days of weekly goal', 'dias da meta semanal')}</p>
+						<p className={label}>{goalMet ? tr('Goal reached', 'Meta atingida') : tr(`${rewards.weeklyGoal - study.weekActiveDays} more to reach the goal of ${rewards.weeklyGoal}`, `Faltam ${rewards.weeklyGoal - study.weekActiveDays} para a meta de ${rewards.weeklyGoal}`)}</p>
+					</div>
+				</div>
+			)}
+			{look.showStreak && (
+				<div className={cell}>
+					<Flame className="size-6 shrink-0 text-[var(--reward)]" aria-hidden="true" />
+					<div className="min-w-0"><p className={value}>{tr(`${streak} ${streak === 1 ? 'day' : 'days'}`, `${streak} ${streak === 1 ? 'dia' : 'dias'}`)}</p><p className={label}>{tr('streak', 'de sequência')}</p></div>
+				</div>
+			)}
+			{look.showXp && (
+				<div className={cell}>
+					<Sparkles className="size-6 shrink-0 text-muted-foreground" aria-hidden="true" />
+					<div className="min-w-0"><p className={value}>{tr(`Level ${game.level.level}`, `Nível ${game.level.level}`)}</p><p className={label}>{game.level.xp} XP</p></div>
+				</div>
+			)}
+			{look.showBadges && (
+				<div className={cell}>
+					<Award className="size-6 shrink-0 text-[var(--reward)]" aria-hidden="true" />
+					<div className="min-w-0"><p className={value}>{earned}/{game.badges.length}</p><p className={label}>{tr('Badges', 'Emblemas')}</p></div>
+				</div>
+			)}
+			<Link to="/progress" className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-4 text-[0.8125rem] font-medium text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+				{tr('View full progress', 'Ver progresso completo')}<ChevronRight className="size-3.5" aria-hidden="true" />
+			</Link>
+		</section>
+	);
+}
+
+/** Starred lessons below the habit strip, only when there are some. */
+function FavoriteLessons({ mediaIds, catalog }: { mediaIds: string[]; catalog: Catalog | undefined }) {
+	const items = mediaIds.map((id) => findLessonLocation(catalog ?? null, id)).filter((location): location is LessonLocation => location !== null).slice(0, 5);
+	if (items.length === 0) return null;
+	return (
+		<section aria-labelledby="favorite-lessons-heading" className="min-w-0">
+			<h2 id="favorite-lessons-heading" className="mb-1 text-sm font-semibold">{tr('Favorite lessons', 'Aulas favoritas')}</h2>
+			<ul className="grid grid-cols-2 gap-x-6 xl:grid-cols-3">
+				{items.map((location) => (
+					<li key={`${location.courseId}/${location.lesson.path}`} className="min-w-0 border-b border-[var(--study-rule)]">
+						<Link to={routerPath(href('course', location.courseId, location.lesson.path))} className="group/bm flex min-h-11 items-center gap-2 py-1.5 text-xs transition-colors duration-150 hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+							<span className="min-w-0 flex-1"><span className="block truncate font-semibold">{location.lesson.title}</span><span className="block truncate text-xs text-muted-foreground">{location.courseTitle}</span></span>
+							<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+						</Link>
+					</li>
+				))}
+			</ul>
+		</section>
+	);
+}
+
+function LibrarySkeleton() {
+	return (
+		<div role="status" className="flex flex-col gap-4">
+			<span className="sr-only">{tr('Loading your courses…', 'Carregando seus cursos…')}</span>
+			<div aria-hidden="true" className="flex flex-col gap-4 motion-safe:animate-pulse">
+				<div className="h-44 rounded-[var(--radius-xl)] bg-muted" />
+				<div className="h-11 rounded-lg bg-muted" />
+				<div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] sm:gap-4">
+					{Array.from({ length: 6 }, (_, index) => <div key={index} className="aspect-[4/3] rounded-[var(--radius-lg)] bg-muted" />)}
+				</div>
+			</div>
+		</div>
+	);
+}
+
+function CourseList({ batchKey, entries, profile, canManage, variant, className }: {
+	batchKey: string;
 	entries: CourseEntry[];
 	profile: string;
 	canManage: boolean;
 	variant: 'grid' | 'list' | 'compact' | 'shelf';
 	className: string;
 }) {
-	const [limit, setLimit] = useState(COURSE_BATCH_SIZE);
+	const batches = useOutletContext<Map<string, number>>();
+	const [limit, setLimit] = useState(() => batches?.get(batchKey) ?? COURSE_BATCH_SIZE);
 	const list = useRef<HTMLUListElement>(null);
 
 	const showMore = () => {
-		flushSync(() => setLimit(limit + COURSE_BATCH_SIZE));
+		const nextLimit = limit + COURSE_BATCH_SIZE;
+		if (batches) {
+			batches.delete(batchKey);
+			batches.set(batchKey, nextLimit);
+			if (batches.size > 20) batches.delete(batches.keys().next().value!);
+		}
+		flushSync(() => setLimit(nextLimit));
 		list.current?.children[limit]?.querySelector('a')?.focus();
 	};
 
@@ -355,11 +561,11 @@ function CourseList({ entries, profile, canManage, variant, className }: {
 	);
 }
 
-/** Courses as horizontal shelves, grouped by how far the reader has got. */
-function Shelf({ entries, profile, canManage }: { entries: CourseEntry[]; profile: string; canManage: boolean }) {
+/** Courses grouped into shelves by study status. */
+function Shelf({ resultsKey, entries, profile, canManage }: { resultsKey: string; entries: CourseEntry[]; profile: string; canManage: boolean }) {
 	const groups = [
 		{ status: 'in_progress', label: tr('In progress', 'Em andamento') },
-		{ status: 'not_started', label: tr('Not started', 'Não iniciados') },
+		{ status: 'not_started', label: tr('Not started', 'Por iniciar') },
 		{ status: 'completed', label: tr('Completed', 'Concluídos') }
 	] as const;
 	return (
@@ -369,11 +575,11 @@ function Shelf({ entries, profile, canManage }: { entries: CourseEntry[]; profil
 				if (items.length === 0) return null;
 				return (
 					<section key={status} aria-label={label} className="space-y-3">
-						<div className="flex items-center justify-between gap-3">
+						<div className="flex items-baseline justify-between gap-3 border-t border-[var(--study-rule)] pt-3">
 							<h3 className="text-lg font-bold">{label}</h3>
 							<span className="text-sm text-muted-foreground tabular-nums">{items.length}</span>
 						</div>
-						<CourseList entries={items} profile={profile} canManage={canManage} variant="shelf" className="flex snap-x gap-5 overflow-x-auto pb-2" />
+						<CourseList batchKey={`${resultsKey}:${status}`} entries={items} profile={profile} canManage={canManage} variant="shelf" className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] sm:gap-x-6" />
 					</section>
 				);
 			})}
@@ -381,22 +587,19 @@ function Shelf({ entries, profile, canManage }: { entries: CourseEntry[]; profil
 	);
 }
 
-/** The lessons starred in a course, tucked cleanly under the lateral habit card. */
+/** Starred lessons. Open on desktop beside the resume card; a collapsed line on phones so the library stays near the top. */
 function Bookmarks({ mediaIds, catalog }: { mediaIds: string[]; catalog: Catalog | undefined }) {
+	const [open, setOpen] = useState(() => typeof window.matchMedia !== 'function' || window.matchMedia('(min-width: 1024px)').matches);
 	const items = mediaIds.map((id) => findLessonLocation(catalog ?? null, id)).filter((location): location is LessonLocation => location !== null).slice(0, 5);
+	if (items.length === 0) return null;
 	return (
-		<section aria-labelledby="bookmarks-heading" className="min-w-0">
-			<div className="flex items-center justify-between gap-2">
-				<h2 id="bookmarks-heading" className="text-sm font-semibold">{tr('Bookmarks', 'Favoritos')}</h2>
-				{items.length > 0 && <span className="study-timecode text-muted-foreground">{items.length}</span>}
-			</div>
-			{items.length === 0 ? (
-				<p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-					<Star className="mr-1.5 inline size-3.5 align-text-bottom text-muted-foreground/80" aria-hidden="true" />
-					<span className="font-medium text-foreground/80">{tr('Nothing saved yet.', 'Nada salvo ainda.')}</span> {tr('Star a lesson to keep it here.', 'Marque uma aula com estrela para mantê-la aqui.')}
-				</p>
-			) : (
-				<ul className="mt-2 divide-y divide-[var(--study-rule)]">
+		<section aria-labelledby="bookmarks-heading" className="min-w-0 lg:rounded-[var(--radius-xl)] lg:border lg:border-[var(--study-rule)] lg:bg-card lg:px-4 lg:py-2">
+			<details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+				<summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+					<h2 id="bookmarks-heading" className="text-sm font-semibold">{tr('Bookmarks', 'Favoritos')}</h2>
+					<span className="study-timecode text-muted-foreground">{items.length}</span>
+				</summary>
+				<ul className="divide-y divide-[var(--study-rule)]">
 					{items.map((location) => (
 						<li key={`${location.courseId}/${location.lesson.path}`}>
 							<Link to={routerPath(href('course', location.courseId, location.lesson.path))} className="group/bm flex min-h-11 items-center gap-2 py-1.5 text-xs transition-colors duration-150 hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
@@ -406,128 +609,78 @@ function Bookmarks({ mediaIds, catalog }: { mediaIds: string[]; catalog: Catalog
 						</li>
 					))}
 				</ul>
-			)}
+			</details>
 		</section>
 	);
 }
 
-/** Streak, weekly goal, level and badges in a compact 2x2 lateral panel beside the library. */
-function Habit({ rewards, completedCourses }: { rewards: RewardSummary | undefined; completedCourses: number }) {
+/** Seven arcs, one per day of the week; studied days are filled. */
+function WeekRing({ days, label, small = false }: { days: number; label: string; small?: boolean }) {
+	const centre = 40;
+	const radius = 33;
+	const step = (Math.PI * 2) / 7;
+	const point = (angle: number) => `${(centre + radius * Math.cos(angle)).toFixed(2)} ${(centre + radius * Math.sin(angle)).toFixed(2)}`;
+	return (
+		<svg viewBox="0 0 80 80" role="img" aria-label={label} className={cn(small ? 'size-12' : 'size-20', 'shrink-0')}>
+			{Array.from({ length: 7 }, (_, i) => {
+				const start = -Math.PI / 2 + i * step + 0.1;
+				const end = -Math.PI / 2 + (i + 1) * step - 0.1;
+				return <path key={i} d={`M ${point(start)} A ${radius} ${radius} 0 0 1 ${point(end)}`} fill="none" strokeWidth="7" className={i < days ? 'stroke-primary' : 'stroke-border-strong/30'} />;
+			})}
+			{!small && <text x={centre} y={centre} textAnchor="middle" dominantBaseline="central" className="fill-foreground text-[17px] font-semibold tabular-nums">{days}/7</text>}
+		</svg>
+	);
+}
+
+/** Today: the week's goal ring and streak beside the resume card. A single line on phones. Detail lives in Progress. */
+function Today({ rewards, completedCourses }: { rewards: RewardSummary | undefined; completedCourses: number }) {
 	const look = useStore(appearanceStore);
 	const study = rewards?.study;
 	if (!rewards || !study) return null;
-	const game = buildGamification({ rewards, completedCourses });
-	const days = Math.min(study.weekActiveDays, rewards.weeklyGoal);
-	const remaining = Math.max(0, rewards.weeklyGoal - study.weekActiveDays);
-	const earned = game.badges.filter((badge) => badge.earned).length;
 	if (!(look.showStreak || look.showXp || look.showGoal || look.showBadges)) return null;
-	if (!study.longestStreak && !study.weekActiveDays && !game.level.xp && !earned) return (
-		<section aria-labelledby="habit-heading" className="space-y-1">
-			<h2 id="habit-heading" className="text-sm font-semibold">{tr('Your habit', 'Seu hábito')}</h2>
-			<p className="text-sm text-muted-foreground">{tr('Start a lesson to see your study activity here.', 'Comece uma aula para acompanhar sua atividade aqui.')}</p>
-		</section>
-	);
-	const cards = [
-		look.showStreak && (
-			<li key="s" className="flex flex-col justify-between gap-2 border-t border-[var(--study-rule)] pt-3">
-				<div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-					<span>{tr('Streak', 'Sequência')}</span>
-					<Flame className="size-3.5 text-[var(--reward)]" aria-hidden="true" />
-				</div>
-				<p className="flex items-baseline gap-1 tabular-nums">
-					<span className="font-heading text-xl leading-none font-semibold text-foreground">{study.currentStreak}</span>
-					<span className="text-xs text-muted-foreground">{study.currentStreak === 1 ? tr('day', 'dia') : tr('days', 'dias')}</span>
-				</p>
-				<div role="img" aria-label={tr(`${study.weekActiveDays} of 7 days studied this week`, `${study.weekActiveDays} de 7 dias estudados nesta semana`)} className="grid grid-cols-7 gap-1 pt-0.5">
-					{study.days.map((day) => (
-						<span key={day.day} className={cn('h-1 rounded-full', day.active ? 'bg-reward-fill' : 'bg-border-strong/30')} />
-					))}
-				</div>
-			</li>
-		),
-		look.showXp && (
-			<li key="x" className="flex flex-col justify-between gap-2 border-t border-[var(--study-rule)] pt-3">
-				<div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-					<span>{tr(`Level ${game.level.level}`, `Nível ${game.level.level}`)}</span>
-					<Sparkles className="size-3.5 text-primary/80" aria-hidden="true" />
-				</div>
-				<p className="flex items-baseline gap-1 tabular-nums">
-					<span className="font-heading text-xl leading-none font-semibold text-foreground">{game.level.xp}</span>
-					<span className="text-xs text-muted-foreground">XP</span>
-				</p>
-				<div className="h-1 overflow-hidden rounded-full bg-border-strong/30" aria-hidden="true">
-					<div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(game.level.progress * 100)}%` }} />
-				</div>
-			</li>
-		),
-		look.showGoal && (
-			<li key="g" className="flex flex-col justify-between gap-2 border-t border-[var(--study-rule)] pt-3">
-				<div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-					<span>{tr('Goal', 'Meta')}</span>
-					<Target className="size-3.5 text-primary" aria-hidden="true" />
-				</div>
-				<p className="flex items-baseline gap-1 tabular-nums">
-					<span className="font-heading text-xl leading-none font-semibold text-foreground">{days}/{rewards.weeklyGoal}</span>
-					<span className="text-xs text-muted-foreground">{remaining === 0 ? tr('done', 'ok') : tr('days', 'dias')}</span>
-				</p>
-				<div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, rewards.weeklyGoal)}, minmax(0, 1fr))` }} aria-hidden="true">
-					{Array.from({ length: Math.max(1, rewards.weeklyGoal) }, (_, i) => (
-						<span key={i} className={cn('h-1 rounded-full', i < days ? 'bg-primary' : 'bg-border-strong/30')} />
-					))}
-				</div>
-			</li>
-		),
-		look.showBadges && (
-			<li key="b">
-				<Link to="/progress" className="flex h-full flex-col justify-between gap-2 border-t border-[var(--study-rule)] pt-3 transition-colors hover:border-[var(--border-strong)] hover:bg-brand-tint/45 hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-					<div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-						<span>{tr('Badges', 'Emblemas')}</span>
-						<Award className="size-3.5 text-[var(--reward)]" aria-hidden="true" />
-					</div>
-					<p className="flex items-baseline gap-1 tabular-nums">
-						<span className="font-heading text-xl leading-none font-semibold text-foreground">{earned}/{game.badges.length}</span>
-						<span className="text-xs text-muted-foreground">{tr('earned', 'conq.')}</span>
-					</p>
-					<span className="text-xs text-muted-foreground">{tr('View progress →', 'Ver progresso →')}</span>
-				</Link>
-			</li>
-		)
-	].filter(Boolean);
-	if (cards.length === 0) return null;
-	return (
-		<section aria-labelledby="habit-heading" className="space-y-2.5">
-			<h2 id="habit-heading" className="text-sm font-semibold">{tr('Your habit', 'Seu hábito')}</h2>
-			<ul aria-labelledby="habit-heading" className="grid grid-cols-2 gap-x-6 gap-y-4">{cards}</ul>
-		</section>
-	);
-}
-
-/** The habit in one row, for the list views that use the whole width. */
-function HabitStrip({ rewards, completedCourses, bookmarks }: { rewards: RewardSummary | undefined; completedCourses: number; bookmarks: number }) {
-	const look = useStore(appearanceStore);
-	const study = rewards?.study;
-	if (!rewards || !study) return null;
 	const game = buildGamification({ rewards, completedCourses });
+	const days = Math.min(7, study.weekActiveDays);
+	const goalMet = study.weekActiveDays >= rewards.weeklyGoal;
 	const earned = game.badges.filter((badge) => badge.earned).length;
-	const days = Math.min(study.weekActiveDays, rewards.weeklyGoal);
-	if (!study.longestStreak && !days && !game.level.xp && !earned && !bookmarks) return null;
-	const items = [
-		look.showStreak && { key: 'streak', label: tr('Streak', 'Sequência'), value: `${study.currentStreak} ${study.currentStreak === 1 ? tr('day', 'dia') : tr('days', 'dias')}` },
-		look.showXp && { key: 'level', label: tr(`Level ${game.level.level}`, `Nível ${game.level.level}`), value: `${game.level.xp} XP` },
-		look.showGoal && { key: 'goal', label: tr('Goal', 'Meta'), value: `${days}/${rewards.weeklyGoal} ${tr('days', 'dias')}` },
-		look.showBadges && { key: 'badges', label: tr('Badges', 'Emblemas'), value: tr(`${earned} earned`, `${earned} conquistados`) },
-		look.showBookmarks && { key: 'bookmarks', label: tr('Bookmarks', 'Favoritos'), value: String(bookmarks) }
-	].filter((item): item is { key: string; label: string; value: string } => Boolean(item));
-	if (items.length === 0) return null;
+	const week = tr(`${days} of 7 days studied`, `${days} de 7 dias estudados`);
+	const streak = study.currentStreak;
 	return (
-		<dl aria-label={tr('Your habit', 'Seu hábito')} data-card className="grid grid-cols-2 items-center divide-border rounded-[1.5rem] border bg-card px-2 py-4 sm:grid-cols-5 sm:divide-x lg:grid-cols-5">
-			{items.map((item) => (
-				<div key={item.key} className="min-w-0 space-y-1 px-3 py-1">
-					<dt className="truncate text-xs font-medium text-muted-foreground">{item.label}</dt>
-					<dd className="truncate font-heading text-xl leading-tight font-bold tabular-nums">{item.value}</dd>
-				</div>
-			))}
-		</dl>
+		<section aria-labelledby="today-heading" className="min-w-0 lg:rounded-[var(--radius-xl)] lg:border lg:border-[var(--study-rule)] lg:bg-card lg:p-4">
+			<h2 id="today-heading" className="mb-3 text-sm font-semibold max-lg:sr-only">{tr('Today', 'Hoje')}</h2>
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm lg:flex-col lg:items-stretch lg:gap-3">
+				{look.showStreak && (
+					<p className="flex min-h-11 items-center gap-1.5 tabular-nums lg:order-2 lg:min-h-0">
+						<Flame className="size-4 text-[var(--reward)]" aria-hidden="true" />
+						<span className="font-medium">{tr(`${streak} day streak`, `${streak} ${streak === 1 ? 'dia' : 'dias'} de sequência`)}</span>
+					</p>
+				)}
+				{look.showStreak && look.showGoal && <span aria-hidden="true" className="text-muted-foreground lg:hidden">·</span>}
+				{look.showGoal && (
+					<>
+						<p className="tabular-nums lg:hidden">{tr('Goal', 'Meta')} <b className="font-semibold">{days}/7</b></p>
+						<div className="flex items-center gap-4 max-lg:hidden">
+							<WeekRing days={days} label={tr(`${study.weekActiveDays} of 7 days studied this week`, `${study.weekActiveDays} de 7 dias estudados nesta semana`)} />
+							<div className="min-w-0 space-y-0.5">
+								<p className="font-medium">{tr('Weekly goal', 'Meta da semana')}</p>
+								<p className="text-xs text-muted-foreground tabular-nums">{week}</p>
+								<p className="text-xs text-muted-foreground">{goalMet ? tr('Goal reached', 'Meta atingida') : tr(`${rewards.weeklyGoal - study.weekActiveDays} more to reach the goal of ${rewards.weeklyGoal}`, `Faltam ${rewards.weeklyGoal - study.weekActiveDays} para a meta de ${rewards.weeklyGoal}`)}</p>
+							</div>
+						</div>
+					</>
+				)}
+				{(look.showXp || look.showBadges) && (
+					<ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums max-lg:hidden lg:order-3">
+						{look.showXp && <li className="flex items-center gap-1"><Sparkles className="size-3.5 text-primary/80" aria-hidden="true" />{tr(`Level ${game.level.level} · ${game.level.xp} XP`, `Nível ${game.level.level} · ${game.level.xp} XP`)}</li>}
+						{look.showBadges && <li className="flex items-center gap-1"><Award className="size-3.5 text-[var(--reward)]" aria-hidden="true" /><span>{tr('Badges', 'Emblemas')}</span><span>{earned}/{game.badges.length}</span></li>}
+					</ul>
+				)}
+				<Link to="/progress" className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-lg:ml-auto lg:order-4 lg:min-h-0">
+					<span className="lg:hidden">{tr('Progress', 'Progresso')}</span>
+					<span className="max-lg:hidden">{tr('View full progress', 'Ver progresso completo')}</span>
+					<ChevronRight className="size-3.5" aria-hidden="true" />
+				</Link>
+			</div>
+		</section>
 	);
 }
 
@@ -539,56 +692,92 @@ function EmptyResults({ filter, onClear }: { filter: LibraryFilter; onClear: () 
 		favorites: [tr('No favorite courses yet', 'Nenhum curso favorito ainda'), tr('Star a course to keep it here.', 'Marque um curso com estrela para mantê-lo aqui.')],
 		not_started: [tr('Every course has been started', 'Todos os cursos já foram iniciados'), tr('Courses you have not opened yet would be listed here.', 'Os cursos que você ainda não abriu apareceriam aqui.')]
 	};
-	const [title, hint] = copy[filter] ?? [tr('No results found', 'Nenhum resultado encontrado'), ''];
+	const [title, hint] = copy[filter] ?? [tr('No results found', 'Nenhum resultado encontrado'), tr('Try another search or remove the active filters.', 'Tente outra busca ou remova os filtros ativos.')];
 	return (
-		<div className="study-surface border-dashed p-8 text-center">
-			<p className="font-medium">{title}</p>
-			{hint && <p className="mt-1 text-sm text-muted-foreground">{hint}</p>}
-			<Button variant="outline" className="mt-4" onClick={onClear}>{filter === 'all' ? tr('Clear filters and search', 'Limpar filtros e busca') : tr('Show all courses', 'Mostrar todos os cursos')}</Button>
+		<div className="study-surface flex flex-col items-start gap-2 p-5 sm:p-6">
+			<h3 className="text-base font-semibold">{title}</h3>
+			<p className="text-sm text-muted-foreground">{hint}</p>
+			<Button variant="outline" className="mt-1" onClick={onClear}>{filter === 'all' ? tr('Clear filters and search', 'Limpar filtros e busca') : tr('Show all courses', 'Mostrar todos os cursos')}</Button>
 		</div>
 	);
 }
 
 function Filters(props: { categories: string[]; category: string | null; onCategory: (value: string | null) => void; view: LibraryView; onView: (view: LibraryView) => void; sort: LibrarySort; onSort: (sort: LibrarySort) => void }) {
-	const views: [LibraryView, string][] = [
-		['covers', tr('Grid', 'Grade')],
-		['list', tr('List', 'Lista')],
-		['compact', tr('Compact', 'Compacta')],
-		['shelf', tr('Shelf', 'Estante')]
+	const views: [LibraryView, string, typeof LayoutGrid][] = [
+		['covers', tr('Grid', 'Grade'), LayoutGrid],
+		['list', tr('List', 'Lista'), List],
+		['compact', tr('Compact', 'Compacta'), Rows3],
+		['shelf', tr('Shelf', 'Estante'), BookOpen]
+	];
+	const categoryItems = [
+		{ value: null as string | null, label: tr('All categories', 'Todas as categorias') },
+		...props.categories.map((name) => ({ value: name, label: name }))
+	];
+	const sortItems = [
+		{ value: 'recent', label: tr('Recent', 'Recentes') },
+		{ value: 'title', label: props.view === 'shelf' ? tr('Title within each shelf', 'Título por estante') : tr('Title', 'Título') },
+		{ value: 'progress', label: tr('Progress', 'Progresso') }
 	];
 	return (
-		<>
+		<div className="flex min-w-0 flex-wrap items-center gap-2 lg:ml-auto lg:flex-nowrap">
 			{props.categories.length > 1 && (
-				<div className="min-w-0 max-w-full">
-					<Label htmlFor="category" className="sr-only">{tr('Category', 'Categoria')}</Label>
-					<select id="category" value={props.category ?? ''} onChange={(event) => props.onCategory(event.target.value || null)} className="h-11 max-w-full rounded-[var(--radius)] border border-[var(--study-rule)] bg-transparent px-2 text-xs focus-visible:outline-2 focus-visible:outline-ring sm:h-8 sm:px-2.5 sm:text-sm">
-						<option value="">{tr('All categories', 'Todas as categorias')}</option>
-						{props.categories.map((name) => <option key={name} value={name}>{name}</option>)}
-					</select>
-				</div>
+				<Select items={categoryItems} value={props.category} onValueChange={(value) => props.onCategory(value ?? null)}>
+					<SelectTrigger aria-label={tr('Category', 'Categoria')} className="min-h-11 min-w-0 max-w-full max-lg:min-w-32 max-lg:flex-1">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent align="start">
+						<SelectGroup>
+							{categoryItems.map((item) => (
+								<SelectItem key={item.value ?? '__all__'} value={item.value}>{item.label}</SelectItem>
+							))}
+						</SelectGroup>
+					</SelectContent>
+				</Select>
 			)}
-			<Label htmlFor="sort" className="sr-only">{tr('Sort', 'Ordenar')}</Label>
-			<select id="sort" value={props.sort} onChange={(event) => props.onSort(event.target.value as LibrarySort)} className="h-11 max-w-full rounded-[var(--radius)] border border-[var(--study-rule)] bg-transparent px-2 text-xs focus-visible:outline-2 focus-visible:outline-ring sm:h-8 sm:px-2.5 sm:text-sm">
-				<option value="recent">{tr('Sort: Recent', 'Ordem: Recentes')}</option>
-				<option value="title">{props.view === 'shelf' ? tr('Sort: Title within each shelf', 'Ordem: Título por estante') : tr('Sort: Title', 'Ordem: Título')}</option>
-				<option value="progress">{tr('Sort: Progress', 'Ordem: Progresso')}</option>
-			</select>
-			<div role="group" aria-label={tr('View', 'Visualização')} className="flex w-full max-w-full flex-wrap items-center gap-0.5 rounded-[var(--radius)] border border-[var(--study-rule)] p-0.5 sm:w-auto">
-				{views.map(([value, label]) => (
-					<button key={value} type="button" aria-pressed={props.view === value} onClick={() => props.onView(value)} className={cn('inline-flex min-h-11 min-w-11 flex-1 items-center justify-center rounded-[calc(var(--radius)-2px)] px-2 text-xs sm:flex-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none sm:min-h-7 sm:px-2.5 sm:text-[13px]', props.view === value ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
+			<Select items={sortItems} value={props.sort} onValueChange={(value) => { if (value) props.onSort(value as LibrarySort); }}>
+				<SelectTrigger aria-label={tr('Sort', 'Ordenar')} className="min-h-11 min-w-0 max-w-full max-lg:min-w-20 max-lg:flex-1">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent align="start">
+					<SelectGroup>
+						{sortItems.map((item) => (
+							<SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+						))}
+					</SelectGroup>
+				</SelectContent>
+			</Select>
+			<Separator orientation="vertical" className="hidden h-5 self-center lg:block" />
+			<ToggleGroup
+				value={[props.view]}
+				onValueChange={(next) => {
+					const picked = next.find((value) => value !== props.view) ?? next[0];
+					if (picked) props.onView(picked as LibraryView);
+				}}
+				aria-label={tr('View', 'Visualização')}
+				spacing={0}
+				variant="outline"
+				className="shrink-0"
+			>
+				{views.map(([value, label, Icon]) => (
+					<ToggleGroupItem key={value} value={value} aria-label={label} title={label} className="min-h-11 min-w-11">
+						<Icon aria-hidden="true" />
+					</ToggleGroupItem>
 				))}
-			</div>
-		</>
+			</ToggleGroup>
+		</div>
 	);
 }
 
+/** Admin actions: inline from `md` up, and below `md` behind a ⋯ menu with the same labels (`primaryImport` keeps both visible, for the empty state). */
 export function LibraryActions({ onMessage, onDiscovered, primaryImport = false }: { onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void; primaryImport?: boolean }) {
+	const grouped = !primaryImport;
 	const rescan = useRescan();
 	const importCourse = useImportCourse();
 	const navigate = useNavigate();
 	const [importOpen, setImportOpen] = useState(false);
 	const [importPath, setImportPath] = useState('');
 	const [importError, setImportError] = useState('');
+	const importLabel = transportKind === 'desktop' ? tr('Choose course folder', 'Escolher pasta do curso') : tr('Import course', 'Importar curso');
 	const failure = (error: unknown) => {
 		if (isCredentialsChange(error)) return tr('Change your password on the server before managing courses.', 'Troque sua senha no servidor antes de gerenciar cursos.');
 		// The transport already worded these two for the user; any other error stays generic.
@@ -606,6 +795,11 @@ export function LibraryActions({ onMessage, onDiscovered, primaryImport = false 
 			},
 			onError: (error) => { if (transportKind === 'http') setImportError(failure(error)); else onMessage(failure(error)); }
 		});
+	const refresh = () => {
+		onMessage(tr('Reading courses…', 'Lendo os cursos…'));
+		rescan.mutate({ onProgress: onMessage }, { onSuccess: (outcome) => { onMessage(refreshMessage(outcome)); onDiscovered?.(outcome.discovered); }, onError: (error) => onMessage(failure(error)) });
+	};
+	const startImport = () => (transportKind === 'desktop' ? runImport() : setImportOpen(true));
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
 		if (importPath.trim()) runImport(importPath);
@@ -613,16 +807,26 @@ export function LibraryActions({ onMessage, onDiscovered, primaryImport = false 
 
 	return (
 		<>
-			<Button variant="ghost" aria-label={tr('Refresh courses', 'Atualizar cursos')} className="px-3 sm:px-3.5" disabled={rescan.isPending} onClick={() => { onMessage(tr('Reading courses…', 'Lendo os cursos…')); rescan.mutate({ onProgress: onMessage }, { onSuccess: (outcome) => { onMessage(refreshMessage(outcome)); onDiscovered?.(outcome.discovered); }, onError: (error) => onMessage(failure(error)) }); }}>
+			<Button variant="ghost" aria-label={tr('Refresh courses', 'Atualizar cursos')} className={cn('min-w-11 px-3 sm:px-3.5', grouped && 'max-md:hidden')} disabled={rescan.isPending} onClick={refresh}>
 				<RefreshCw className={cn(rescan.isPending && 'motion-safe:animate-spin')} />
 				<span className="hidden sm:inline">{tr('Refresh courses', 'Atualizar cursos')}</span>
-				<span className="sm:hidden" aria-hidden="true">{tr('Refresh', 'Atualizar')}</span>
+				<span className="hidden min-[361px]:max-sm:inline" aria-hidden="true">{tr('Refresh', 'Atualizar')}</span>
 			</Button>
-			<Button variant={primaryImport ? 'default' : 'outline'} aria-label={tr('Import course', 'Importar curso')} className="px-3 sm:px-4" disabled={importCourse.isPending} aria-haspopup={transportKind === 'http' ? 'dialog' : undefined} onClick={() => (transportKind === 'desktop' ? runImport() : setImportOpen(true))}>
+			<Button variant={primaryImport ? 'default' : 'outline'} aria-label={importLabel} className={cn('px-3 sm:px-4', grouped && 'max-md:hidden')} disabled={importCourse.isPending} aria-haspopup={transportKind === 'http' ? 'dialog' : undefined} onClick={startImport}>
 				<FolderPlus />
-				<span className="hidden sm:inline">{tr('Import course', 'Importar curso')}</span>
-				<span className="sm:hidden" aria-hidden="true">{tr('Import', 'Importar')}</span>
+					<span>{importLabel}</span>
 			</Button>
+			{grouped && (
+				<DropdownMenu>
+					<DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={tr('More library actions', 'Mais ações da biblioteca')} className="md:hidden" />}>
+						<MoreHorizontal aria-hidden="true" />
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="end">
+						<DropdownMenuItem disabled={rescan.isPending} onClick={refresh}><RefreshCw />{tr('Refresh courses', 'Atualizar cursos')}</DropdownMenuItem>
+						<DropdownMenuItem disabled={importCourse.isPending} onClick={startImport}><FolderPlus />{importLabel}</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
+			)}
 			<Dialog open={importOpen} onOpenChange={(open) => { setImportOpen(open); if (!open) { setImportError(''); importCourse.reset(); } }}>
 				<DialogContent className="sm:max-w-lg">
 					<DialogHeader>
@@ -638,7 +842,7 @@ export function LibraryActions({ onMessage, onDiscovered, primaryImport = false 
 						</div>
 						<DialogFooter>
 							<DialogClose render={<Button type="button" variant="outline" />}>{tr('Cancel', 'Cancelar')}</DialogClose>
-							<Button type="submit" disabled={importCourse.isPending}>{tr('Import course', 'Importar curso')}</Button>
+							<Button type="submit" disabled={importCourse.isPending}>{importCourse.isPending ? tr('Reading folder…', 'Lendo pasta…') : tr('Import course', 'Importar curso')}</Button>
 						</DialogFooter>
 					</form>
 				</DialogContent>
@@ -650,14 +854,17 @@ export function LibraryActions({ onMessage, onDiscovered, primaryImport = false 
 /** First run: say what the app does, and put the one action that matters right here. */
 function EmptyLibrary({ isAdmin, onMessage, onDiscovered }: { isAdmin: boolean; onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void }) {
 	return (
-		<div className="mx-auto max-w-xl space-y-5 rounded-2xl border border-dashed p-8 text-center sm:p-12">
-			<p className="text-2xl font-semibold text-balance">{tr('Bring in the courses you already have', 'Traga os cursos que você já tem')}</p>
-			<p className="text-muted-foreground">
+		<div className="study-surface flex max-w-xl flex-col items-start gap-3 p-5 sm:p-8">
+			<h3 className="text-xl leading-tight font-semibold text-pretty">{tr('Bring in the courses you already have', 'Traga os cursos que você já tem')}</h3>
+			<p className="text-sm text-muted-foreground">
 				{isAdmin
 					? tr('Import a folder with videos or documents. Your files stay where they are.', 'Importe uma pasta com vídeos ou documentos. Seus arquivos ficam onde estão.')
-					: tr('Ask an administrator to give you access to a course.', 'Peça a um administrador acesso a um curso.')}
+					: tr('Courses are added by an administrator. When one is added, it shows up here.', 'Os cursos são adicionados por um administrador. Quando houver um, ele aparece aqui.')}
 			</p>
-			{isAdmin && <div className="flex flex-wrap justify-center gap-2"><LibraryActions primaryImport onMessage={onMessage} onDiscovered={onDiscovered} /></div>}
+			{isAdmin && <div className="flex flex-wrap items-center gap-2">
+				<LibraryActions primaryImport onMessage={onMessage} onDiscovered={onDiscovered} />
+				{transportKind === 'http' && <Link to="/settings#sources" className={buttonVariants({ variant: 'ghost' })}>{tr('Connect a remote source', 'Conectar fonte remota')}</Link>}
+			</div>}
 		</div>
 	);
 }

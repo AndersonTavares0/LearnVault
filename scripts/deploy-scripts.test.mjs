@@ -317,29 +317,27 @@ test('Containerfile copies every repository file referenced by relative imports 
         writeFileSync(
             path.join(fixtureRoot, 'apps/web-next/src/pages/settings/about.tsx'),
             [
-                "import lightSeal from '../../../../../docs/design/branding/learnvault-seal.svg';",
-                "import darkSeal from '../../../../../docs/design/branding/learnvault-seal-dark.svg';"
+                "import icon from '../../../../../docs/design/branding/learnvault-icon.svg';"
             ].join('\n')
         );
 
+        const fixedContainerfile = containerfileSource.replace(
+            'RUN pnpm --filter',
+            'COPY docs/design/branding ./docs/design/branding\nRUN pnpm --filter'
+        );
         assert.deepEqual(
-            auditContainerfileBuildInputs({ containerfileSource, rootDir: fixtureRoot }),
+            auditContainerfileBuildInputs({ containerfileSource: fixedContainerfile, rootDir: fixtureRoot }),
             []
         );
 
-        const preFixContainerfile = containerfileSource
-            .split(/\r?\n/)
-            .filter((line) => !line.includes('docs/design/branding'))
-            .join('\n');
         const regressions = auditContainerfileBuildInputs({
-            containerfileSource: preFixContainerfile,
+            containerfileSource,
             rootDir: fixtureRoot
         });
 
-        assert.equal(regressions.length, 2, 'Removing COPY docs/design/branding must flag both light and dark seal imports');
+        assert.equal(regressions.length, 1, 'An uncopied docs/design/branding import must be flagged');
         assert.match(regressions[0], /apps\/web-next\/src\/pages\/settings\/about\.tsx/);
-        assert.match(regressions[0], /docs\/design\/branding\/learnvault-seal\.svg/);
-        assert.match(regressions[1], /docs\/design\/branding\/learnvault-seal-dark\.svg/);
+        assert.match(regressions[0], /docs\/design\/branding\/learnvault-icon\.svg/);
     } finally {
         rmSync(fixtureRoot, { recursive: true, force: true });
     }

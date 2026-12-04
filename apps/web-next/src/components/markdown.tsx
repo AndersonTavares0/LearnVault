@@ -15,17 +15,17 @@ const Inlines = ({ items }: { items: Inline[] }) => (
 /** Note text as headings, lists and paragraphs. React draws every piece, so it is never raw HTML. */
 export function Markdown({ text, className }: { text: string; className?: string }) {
 	return (
-		<div className={cn('space-y-2', className)}>
+		<div className={cn('min-w-0 space-y-2 [overflow-wrap:anywhere]', className)}>
 			{parseMarkdown(text).map((block, index) => {
-				if (block.kind === 'heading') return block.level === 2 ? <h3 key={index} className="font-heading text-lg font-bold"><Inlines items={block.inlines} /></h3> : <h4 key={index} className="font-heading font-bold"><Inlines items={block.inlines} /></h4>;
+				if (block.kind === 'heading') return block.level === 2 ? <h3 key={index} className="text-[0.95rem] font-semibold leading-snug"><Inlines items={block.inlines} /></h3> : <h4 key={index} className="font-semibold leading-snug"><Inlines items={block.inlines} /></h4>;
 				if (block.kind === 'list') {
 					const List = block.ordered ? 'ol' : 'ul';
 					return <List key={index} className={cn('ml-5 space-y-1', block.ordered ? 'list-decimal' : 'list-disc')}>{block.items.map((item, i) => <li key={i}><Inlines items={item} /></li>)}</List>;
 				}
 				if (block.kind === 'code') {
 					return (
-						<pre key={index} className="overflow-x-auto rounded-lg border border-[var(--study-rule)] bg-panel p-3 font-mono text-xs leading-relaxed text-foreground">
-							<code>{block.code}</code>
+						<pre key={index} className="max-w-full overflow-x-auto rounded-lg border border-[var(--study-rule)] bg-panel p-3 font-mono text-xs leading-relaxed text-foreground">
+							<code className="[overflow-wrap:normal]">{block.code}</code>
 						</pre>
 					);
 				}

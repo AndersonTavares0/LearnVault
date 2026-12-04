@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
+import { CircleAlert, RefreshCw } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { Link } from 'react-router';
 import { keys } from '@/app/data';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { tr } from '@/lib/i18n';
 import { transport, transportKind } from '@/lib/transport';
 
@@ -44,13 +45,25 @@ export function IndexingIndicator({ isAdmin }: { isAdmin: boolean }) {
 			`Indexing your library… ${progress.filesSeen} files seen, ${progress.added} added, ${progress.changed} changed, ${progress.removed} removed.`,
 			`Indexando sua biblioteca… ${progress.filesSeen} arquivos vistos, ${progress.added} adicionados, ${progress.changed} alterados, ${progress.removed} removidos.`
 		)
-		: tr('Some courses could not be indexed. The catalog may be out of date.', 'Alguns cursos não puderam ser indexados. O catálogo pode estar desatualizado.');
+		: data.lastError === 'course_unavailable'
+			? tr('A course source could not be reached. Reconnect the drive or remote source.', 'Uma fonte de cursos está inacessível. Reconecte o disco ou a fonte remota.')
+			: tr('The library could not finish indexing. Previously indexed lessons are still available.', 'A indexação não terminou. As aulas já indexadas continuam disponíveis.');
+	const coverage = data.status === 'error' && data.coursesTotal > 0
+		? tr(`${data.coursesCompleted} of ${data.coursesTotal} courses indexed.`, `${data.coursesCompleted} de ${data.coursesTotal} cursos indexados.`)
+		: '';
 
 	return (
 		<section aria-label={tr('Library indexing', 'Indexação da biblioteca')} className="border-b bg-panel print:hidden">
 			<div className="mx-auto flex max-w-[88rem] flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2 sm:px-10">
-				<RefreshCw className={`size-5 shrink-0 ${data.status === 'running' ? 'animate-spin text-primary motion-reduce:animate-none' : 'text-muted-foreground'}`} aria-hidden="true" />
-				<p role="status" className="min-w-0 flex-1 text-sm">{message}</p>
+				{data.status === 'running'
+					? <RefreshCw className="size-5 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
+					: <CircleAlert className="size-5 shrink-0 text-warning" aria-hidden="true" />}
+				<p role="status" className="min-w-0 flex-1 text-sm">{message} {coverage}{isAdmin && data.status === 'error' && (
+					<> {tr('Use Refresh courses in the library to try again.', 'Use Atualizar cursos na biblioteca para tentar novamente.')}</>
+				)}</p>
+				{isAdmin && data.status === 'error' && (
+					<Link to="/" className={buttonVariants({ variant: 'outline', size: 'sm' })}>{tr('Open library', 'Abrir biblioteca')}</Link>
+				)}
 				{isAdmin && data.status === 'running' && (
 					<Button variant="ghost" size="sm" onClick={() => { void transport.cancelIndexing().then(() => status.refetch()); }}>
 						{tr('Cancel indexing', 'Cancelar indexação')}

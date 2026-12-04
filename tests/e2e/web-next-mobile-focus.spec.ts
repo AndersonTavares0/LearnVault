@@ -57,7 +57,8 @@ test('mobile bottom navigation does not obscure focused course controls (issue #
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 
 	await signIn(page, origin);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
+	await page.getByRole('button', { name: 'More library actions' }).click();
+	await page.getByRole('menuitem', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 
 	await page.getByRole('link', { name: new RegExp(LONG_COURSE_TITLE) }).first().click();
@@ -89,6 +90,27 @@ test('mobile bottom navigation does not obscure focused course controls (issue #
 	}
 
 	expect([...seen]).toEqual(targets);
+});
+
+test('narrow library keeps the view controls beside sorting and can reach the last filter', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 320, height: 700 });
+	await signIn(page, origin);
+	const favoritesTab = page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Favorites' });
+	const shelf = page.getByRole('button', { name: 'Shelf' });
+	const sort = page.getByRole('combobox', { name: 'Sort' });
+	await expect(shelf).toBeVisible();
+	const sortBox = await sort.boundingBox();
+	const shelfBox = await shelf.boundingBox();
+	expect(Math.abs(sortBox!.y - shelfBox!.y)).toBeLessThanOrEqual(1);
+	// The tabs scroll sideways on a phone: the last one is reachable and no page-level overflow appears.
+	await favoritesTab.click();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+	await expect(page.getByText('No favorite courses yet')).toBeVisible();
+	await page.getByRole('button', { name: 'Show all courses' }).click();
+	await shelf.click();
+	await expect(page.getByRole('link', { name: LONG_COURSE_TITLE, exact: true })).toBeVisible();
+	await page.getByRole('main').getByRole('link', { name: 'Watch history' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Watch history' })).toBeVisible();
 });
 
 test('phone search opens focused, keeps Tab inside, and returns focus on dismissal', async ({ page, origin }) => {
@@ -126,4 +148,32 @@ test('phone search opens focused, keeps Tab inside, and returns focus on dismiss
 	await page.keyboard.press('/');
 	await expect(search).toBeFocused();
 	await expect(search).toBeVisible();
+});
+
+const libraryTest = createTest(async (course) => {
+	await Promise.all(Array.from({ length: 65 }, async (_, index) => {
+		const folder = join(dirname(course), `Synthetic course ${index + 1}`);
+		await mkdir(folder, { recursive: true });
+		await writeFile(join(folder, 'Lesson.webm'), Buffer.from(TINY_WEBM_BASE64, 'base64'));
+	}));
+});
+
+libraryTest('returning to a filtered library keeps its expanded list and scroll position', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await signIn(page, origin);
+	const search = page.getByRole('searchbox', { name: 'Search courses' });
+	await search.fill('Synthetic');
+	await expect(page.getByText('65 courses found')).toBeVisible();
+	await page.getByRole('button', { name: 'Show more courses' }).click();
+	const last = page.getByRole('link', { name: 'Synthetic course 65', exact: true });
+	await last.scrollIntoViewIfNeeded();
+	const main = page.getByRole('main');
+	const before = await main.evaluate((element) => element.scrollTop);
+	expect(before).toBeGreaterThan(1_000);
+	await last.click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Synthetic course 65' })).toBeVisible();
+	await main.getByRole('link', { name: 'My learning' }).click();
+	await expect(search).toHaveValue('Synthetic');
+	await expect(last).toBeInViewport();
+	await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBeGreaterThanOrEqual(before - 50);
 });

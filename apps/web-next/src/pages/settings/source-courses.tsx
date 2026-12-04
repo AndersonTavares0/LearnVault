@@ -100,6 +100,7 @@ export function SourceCourses({ source, onMessage }: { source: RemoteSource; onM
 					</nav>
 
 					{error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
+					{listing.isError && <Button variant="outline" size="sm" onClick={() => void listing.refetch()}>{tr('Try again', 'Tentar novamente')}</Button>}
 					<p role="status" aria-live="polite" className="text-sm empty:hidden">{notice}</p>
 
 					{listing.isPending ? (

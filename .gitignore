@@ -15,7 +15,7 @@ id_rsa*
 *.local.md
 
 # Frontend dependencies and build output
-node_modules/
+node_modules
 build/
 crates/server/web/build/
 crates/desktop/frontend-dist/

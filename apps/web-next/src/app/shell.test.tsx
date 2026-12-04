@@ -80,7 +80,7 @@ describe('app shell', () => {
 		// The phone tab bar floats over the bottom edge, so the scroller keeps both padding and
 		// scroll-padding clearance (including safe-area-inset-bottom) so focused controls stay visible.
 		expect(main.className).toContain('scroll-pb-[calc(4.5rem+env(safe-area-inset-bottom))]');
-		expect(main.firstElementChild?.className).toContain('pb-28');
+		expect(main.firstElementChild?.className).toContain('pb-[calc(7rem+env(safe-area-inset-bottom))]');
 	});
 
 	it('turns the top bar into a left rail from lg with the destinations, search and account controls', () => {
