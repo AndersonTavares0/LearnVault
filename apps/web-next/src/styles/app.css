@@ -84,7 +84,8 @@
  */
 :root {
   --ui-font: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  --heading-font: var(--ui-font);
+  /* Reading room: titles are set like book titles, the interface stays in one quiet sans. */
+  --heading-font: "Literata Variable", ui-serif, Georgia, serif;
   /* The lamp: a soft pool of the accent behind whatever the learner should study next. */
   --brand: #1C1815;
   --brand-fg: #FFFFFF;
@@ -101,6 +102,7 @@
   --reward-tint: #F3E3CB;
   --radius: 0.625rem;
   --study-rule: color-mix(in oklch, var(--foreground) 13%, var(--background));
+  --track: #857D72; /* unfilled progress track: >=3:1 against the surfaces (WCAG 1.4.11) */
   --density: 1;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -222,22 +224,42 @@
 :root[data-theme="dark"] .tone { background: hsl(var(--hue) 28% 17%); color: hsl(var(--hue) 65% 74%); }
 :root[data-theme="dark"] .tone-ink { color: hsl(var(--hue) 65% 74%); }
 
-/* Surface-aware generated course artwork: light editorial bookplates in Light mode, calm deep plates in Dark mode. */
+/*
+ * Generated course covers: the only place gradients and the serif are allowed (DESIGN.md).
+ * Ten curated hue pairs per theme; ink contrast against both stops is >= 4.5:1 (cover.test.ts reads this block).
+ */
 .cover-plate {
-  --cover-hue: 175;
-  --cover-ground: oklch(0.93 0.022 var(--cover-hue));
-  --cover-ink: oklch(0.24 0.05 var(--cover-hue));
-  --cover-sub: oklch(0.38 0.04 var(--cover-hue));
-  --cover-rule: oklch(0.38 0.04 var(--cover-hue) / 0.14);
-  background-color: var(--cover-ground);
+  --cover-ink: oklch(0.22 0.03 260);
+  --cover-sub: oklch(0.32 0.03 260);
+  background-image: linear-gradient(145deg, var(--cover-from), var(--cover-to));
   color: var(--cover-ink);
 }
 :root[data-theme="dark"] .cover-plate {
-  --cover-ground: oklch(0.22 0.028 var(--cover-hue));
-  --cover-ink: oklch(0.91 0.018 var(--cover-hue));
-  --cover-sub: oklch(0.76 0.02 var(--cover-hue));
-  --cover-rule: oklch(0.85 0.02 var(--cover-hue) / 0.14);
+  --cover-ink: oklch(0.96 0.01 90);
+  --cover-sub: oklch(0.86 0.015 90);
 }
+/* light */
+.cover-g0 { --cover-from: oklch(0.93 0.045 25); --cover-to: oklch(0.86 0.07 55); }
+.cover-g1 { --cover-from: oklch(0.93 0.045 70); --cover-to: oklch(0.86 0.07 100); }
+.cover-g2 { --cover-from: oklch(0.93 0.045 110); --cover-to: oklch(0.86 0.07 145); }
+.cover-g3 { --cover-from: oklch(0.93 0.045 160); --cover-to: oklch(0.86 0.07 190); }
+.cover-g4 { --cover-from: oklch(0.93 0.045 200); --cover-to: oklch(0.86 0.07 230); }
+.cover-g5 { --cover-from: oklch(0.93 0.045 235); --cover-to: oklch(0.86 0.07 265); }
+.cover-g6 { --cover-from: oklch(0.93 0.045 270); --cover-to: oklch(0.86 0.07 300); }
+.cover-g7 { --cover-from: oklch(0.93 0.045 305); --cover-to: oklch(0.86 0.07 335); }
+.cover-g8 { --cover-from: oklch(0.93 0.045 345); --cover-to: oklch(0.86 0.07 15); }
+.cover-g9 { --cover-from: oklch(0.93 0.045 15); --cover-to: oklch(0.86 0.07 45); }
+/* dark */
+:root[data-theme="dark"] .cover-g0 { --cover-from: oklch(0.32 0.07 25); --cover-to: oklch(0.24 0.05 55); }
+:root[data-theme="dark"] .cover-g1 { --cover-from: oklch(0.32 0.07 70); --cover-to: oklch(0.24 0.05 100); }
+:root[data-theme="dark"] .cover-g2 { --cover-from: oklch(0.32 0.07 110); --cover-to: oklch(0.24 0.05 145); }
+:root[data-theme="dark"] .cover-g3 { --cover-from: oklch(0.32 0.07 160); --cover-to: oklch(0.24 0.05 190); }
+:root[data-theme="dark"] .cover-g4 { --cover-from: oklch(0.32 0.07 200); --cover-to: oklch(0.24 0.05 230); }
+:root[data-theme="dark"] .cover-g5 { --cover-from: oklch(0.32 0.07 235); --cover-to: oklch(0.24 0.05 265); }
+:root[data-theme="dark"] .cover-g6 { --cover-from: oklch(0.32 0.07 270); --cover-to: oklch(0.24 0.05 300); }
+:root[data-theme="dark"] .cover-g7 { --cover-from: oklch(0.32 0.07 305); --cover-to: oklch(0.24 0.05 335); }
+:root[data-theme="dark"] .cover-g8 { --cover-from: oklch(0.32 0.07 345); --cover-to: oklch(0.24 0.05 15); }
+:root[data-theme="dark"] .cover-g9 { --cover-from: oklch(0.32 0.07 15); --cover-to: oklch(0.24 0.05 45); }
 
 /* Headings use lining figures so counts line up with titles. */
 .font-heading, h1, h2, h3 { font-variant-numeric: lining-nums; }
@@ -264,44 +286,52 @@
 :root[data-page-width="wide"] { --container-max: 112rem; }
 
 :root[data-surface="paper"] {
-  --background: #F4F6F4;
-  --foreground: #131C18;
-  --card: #FFFFFF;
-  --card-foreground: #131C18;
-  --popover: #FFFFFF;
-  --popover-foreground: #131C18;
-  --secondary-foreground: #131C18;
-  --accent-foreground: #131C18;
-  --muted: #EAEFEA;
-  --muted-foreground: #475750;
-  --panel: #E7EDE9;
-  --border: #CFD9D3;
-  --input: #6D7F77;
-  --sidebar: #ECF0ED;
-  --sidebar-foreground: #131C18;
-  --sidebar-accent-foreground: #131C18;
-  --success: #115E59;
-  --success-tint: #E3EFEC;
+  /* Reading room, light: warm paper, cream cards, warm ink. */
+  --background: #F6F1E7;
+  --foreground: #1F1A14;
+  --card: #FFFCF6;
+  --card-foreground: #1F1A14;
+  --popover: #FFFCF6;
+  --popover-foreground: #1F1A14;
+  --secondary-foreground: #1F1A14;
+  --accent-foreground: #1F1A14;
+  --muted: #EFE8DA;
+  --muted-foreground: #5C5145;
+  --panel: #ECE4D4;
+  --border: #E0D5C1;
+  --input: #857863;
+  --sidebar: #F1EBDF;
+  --sidebar-foreground: #1F1A14;
+  --sidebar-accent-foreground: #1F1A14;
+  --study-rule: #E3D9C6;
+  --track: #857A6A;
+  --success: #3D6B45;
+  --success-tint: #E3ECDF;
 }
 :root[data-theme="dark"][data-surface="paper"] {
-  --background: #0F1513;
-  --foreground: #ECF1EE;
-  --card: #17201D;
-  --card-foreground: #ECF1EE;
-  --popover: #1E2925;
-  --popover-foreground: #ECF1EE;
-  --secondary-foreground: #ECF1EE;
-  --accent-foreground: #ECF1EE;
-  --muted: #1A2320;
-  --muted-foreground: #9FB2AA;
-  --panel: #1E2925;
-  --border: #2C3A35;
-  --input: #6E827A;
-  --sidebar: #121A17;
-  --sidebar-foreground: #ECF1EE;
-  --sidebar-accent-foreground: #ECF1EE;
-  --success: #4EC0B3;
-  --success-tint: #162A26;
+  /* Reading room, dark: neutral graphite surfaces with brass reserved for actions. */
+  --background: #17181B;
+  --foreground: #EEEAE2;
+  --card: #202226;
+  --card-foreground: #EEEAE2;
+  --popover: #272A2F;
+  --popover-foreground: #EEEAE2;
+  --secondary-foreground: #EEEAE2;
+  --accent-foreground: #EEEAE2;
+  --muted: #1C1E22;
+  --muted-foreground: #BDB8AE;
+  --panel: #292C31;
+  --border: #373A42;
+  --border-strong: #85838A;
+  --input: #85838A;
+  --sidebar: #141518;
+  --sidebar-foreground: #EEEAE2;
+  --sidebar-accent-foreground: #EEEAE2;
+  --sidebar-border: #30323A;
+  --study-rule: #32353B;
+  --track: #7C8087;
+  --success: #8FC79A;
+  --success-tint: #223026;
 }
 :root[data-surface="lamplight"] {
   --background: #F6F4EE;
@@ -567,15 +597,15 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
   html {
     @apply font-sans;
   }
-  /* One family throughout; titles get weight and tight tracking instead of a second face. */
+  /* Page titles take the serif; section, card and control labels stay in the UI sans. */
   h1 {
     font-family: var(--heading-font);
     font-weight: 600;
-    letter-spacing: -0.032em;
+    letter-spacing: -0.02em;
   }
   h2, h3 {
     font-weight: 600;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.01em;
   }
   @media (prefers-reduced-motion: reduce) {
     *,
@@ -658,7 +688,7 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
   font-size: clamp(1.75rem, 1.4rem + 1.45vw, 2.5rem);
   font-weight: 600;
   line-height: 1.1;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.025em;
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
@@ -671,6 +701,25 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
 }
 .study-empty > * + * { margin-block-start: 0.5rem; }
 .study-empty a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.study-workspace-empty {
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  gap: 0.875rem;
+  min-block-size: 19rem;
+  padding: clamp(1.25rem, 4vw, 3.5rem);
+  border-block: 1px solid var(--study-rule);
+  background: var(--card);
+}
+.study-workspace-icon {
+  box-sizing: content-box;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  padding: 0.75rem;
+  border-radius: var(--radius);
+  color: var(--primary);
+  background: var(--background);
+}
 .study-metrics > :nth-child(2) { border-inline-start: 1px solid var(--study-rule); }
 .study-metrics > :last-child {
   grid-column: 1 / -1;
@@ -683,28 +732,19 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
     border-inline-start: 1px solid var(--study-rule);
   }
 }
+/* Times and counts: the UI sans with tabular figures, so columns align without a costume monospace. */
 .study-timecode {
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
 }
 
-/* Lesson focus mode: the course rail and the app header step back so the lamp stays on the player. Presentation only. */
-.lesson-rail {
-  transition: opacity 200ms ease;
-}
-:root:has([data-lesson-focus='on']) [data-app-chrome] {
-  transition: opacity 200ms ease;
-}
-:root:has([data-lesson-focus='on']) [data-app-chrome],
-[data-lesson-focus='on'] .lesson-rail {
-  opacity: 0.25;
-}
-@media (prefers-reduced-motion: reduce) {
-  .lesson-rail,
-  :root:has([data-lesson-focus='on']) [data-app-chrome] {
-    transition: none;
+/* Phone tab strip: scrolls by touch/keyboard without a scrollbar; a right-edge fade hints at more tabs. */
+.tab-scroll { scrollbar-width: none; }
+.tab-scroll::-webkit-scrollbar { display: none; }
+@media (max-width: 639.98px) {
+  .tab-scroll {
+    mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
   }
 }
+

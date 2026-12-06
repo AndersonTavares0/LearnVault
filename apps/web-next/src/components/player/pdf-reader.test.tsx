@@ -28,6 +28,9 @@ const open = async (props: Partial<{ initialPage: number | null; onPage: (page: 
 describe('PdfReader', () => {
 	it('opens on the first page and reports each page it moves to', async () => {
 		const onPage = await open();
+		const modeButton = screen.getByRole('button', { name: /Reading mode:/ });
+		expect(modeButton.className).toContain('min-w-11');
+		expect(modeButton.className).toContain('min-h-11');
 		await waitFor(() => expect(onPage).toHaveBeenCalledWith(1, 5));
 		fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
 		expect((screen.getByLabelText('Page') as HTMLInputElement).value).toBe('2');

@@ -1,13 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-labelledby="title desc">
 <title id="title">LearnVault</title>
-<desc id="desc">The Academy Portico on a warm-ink tile, the app icon.</desc>
-<rect width="128" height="128" rx="30" fill="#1C1815"/>
-<g transform="translate(12.8 12.8) scale(0.8)">
-<path d="M64 12L118 42H10Z" fill="#F5EEE2"/>
-<circle cx="64" cy="33" r="4.5" fill="#E0A83E"/>
-<path d="M14 46H114V53H14Z" fill="#F5EEE2"/>
-<path d="M20 58H32V104H20ZM40 58H52V104H40ZM76 58H88V104H76ZM96 58H108V104H96Z" fill="#F5EEE2"/>
-<path d="M55 104V84A9 9 0 0 1 73 84V104Z" fill="#E0A83E"/>
-<path d="M12 104H116V110H12ZM8 110H120V117H8Z" fill="#F5EEE2"/>
-</g>
+<desc id="desc">The letters Lv in Literata (a serif capital L and an upright v), cream on a warm ink tile. The app icon.</desc>
+<rect width="128" height="128" rx="28" fill="#1C1815"/>
+<path fill="#F5EEE2" d="M25 88.27L25 83.98L28.46 83.42Q29.71 83.22 30.12 82.56Q30.54 81.9 30.54 79.89L30.54 47.83Q30.54 46.03 30.09 45.37Q29.64 44.71 28.32 44.51L25 44.02L25 39.73L46.61 39.73L46.61 44.02L42.52 44.58Q41.13 44.78 40.68 45.41Q40.23 46.03 40.23 47.83L40.23 83.22L46.88 83.22Q49.1 83.22 50.62 82.7Q52.14 82.18 53.29 81Q54.43 79.82 55.36 77.71Q56.3 75.6 57.27 72.34L62.46 72.34L60.66 88.27ZM78.07 88.27L67.55 61.61Q67.13 60.43 66.78 59.71Q66.44 58.98 65.95 58.6Q65.47 58.22 64.5 58.01L62.07 57.39L62.77 52.96L81.19 52.96L81.19 57.18L78.21 57.66Q77.03 57.87 76.79 58.6Q76.55 59.33 77.17 61.06L84.37 80.58L84.72 80.58L91.57 61.54Q92.2 59.88 91.89 59.01Q91.57 58.15 90.05 57.8L87.28 57.18L88.04 52.96L103 52.96L103 57.25L100.51 57.8Q99.33 58.08 98.71 58.7Q98.08 59.33 97.25 61.47L87 88.27Z"/>
 </svg>

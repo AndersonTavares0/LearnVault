@@ -38,14 +38,14 @@ export function NoteEditor({ id, value, onChange, onKeyDown, describedBy, rows =
 		onKeyDown?.(event);
 	};
 	return (
-		<div className="overflow-hidden rounded-2xl border border-input bg-background focus-within:ring-3 focus-within:ring-ring/50">
-			<div role="toolbar" aria-label={tr('Formatting', 'Formatação')} aria-controls={id} className="flex flex-wrap gap-0.5 border-b bg-panel p-1">
+		<div className="overflow-hidden rounded-lg border border-input bg-background focus-within:ring-3 focus-within:ring-ring/50">
+			<textarea ref={field} id={id} aria-label={label} aria-describedby={describedBy} rows={rows} maxLength={10_000} value={value} onChange={(event) => onChange(event.target.value)} onKeyDown={handleKeyDown} className="block w-full resize-y bg-transparent px-3 py-2.5 text-sm leading-relaxed outline-none" />
+			<div role="toolbar" aria-label={tr('Formatting', 'Formatação')} aria-controls={id} className="flex flex-wrap gap-0.5 px-1 pb-1 text-muted-foreground">
 				{TOOLS().map(({ format: kind, label: text, icon: Icon }) => (
 					// Mouse-down is cancelled so pressing a tool keeps the selection in the field.
-					<Button key={kind} type="button" variant="ghost" size="icon" className="size-11" aria-label={text} onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => format(kind)}><Icon /></Button>
+					<Button key={kind} type="button" variant="ghost" size="icon" className="size-11 lg:size-9" aria-label={text} onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => format(kind)}><Icon /></Button>
 				))}
 			</div>
-			<textarea ref={field} id={id} aria-label={label} aria-describedby={describedBy} rows={rows} maxLength={10_000} value={value} onChange={(event) => onChange(event.target.value)} onKeyDown={handleKeyDown} className="block w-full resize-y bg-transparent p-3 text-sm outline-none" />
 		</div>
 	);
 }

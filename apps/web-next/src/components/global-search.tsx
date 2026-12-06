@@ -1,12 +1,15 @@
 import { Bookmark, BookOpen, Layers, NotebookPen, Play, Search, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useSearch } from '@/app/data';
+import { useCatalog, useSearch } from '@/app/data';
 import { tr } from '@/lib/i18n';
+import { formatNotePosition } from '@/lib/notes-export';
+import { findLessonPdf } from '@/lib/pdf';
 import { formatDuration } from '@/lib/player';
-import { href } from '@/lib/router';
+import { findLessonLocation, href } from '@/lib/router';
 import type { SearchBookmarkResult, SearchCourseResult, SearchFlashcardResult, SearchLessonResult, SearchNoteResult, SearchResults } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 
@@ -20,6 +23,15 @@ type Item =
 const EMPTY: SearchResults = { notes: [], courses: [], lessons: [], flashcards: [], bookmarks: [] };
 
 /** Below `lg` the rail field is display:none, so shortcuts must open the phone palette instead. */
+const loose = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** The folder that holds a lesson, so "M15A01" reads as part of "15 - Containers"; empty for a flat course. */
+export function lessonModule(path: string, courseTitle: string): string {
+	const folders = path.split('/').slice(0, -1);
+	const parent = folders.at(-1) ?? '';
+	return parent && loose(parent) !== loose(courseTitle) ? parent : '';
+}
+
 const isNarrow = () => window.matchMedia?.('(min-width: 1024px)')?.matches === false;
 
 /**
@@ -42,6 +54,11 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	const ready = query.trim().length >= 2;
 	const search = useSearch(query, open);
 	const results = search.data ?? EMPTY;
+	const { data: catalog } = useCatalog(open && results.notes.length > 0);
+	const pdfNoteIds = useMemo(() => new Set(results.notes.flatMap((note) => {
+		const lesson = findLessonLocation(catalog ?? null, note.mediaId)?.lesson;
+		return lesson && findLessonPdf(lesson) ? [note.noteId] : [];
+	})), [catalog, results.notes]);
 	const flashcards = useMemo(() => results.flashcards ?? [], [results.flashcards]);
 	const bookmarks = useMemo(() => results.bookmarks ?? [], [results.bookmarks]);
 	const items = useMemo<Item[]>(() => [
@@ -57,9 +74,18 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		document.getElementById(`global-search-${active}`)?.scrollIntoView?.({ block: 'nearest' });
 	}, [active]);
 
-	const rememberOpener = () => {
+	const rememberOpener = useCallback(() => {
 		if (!box.current?.contains(document.activeElement)) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-	};
+	}, []);
+	const openOverlay = useCallback(() => {
+		rememberOpener();
+		// Keep focus inside the tap gesture, so mobile browsers can open the keyboard.
+		flushSync(() => {
+			setMobile(true);
+			setOpen(true);
+		});
+		input.current?.focus();
+	}, [rememberOpener]);
 
 	useEffect(() => {
 		const onKey = (event: globalThis.KeyboardEvent) => {
@@ -68,38 +94,31 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 			const isShortcut = (event.key === 'k' || event.key === 'K') && (event.ctrlKey || event.metaKey);
 			if (!isShortcut && (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || typing)) return;
 			event.preventDefault();
+			if (isNarrow() || collapsed) {
+				openOverlay();
+				return;
+			}
 			rememberOpener();
 			setOpen(true);
-			if (isNarrow() || collapsed) setMobile(true);
 			input.current?.focus();
 		};
 		window.addEventListener('keydown', onKey);
 		return () => window.removeEventListener('keydown', onKey);
-	}, [collapsed]);
+	}, [collapsed, openOverlay, rememberOpener]);
 
 	useEffect(() => {
 		const onPointer = (event: PointerEvent) => {
-			if (!box.current?.contains(event.target as Node)) setOpen(false);
+			if (!mobile && !box.current?.contains(event.target as Node)) setOpen(false);
 		};
 		window.addEventListener('pointerdown', onPointer);
 		return () => window.removeEventListener('pointerdown', onPointer);
-	}, []);
+	}, [mobile]);
 
 	// The bottom tab bar asks for the palette; it is the only search entry on a phone.
 	useEffect(() => {
-		const onOpen = () => {
-			rememberOpener();
-			setMobile(true);
-			setOpen(true);
-		};
-		window.addEventListener('learnvault:search', onOpen);
-		return () => window.removeEventListener('learnvault:search', onOpen);
-	}, []);
-
-	// The phone overlay is display:none until `mobile` commits, so focus can only land after that render.
-	useEffect(() => {
-		if (mobile) input.current?.focus();
-	}, [mobile]);
+		window.addEventListener('learnvault:search', openOverlay);
+		return () => window.removeEventListener('learnvault:search', openOverlay);
+	}, [openOverlay]);
 
 	const close = (restoreFocus = false) => {
 		const back = opener.current;
@@ -112,8 +131,10 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	};
 
 	const openItem = (item: Item) => {
-		if (item.kind === 'note') navigate(href('course', item.note.courseId, item.note.lessonPath, item.note.positionSeconds).replace(/^#/, ''));
-		else if (item.kind === 'flashcard') navigate(href('course', item.card.courseId, item.card.lessonPath, item.card.positionSeconds).replace(/^#/, ''));
+		if (item.kind === 'note') {
+			const position = pdfNoteIds.has(item.note.noteId) && item.note.positionSeconds === 0 ? null : item.note.positionSeconds;
+			navigate(href('course', item.note.courseId, item.note.lessonPath, position).replace(/^#/, ''));
+		} else if (item.kind === 'flashcard') navigate(href('course', item.card.courseId, item.card.lessonPath, item.card.positionSeconds).replace(/^#/, ''));
 		else if (item.kind === 'bookmark') navigate(href('course', item.mark.courseId, item.mark.lessonPath, item.mark.positionSeconds).replace(/^#/, ''));
 		else if (item.kind === 'lesson') navigate(href('course', item.lesson.courseId, item.lesson.path).replace(/^#/, ''));
 		else navigate(href('course', item.course.courseId).replace(/^#/, ''));
@@ -169,17 +190,13 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 					size="icon"
 					title={shortcut ? `${tr('Search', 'Buscar')} (${shortcut})` : tr('Search', 'Buscar')}
 					aria-label={tr('Open search', 'Abrir busca')}
-					onClick={() => {
-						rememberOpener();
-						setMobile(true);
-						setOpen(true);
-					}}
+					onClick={openOverlay}
 					className="hidden shrink-0 text-muted-foreground hover:text-foreground lg:inline-flex"
 				>
 					<Search />
 				</Button>
 			)}
-			<div ref={box} className={cn('relative', overlay
+			<div ref={box} role={overlay ? 'dialog' : undefined} aria-modal={overlay || undefined} aria-label={overlay ? tr('Search library and study tools', 'Buscar na biblioteca e nas ferramentas de estudo') : undefined} className={cn('relative', overlay
 				? 'fixed inset-0 z-50 flex flex-col bg-background/95 p-4 backdrop-blur-xs lg:items-center lg:pt-[10vh]'
 				: collapsed ? 'hidden' : 'hidden w-44 lg:block lg:w-full')}>
 				<div className={cn('relative flex items-center', overlay && 'w-full lg:max-w-2xl')}>
@@ -195,7 +212,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 						aria-activedescendant={showPanel && active >= 0 ? `global-search-${active}` : undefined}
 						aria-label={tr('Search notes, courses and lessons', 'Buscar notas, cursos e aulas')}
 						aria-keyshortcuts="/ Control+K Meta+K"
-						placeholder={overlay ? tr('Search courses, lessons and notes', 'Buscar cursos, aulas e notas') : tr('Search', 'Buscar')}
+						placeholder={overlay ? tr('Search courses, lessons and notes', 'Buscar cursos, aulas e notas') : tr('Search all', 'Buscar em tudo')}
 						onFocus={() => setOpen(true)}
 						onChange={(event) => { setQuery(event.target.value); setOpen(true); setActive(-1); }}
 						onKeyDown={onKeyDown}
@@ -209,7 +226,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 							<X />
 						</Button>
 					)}
-					{overlay && <Button variant="ghost" size="icon" className="absolute top-0 right-0" ref={closeButton} onKeyDown={(event) => { if (dismiss(event)) return; if (event.key === 'Tab' && !event.shiftKey) { event.preventDefault(); input.current?.focus(); } }} onClick={() => { close(true); input.current?.blur(); }} aria-label={tr('Close search', 'Fechar busca')}><X /></Button>}
+					{overlay && <Button variant="ghost" size="icon" className="absolute top-0 right-0" ref={closeButton} onKeyDown={(event) => { if (dismiss(event)) return; if (event.key === 'Tab' && !event.shiftKey) { event.preventDefault(); input.current?.focus(); } }} onClick={() => close(true)} aria-label={tr('Close search', 'Fechar busca')}><X /></Button>}
 				</div>
 				{overlay && !ready && (
 					<div className="mt-3 w-full rounded-[var(--radius)] border border-[var(--study-rule)] bg-popover px-4 py-3 text-sm text-muted-foreground lg:max-w-2xl lg:shadow-xl">
@@ -232,7 +249,9 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 									<span className="min-w-0 flex-1 space-y-0.5">
 										<span className="flex flex-wrap items-baseline gap-x-2">
 											<span className="font-medium">{note.lessonTitle}</span>
-											<span className="text-xs text-muted-foreground">{note.courseTitle} · {tr(`Opens at ${formatDuration(note.positionSeconds)}`, `Abre em ${formatDuration(note.positionSeconds)}`)}</span>
+											<span className="text-xs text-muted-foreground">{note.courseTitle} · {pdfNoteIds.has(note.noteId)
+												? formatNotePosition(note.positionSeconds, true)
+												: tr(`Opens at ${formatDuration(note.positionSeconds)}`, `Abre em ${formatDuration(note.positionSeconds)}`)}</span>
 										</span>
 										<Marked text={note.snippet} />
 									</span>
@@ -298,7 +317,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 								return (
 									<Option key={lesson.mediaId} id={`global-search-${index}`} active={active === index} onClick={() => openItem({ kind: 'lesson', lesson })}>
 										<span className="mt-0.5 text-primary" aria-hidden="true"><Play className="size-4" /></span>
-										<span className="min-w-0 flex-1"><span className="block font-medium">{lesson.title}</span><span className="text-xs text-muted-foreground">{lesson.courseTitle}</span></span>
+										<span className="min-w-0 flex-1"><span className="block font-medium">{lesson.title}</span><span className="text-xs text-muted-foreground">{[lesson.courseTitle, lessonModule(lesson.path, lesson.courseTitle)].filter(Boolean).join(' · ')}</span></span>
 									</Option>
 								);
 							})}

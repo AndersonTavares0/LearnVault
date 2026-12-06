@@ -37,17 +37,17 @@ describe('CourseCard variants', () => {
 		expect(screen.getByRole('link', { name: 'Rust from Zero' }).getAttribute('href')).toContain('c1');
 	});
 
-	it('shelf shows progress and the favorite toggle in a fixed-width card', () => {
+	it('shelf shows course progress and the favorite toggle', () => {
 		show('shelf');
 		expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('25');
 		expect(screen.getByRole('button', { name: 'Add Rust from Zero to favorites' }).getAttribute('aria-pressed')).toBe('false');
-		expect(screen.getByRole('listitem').className).toContain('w-64');
 	});
 
-	it('grid is a borderless cover with lesson count, done count, segments and the favorite toggle', () => {
+	it('grid shows lesson count, done count, segments and the favorite toggle', () => {
 		show('grid');
-		expect(screen.getAllByText('4 lessons')).toHaveLength(1);
-		expect(screen.getAllByText('Rust from Zero')).toHaveLength(1);
+		// The generated cover prints the title and lesson count too, so each shows twice.
+		expect(screen.getAllByText('4 lessons')).toHaveLength(2);
+		expect(screen.getAllByRole('link', { name: 'Rust from Zero' })).toHaveLength(1);
 		expect(screen.getByText('1 done')).toBeTruthy();
 		expect(screen.getByRole('progressbar', { name: '1 of 4 lessons done' })).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Add Rust from Zero to favorites' })).toBeTruthy();
@@ -127,6 +127,12 @@ describe('CourseCard variants', () => {
 		const manage = screen.getByRole('button', { name: 'Manage Rust from Zero' });
 		expect(course.compareDocumentPosition(favorite)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 		expect(favorite.compareDocumentPosition(manage)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+	});
+
+	it.each(['grid', 'shelf', 'list', 'compact'] as const)('%s card shows a focus-visible ring when a child link receives keyboard focus', (variant) => {
+		show(variant);
+		const item = screen.getByRole('listitem');
+		expect(item.className).toMatch(/has-focus-visible:ring-/);
 	});
 });
 

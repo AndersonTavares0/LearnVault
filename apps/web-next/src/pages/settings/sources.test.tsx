@@ -16,6 +16,18 @@ afterEach(() => {
 });
 
 describe('remote source settings', () => {
+	it('distinguishes a failed source list from an empty list and retries', async () => {
+		const list = vi.spyOn(transport, 'listSources')
+			.mockRejectedValueOnce(new Error('network unavailable'))
+			.mockResolvedValue([source]);
+		renderApp('/settings#sources', { catalog, user: admin });
+		expect(await screen.findByText('Remote sources could not be loaded.')).toBeTruthy();
+		expect(screen.queryByText('No remote sources yet.')).toBeNull();
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		expect(await screen.findByText(source.url)).toBeTruthy();
+		expect(list).toHaveBeenCalledTimes(2);
+	});
+
 	it('shows the section only to administrators', async () => {
 		renderApp('/settings#sources', { catalog, user: student });
 		expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy();

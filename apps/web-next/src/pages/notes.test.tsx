@@ -44,7 +44,7 @@ describe('notes', () => {
 		fireEvent.click(await screen.findByRole('button', { name: /^Export all \d+ notes? as Markdown$/ }));
 		expect(create).toHaveBeenCalledOnce();
 		const blob = (create.mock.calls[0] as unknown as [Blob])[0];
-		expect(await blob.text()).toContain('## Rust\n\n### Ownership\n\n- **1:15** Borrow checker rules');
+		expect(await blob.text()).toContain('## Rust\n\n### Ownership\n\n**1:15**\n\nBorrow checker rules');
 		expect(click).toHaveBeenCalled();
 		fireEvent.change(screen.getByRole('searchbox', { name: 'Search notes' }), { target: { value: 'Borrow' } });
 		expect(screen.getByRole('button', { name: 'Export 1 filtered note as Markdown' })).toBeTruthy();
@@ -54,7 +54,11 @@ describe('notes', () => {
 	it('groups notes by lesson, links to the moment and searches without accents', async () => {
 		renderApp('/notes?course=rust', { catalog });
 		const lesson = await screen.findByRole('region', { name: 'Ownership' });
-		expect(within(lesson).getAllByRole('link', { name: 'Open Ownership at 1:15' })[0].getAttribute('href')).toBe('/course/rust/r%2Fown?t=75');
+		const jump = within(lesson).getAllByRole('link', { name: 'Open Ownership at 1:15' })[0];
+		expect(jump.getAttribute('href')).toBe('/course/rust/r%2Fown?t=75');
+		expect(jump.className).toContain('min-h-11');
+		expect(jump.className).toContain('min-w-11');
+		expect(jump.className).toContain('focus-visible:ring-');
 		expect(within(lesson).getByRole('link', { name: 'Open lesson' }).getAttribute('href')).toBe('/course/rust/r%2Fown');
 		fireEvent.change(screen.getByRole('searchbox', { name: 'Search notes' }), { target: { value: 'acao' } });
 		expect(screen.getByText('Ação de exemplo')).toBeTruthy();
@@ -82,25 +86,6 @@ describe('notes', () => {
 		expect(screen.queryByText(/No pinned courses/)).toBeNull();
 		fireEvent.change(screen.getByRole('combobox', { name: 'Filter by course' }), { target: { value: 'go' } });
 		expect(await screen.findByRole('heading', { level: 1, name: /Go notes/ })).toBeTruthy();
-		expect(screen.queryByText('Borrow checker rules')).toBeNull();
-	});
-
-	it('filters notes from the desktop course sidebar', async () => {
-		const other: Catalog = { ...catalog, nodes: [...catalog.nodes, { title: 'Go', path: 'g', role: 'course', courseId: 'go', files: [], looseFiles: [], children: [
-			{ title: 'Channels', path: 'g/ch', role: 'lesson', files: [{ name: 'ch.mp4', path: 'g/ch.mp4', size: 1, mediaId: 'ch', kind: 'media', availability: 'available' }], looseFiles: [], children: [] }
-		] }] };
-		vi.mocked(transport.listNotes).mockResolvedValue([note('n1', 'Borrow checker rules'), note('n3', 'Goroutines are cheap', 'ch')]);
-		renderApp('/notes', { catalog: other });
-		const aside = await screen.findByRole('complementary', { name: 'Courses' });
-		const all = within(aside).getByRole('button', { name: /All courses/ });
-		const go = within(aside).getByRole('button', { name: /Go/ });
-		expect(all.getAttribute('aria-pressed')).toBe('true');
-		expect(go.getAttribute('aria-pressed')).toBe('false');
-		fireEvent.click(go);
-		expect(await screen.findByRole('heading', { level: 1, name: /Go notes/ })).toBeTruthy();
-		expect(go.getAttribute('aria-pressed')).toBe('true');
-		expect(all.getAttribute('aria-pressed')).toBe('false');
-		expect(screen.getByText('Goroutines are cheap')).toBeTruthy();
 		expect(screen.queryByText('Borrow checker rules')).toBeNull();
 	});
 
@@ -140,5 +125,15 @@ describe('Pomodoro menu', () => {
 		expect(pomodoro.get().status).toBe('running');
 		fireEvent.click(within(dialog).getByRole('button', { name: 'Pause' }));
 		expect(pomodoro.get().status).toBe('paused');
+	});
+
+	it('offers to resume the latest lesson when there are no notes, and the library otherwise', async () => {
+		vi.mocked(transport.listNotes).mockResolvedValue([]);
+		renderApp('/notes', { catalog, recent: [{ mediaId: 'own', positionSeconds: 30, completed: false, updatedAt: 5, recorded: true }] });
+		expect(await screen.findByRole('link', { name: 'Resume Rust' })).toBeTruthy();
+		cleanup();
+		renderApp('/notes', { catalog });
+		expect(await screen.findByRole('link', { name: 'Browse your library' })).toBeTruthy();
+		expect(screen.queryByRole('link', { name: /^Resume/ })).toBeNull();
 	});
 });

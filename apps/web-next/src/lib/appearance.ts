@@ -3,41 +3,31 @@ import { createStore } from '@/lib/store';
 /**
  * Everything a learner can change about how LearnVault looks and what it shows. One small object,
  * kept in this browser (nothing is sent anywhere), applied to <html> before the first render.
- * Paper & Petrol is the default palette across Light (Cool paper) and Dark (Greenish slate).
+ * The default is the reading room: warm paper and warm black (surface `paper`) with the warm-ink accent.
  */
 export const APPEARANCE_STORAGE_KEY = 'learnvault-appearance';
 
 /** Each preset has the colour used on the light page and a lighter one for the dark page. */
 export const ACCENT_PRESETS = [
-	// Petrol teal, the default: deep petrol on cool paper (7.6:1 with white), luminous mint-teal on dark slate.
-	{ id: 'petrol', hex: '#115E59', dark: '#4EC0B3' },
-	// Warm ink, the brand's near-black. `tone` is what the page, panels and tints are mixed from on the light page:
-	// mixing from a near-black would darken them (less text contrast) and, with so little chroma, turn them pink.
+	// Warm ink, the default and the brand's near-black; brass on the dark page. `tone` is what the page, panels and
+	// tints are mixed from on the light page: mixing from a near-black would darken them and turn them pink.
 	{ id: 'ink', hex: '#1C1815', dark: '#C9B594', tone: '#5C4229' },
-	{ id: 'brown', hex: '#5C4229', dark: '#E3A857' },
-	{ id: 'amber', hex: '#A5540A', dark: '#F0B35A' },
+	{ id: 'cobalt', hex: '#2353B8', dark: '#7AA2F7' },
+	{ id: 'petrol', hex: '#115E59', dark: '#4EC0B3' },
 	{ id: 'forest', hex: '#2F6B3F', dark: '#6FBF86' },
 	{ id: 'terracotta', hex: '#B2472D', dark: '#F08A6B' },
-	{ id: 'navy', hex: '#27508F', dark: '#8FB0FF' },
-	{ id: 'plum', hex: '#7A3B7B', dark: '#C58BD0' },
-	{ id: 'teal', hex: '#12736E', dark: '#5CC8C0' },
-	{ id: 'slate', hex: '#4A4F5C', dark: '#AEB6C8' }
+	{ id: 'plum', hex: '#7A3B7B', dark: '#C58BD0' }
 ] as const;
 
 export const THEMES = ['light', 'dark', 'system'] as const;
-export const SURFACES = ['paper', 'lamplight', 'warm', 'stone', 'crisp', 'sepia', 'sage', 'nord', 'rose', 'solarized'] as const;
+export const SURFACES = ['paper', 'warm', 'stone', 'crisp', 'sepia'] as const;
 
 export const SURFACE_SWATCHES: Record<(typeof SURFACES)[number], { light: string; dark: string; edgeLight: string; edgeDark: string }> = {
-	paper: { light: '#F4F6F4', dark: '#0F1513', edgeLight: '#CFD9D3', edgeDark: '#2C3A35' },
-	lamplight: { light: '#F6F4EE', dark: '#141A19', edgeLight: '#D8D8CA', edgeDark: '#37423D' },
+	paper: { light: '#F6F1E7', dark: '#17181B', edgeLight: '#E0D5C1', edgeDark: '#373A42' },
 	warm: { light: '#FBF7F1', dark: '#161719', edgeLight: '#E7D8C6', edgeDark: '#36383C' },
 	stone: { light: '#F4F5F7', dark: '#0E1014', edgeLight: '#DCE0E8', edgeDark: '#2B313E' },
 	crisp: { light: '#FFFFFF', dark: '#060607', edgeLight: '#E5E7EB', edgeDark: '#27272A' },
-	sepia: { light: '#F4ECD8', dark: '#18130D', edgeLight: '#DFD1B4', edgeDark: '#3B2F22' },
-	sage: { light: '#F2F6F0', dark: '#181F1A', edgeLight: '#D5E0D3', edgeDark: '#2F3D33' },
-	nord: { light: '#ECEFF4', dark: '#2E3440', edgeLight: '#D0D8E4', edgeDark: '#434C5E' },
-	rose: { light: '#FAF4ED', dark: '#191724', edgeLight: '#E8DCE0', edgeDark: '#393552' },
-	solarized: { light: '#FDF6E3', dark: '#002B36', edgeLight: '#E6DEC4', edgeDark: '#0C4654' }
+	sepia: { light: '#F4ECD8', dark: '#18130D', edgeLight: '#DFD1B4', edgeDark: '#3B2F22' }
 };
 
 export const REWARD_COLORS = ['amber', 'accent'] as const;
@@ -75,7 +65,7 @@ export type Appearance = {
 };
 
 export const DEFAULT_APPEARANCE: Appearance = {
-	theme: 'dark',
+	theme: 'system',
 	surface: 'paper',
 	accent: ACCENT_PRESETS[0].hex,
 	reward: 'accent',
@@ -168,7 +158,7 @@ export const appearanceStore = {
 	subscribe: store.subscribe
 };
 
-const DARK_PANEL = '#292B2E';
+const DARK_PANEL = '#292C31';
 
 /** "Follow the system" resolves to what the browser says right now. */
 export function resolveTheme(theme: Appearance['theme']): 'light' | 'dark' {
@@ -207,7 +197,7 @@ export function applyAppearance(appearance: Appearance, root: HTMLElement = docu
 	const accent = dark ? darkAccent(appearance.accent) : readableAccent(appearance.accent);
 	root.style.setProperty('--brand', accent);
 	root.style.setProperty('--brand-tone', dark ? accent : toneFor(appearance.accent) ?? accent);
-	root.style.setProperty('--brand-fg', dark ? '#0A1A18' : '#FFFFFF');
+	root.style.setProperty('--brand-fg', dark ? '#17120C' : '#FFFFFF');
 	const own = appearance.reward === 'accent';
 	root.style.setProperty('--reward', own ? 'var(--brand-ink)' : dark ? '#C9B594' : '#795514');
 	root.style.setProperty('--reward-fill', own ? 'var(--brand)' : dark ? '#C9B594' : '#A8761F');

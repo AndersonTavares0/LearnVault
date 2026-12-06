@@ -9,6 +9,7 @@ import { tr } from '@/lib/i18n';
 import { sourceFailure } from '@/lib/source-failure';
 import { SourceCourses } from '@/pages/settings/source-courses';
 import { transport, type RemoteSource, type SourceConnectionTest } from '@/lib/transport';
+import { QueryFailure } from '@/components/query-failure';
 
 const sourcesKey = ['admin-sources'] as const;
 const SCHEMES = ['dav', 'davs', 'smb', 'http', 'https'];
@@ -82,28 +83,31 @@ export function SourceSettings() {
 
 			{sources.isPending ? (
 				<p role="status" className="text-sm text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>
+			) : sources.isError ? (
+				<QueryFailure message={tr('Remote sources could not be loaded.', 'Não foi possível carregar as fontes remotas.')} retry={() => void sources.refetch()} />
 			) : (sources.data?.length ?? 0) === 0 ? (
-				<p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{tr('No remote sources yet.', 'Nenhuma fonte remota ainda.')}</p>
+				<p className="border-y border-[var(--study-rule)] py-6 text-sm text-muted-foreground">{tr('No remote sources yet. Add a read-only WebDAV or SMB folder below; its courses will appear in your library after you choose and read the source.', 'Ainda não há fontes remotas. Adicione abaixo uma pasta WebDAV ou SMB somente leitura; os cursos aparecerão na biblioteca depois que você escolher e ler a fonte.')}</p>
 			) : (
-				<ul className="divide-y rounded-lg border bg-card">
+				<ul className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">
 					{sources.data!.map((source) => <SourceRow key={source.id} source={source} onMessage={setMessage} onRemoved={() => { setMessage(tr(`Source “${source.name}” removed.`, `Fonte “${source.name}” removida.`)); void client.invalidateQueries({ queryKey: sourcesKey }); }} />)}
 				</ul>
 			)}
 
-			<form onSubmit={submit} className="space-y-4 rounded-lg border bg-card p-4">
-				<h3 className="font-medium">{tr('Add a source', 'Adicionar uma fonte')}</h3>
+			<form onSubmit={submit} className="max-w-xl space-y-4 pt-2">
+				<h3 className="text-base font-semibold">{tr('Add a source', 'Adicionar uma fonte')}</h3>
 				<div className="grid gap-4 sm:grid-cols-2">
 					<div className="space-y-2">
 						<Label htmlFor="source-name">{tr('Name', 'Nome')}</Label>
 						<Input id="source-name" required maxLength={MAX_NAME} autoComplete="off" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} aria-invalid={Boolean(nameIssue) || undefined} />
 						{nameIssue && <p className="text-sm text-destructive">{nameIssue}</p>}
 					</div>
-					<div className="space-y-2">
+					<div className="space-y-2 sm:col-span-2">
 						<Label htmlFor="source-url">{tr('Address', 'Endereço')}</Label>
 						<Input id="source-url" required type="text" inputMode="url" spellCheck={false} placeholder={tr('davs://server/dav/', 'davs://servidor/dav/')} value={form.url} onChange={(event) => setForm({ ...form, url: event.target.value })} aria-invalid={Boolean(addressIssue) || undefined} aria-describedby={addressIssue ? 'source-url-error' : 'source-url-hint'} />
 						{addressIssue && <p id="source-url-error" className="text-sm text-destructive">{addressIssue}</p>}
 						{!addressIssue && form.url.toLowerCase().startsWith('smb://') && <p id="source-url-hint" className="text-sm text-muted-foreground">{tr('Format: smb://server/share/folder. The share is required; the connection is read-only.', 'Formato: smb://servidor/compartilhamento/pasta. O compartilhamento é obrigatório; a conexão é somente leitura.')}</p>}
 						{!addressIssue && isPlainScheme(form.url) && <p id="source-url-hint" className="text-sm text-muted-foreground">{tr('Plain http:// and dav:// send the password without transport encryption.', 'http:// e dav:// enviam a senha sem criptografia de transporte.')}</p>}
+						{!addressIssue && !form.url.toLowerCase().startsWith('smb://') && !isPlainScheme(form.url) && <p id="source-url-hint" className="text-sm text-muted-foreground">{tr('Nextcloud: davs://host/remote.php/dav/files/USER/folder (with two-factor sign-in, use an app password). NAS or Samba: smb://server/share/folder.', 'Nextcloud: davs://host/remote.php/dav/files/USUARIO/pasta (com login em duas etapas, use uma senha de app). NAS ou Samba: smb://servidor/compartilhamento/pasta.')}</p>}
 					</div>
 					<div className="space-y-2">
 						<Label htmlFor="source-username">{tr('Username (optional)', 'Usuário (opcional)')}</Label>
@@ -126,7 +130,7 @@ function SourceRow({ source, onRemoved, onMessage }: { source: RemoteSource; onR
 		onSuccess: (removed) => { if (removed) { setConfirming(false); onRemoved(); } }
 	});
 	return (
-		<li className="space-y-3 p-4">
+		<li className="space-y-2 py-4">
 			<div className="flex flex-wrap items-start gap-2">
 				<div className="mr-auto min-w-0 space-y-1">
 					<p className="font-medium break-words">{source.name}</p>
@@ -134,7 +138,7 @@ function SourceRow({ source, onRemoved, onMessage }: { source: RemoteSource; onR
 				</div>
 				<Button variant="outline" size="sm" disabled={test.isPending} onClick={() => test.mutate()}>{test.isPending ? tr('Testing…', 'Testando…') : tr('Test connection', 'Testar conexão')}</Button>
 				{!source.credentialError && <SourceCourses source={source} onMessage={onMessage} />}
-				<Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => setConfirming(true)}>{tr('Remove', 'Remover')}</Button>
+				<Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={remove.isPending} onClick={() => setConfirming(true)}>{tr('Remove', 'Remover')}</Button>
 			</div>
 			<p className="text-sm text-muted-foreground">{source.hasPassword ? tr('Password saved', 'Senha salva') : tr('No password', 'Sem senha')}</p>
 			{source.credentialError && <p role="alert" className="text-sm text-destructive">{tr('The stored password cannot be read. Restore the encryption key or add the source again.', 'Não é possível ler a senha guardada. Restaure a chave de criptografia ou adicione a fonte de novo.')}</p>}

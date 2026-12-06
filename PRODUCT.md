@@ -42,7 +42,7 @@ Non-negotiable constraints:
 1. **Read-only library.** No action writes, moves, renames, deletes or copies original course files.
 2. **Independent completion and position.** Marking a lesson complete never depends on where playback stopped.
 3. **No marketplace mechanics.** No prices, ratings, enrolment, certificates, leaderboards, coins or cloud tracking.
-4. **Privacy.** No third-party requests from the SPA, no telemetry, strict content security policy, Argon2id password hashes, random session tokens, nothing sensitive in browser storage.
+4. **Privacy.** No third-party requests from the SPA, no telemetry, strict content security policy, Argon2id password hashes, random session tokens, nothing sensitive in browser storage (the one opt-in exception is a remembered username, erasable).
 5. **Offline desktop.** The desktop webview makes no network requests. Rust makes two kinds: the update check and, only if the user links a server, sync.
 6. **i18n.** Every user-facing string goes through `tr(en, ptBr)`.
 7. **Light gamification.** Habit and visible progress come first. Badges are quiet achievements.
@@ -55,8 +55,8 @@ The learner can customise the accent colour, surface palette, corners, density, 
 
 ## Brand Commitments
 
-- Name **LearnVault**, set as a text wordmark in the display serif. The Academy Portico mark (`docs/design/branding/`) is for icons, the favicon and the header; see `DESIGN.md`.
-- **Light and dark**: a warm off-white page, cream and white cards, warm-ink actions, Playfair Display titles and DM Sans text; a warm-black dark theme switched from the header or followed from the system. The learner can change the accent colour and other details. The maintainer chose this direction on 2026-11-11 from their reference dashboard; see `DESIGN.md`.
+- Name **LearnVault**, set as a text wordmark in the display serif. The interface shows no logo, seal or motto. The app icon is the letters Lv (Literata, upright v) in cream on a warm-ink tile, and the favicon is the same letters with no background (`docs/design/branding/`); see `DESIGN.md`.
+- **Reading room, light and dark**: a warm paper page, cream cards and warm-ink actions; a graphite dark theme with brass actions. The system theme is the default, with a manual switch in the header. Literata page titles and Geist text (both bundled). The learner can change the palette and accent; see `DESIGN.md`.
 - Udemy, Coursera and similar platforms are a **structural reference only**. No code, assets, brand, text or pixel-level layout is copied.
 - The language switch lives in Settings, not in the navigation bar.
 - Use warm neutral surfaces, serif headings and compact study statistics.

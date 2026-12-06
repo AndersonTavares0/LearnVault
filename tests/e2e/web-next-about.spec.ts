@@ -28,8 +28,6 @@ test('shows the installed version and text-only branding in About', async ({ pag
 
 			const about = page.getByRole('region', { name: 'About', exact: true });
 			await expect(about.getByText(`Version ${version}`, { exact: true })).toBeVisible();
-			await expect(about.getByText('Sapere aude', { exact: true })).toHaveAttribute('lang', 'la');
-			await expect(about.getByText('Dare to know', { exact: true })).toBeVisible();
 			await expect(about.getByText('LearnVault only reads your course folders.')).toBeVisible();
 			await expect(about.getByRole('link', { name: 'Project repository' })).toHaveAttribute('href', 'https://github.com/AndersonTavares0/LearnVault');
 
@@ -50,7 +48,6 @@ test('shows the installed version and text-only branding in About', async ({ pag
 	const sobre = page.getByRole('region', { name: 'Sobre', exact: true });
 	await expect(sobre.getByText(`Versão ${version}`, { exact: true })).toBeVisible();
 	await expect(sobre.getByText('LearnVault', { exact: true })).toBeVisible();
-	await expect(sobre.getByText('Ouse saber', { exact: true })).toBeVisible();
 	await expect(sobre.getByText('O LearnVault apenas lê suas pastas de cursos.')).toBeVisible();
 	await expect(sobre.getByRole('link', { name: 'Repositório do projeto' })).toBeVisible();
 

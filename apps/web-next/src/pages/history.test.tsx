@@ -1,7 +1,7 @@
-import { cleanup, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '@/lib/i18n';
-import type { Catalog, CatalogNode, FileEntry, StudyProgress } from '@/lib/transport';
+import { transport, type Catalog, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
 
 const media = (id: string): FileEntry => ({ name: `${id}.mp4`, path: `m/${id}.mp4`, size: 1, mediaId: id, kind: 'media', availability: 'available' });
@@ -19,6 +19,19 @@ afterEach(() => {
 });
 
 describe('Watch history', () => {
+	it('distinguishes a failed history load from no activity and retries', async () => {
+		const state = vi.spyOn(transport, 'studyState')
+			.mockRejectedValueOnce(new Error('offline'))
+			.mockResolvedValue({ items: [], nextCursor: null });
+		const { client } = renderApp('/history', { catalog });
+		void client.invalidateQueries({ queryKey: ['recent'] });
+		expect(await screen.findByText('Could not load your history.')).toBeTruthy();
+		expect(screen.queryByText('No lessons watched yet')).toBeNull();
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		expect(await screen.findByText('No lessons watched yet')).toBeTruthy();
+		await waitFor(() => expect(state).toHaveBeenCalledTimes(2));
+	});
+
 	it('lists watched lessons by recency with position, completion and a resume link', async () => {
 		renderApp('/history', { catalog, recent: [progress('r2', 95, false, 2), progress('r1', 0, true, 1)] });
 
