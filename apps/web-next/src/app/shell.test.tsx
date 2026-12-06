@@ -92,8 +92,14 @@ describe('app shell', () => {
 		const nav = rail.getByRole('navigation', { name: 'Main' });
 		expect(within(nav).getByRole('link', { name: 'My learning' }).getAttribute('aria-current')).toBe('page');
 		expect(within(nav).getByRole('link', { name: 'Progress' }).className).not.toContain('font-semibold');
-		expect(rail.getByRole('combobox', { name: 'Search notes, courses and lessons' })).toBeTruthy();
+		// Search, the focus timer, the theme toggle and the shortcut list live in the desktop top bar, not the rail.
+		expect(rail.queryByRole('combobox')).toBeNull();
+		const top = document.querySelector<HTMLElement>('[data-app-topbar]')!;
+		expect(within(top).getByRole('combobox', { name: 'Search notes, courses and lessons' })).toBeTruthy();
+		expect(within(top).getByRole('button', { name: 'Keyboard shortcuts' })).toBeTruthy();
+		expect(within(top).getByRole('button', { name: /theme/ })).toBeTruthy();
 		expect(rail.getByRole('button', { name: 'Account: admin' })).toBeTruthy();
+		expect(rail.getByRole('link', { name: 'Settings' })).toBeTruthy();
 		expect(rail.getByRole('link', { name: 'LearnVault home' })).toBeTruthy();
 	});
 

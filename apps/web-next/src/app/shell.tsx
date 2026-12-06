@@ -1,4 +1,4 @@
-import { KeyRound, ChartNoAxesColumn, History, House, Layers, Library, LogOut, Moon, NotebookPen, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
+import { Keyboard, KeyRound, ChartNoAxesColumn, History, House, Layers, Library, LogOut, Moon, NotebookPen, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -13,6 +13,9 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLocale } from '@/hooks/use-locale';
+import { useWide } from '@/hooks/use-wide';
+import { playerShortcuts } from '@/components/player/shortcuts-dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { useStore } from '@/hooks/use-store';
 import { appearanceStore, resolveTheme, updateAppearance } from '@/lib/appearance';
 import { tr } from '@/lib/i18n';
@@ -140,6 +143,7 @@ export function AppShell() {
 	const client = useQueryClient();
 	const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
 	const due = useDueCount();
+	const wide = useWide();
 	const toggleCollapsed = () => setCollapsed((current) => {
 		const next = !current;
 		try {
@@ -222,7 +226,7 @@ export function AppShell() {
 								{collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
 							</Button>
 						</div>
-						{!locked && <GlobalSearch collapsed={collapsed} shortcut={searchShortcut()} />}
+						{!locked && !wide && <GlobalSearch collapsed={collapsed} shortcut={searchShortcut()} />}
 						{!locked && (
 							<nav id="app-sidebar-nav" aria-label={tr('Main', 'Principal')} className={cn('hidden flex-col gap-1 lg:mt-2 lg:flex', collapsed && 'lg:w-full lg:items-center')}>
 								{[...navItems(), { to: '/history', label: tr('Watch history', 'Histórico'), icon: History, end: true }].map((item) => {
@@ -251,13 +255,14 @@ export function AppShell() {
 							</NavLink>
 						)}
 						<div className={cn('ml-auto flex items-center gap-1 lg:ml-0 lg:ml-0 lg:w-full lg:border-t lg:border-[var(--study-rule)] lg:pt-2.5', collapsed ? 'lg:flex-col lg:items-center lg:gap-1' : 'lg:gap-0.5')}>
-							{!locked && <FocusMenu collapsed={collapsed} />}
-							<ThemeToggle />
+							{!locked && !wide && <FocusMenu collapsed={collapsed} />}
+							{!wide && <ThemeToggle />}
 							<AccountMenu username={user.username} userId={user.userId} collapsed={collapsed} />
 						</div>
 					</div>
 				</header>
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+					{wide && <TopBar locked={locked} />}
 					{locked ? <CredentialsBanner /> : (
 						<>
 							<UpdateNotice isAdmin={Boolean(user.isAdmin)} />
@@ -269,6 +274,38 @@ export function AppShell() {
 				{!locked && <MobileTabs />}
 			</div>
 		</div>
+	);
+}
+
+/** Desktop top bar (56px): search with its shortcut hint, the focus timer, the theme toggle and the shortcut list. */
+function TopBar({ locked }: { locked: boolean }) {
+	useLocale();
+	return (
+		<div data-app-topbar className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border bg-background px-6 print:hidden">
+			<div className="ml-auto flex min-w-0 flex-[0_1_26rem] items-center">
+				{!locked && <GlobalSearch shortcut={searchShortcut()} />}
+			</div>
+			{!locked && <FocusMenu />}
+			<ThemeToggle />
+			<ShortcutsButton />
+		</div>
+	);
+}
+
+function ShortcutsButton() {
+	const modifier = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K';
+	return (
+		<Dialog>
+			<DialogTrigger render={<Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground" aria-label={tr('Keyboard shortcuts', 'Atalhos de teclado')} />}><Keyboard /></DialogTrigger>
+			<DialogContent>
+				<DialogTitle>{tr('Keyboard shortcuts', 'Atalhos de teclado')}</DialogTitle>
+				<DialogDescription>{tr('Search works everywhere; the rest work while the player has focus.', 'A busca funciona em qualquer tela; o resto funciona com o player em foco.')}</DialogDescription>
+				<dl className="space-y-1.5">
+					<div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{tr('Search everything', 'Buscar em tudo')}</dt><dd className="font-mono font-semibold">{modifier} / /</dd></div>
+					{playerShortcuts().map(([label, keys]) => <div key={label} className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-mono font-semibold">{keys}</dd></div>)}
+				</dl>
+			</DialogContent>
+		</Dialog>
 	);
 }
 

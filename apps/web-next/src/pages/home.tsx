@@ -1,6 +1,7 @@
 import { Award, BookOpen, ChevronRight, Flame, FolderPlus, LayoutGrid, List, MoreHorizontal, Play, RefreshCw, Rows3, Search, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { useWide } from '@/hooks/use-wide';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { CourseCard, routerPath } from '@/components/course-card';
 import { lessonMediaId } from '@/components/curriculum';
@@ -39,20 +40,6 @@ import { safeStorage } from '@/app/preferences';
 
 const LIBRARY_RETURN_KEY = 'learnvault-library-return';
 const COURSE_BATCH_SIZE = 60;
-
-/** True from `lg` up. Without matchMedia (tests, old engines) the desktop layout is assumed, as Bookmarks does. */
-function useWide(): boolean {
-	return useSyncExternalStore(
-		(notify) => {
-			if (typeof window.matchMedia !== 'function') return () => {};
-			const query = window.matchMedia('(min-width: 1024px)');
-			query.addEventListener?.('change', notify);
-			return () => query.removeEventListener?.('change', notify);
-		},
-		() => typeof window.matchMedia !== 'function' || window.matchMedia('(min-width: 1024px)').matches,
-		() => true
-	);
-}
 
 /** `/` leads with where you stopped; `/library` is the same course shelf without the habit strip. */
 export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) {
