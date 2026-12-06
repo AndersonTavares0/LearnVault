@@ -49,10 +49,10 @@ describe('AppearanceSettings', () => {
 		render(<AppearanceSettings />);
 		press('Theme', 'Dark');
 		expect(root.dataset.theme).toBe('dark');
-		expect(root.style.getPropertyValue('--brand')).toBe('#C9B594');
+		expect(root.style.getPropertyValue('--brand')).toBe('#E9EAEB');
 		press('Theme', 'Light');
 		expect(root.dataset.theme).toBe('light');
-		expect(root.style.getPropertyValue('--brand')).toBe('#1C1815');
+		expect(root.style.getPropertyValue('--brand')).toBe('#2A2B2E');
 	});
 
 	it('follows the reward colour choice', () => {
@@ -62,8 +62,8 @@ describe('AppearanceSettings', () => {
 		expect(root.style.getPropertyValue('--reward')).toBe('var(--brand-ink)');
 		expect(root.style.getPropertyValue('--reward-fill')).toBe('var(--brand)');
 		press('Rewards (streak, XP, badges)', 'Amber');
-		expect(root.style.getPropertyValue('--reward')).toBe('#795514');
-		expect(root.style.getPropertyValue('--reward-fill')).toBe('#A8761F');
+		expect(root.style.getPropertyValue('--reward')).toBe('#8A5A00');
+		expect(root.style.getPropertyValue('--reward-fill')).toBe('#8A5A00');
 	});
 
 	it.each([

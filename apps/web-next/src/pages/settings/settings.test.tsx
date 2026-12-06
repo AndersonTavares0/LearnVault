@@ -36,7 +36,7 @@ describe('settings', () => {
 		fireEvent.click(screen.getByRole('switch', { name: 'Streak' }));
 		expect(JSON.parse(localStorage.getItem('learnvault-appearance')!)).toMatchObject({ accent: '#7A3B7B', radius: 'round', sidebar: 'left', showStreak: false });
 		fireEvent.click(screen.getByRole('button', { name: 'Reset to the default look' }));
-		expect(document.documentElement.style.getPropertyValue('--brand')).toBe(dark ? '#C9B594' : '#1C1815');
+		expect(document.documentElement.style.getPropertyValue('--brand')).toBe(dark ? '#E9EAEB' : '#2A2B2E');
 		expect(document.documentElement.dataset.radius).toBe('soft');
 	});
 

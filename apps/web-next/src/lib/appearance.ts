@@ -9,9 +9,9 @@ export const APPEARANCE_STORAGE_KEY = 'learnvault-appearance';
 
 /** Each preset has the colour used on the light page and a lighter one for the dark page. */
 export const ACCENT_PRESETS = [
-	// Warm ink, the default and the brand's near-black; brass on the dark page. `tone` is what the page, panels and
+	// Graphite, the default; near-white on the dark page. `tone` is what the page, panels and
 	// tints are mixed from on the light page: mixing from a near-black would darken them and turn them pink.
-	{ id: 'ink', hex: '#1C1815', dark: '#C9B594', tone: '#5C4229' },
+	{ id: 'ink', hex: '#2A2B2E', dark: '#E9EAEB', tone: '#2A2B2E' },
 	{ id: 'cobalt', hex: '#2353B8', dark: '#7AA2F7' },
 	{ id: 'petrol', hex: '#115E59', dark: '#4EC0B3' },
 	{ id: 'forest', hex: '#2F6B3F', dark: '#6FBF86' },
@@ -23,7 +23,7 @@ export const THEMES = ['light', 'dark', 'system'] as const;
 export const SURFACES = ['paper', 'warm', 'stone', 'crisp', 'sepia'] as const;
 
 export const SURFACE_SWATCHES: Record<(typeof SURFACES)[number], { light: string; dark: string; edgeLight: string; edgeDark: string }> = {
-	paper: { light: '#F6F1E7', dark: '#17181B', edgeLight: '#E0D5C1', edgeDark: '#373A42' },
+	paper: { light: '#F7F7F5', dark: '#1C1D1F', edgeLight: '#E5E5E2', edgeDark: '#2C2E31' },
 	warm: { light: '#FBF7F1', dark: '#161719', edgeLight: '#E7D8C6', edgeDark: '#36383C' },
 	stone: { light: '#F4F5F7', dark: '#0E1014', edgeLight: '#DCE0E8', edgeDark: '#2B313E' },
 	crisp: { light: '#FFFFFF', dark: '#060607', edgeLight: '#E5E7EB', edgeDark: '#27272A' },
@@ -158,7 +158,7 @@ export const appearanceStore = {
 	subscribe: store.subscribe
 };
 
-const DARK_PANEL = '#292C31';
+const DARK_PANEL = '#26282B';
 
 /** "Follow the system" resolves to what the browser says right now. */
 export function resolveTheme(theme: Appearance['theme']): 'light' | 'dark' {
@@ -197,12 +197,12 @@ export function applyAppearance(appearance: Appearance, root: HTMLElement = docu
 	const accent = dark ? darkAccent(appearance.accent) : readableAccent(appearance.accent);
 	root.style.setProperty('--brand', accent);
 	root.style.setProperty('--brand-tone', dark ? accent : toneFor(appearance.accent) ?? accent);
-	root.style.setProperty('--brand-fg', dark ? '#17120C' : '#FFFFFF');
+	root.style.setProperty('--brand-fg', dark ? '#1B1C1D' : '#FFFFFF');
 	const own = appearance.reward === 'accent';
-	root.style.setProperty('--reward', own ? 'var(--brand-ink)' : dark ? '#C9B594' : '#795514');
-	root.style.setProperty('--reward-fill', own ? 'var(--brand)' : dark ? '#C9B594' : '#A8761F');
-	root.style.setProperty('--reward-fill-fg', own ? 'var(--brand-fg)' : '#1C1815');
-	root.style.setProperty('--reward-tint', own ? 'var(--brand-tint)' : dark ? '#332D25' : '#F3E3CB');
+	root.style.setProperty('--reward', own ? 'var(--brand-ink)' : dark ? '#E0AD4A' : '#8A5A00');
+	root.style.setProperty('--reward-fill', own ? 'var(--brand)' : dark ? '#E0AD4A' : '#8A5A00');
+	root.style.setProperty('--reward-fill-fg', own ? 'var(--brand-fg)' : '#1B1C1D');
+	root.style.setProperty('--reward-tint', own ? 'var(--brand-tint)' : dark ? '#3A3020' : '#F6EBD3');
 	for (const key of ['surface', 'radius', 'cardStyle', 'density', 'textSize', 'font', 'pageWidth', 'sidebar', 'homeLayout'] as const) root.dataset[key] = appearance[key];
 	root.dataset.motion = appearance.reduceMotion ? 'reduced' : 'normal';
 }
