@@ -77,7 +77,7 @@ export function SettingsPage() {
 				</ul>
 			</nav>
 			<div className="min-w-0 max-w-3xl space-y-10">
-			<Section id="appearance" title={tr('Appearance', 'Aparência')} description={tr('Language, colour and what My learning shows. Kept in this browser only.', 'Idioma, cor e o que Meu aprendizado mostra. Guardado só neste navegador.')}>
+			<Section id="appearance" title={tr('Appearance', 'Aparência')} description={tr('Language, colour and what My learning shows. Kept in this browser only.', 'Idioma, cor e o que o Início mostra. Guardado só neste navegador.')}>
 				<AppearanceSettings />
 			</Section>
 			{server && user && (

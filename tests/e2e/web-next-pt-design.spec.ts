@@ -31,7 +31,7 @@ test('Portuguese study screens reflow in light and dark themes', async ({ page, 
 		for (const width of [1440, 375]) {
 			await page.setViewportSize({ width, height: 900 });
 			for (const [surface, location, heading] of [
-				['biblioteca', '#/', 'Meu aprendizado'], ['curso', courseLink!, 'Course'],
+				['biblioteca', '#/', 'Início'], ['curso', courseLink!, 'Course'],
 				['aula', lessonLink!, /Captação de som/i], ['revisao', '#/review', 'Cartões para revisar'],
 				['progresso', '#/progress', 'Seu progresso'], ['notas', '#/notes', 'Notas']
 			]) {

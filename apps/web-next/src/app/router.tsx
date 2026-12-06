@@ -46,7 +46,8 @@ export const routes: RouteObject[] = [
 		element: <AppShell />,
 		errorElement: <RouteError />,
 		children: [
-			{ index: true, element: <TitledPage en="My learning" ptBr="Meu aprendizado"><HomePage /></TitledPage> },
+			{ index: true, element: <TitledPage en="My learning" ptBr="Início"><HomePage /></TitledPage> },
+			{ path: 'library', element: <TitledPage en="Library" ptBr="Biblioteca"><HomePage mode="library" /></TitledPage> },
 			{ path: 'home', element: <Navigate to="/" replace /> },
 			{ path: 'course/:courseId/*', element: <CourseRoute /> },
 			{ path: 'progress', element: <TitledPage en="Your progress" ptBr="Seu progresso"><ProgressPage /></TitledPage> },

@@ -85,9 +85,9 @@ export function AppearanceSettings() {
 			</SettingsGroup>
 
 			<div className="space-y-6">
-				<SettingsGroup title={tr('My learning layout', 'Layout do Meu aprendizado')}>
+				<SettingsGroup title={tr('My learning layout', 'Layout do Início')}>
 					<Segmented
-						label={tr('Default My learning view', 'Visualização padrão de Meu aprendizado')}
+						label={tr('Default My learning view', 'Visualização padrão do Início')}
 						options={HOME_LAYOUTS}
 						value={value.homeLayout}
 						text={(option) => (option === 'grid' ? tr('Grid', 'Grade') : tr('List', 'Lista'))}
@@ -99,7 +99,7 @@ export function AppearanceSettings() {
 					<Segmented label={tr('Course content in a lesson', 'Conteúdo do curso na aula')} options={SIDEBARS} value={value.sidebar} text={(option) => (option === 'right' ? tr('On the right', 'À direita') : tr('On the left', 'À esquerda'))} onChange={(sidebar) => change({ sidebar })} />
 				</SettingsGroup>
 				<fieldset className="min-w-0">
-					<legend className="mb-1 text-sm font-semibold">{tr('What My learning shows', 'O que Meu aprendizado mostra')}</legend>
+					<legend className="mb-1 text-sm font-semibold">{tr('What My learning shows', 'O que o Início mostra')}</legend>
 					<div className="grid gap-x-10 border-y border-[var(--study-rule)] sm:grid-cols-2 [&>label]:border-b [&>label]:border-[var(--study-rule)] [&>label:nth-last-child(-n+1)]:border-b-0 sm:[&>label:nth-last-child(-n+2)]:border-b-0">
 						<SwitchCard label={tr('Continue learning row', 'Linha “Continuar estudando”')} checked={value.showContinue} onChange={(showContinue) => change({ showContinue })} />
 						<SwitchCard label={tr('Weekly goal', 'Meta semanal')} checked={value.showGoal} onChange={(showGoal) => change({ showGoal })} />

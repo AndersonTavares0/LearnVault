@@ -238,7 +238,7 @@ test('the Portuguese library keeps its active navigation in both Lamplight theme
 		for (const width of [390, 1440]) {
 			await page.setViewportSize({ width, height: 900 });
 			const nav = page.getByRole('navigation', { name: width === 390 ? 'Seções' : 'Principal', exact: true });
-			await expect(nav.locator('a[aria-current="page"]')).toHaveText(/Biblioteca|Meu aprendizado/);
+			await expect(nav.locator('a[aria-current="page"]')).toHaveText(/Início/);
 			await page.getByRole('group', { name: 'Mostrar', exact: true }).getByRole('button', { name: 'Favoritos' }).click();
 			await expect(page.getByRole('heading', { name: 'Nenhum curso favorito ainda' })).toBeVisible();
 			await page.getByRole('button', { name: 'Mostrar todos os cursos' }).click();
@@ -257,7 +257,7 @@ test('mobile settings stay usable in Portuguese and the dark theme', async ({ pa
 		await page.setViewportSize({ width, height: 900 });
 		await page.getByLabel('Seção dos ajustes', { exact: true }).selectOption('users');
 		await expect(page.getByRole('heading', { name: 'Contas e acesso a cursos' })).toBeVisible();
-		await expect(page.getByRole('navigation', { name: 'Seções', exact: true }).getByRole('link', { name: 'Meu aprendizado' })).toContainText('Biblioteca');
+		await expect(page.getByRole('navigation', { name: 'Seções', exact: true }).getByRole('link', { name: 'Início' })).toContainText('Início');
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 		await page.screenshot({ path: testInfo.outputPath(`${width}-settings-pt-dark.png`), fullPage: true });
 		await expectNoAxeViolations(page, `mobile settings pt-BR dark ${width}`);

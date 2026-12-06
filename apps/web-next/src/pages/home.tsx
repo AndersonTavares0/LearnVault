@@ -54,7 +54,8 @@ function useWide(): boolean {
 	);
 }
 
-export function HomePage() {
+/** `/` leads with where you stopped; `/library` is the same course shelf without the habit strip. */
+export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) {
 	useLocale();
 	const session = useSession();
 	const user = session.data?.user;
@@ -130,7 +131,7 @@ export function HomePage() {
 	const resultsKey = JSON.stringify([view, query, filter, category, sort]);
 
 	const completedCourses = library.entries.filter((entry) => entry.status === 'completed').length;
-	const showStrip = !filtered && library.entries.length > 0;
+	const showStrip = mode === 'home' && !filtered && library.entries.length > 0;
 	const next = showStrip && studySyncSupported && look.showContinue ? upNext(catalog.data, recent.data ?? []) : null;
 	// From lg up the library leads with a wide hero and a habit strip; below it the phone layout is unchanged.
 	const strip = showStrip && wide ? (
@@ -161,7 +162,7 @@ export function HomePage() {
 		<div className="flex flex-col gap-4 sm:gap-6">
 			<div className="flex flex-col gap-2">
 				<div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-					<h1 className="study-page-title">{tr('My learning', 'Meu aprendizado')}</h1>
+					<h1 className="study-page-title">{mode === 'library' ? tr('Library', 'Biblioteca') : tr('My learning', 'Início')}</h1>
 					<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 						<Link to="/history" aria-label={tr('Watch history', 'Histórico de aulas')} className={cn(buttonVariants({ variant: 'ghost' }), 'px-2 lg:hidden')}>{tr('History', 'Histórico')}</Link>
 						{user?.isAdmin && library.entries.length > 0 && <LibraryActions onMessage={setMessage} onDiscovered={setDiscovered} />}

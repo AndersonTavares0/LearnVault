@@ -299,7 +299,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			];
 		}
 		if (errorCode === 3) return [tr('The media could not be decoded.', 'Não foi possível reproduzir o arquivo.'), tr('The file may be damaged or use a codec your hardware cannot decode.', 'O arquivo pode estar danificado ou usar um formato incompatível com este dispositivo.')];
-		return [tr('Could not load this media.', 'Não foi possível carregar esta mídia.'), tr('The file may have moved or its drive may be disconnected. Reconnect it and use Refresh courses in My learning; your progress is kept.', 'O arquivo pode ter sido movido ou o disco desconectado. Reconecte e use Atualizar cursos em Meu aprendizado; seu progresso fica salvo.')];
+		return [tr('Could not load this media.', 'Não foi possível carregar esta mídia.'), tr('The file may have moved or its drive may be disconnected. Reconnect it and use Refresh courses in My learning; your progress is kept.', 'O arquivo pode ter sido movido ou o disco desconectado. Reconecte e use Atualizar cursos no Início; seu progresso fica salvo.')];
 	}, [capabilities.data?.systemPlayer, capabilities.data?.transcoding, errorCode, serverBusy]);
 
 	if (!activeSource) {
@@ -474,7 +474,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 						{capabilities.data?.transcoding && <Button onClick={() => startTranscode(false)}><Zap />{tr('Play with on-demand transcoding', 'Usar modo de compatibilidade')}</Button>}
 						{capabilities.data?.transcoding && showReencode && <Button variant="outline" onClick={() => startTranscode(true)}>{tr('Re-encode video (H.264)', 'Tentar em outro formato')}</Button>}
 						{capabilities.data?.systemPlayer && <Button variant="outline" onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</Button>}
-						<Link to="/" className={buttonVariants({ variant: 'outline' })}>{tr('Go to My learning', 'Ir para Meu aprendizado')}</Link>
+						<Link to="/" className={buttonVariants({ variant: 'outline' })}>{tr('Go to My learning', 'Ir para o Início')}</Link>
 					</div>
 				</div>
 			) : (

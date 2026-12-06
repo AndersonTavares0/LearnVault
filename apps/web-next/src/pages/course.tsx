@@ -74,7 +74,7 @@ function NotFound() {
 		<div className="space-y-4">
 			<h1 className="text-2xl font-semibold">{title}</h1>
 			<p className="text-muted-foreground">{tr('It may have been removed from the library or you may not have access to it.', 'Ele pode ter sido removido da biblioteca ou você pode não ter acesso a ele.')}</p>
-			<Link to="/" className={buttonVariants({ variant: 'outline' })}>{tr('Back to My learning', 'Voltar para Meu aprendizado')}</Link>
+			<Link to="/" className={buttonVariants({ variant: 'outline' })}>{tr('Back to My learning', 'Voltar ao Início')}</Link>
 		</div>
 	);
 }
@@ -187,7 +187,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 			{catalog.isError && <QueryFailure message={tr('Could not refresh the course.', 'Não foi possível atualizar o curso.')} retry={() => void catalog.refetch()} />}
 			<header data-course-hero className="space-y-3">
 				<Link to={libraryReturn()} className="inline-flex min-h-11 items-center gap-1 text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
-					<ChevronLeft className="size-4" aria-hidden="true" />{tr('My learning', 'Meu aprendizado')}
+					<ChevronLeft className="size-4" aria-hidden="true" />{tr('My learning', 'Início')}
 				</Link>
 				<h1 className="study-editorial-title font-heading text-2xl leading-tight font-semibold tracking-tight wrap-anywhere text-balance sm:text-[2rem] sm:leading-[1.15] lg:max-w-3xl">{course.title}</h1>
 						<div role="group" aria-label={tr('Course at a glance', 'Resumo do curso')} className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-sm text-muted-foreground">

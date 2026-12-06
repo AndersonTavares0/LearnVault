@@ -23,7 +23,7 @@ describe('routes', () => {
 		await act(() => router.navigate(-1));
 		expect(document.title).toBe('My learning · LearnVault');
 		act(() => setLocale('pt-BR'));
-		expect(document.title).toBe('Meu aprendizado · LearnVault');
+		expect(document.title).toBe('Início · LearnVault');
 	});
 
 	it('renders the shell with a skip link, landmarks and both navigations', async () => {

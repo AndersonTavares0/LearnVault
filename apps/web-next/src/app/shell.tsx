@@ -1,5 +1,5 @@
-import { BookOpen, KeyRound, ChartNoAxesColumn, History, Layers, LogOut, Moon, NotebookPen, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { KeyRound, ChartNoAxesColumn, History, House, Layers, Library, LogOut, Moon, NotebookPen, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { routerPath } from '@/components/course-card';
@@ -22,17 +22,29 @@ import { focusSaved, focusSync, retryFocusSessions, setFocusOutboxScope } from '
 import { playerPreferencesScope } from '@/lib/player-preferences';
 import { progressOutbox, setProgressOutboxScope } from '@/lib/progress-outbox';
 import { SESSION_EXPIRED_EVENT } from '@/lib/session-guard';
-import { transportKind } from '@/lib/transport';
+import { studySyncSupported } from '@/lib/player';
+import { transport, transportKind } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { keys, useCatalog, useRecent, useSession, useSignOut } from './data';
 import { clearUserLocalData, safeStorage } from './preferences';
 
 const navItems = () => [
-	{ to: '/', label: tr('My learning', 'Meu aprendizado'), icon: BookOpen, end: true },
+	{ to: '/', label: tr('My learning', 'Início'), icon: House, end: true },
+	{ to: '/library', label: tr('Library', 'Biblioteca'), icon: Library, end: true },
 	{ to: '/review', label: tr('Review', 'Revisão'), icon: Layers },
 	{ to: '/progress', label: tr('Progress', 'Progresso'), icon: ChartNoAxesColumn },
 	{ to: '/notes', label: tr('Notes', 'Notas'), icon: NotebookPen }
 ];
+
+/** Cards due now, for the Review badge; the same query the Review page uses. */
+function useDueCount(): number {
+	const due = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
+	return due.data ?? 0;
+}
+
+const NAV_ITEM = 'relative flex min-h-11 items-center rounded-[7px] text-sm font-medium whitespace-nowrap transition-colors duration-150 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+const NAV_ON = 'bg-sidebar-accent font-medium text-foreground shadow-[0_0_0_1px_var(--border)]';
+const NAV_OFF = 'text-secondary-foreground hover:bg-foreground/[0.04] hover:text-foreground';
 
 const SIDEBAR_COLLAPSED_KEY = 'learnvault-sidebar-collapsed';
 
@@ -127,6 +139,7 @@ export function AppShell() {
 
 	const client = useQueryClient();
 	const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
+	const due = useDueCount();
 	const toggleCollapsed = () => setCollapsed((current) => {
 		const next = !current;
 		try {
@@ -189,13 +202,10 @@ export function AppShell() {
 								title="LearnVault"
 								aria-label={tr('LearnVault home', 'Início do LearnVault')}
 								className={cn(
-									'inline-flex min-h-11 items-center gap-2 rounded-lg font-heading text-xl font-bold tracking-tight transition-colors hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:text-2xl lg:text-base lg:font-semibold',
-									collapsed ? 'lg:size-11 lg:justify-center lg:px-0' : 'lg:px-2'
+									'inline-flex min-h-11 items-center gap-2 rounded-lg font-reading text-xl font-semibold tracking-tight transition-colors hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:text-2xl lg:text-[19px]',
+									collapsed ? 'lg:sr-only' : 'lg:px-2'
 								)}
 							>
-								{collapsed && (
-									<span aria-hidden="true" className="hidden text-base tracking-tight lg:inline">LV</span>
-								)}
 								<span className={cn(collapsed && 'lg:sr-only')}>LearnVault</span>
 							</Link>
 							<Button
@@ -215,28 +225,33 @@ export function AppShell() {
 						{!locked && <GlobalSearch collapsed={collapsed} shortcut={searchShortcut()} />}
 						{!locked && (
 							<nav id="app-sidebar-nav" aria-label={tr('Main', 'Principal')} className={cn('hidden flex-col gap-1 lg:mt-2 lg:flex', collapsed && 'lg:w-full lg:items-center')}>
-								{[...navItems(), { to: '/history', label: tr('Watch history', 'Histórico de aulas'), icon: History, end: true }].map((item) => (
-									<NavLink
-										key={item.to}
-										to={item.to}
-										end={item.end}
-										title={collapsed ? item.label : undefined}
-										className={({ isActive }) => cn(
-											'relative flex min-h-11 items-center rounded-lg text-sm font-medium whitespace-nowrap transition-colors duration-150 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
-											collapsed ? 'lg:size-11 lg:justify-center lg:px-0' : 'gap-2.5 px-3',
-											isActive
-												? 'bg-brand-soft font-semibold text-brand-ink before:absolute before:inset-y-2.5 before:left-0 before:w-0.5 before:rounded-full before:bg-primary'
-												: 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground'
-										)}
-									>
-										<item.icon className="size-4 shrink-0" aria-hidden="true" />
-										<span className={cn(collapsed && 'lg:sr-only')}>{item.label}</span>
-									</NavLink>
-								))}
+								{[...navItems(), { to: '/history', label: tr('Watch history', 'Histórico'), icon: History, end: true }].map((item) => {
+									const badge = item.to === '/review' && due > 0 ? due : 0;
+									return (
+										<NavLink
+											key={item.to}
+											to={item.to}
+											end={item.end}
+											title={collapsed ? item.label : undefined}
+											aria-label={badge ? tr(`${item.label}, ${due} due`, `${item.label}, ${due} para revisar`) : undefined}
+											className={({ isActive }) => cn(NAV_ITEM, collapsed ? 'lg:size-11 lg:justify-center lg:px-0' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}
+										>
+											<item.icon className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
+											<span className={cn(collapsed && 'lg:sr-only')}>{item.label}</span>
+											{badge > 0 && !collapsed && <span aria-hidden="true" className="ml-auto rounded-[5px] bg-warning-tint px-1.5 py-px font-mono text-[11px] text-warning">{badge}</span>}
+										</NavLink>
+									);
+								})}
 							</nav>
 						)}
 						{!locked && !collapsed && <InProgress profile={user.userId} />}
-						<div className={cn('ml-auto flex items-center gap-1 lg:mt-auto lg:ml-0 lg:w-full lg:border-t lg:border-[var(--study-rule)] lg:pt-2.5', collapsed ? 'lg:flex-col lg:items-center lg:gap-1' : 'lg:gap-0.5')}>
+						{!locked && (
+							<NavLink to="/settings" title={collapsed ? tr('Settings', 'Configurações') : undefined} className={({ isActive }) => cn(NAV_ITEM, 'hidden lg:mt-auto lg:flex', collapsed ? 'lg:size-11 lg:justify-center lg:px-0' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}>
+								<Settings className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
+								<span className={cn(collapsed && 'lg:sr-only')}>{tr('Settings', 'Configurações')}</span>
+							</NavLink>
+						)}
+						<div className={cn('ml-auto flex items-center gap-1 lg:ml-0 lg:ml-0 lg:w-full lg:border-t lg:border-[var(--study-rule)] lg:pt-2.5', collapsed ? 'lg:flex-col lg:items-center lg:gap-1' : 'lg:gap-0.5')}>
 							{!locked && <FocusMenu collapsed={collapsed} />}
 							<ThemeToggle />
 							<AccountMenu username={user.username} userId={user.userId} collapsed={collapsed} />
@@ -314,7 +329,7 @@ function AccountMenu({ username, userId, collapsed = false }: { username: string
 					<DropdownMenuItem onClick={() => navigate('/settings#profile')}><UserRound />{tr('Profile', 'Perfil')}</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => navigate('/settings#appearance')}><Palette />{tr('Appearance', 'Aparência')}</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => navigate('/history')}><History />{tr('Watch history', 'Histórico de aulas')}</DropdownMenuItem>
-					<DropdownMenuItem onClick={() => navigate('/settings')}><Settings />{tr('Settings', 'Ajustes')}</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => navigate('/settings')}><Settings />{tr('Settings', 'Configurações')}</DropdownMenuItem>
 					{transportKind === 'http' && (
 						<DropdownMenuItem onClick={() => {
 							const counts = { sessions: focusSync.get().pending.length, positions: progressOutbox.get().length };
@@ -366,7 +381,8 @@ function InProgress({ profile }: { profile: string }) {
 					<li key={entry.courseId}>
 						<Link to={routerPath(href('course', entry.courseId))} className="flex min-h-11 items-center gap-2.5 rounded-[7px] px-2.5 py-1 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 							<CourseCover course={entry.course} profile={profile} compact className="aspect-[4/3] w-[34px] shrink-0 rounded-[4px] ring-0" />
-							<span className="min-w-0 truncate">{entry.course.title}</span>
+							<span className="min-w-0 flex-1 truncate">{entry.course.title}</span>
+							{entry.total > 0 && <span aria-hidden="true" className="font-mono text-[11px] text-muted-foreground">{Math.round((entry.done / entry.total) * 100)}%</span>}
 						</Link>
 					</li>
 				))}
@@ -377,13 +393,13 @@ function InProgress({ profile }: { profile: string }) {
 
 function MobileTabs() {
 	return (
-		<nav data-app-chrome aria-label={tr('Sections', 'Seções')} className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--study-rule)] bg-sidebar pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden">
-			<ul className="grid grid-cols-5">
+		<nav data-app-chrome aria-label={tr('Sections', 'Seções')} className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden">
+			<ul className="grid grid-cols-6">
 				{navItems().map((item) => (
 					<li key={item.to}>
-						<NavLink to={item.to} end={item.end} aria-label={item.to === '/' ? tr(`Library: ${item.label}`, `Biblioteca: ${item.label}`) : item.label} className={({ isActive }) => cn('relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-center text-xs transition-colors', isActive ? 'font-semibold text-foreground before:absolute before:top-0 before:left-1/2 before:h-0.5 before:w-6 before:-translate-x-1/2 before:rounded-full before:bg-primary before:content-[""]' : 'text-muted-foreground')}>
-							<item.icon className="size-5" aria-hidden="true" />
-							{item.to === '/' ? tr('Library', 'Biblioteca') : item.label}
+						<NavLink to={item.to} end={item.end} className={({ isActive }) => cn('relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-0.5 text-center text-[11px] transition-colors', isActive ? 'font-semibold text-primary' : 'text-muted-foreground')}>
+							<item.icon className="size-[22px]" strokeWidth={1.75} aria-hidden="true" />
+							{item.label}
 						</NavLink>
 					</li>
 				))}
@@ -392,8 +408,8 @@ function MobileTabs() {
 					<button type="button" onClick={(event) => {
 						event.currentTarget.focus();
 						window.dispatchEvent(new Event('learnvault:search'));
-					}} className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-xs text-muted-foreground">
-						<Search className="size-5" aria-hidden="true" />
+					}} className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-[11px] text-muted-foreground">
+						<Search className="size-[22px]" strokeWidth={1.75} aria-hidden="true" />
 						{tr('Search', 'Buscar')}
 					</button>
 				</li>
