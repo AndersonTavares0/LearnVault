@@ -262,12 +262,12 @@ describe('Sign in', () => {
 		}
 	});
 
-	it('draws the week as a seven-part ring with n of 7 days studied', async () => {
+	it('draws the week as seven day bars with n of 7 days studied', async () => {
 		renderApp('/', { catalog, rewards: { ...rewards, study: { ...rewards.study!, weekActiveDays: 3 } } });
 		const today = await screen.findByRole('region', { name: 'Today' });
 		const ring = within(today).getByRole('img', { name: '3 of 7 days studied this week' });
-		expect(ring.querySelectorAll('path')).toHaveLength(7);
-		expect(ring.querySelectorAll('path.stroke-primary')).toHaveLength(3);
+		expect(ring.children).toHaveLength(7);
+		expect(ring.querySelectorAll('[data-day="on"]')).toHaveLength(3);
 		expect(within(today).getByText('3/7')).toBeTruthy();
 		expect(within(today).getByText('days of weekly goal')).toBeTruthy();
 		expect(within(today).getByText('Goal reached')).toBeTruthy();

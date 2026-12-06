@@ -1,5 +1,6 @@
 import { Award, BookOpen, ChevronRight, Flame, FolderPlus, LayoutGrid, List, MoreHorizontal, Play, RefreshCw, Rows3, Search, Sparkles, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { flushSync } from 'react-dom';
 import { useWide } from '@/hooks/use-wide';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
@@ -30,7 +31,7 @@ import { LIBRARY_VIEW_STORAGE_KEY, parseLibraryView, persistLibrarySort, persist
 import { lessonPdfId } from '@/lib/pdf';
 import { formatDuration, studySyncSupported } from '@/lib/player';
 import { findLessonLocation, href, type LessonLocation } from '@/lib/router';
-import { courseIdOf, isCredentialsChange, transportKind, type Catalog, type CatalogNode, type DiscoveredCourse, type RewardSummary, type StudyProgress } from '@/lib/transport';
+import { courseIdOf, isCredentialsChange, transport, transportKind, type Catalog, type CatalogNode, type DiscoveredCourse, type RewardSummary, type StudyProgress } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { refreshMessage } from '@/lib/library-refresh';
 import { useCatalog, useFavorites, useImportCourse, useRecent, useRescan, useRewards, useSession } from '@/app/data';
@@ -345,7 +346,7 @@ function ResumeCard({ next, profile }: { next: UpNext; profile: string }) {
 		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="min-w-0 lg:col-span-2">
 			<Hero className="h-full p-4 sm:p-5">
 				<div className="grid h-full grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-center sm:gap-x-5">
-					<CourseCover course={course} profile={profile} eager total={lessons.length} className="aspect-[4/3] w-full" />
+					<CourseCover course={course} profile={profile} eager done={Math.max(done, 1)} total={Math.max(lessons.length, done + 1)} className="aspect-[4/3] w-full" />
 					<div className="flex min-w-0 flex-col gap-1.5">
 						<p className="text-xs font-medium text-muted-foreground">{tr('Continue', 'Continuar')}</p>
 						<h2 className="text-lg leading-tight font-semibold tracking-tight wrap-anywhere sm:text-2xl">{course.title}</h2>
@@ -363,8 +364,8 @@ function ResumeCard({ next, profile }: { next: UpNext; profile: string }) {
 							<Link to={routerPath(href('course', courseId, lesson.path, position))} className={cn(buttonVariants(), 'max-[360px]:gap-1.5 max-[360px]:px-2.5')}>
 								<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{position
 									? lessonPdfId(lesson)
-										? tr(`Resume on page ${position}`, `Retomar na página ${position}`)
-										: tr(`Resume at ${formatDuration(position)}`, `Retomar em ${formatDuration(position)}`)
+										? tr(`Resume on page ${position}`, `Continuar na página ${position}`)
+										: tr(`Resume at ${formatDuration(position)}`, `Continuar de ${formatDuration(position)}`)
 									: tr('Start lesson', 'Começar aula')}
 							</Link>
 							<Link to={routerPath(href('course', courseId))} className={cn(buttonVariants({ variant: 'ghost' }), 'max-[360px]:px-1')}>{tr('Open course', 'Abrir curso')}</Link>
@@ -376,58 +377,72 @@ function ResumeCard({ next, profile }: { next: UpNext; profile: string }) {
 	);
 }
 
-/** Desktop lead: the course thumbnail with a decorative play mark and a progress line, then what to resume. */
+/** Desktop lead: one "Continuar" sheet (cover with the blue ribbon, lesson in the serif, where you stopped) and the lessons after it. */
 function WideResume({ next, catalog, profile }: { next: UpNext; catalog: Catalog | undefined; profile: string }) {
 	const { courseId, course, lesson, title, index, lessons, done, position } = next;
 	const pdf = Boolean(lessonPdfId(lesson));
-	const following = lessons[index + 1];
-	const followingMedia = following && [...following.files, ...following.looseFiles].find((file) => file.kind === 'media' && file.mediaId);
-	const followingTitle = following && displayLessonTitle(following.title, findLessonLocation(catalog ?? null, followingMedia?.mediaId ?? null)?.moduleTitle);
-	const action = 'h-12 px-5 text-[0.9375rem]';
+	const percent = lessons.length ? Math.round((done / lessons.length) * 100) : 0;
+	const after = lessons.slice(index + 1, index + 5);
+	const action = 'h-10 px-4 text-sm';
 	return (
-		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="flex min-w-0 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--study-rule)] bg-card">
-			<div className="relative aspect-video w-[22.5rem] shrink-0 overflow-hidden">
-				<CourseCover course={course} profile={profile} eager total={lessons.length} className="absolute inset-0" />
-				<span aria-hidden="true" className="absolute right-4 bottom-5 flex size-12 items-center justify-center rounded-full bg-foreground text-background"><Play className="size-[1.125rem] fill-current" /></span>
-				<div role="progressbar" aria-label={tr(`${done} of ${lessons.length} lessons`, `${done} de ${lessons.length} aulas`)} aria-valuemin={0} aria-valuemax={lessons.length} aria-valuenow={done} className="absolute inset-x-0 bottom-0 h-[5px] bg-foreground/20">
-					<div className="h-full bg-foreground" style={{ width: `${lessons.length ? (done / lessons.length) * 100 : 0}%` }} />
+		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="min-w-0 overflow-hidden rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card">
+			<div className="flex min-w-0 gap-6 p-6">
+				<div className="relative w-40 shrink-0">
+					<CourseCover course={course} profile={profile} eager done={Math.max(done, 1)} total={Math.max(lessons.length, done + 1)} className="aspect-[3/4] w-full" />
 				</div>
-			</div>
-			<div className="flex min-w-0 flex-1 flex-col gap-2 px-7 py-5">
-				<p className="text-xs font-medium text-muted-foreground">{tr('Continue', 'Continuar')}</p>
-				<h2 className="font-[family-name:var(--font-reading)] text-2xl leading-tight font-semibold tracking-tight wrap-anywhere">{course.title}</h2>
-				<p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-					<span className="min-w-0 font-semibold wrap-anywhere">{title}</span>
-					<span aria-hidden="true" className="text-muted-foreground">·</span>
-					<span className="text-muted-foreground tabular-nums">{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</span>
-				</p>
-				{position ? <p className="text-[0.8125rem] text-muted-foreground tabular-nums">{pdf ? tr(`Page ${position}`, `Página ${position}`) : tr(`Stopped at ${formatDuration(position)}`, `Parou em ${formatDuration(position)}`)}</p> : null}
-				<div className="mt-auto flex flex-wrap items-center gap-x-2.5 gap-y-2 pt-2">
-					<Link to={routerPath(href('course', courseId, lesson.path, position))} className={cn(buttonVariants(), action)}>
-						<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{position
-							? pdf
-								? tr(`Resume on page ${position}`, `Retomar na página ${position}`)
-								: tr(`Resume at ${formatDuration(position)}`, `Retomar em ${formatDuration(position)}`)
-							: tr('Start lesson', 'Começar aula')}
-					</Link>
-					<Link to={routerPath(href('course', courseId))} className={cn(buttonVariants({ variant: 'outline' }), action)}>{tr('Open course', 'Abrir curso')}</Link>
-					{following && (
-						<Link to={routerPath(href('course', courseId, following.path))} className="ml-2 inline-flex min-h-11 min-w-0 items-center gap-1 rounded-md text-[0.8125rem] text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-							<span className="truncate">{tr(`Next: ${followingTitle}`, `Próxima: ${followingTitle}`)}</span><ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+				<div className="flex min-w-0 flex-1 flex-col gap-2">
+					<p className="text-xs font-medium text-muted-foreground">{tr('Continue', 'Continuar')}</p>
+					<h2 className="text-sm font-semibold wrap-anywhere">{course.title}</h2>
+					<p className="font-reading text-[1.625rem] leading-tight font-medium tracking-tight wrap-anywhere">{title}</p>
+					<p className="text-sm text-muted-foreground tabular-nums">{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</p>
+					{position ? <p className="text-sm font-medium text-ink-blue-text tabular-nums">{pdf ? tr(`Page ${position}`, `Página ${position}`) : tr(`Stopped at ${formatDuration(position)}`, `Parou em ${formatDuration(position)}`)}</p> : null}
+					<div role="progressbar" aria-label={tr(`${done} of ${lessons.length} lessons`, `${done} de ${lessons.length} aulas`)} aria-valuemin={0} aria-valuemax={lessons.length} aria-valuenow={done} className="h-0.5 w-full max-w-md overflow-hidden rounded-full bg-border">
+						<div className="h-full bg-primary" style={{ width: `${percent}%` }} />
+					</div>
+					<div className="mt-auto flex flex-wrap items-center gap-2.5 pt-3">
+						<Link to={routerPath(href('course', courseId, lesson.path, position))} className={cn(buttonVariants(), action)}>
+							<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{position
+								? pdf
+									? tr(`Resume on page ${position}`, `Continuar na página ${position}`)
+									: tr(`Resume at ${formatDuration(position)}`, `Continuar de ${formatDuration(position)}`)
+								: tr('Start lesson', 'Começar aula')}
 						</Link>
-					)}
+						<Link to={routerPath(href('course', courseId))} className={cn(buttonVariants({ variant: 'outline' }), action)}>{tr('Open course', 'Abrir curso')}</Link>
+						{after[0] && <Link to={routerPath(href('course', courseId, after[0].path))} className="ml-1 inline-flex min-h-11 min-w-0 items-center gap-1 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"><span className="truncate">{tr(`Next: ${displayLessonTitle(after[0].title)}`, `Próxima: ${displayLessonTitle(after[0].title)}`)}</span><ChevronRight className="size-3.5 shrink-0" aria-hidden="true" /></Link>}
+					</div>
 				</div>
 			</div>
+			{after.length > 0 && (
+				<div className="border-t border-[var(--study-rule)] px-6 py-4">
+					<h3 className="mb-1 flex items-baseline justify-between text-sm font-semibold">{tr('After this one', 'Depois desta')}<span className="font-mono text-xs font-normal text-muted-foreground">{tr(`${index + 1} of ${lessons.length}`, `${index + 1} de ${lessons.length}`)}</span></h3>
+					<ol>
+						{after.map((item, offset) => {
+							const media = [...item.files, ...item.looseFiles].find((file) => file.kind === 'media' && file.mediaId);
+							const label = displayLessonTitle(item.title, findLessonLocation(catalog ?? null, media?.mediaId ?? null)?.moduleTitle);
+							return (
+								<li key={item.path}>
+									<Link to={routerPath(href('course', courseId, item.path))} className="flex min-h-11 items-center gap-3 rounded-md text-sm hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+										<span aria-hidden="true" className="w-6 font-mono text-xs text-muted-foreground">{index + offset + 2}</span>
+										<span className="min-w-0 truncate">{label}</span>
+										<span aria-hidden="true" className="mx-1 h-px min-w-6 flex-1 self-center border-b border-dotted border-border-strong" />
+									</Link>
+								</li>
+							);
+						})}
+					</ol>
+				</div>
+			)}
 		</section>
 	);
 }
 
 /**
- * Desktop Today: one horizontal strip of cells. Each cell follows its own setting. When all four are
- * hidden the strip goes away; "View full progress" then stays reachable from the Progress item of the app navigation.
+ * Desktop Today: three sheets in a row (due reviews, weekly goal, streak and level). Each follows its own setting;
+ * with all of them hidden the strip goes away and "View full progress" stays reachable from the Progress item.
  */
 function HabitStrip({ rewards, completedCourses }: { rewards: RewardSummary | undefined; completedCourses: number }) {
 	const look = useStore(appearanceStore);
+	const dueQuery = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
 	const study = rewards?.study;
 	if (!rewards || !study || !(look.showStreak || look.showXp || look.showGoal || look.showBadges)) return null;
 	const game = buildGamification({ rewards, completedCourses });
@@ -435,43 +450,35 @@ function HabitStrip({ rewards, completedCourses }: { rewards: RewardSummary | un
 	const goalMet = study.weekActiveDays >= rewards.weeklyGoal;
 	const streak = study.currentStreak;
 	const earned = game.badges.filter((badge) => badge.earned).length;
-	const cell = 'flex min-w-0 flex-1 items-center gap-3 border-r border-[var(--study-rule)] px-4 py-2.5 last-of-type:border-r-0';
-	const value = 'text-[0.9375rem] font-semibold tabular-nums';
-	const label = 'text-xs text-muted-foreground';
+	const due = dueQuery.data ?? 0;
+	const cell = 'flex min-w-0 flex-col gap-1 p-4';
+	const kicker = 'text-xs font-medium text-muted-foreground';
+	const value = 'text-lg font-semibold tabular-nums';
 	return (
-		<section aria-labelledby="today-heading" className="flex min-w-0 items-center rounded-[var(--radius-xl)] border border-[var(--study-rule)] bg-card px-2 py-1.5">
+		<section aria-labelledby="today-heading" className="grid min-w-0 grid-cols-3 divide-x divide-[var(--study-rule)] rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card">
 			<h2 id="today-heading" className="sr-only">{tr('Today', 'Hoje')}</h2>
-			{look.showGoal && (
+			<div className={cell}>
+				<span className={kicker}>{tr('Review', 'Revisão')}</span>
+				<span className={value}>{tr(`${due} ${due === 1 ? 'card due' : 'cards due'}`, `${due} ${due === 1 ? 'cartão devido' : 'cartões devidos'}`)}</span>
+				<Link to="/review" className="mt-auto inline-flex min-h-11 w-fit items-center text-sm font-medium text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('Review', 'Revisar')}</Link>
+			</div>
+			{look.showGoal ? (
 				<div className={cell}>
-					<WeekRing small days={days} label={tr(`${study.weekActiveDays} of 7 days studied this week`, `${study.weekActiveDays} de 7 dias estudados nesta semana`)} />
-					<div className="min-w-0">
-						<p className={value}>{days}/7</p>
-						<p className={label}>{tr('days of weekly goal', 'dias da meta semanal')}</p>
-						<p className={label}>{goalMet ? tr('Goal reached', 'Meta atingida') : tr(`${rewards.weeklyGoal - study.weekActiveDays} more to reach the goal of ${rewards.weeklyGoal}`, `Faltam ${rewards.weeklyGoal - study.weekActiveDays} para a meta de ${rewards.weeklyGoal}`)}</p>
+					<span className={kicker}>{tr('Weekly goal', 'Meta da semana')}</span>
+					<span className={value}>{days}/7</span>
+					<span className="text-xs text-muted-foreground">{tr('days of weekly goal', 'dias da meta semanal')}</span>
+					<div role="img" aria-label={tr(`${study.weekActiveDays} of 7 days studied this week`, `${study.weekActiveDays} de 7 dias estudados nesta semana`)} className="mt-1 flex gap-1.5">
+						{Array.from({ length: 7 }, (_, i) => <span key={i} data-day={i < days ? 'on' : 'off'} className={cn('h-1.5 flex-1 rounded-full', i < days ? 'bg-primary' : 'bg-border')} />)}
 					</div>
+					<span className="text-xs text-muted-foreground">{goalMet ? tr('Goal reached', 'Meta atingida') : tr(`${rewards.weeklyGoal - study.weekActiveDays} more to reach the goal of ${rewards.weeklyGoal}`, `Faltam ${rewards.weeklyGoal - study.weekActiveDays} para a meta de ${rewards.weeklyGoal}`)}</span>
 				</div>
-			)}
-			{look.showStreak && (
-				<div className={cell}>
-					<Flame className="size-6 shrink-0 text-[var(--reward)]" aria-hidden="true" />
-					<div className="min-w-0"><p className={value}>{tr(`${streak} ${streak === 1 ? 'day' : 'days'}`, `${streak} ${streak === 1 ? 'dia' : 'dias'}`)}</p><p className={label}>{tr('streak', 'de sequência')}</p></div>
-				</div>
-			)}
-			{look.showXp && (
-				<div className={cell}>
-					<Sparkles className="size-6 shrink-0 text-muted-foreground" aria-hidden="true" />
-					<div className="min-w-0"><p className={value}>{tr(`Level ${game.level.level}`, `Nível ${game.level.level}`)}</p><p className={label}>{game.level.xp} XP</p></div>
-				</div>
-			)}
-			{look.showBadges && (
-				<div className={cell}>
-					<Award className="size-6 shrink-0 text-[var(--reward)]" aria-hidden="true" />
-					<div className="min-w-0"><p className={value}>{earned}/{game.badges.length}</p><p className={label}>{tr('Badges', 'Emblemas')}</p></div>
-				</div>
-			)}
-			<Link to="/progress" className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-4 text-[0.8125rem] font-medium text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-				{tr('View full progress', 'Ver progresso completo')}<ChevronRight className="size-3.5" aria-hidden="true" />
-			</Link>
+			) : <div className={cell} />}
+			<div className={cell}>
+				{look.showStreak && <><span className={kicker}>{tr('streak', 'de sequência')}</span><span className={value}>{tr(`${streak} ${streak === 1 ? 'day' : 'days'}`, `${streak} ${streak === 1 ? 'dia' : 'dias'}`)}</span></>}
+				{look.showXp && <div className="flex gap-1.5 text-xs text-muted-foreground"><span>{tr(`Level ${game.level.level}`, `Nível ${game.level.level}`)}</span><span>{game.level.xp} XP</span></div>}
+				{look.showBadges && <div className="flex gap-1.5 text-xs text-muted-foreground"><span>{tr('Badges', 'Emblemas')}</span><span>{earned}/{game.badges.length}</span></div>}
+				<Link to="/progress" className="mt-auto inline-flex min-h-11 w-fit items-center gap-1 text-sm font-medium text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('View full progress', 'Ver progresso completo')}<ChevronRight className="size-3.5" aria-hidden="true" /></Link>
+			</div>
 		</section>
 	);
 }
