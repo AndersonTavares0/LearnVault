@@ -360,7 +360,7 @@ function ResumeCard({ next, profile }: { next: UpNext; profile: string }) {
 				<div className="grid h-full grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-center sm:gap-x-5">
 					<CourseCover course={course} profile={profile} eager total={lessons.length} className="aspect-[4/3] w-full" />
 					<div className="flex min-w-0 flex-col gap-1.5">
-						<p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{tr('Continue', 'Continuar')}</p>
+						<p className="text-xs font-medium text-muted-foreground">{tr('Continue', 'Continuar')}</p>
 						<h2 className="text-lg leading-tight font-semibold tracking-tight wrap-anywhere sm:text-2xl">{course.title}</h2>
 						<p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
 							<span className="min-w-0 font-medium wrap-anywhere">{title}</span>
@@ -407,7 +407,7 @@ function WideResume({ next, catalog, profile }: { next: UpNext; catalog: Catalog
 				</div>
 			</div>
 			<div className="flex min-w-0 flex-1 flex-col gap-2 px-7 py-5">
-				<p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{tr('Continue', 'Continuar')}</p>
+				<p className="text-xs font-medium text-muted-foreground">{tr('Continue', 'Continuar')}</p>
 				<h2 className="font-[family-name:var(--font-reading)] text-2xl leading-tight font-semibold tracking-tight wrap-anywhere">{course.title}</h2>
 				<p className="flex flex-wrap items-baseline gap-x-2 text-sm">
 					<span className="min-w-0 font-semibold wrap-anywhere">{title}</span>

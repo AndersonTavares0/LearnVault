@@ -16,7 +16,7 @@ type Props = {
 	profile: string;
 	className?: string;
 	eager?: boolean;
-	/** Lessons finished (unused by the cover) and total, shown under the generated title. */
+	/** Lessons finished (a started course gets the blue ribbon) and total, shown under the generated title. */
 	done?: number;
 	total?: number;
 	/** Small thumbnails draw the gradient only. */
@@ -44,7 +44,7 @@ function hasImageDetail(image: HTMLImageElement): boolean {
 }
 
 /** Decorative course art: a detailed source image or a generated cover. */
-export function CourseCover({ course, profile, className, eager = false, total = 0, compact = false }: Props) {
+export function CourseCover({ course, profile, className, eager = false, done = 0, total = 0, compact = false }: Props) {
 	const element = useRef<HTMLSpanElement>(null);
 	const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
 	const manualCoverUrl = transport.coverUrl(courseIdOf(course), course.coverVersion ?? null);
@@ -74,6 +74,8 @@ export function CourseCover({ course, profile, className, eager = false, total =
 	return (
 		<span ref={element} aria-hidden="true" className={cn('relative block aspect-[4/3] overflow-hidden rounded-[var(--radius)] bg-muted ring-1 ring-inset ring-foreground/10 dark:ring-white/12', className)}>
 			<CoverArt title={course.title} courseId={courseIdOf(course)} total={total} compact={compact} />
+			{/* The ribbon is blue ink: "you stopped here". One per cover, only while the course is under way. */}
+			{!compact && done > 0 && done < total && <span className="absolute top-0 right-3 h-6 w-3.5 bg-ink-blue [clip-path:polygon(0_0,100%_0,100%_100%,50%_72%,0_100%)]" />}
 			{image && <img key={image} src={image} alt="" width={600} height={400} loading={eager ? 'eager' : 'lazy'} decoding="async" className="absolute inset-0 size-full object-cover opacity-0 data-[ready]:opacity-100 dark:brightness-[1.02] dark:saturate-[1.04]" onLoad={({ currentTarget }) => {
 				if (hasImageDetail(currentTarget)) currentTarget.dataset.ready = '';
 			}} />}

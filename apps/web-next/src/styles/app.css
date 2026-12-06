@@ -701,8 +701,8 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
 }
 .study-page-title {
   font-family: var(--heading-font);
-  font-size: clamp(1.75rem, 1.4rem + 1.45vw, 2.5rem);
-  font-weight: 600;
+  font-size: clamp(1.625rem, 1.4rem + 0.9vw, 1.875rem);
+  font-weight: 500;
   line-height: 1.1;
   letter-spacing: -0.025em;
   overflow-wrap: anywhere;
@@ -748,8 +748,9 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
     border-inline-start: 1px solid var(--study-rule);
   }
 }
-/* Times and counts: the UI sans with tabular figures, so columns align without a costume monospace. */
+/* Times and counts: Geist Mono with tabular figures. */
 .study-timecode {
+  font-family: var(--font-mono);
   font-size: 0.8rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums;

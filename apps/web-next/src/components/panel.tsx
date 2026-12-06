@@ -40,7 +40,7 @@ export function Stat({ label, value, unit, note, icon, tone, bar, progress, comp
 				</div>
 			)}
 			{progress !== undefined && (
-				<div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className={cn('h-1.5 overflow-hidden rounded-full bg-border', compact ? 'mt-2' : 'mt-3')}>
+				<div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className={cn('h-0.5 overflow-hidden rounded-full bg-border', compact ? 'mt-2' : 'mt-3')}>
 					<div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
 				</div>
 			)}
@@ -63,7 +63,7 @@ export function Ring({ value, label, caption, center, size = 132 }: { value: num
 			</svg>
 			<div className="absolute inset-0 grid place-content-center text-center" aria-hidden="true">
 				{center ?? <span className="font-heading text-3xl leading-none font-bold">{percent}<span className="text-base">%</span></span>}
-				{caption && <span className="mt-1 text-xs font-semibold tracking-[0.1em] text-muted-foreground uppercase">{caption}</span>}
+				{caption && <span className="mt-1 text-xs font-semibold text-muted-foreground">{caption}</span>}
 			</div>
 		</div>
 	);

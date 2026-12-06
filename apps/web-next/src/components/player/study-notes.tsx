@@ -19,7 +19,7 @@ export function useLessonNotes(mediaId: string | null) {
 }
 
 /** The amber timestamp chip: a note's time, and the draft's time while it is being written. */
-const chip = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2 text-xs font-semibold tabular-nums text-primary underline-offset-4 hover:bg-primary/10 hover:underline focus-visible:outline-2 focus-visible:outline-ring';
+const chip = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-md bg-ink-blue-soft px-2 font-mono text-xs font-medium tabular-nums text-ink-blue-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring';
 
 /** A note's text, collapsed past a few lines so one long note cannot take over the page. */
 function NoteBody({ text }: { text: string }) {

@@ -83,7 +83,7 @@ export function PdfMarks({ title, items, page, onGo, onChange, onDelete, onResto
 							<li key={item.annotationId} className="space-y-3 rounded-2xl border bg-card p-4">
 								<div className="flex flex-wrap items-center gap-2">
 									<span aria-hidden="true" className="size-3 shrink-0 rounded-full" style={{ backgroundColor: PDF_MARK_COLORS[item.color] }} />
-									<span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">{kindName(item.kind)}</span>
+									<span className="text-xs font-semibold text-muted-foreground">{kindName(item.kind)}</span>
 									<Button variant="link" size="sm" className="h-auto p-0" onClick={() => onGo(item.page, item.annotationId)}>{tr(`Page ${item.page}`, `Página ${item.page}`)}</Button>
 									<div className="ml-auto flex items-center">
 										<ColorSwatches size="sm" label={tr(`Color of the mark on page ${item.page}`, `Cor da marcação da página ${item.page}`)} value={item.color} onChange={(color) => onChange(item.annotationId, { color })} />

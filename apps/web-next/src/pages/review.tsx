@@ -152,7 +152,7 @@ function StageSummaryBar({ counts, className }: { counts: Record<CardStage, numb
 				))}
 			</div>
 			{total > 0 && (
-				<div className="flex h-1.5 w-full max-w-md overflow-hidden rounded-full bg-panel" aria-hidden="true">
+				<div className="flex h-0.5 w-full max-w-md overflow-hidden rounded-full bg-border" aria-hidden="true">
 					{entries.map((item) => (
 						item.count > 0 ? (
 							<div

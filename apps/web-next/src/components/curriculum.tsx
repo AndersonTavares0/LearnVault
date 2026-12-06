@@ -245,6 +245,7 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 			: compact ? null : tr('Up next', 'A seguir')
 		: null;
 
+	const leader = !compact && !missing && Boolean(status);
 	return (
 		<li ref={row} className={cn('relative flex min-h-11 items-center gap-1 border-b border-[var(--study-rule)] pr-1 transition-colors duration-150', current && !compact && 'bg-muted/60')}>
 			<span className="w-7 shrink-0 text-right text-[12.5px] tabular-nums text-muted-foreground" aria-hidden="true">{numbers.get(node.path)}</span>
@@ -264,12 +265,13 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 				</div>
 			) : (
 				<>
-					<Link to={href('course', courseId, node.path).replace(/^#/, '')} aria-current={compact && active ? 'page' : undefined} className={cn('flex min-h-11 min-w-0 flex-1 items-center rounded-md py-2 text-sm hover:underline', isDone ? 'text-muted-foreground' : current ? 'font-semibold text-foreground' : 'text-foreground/85')}>
+					<Link to={href('course', courseId, node.path).replace(/^#/, '')} aria-current={compact && active ? 'page' : undefined} className={cn('flex min-h-11 min-w-0 items-center rounded-md py-2 text-sm hover:underline', leader ? 'flex-[0_1_auto]' : 'flex-1', isDone ? 'text-muted-foreground' : current ? 'font-semibold text-foreground' : 'text-foreground/85')}>
 						{singleInModule && <span className="sr-only">{tr('Open lesson ', 'Abrir aula ')}</span>}
 						<span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{label}</span>
 					</Link>
-					{!compact && mediaId && noted?.has(mediaId) && <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-muted px-2 text-xs text-muted-foreground"><Pencil className="size-3" aria-hidden="true" />{tr('Note', 'Nota')}</span>}
-					{status && <span className={cn('shrink-0 text-[12.5px] tabular-nums', isDone ? 'text-muted-foreground' : 'text-primary')}>{status}</span>}
+					{leader && <span aria-hidden="true" className="mx-1 hidden h-px min-w-6 flex-1 self-center border-b border-dotted border-border-strong sm:block" />}
+					{!compact && mediaId && noted?.has(mediaId) && <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-ink-blue-soft px-2 text-xs text-ink-blue-text"><Pencil className="size-3" aria-hidden="true" />{tr('Note', 'Nota')}</span>}
+					{status && <span className={cn('shrink-0 font-mono text-[12.5px] tabular-nums', isDone ? 'text-muted-foreground' : 'text-primary')}>{status}</span>}
 				</>
 			)}
 			{studySyncSupported && mediaId && !missing && !compact && (

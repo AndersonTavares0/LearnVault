@@ -79,7 +79,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 					<p className="truncate text-xs text-muted-foreground">{progressLabel(entry)}</p>
 				</div>
 				<div aria-hidden="true" className="hidden w-32 shrink-0 lg:block">
-					<div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} /></div>
+					<div className="h-0.5 overflow-hidden rounded-full bg-border"><div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} /></div>
 				</div>
 				<p className="hidden w-20 shrink-0 text-right text-xs text-muted-foreground lg:block">{lastStudied}</p>
 				{entry.status === 'in_progress' && entry.next ? (
