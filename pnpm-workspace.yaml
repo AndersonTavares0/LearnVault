@@ -16,7 +16,3 @@ audit:
   ignore:
     - GHSA-gcqx-w48m-w2h4
     - GHSA-fc5q-39xc-vjpf
-# Replace vulnerable cross-spawn 7.0.6 while upstream ranges still accept 7.1.0.
-# Remove when eslint/execa resolve to a patched release without this override.
-overrides:
-  cross-spawn@7.0.6: 7.1.0
