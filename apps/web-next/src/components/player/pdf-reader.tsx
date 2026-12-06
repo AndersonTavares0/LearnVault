@@ -399,14 +399,14 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 	];
 
 	return (
-		<div className="space-y-3">
-			<div role="toolbar" aria-label={tr('PDF controls', 'Controles do PDF')} onKeyDown={bar.onKeyDown} className="grid grid-cols-[auto_1fr_auto] items-center gap-1 rounded-2xl border bg-card p-1.5 sm:gap-2 sm:p-2">
+		<div className="@container space-y-3">
+			<div role="toolbar" aria-label={tr('PDF controls', 'Controles do PDF')} onKeyDown={bar.onKeyDown} className="flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border bg-card p-1.5 sm:gap-2 sm:p-2">
 				{/* Start: reading mode and zoom. */}
 				<div className="flex min-w-0 items-center gap-1">
 					<DropdownMenu>
 						<DropdownMenuTrigger render={<Button {...bar.tab('mode')} variant="ghost" size="sm" className="min-h-11 min-w-11" aria-label={tr(`Reading mode: ${mode === 'continuous' ? 'Continuous' : 'Single page'}`, `Modo de leitura: ${mode === 'continuous' ? 'Contínuo' : 'Página única'}`)} />}>
 							{mode === 'continuous' ? <Rows3 /> : <Square />}
-							<span className="hidden lg:inline">{mode === 'continuous' ? tr('Continuous', 'Contínuo') : tr('Single page', 'Página única')}</span>
+							<span className="hidden @[52rem]:inline">{mode === 'continuous' ? tr('Continuous', 'Contínuo') : tr('Single page', 'Página única')}</span>
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="start" className="w-56">
 							<DropdownMenuRadioGroup value={mode} onValueChange={(value) => save({ pdfView: value as PdfView })}>
@@ -464,7 +464,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 					{!wide && (
 						<DropdownMenu>
 							<DropdownMenuTrigger render={<Button {...bar.tab('more')} variant="ghost" size="icon" aria-label={tr('More reading controls', 'Mais controles de leitura')} />}><MoreVertical /></DropdownMenuTrigger>
-							<DropdownMenuContent align="end" className="w-56">
+							<DropdownMenuContent align="end" className="max-h-72 w-56 overflow-y-auto">
 								<DropdownMenuItem disabled={current <= 1} onClick={() => go(current - 1)}><ChevronLeft />{tr('Previous page', 'Página anterior')}</DropdownMenuItem>
 								<DropdownMenuItem disabled={!pages || current >= pages} onClick={() => go(current + 1)}><ChevronRight />{tr('Next page', 'Próxima página')}</DropdownMenuItem>
 								<DropdownMenuItem onClick={() => setZoom(stepZoom(zoom, 1))}><Plus />{tr('Zoom in', 'Aumentar zoom')}</DropdownMenuItem>

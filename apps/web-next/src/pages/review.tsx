@@ -625,17 +625,23 @@ export function ReviewPage() {
 					</Button>
 				)} />
 				{all.length === 0 && (
-					<EmptyState icon={Layers} title={tr('No cards yet', 'Nenhum cartão ainda')} actions={<ResumeOrBrowse />}>
+					<EmptyState
+						icon={Layers}
+						title={tr('No cards yet', 'Nenhum cartão ainda')}
+						actions={
+							<>
+								<ResumeOrBrowse />
+								{coursesWithLessons.length > 0 && (
+									<Button variant="outline" aria-expanded={emptyImportOpen} onClick={() => setEmptyImportOpen((open) => !open)}>
+										<Upload aria-hidden="true" />
+										{tr('Import from Anki', 'Importar do Anki')}
+									</Button>
+								)}
+							</>
+						}
+					>
 						{tr('Create a card in any lesson’s Cards tab. When a card is due, you can review it here.', 'Crie um cartão na aba Cartões de qualquer aula. Quando chegar a hora de revisar, ele aparecerá aqui.')}
 					</EmptyState>
-				)}
-				{all.length === 0 && coursesWithLessons.length > 0 && (
-					<div className="mx-auto flex max-w-[28rem] justify-center">
-						<Button variant="ghost" aria-expanded={emptyImportOpen} onClick={() => setEmptyImportOpen((open) => !open)}>
-							<Upload aria-hidden="true" />
-							{tr('Import from Anki', 'Importar do Anki')}
-						</Button>
-					</div>
 				)}
 				{emptyImportOpen && coursesWithLessons.length > 0 && (
 					<AnkiImportPanel courses={coursesWithLessons} existingCards={all} onImported={() => { syncNow(); setEmptyImportOpen(false); }} />
