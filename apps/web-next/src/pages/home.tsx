@@ -460,7 +460,7 @@ function HabitStrip({ rewards, completedCourses }: { rewards: RewardSummary | un
 			<div className={cell}>
 				<span className={kicker}>{tr('Review', 'Revisão')}</span>
 				<span className={value}>{tr(`${due} ${due === 1 ? 'card due' : 'cards due'}`, `${due} ${due === 1 ? 'cartão devido' : 'cartões devidos'}`)}</span>
-				<Link to="/review" className="mt-auto inline-flex min-h-11 w-fit items-center text-sm font-medium text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('Review', 'Revisar')}</Link>
+				<Link to="/review" className="mt-auto inline-flex min-h-11 w-fit items-center text-sm font-medium text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('Review now', 'Revisar agora')}</Link>
 			</div>
 			{look.showGoal ? (
 				<div className={cell}>

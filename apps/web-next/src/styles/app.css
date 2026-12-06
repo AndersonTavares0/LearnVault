@@ -766,9 +766,7 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
 }
 
 
-/* Lesson: from lg the rail and the top bar step aside and the lesson header, three columns and panel own the window. */
+/* Lesson: from lg the content area is full width so the three columns and the panel fit beside the rail. */
 @media (min-width: 64rem) {
-  html[data-lesson] header[data-app-chrome],
-  html[data-lesson] [data-app-topbar] { display: none; }
   html[data-lesson] [data-app-main-inner] { max-width: none; padding: 0; }
 }

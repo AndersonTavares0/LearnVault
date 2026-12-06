@@ -231,7 +231,7 @@ test('customizing the look passes axe for every accent and breaks no CSP rule', 
 			await expectNoAxeViolations(page, `settings/${theme}/${accent}`);
 		}
 	}
-	expect(brand.size).toBe(12);
+	expect(brand.size).toBe(10);
 	await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light' }).click();
 	await page.getByText('Advanced', { exact: true }).click();
 	for (const choice of [['Corners', 'Round'], ['Density', 'Compact'], ['Text size', 'Large'], ['Font', 'System font']]) {

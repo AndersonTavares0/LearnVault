@@ -59,7 +59,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const setCompleted = useSetLessonCompleted();
 	const player = useRef<PlayerHandle | null>(null);
 	const playerArea = useRef<HTMLDivElement>(null);
-	// From lg the lesson owns the window: the app rail and top bar step aside (app.css, html[data-lesson]).
+	// From lg the lesson uses the full content width (app.css, html[data-lesson]).
 	useEffect(() => {
 		document.documentElement.dataset.lesson = '';
 		return () => { delete document.documentElement.dataset.lesson; };

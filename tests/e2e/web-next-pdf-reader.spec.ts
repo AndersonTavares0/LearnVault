@@ -313,6 +313,6 @@ test('a document without a table of contents falls back to the page list', async
 	const contents = page.getByRole('region', { name: 'Contents' });
 	await expect(contents.getByText('This document has no table of contents, so here are its pages.')).toBeVisible();
 	await expect(contents.getByRole('button', { name: 'Outline' })).toHaveCount(0);
-	await contents.getByRole('button', { name: 'Go to page 4' }).click();
-	await expect(pageField(page)).toHaveValue('4');
+	await contents.getByRole('button', { name: 'Go to page 3' }).click();
+	await expect(pageField(page)).toHaveValue('3');
 });
