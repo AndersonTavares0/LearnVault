@@ -81,8 +81,8 @@ export function LoginPage() {
 	return (
 		<div className="flex min-h-dvh flex-col gap-6 px-4 py-6 sm:px-6">
 			<main id="main" className="mx-auto flex w-full max-w-[25rem] min-w-0 flex-1 flex-col justify-center gap-6">
-				<p className="text-center font-heading text-[1.75rem] font-semibold tracking-[-0.02em]">LearnVault</p>
-				<form onSubmit={submit} className="space-y-5 sm:rounded-xl sm:border sm:border-border sm:bg-card sm:p-8 sm:shadow-sm">
+				<p className="text-center font-reading text-[1.75rem] font-semibold tracking-[-0.02em]">LearnVault</p>
+				<form onSubmit={submit} className="space-y-5 sm:rounded-xl sm:border sm:border-border sm:bg-card sm:p-8">
 					<div className="space-y-2">
 						<h1 className="font-heading text-[1.625rem] leading-8 font-semibold tracking-[-0.02em]">{tr('Sign in', 'Entrar')}</h1>
 						<p className="text-[15px] leading-[22px] text-muted-foreground">{tr("Use the account created by this server's administrator.", 'Use a conta criada pelo administrador deste servidor.')}</p>
