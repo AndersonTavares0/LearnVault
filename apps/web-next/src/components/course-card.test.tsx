@@ -81,8 +81,30 @@ describe('CourseCard variants', () => {
 		expect(screen.getByText('No lessons found')).toBeTruthy();
 		cleanup();
 		show('list', { total: 0, done: 0, status: 'not_started' });
-		expect(screen.getAllByText('No lessons found').length).toBeGreaterThan(0);
+		expect(screen.getByText('No lessons found')).toBeTruthy();
 		expect(screen.queryByText('Not started')).toBeNull();
+	});
+
+	it('shows catalog lesson counts when a course only has readable lessons', () => {
+		const readingCourse = {
+			title: 'Docs Only',
+			path: 'docs',
+			role: 'course' as const,
+			courseId: 'docs-only',
+			files: [],
+			looseFiles: [],
+			children: [
+				{ title: 'Summary', path: 'docs/01', role: 'lesson' as const, files: [{ name: 'summary.md', path: 'docs/01/summary.md', size: 120 }], looseFiles: [], children: [] },
+				{ title: 'Notes', path: 'docs/02', role: 'lesson' as const, files: [{ name: 'notes.pdf', path: 'docs/02/notes.pdf', size: 240 }], looseFiles: [], children: [] }
+			]
+		};
+		for (const variant of ['grid', 'shelf', 'list', 'compact'] as const) {
+			show(variant, { course: readingCourse, total: 0, done: 0, status: 'not_started' });
+			expect(screen.getAllByText('2 lessons').length).toBeGreaterThan(0);
+			expect(screen.queryByText('No lessons found')).toBeNull();
+			expect(screen.queryByRole('progressbar')).toBeNull();
+			cleanup();
+		}
 	});
 
 	it('marks a favorite as pressed and offers removal', () => {

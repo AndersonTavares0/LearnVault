@@ -17,6 +17,12 @@ test('a lesson with only a text file shows the text, as text', async ({ page, or
 	await signIn(page, origin);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
+	const library = page.getByRole('region', { name: 'Your library' });
+	for (const view of ['Grid', 'List', 'Compact', 'Shelf']) {
+		await library.getByRole('button', { name: view, exact: true }).click();
+		await expect(library.getByText('2 lessons', { exact: true })).toBeVisible();
+		await expect(library.getByRole('progressbar')).toHaveCount(0);
+	}
 	await page.getByRole('combobox', { name: 'Search notes, courses and lessons' }).fill('summary');
 	await page.getByRole('group', { name: 'Lessons' }).getByRole('option', { name: /summary/ }).click();
 

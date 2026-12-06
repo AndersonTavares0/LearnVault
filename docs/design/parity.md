@@ -28,6 +28,7 @@ and **D** (desktop, IPC). The boxes stay unticked; this file does not record the
 - [ ] Resume strip: the most recent lesson, its course, the saved point, and a Resume action.
 - [ ] Filters by progress and category, and search with accent-insensitive matching.
 - [ ] Views: Grid (covers), List, Compact and Shelf, stored in the `learnvault-library-view` preference.
+- [ ] Courses without playable media show their catalog lesson count without a playback-progress bar.
 - [ ] Course covers: generated, automatic thumbnail (IndexedDB, ADR 0002), custom upload, change,
       and remove.
 - [ ] Import course (S: admin; D: folder picker), remove course, rescan.

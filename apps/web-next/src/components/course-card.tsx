@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useStore } from '@/hooks/use-store';
 import { appearanceStore } from '@/lib/appearance';
-import { formatCount, playableLessons } from '@/lib/catalog';
+import { countCatalogNode, formatCount, playableLessons } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import type { CourseEntry } from '@/lib/library';
 import { studySyncSupported } from '@/lib/player';
@@ -37,8 +37,13 @@ export function ProgressBar({ value, label, action, className }: { value: number
 
 /** "42% complete · 3 lessons left", or its not-started and completed forms. */
 export function progressLabel(entry: CourseEntry): string {
-	if (entry.total === 0) return tr('No lessons found', 'Nenhuma aula encontrada');
-	const percent = entry.total ? Math.round((entry.done / entry.total) * 100) : 0;
+	if (entry.total === 0) {
+		const { lessons } = countCatalogNode(entry.course);
+		return lessons > 0
+			? formatCount(lessons, tr('lesson', 'aula'), tr('lessons', 'aulas'))
+			: tr('No lessons found', 'Nenhuma aula encontrada');
+	}
+	const percent = Math.round((entry.done / entry.total) * 100);
 	const left = formatCount(entry.total - entry.done, tr('lesson left', 'aula restante'), tr('lessons left', 'aulas restantes'));
 	if (entry.status === 'completed') return tr('Completed', 'Concluído');
 	if (entry.status === 'not_started') return formatCount(entry.total, tr('lesson', 'aula'), tr('lessons', 'aulas'));
@@ -87,6 +92,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 		);
 	}
 	if (listed) {
+		const label = progressLabel(entry);
 		return (
 			<li data-row className="group/row relative -mx-3 flex items-center gap-4 border-b px-3 py-3 transition-colors duration-150 first:border-t hover:bg-panel/45 has-focus-visible:rounded-xl has-focus-visible:ring-3 has-focus-visible:ring-ring">
 				<div className="w-11 shrink-0"><CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} compact className="aspect-square rounded-md ring-1 ring-border/75" /></div>
@@ -94,9 +100,9 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 					<h3 className="text-base font-semibold">
 						<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="line-clamp-2 [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] hover:underline">{entry.course.title}</Link>
 					</h3>
-					<p className="truncate text-sm text-muted-foreground">{entry.next && entry.status === 'in_progress' ? `${tr('Next:', 'Próxima:')} ${entry.next.title}` : entry.total === 0 ? tr('No lessons found', 'Sem aulas') : entry.status === 'not_started' ? tr('Not started', 'Não iniciado') : progressLabel(entry)}</p>
+					<p className="truncate text-sm text-muted-foreground">{entry.next && entry.status === 'in_progress' ? `${tr('Next:', 'Próxima:')} ${entry.next.title}` : entry.total > 0 && entry.status === 'not_started' ? tr('Not started', 'Não iniciado') : label}</p>
 				</div>
-				<div className="hidden w-56 shrink-0 sm:block">{entry.done > 0 ? <ProgressBar value={entry.done / Math.max(1, entry.total)} label={progressLabel(entry)} /> : <p className="text-sm text-muted-foreground">{progressLabel(entry)}</p>}</div>
+				<div className="hidden w-56 shrink-0 sm:block">{entry.done > 0 ? <ProgressBar value={entry.done / Math.max(1, entry.total)} label={label} /> : entry.total > 0 && <p className="text-sm text-muted-foreground">{label}</p>}</div>
 				<span className="hidden w-32 shrink-0 text-sm text-muted-foreground md:block">{entry.lastStudiedAt ? tr(`Studied ${lastStudied}`, `Estudado ${lastStudied}`) : tr('Not studied', 'Não estudado')}</span>
 				{entry.status === 'in_progress' && entry.next ? (
 					<Link to={routerPath(href('course', entry.courseId, entry.next.path))} className="relative z-10 inline-flex min-h-11 w-16 shrink-0 items-center justify-end text-sm font-semibold text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" aria-label={tr(`Resume ${entry.course.title}: ${entry.next.title}`, `Retomar ${entry.course.title}: ${entry.next.title}`)}>{tr('Resume', 'Retomar')}</Link>
@@ -132,7 +138,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 									</p>
 								</div>
 							) : (
-								<p className="mt-auto text-xs text-muted-foreground">{tr('No lessons found', 'Sem aulas')}</p>
+								<p className="mt-auto text-xs text-muted-foreground">{progressLabel(entry)}</p>
 							)}
 						</div>
 						{(studySyncSupported || manageable) && (
@@ -193,7 +199,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 						</div>
 					)
 				) : (
-					<p className="text-xs text-muted-foreground">{tr('No lessons found', 'Sem aulas')}</p>
+					<p className="text-xs text-muted-foreground">{progressLabel(entry)}</p>
 				)}
 				{(studySyncSupported || manageable) && (
 					<div className="relative z-10 mt-auto flex w-fit items-center text-muted-foreground">
