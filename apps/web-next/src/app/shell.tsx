@@ -233,12 +233,11 @@ export function AppShell() {
 											to={item.to}
 											end={item.end}
 											title={collapsed ? item.label : undefined}
-											aria-label={badge ? tr(`${item.label}, ${due} due`, `${item.label}, ${due} para revisar`) : undefined}
 											className={({ isActive }) => cn(NAV_ITEM, collapsed ? 'lg:size-11 lg:justify-center lg:px-0' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}
 										>
 											<item.icon className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
 											<span className={cn(collapsed && 'lg:sr-only')}>{item.label}</span>
-											{badge > 0 && !collapsed && <span aria-hidden="true" className="ml-auto rounded-[5px] bg-warning-tint px-1.5 py-px font-mono text-[11px] text-warning">{badge}</span>}
+											{badge > 0 && !collapsed && <span className="ml-auto rounded-[5px] bg-warning-tint px-1.5 py-px font-mono text-[11px] text-warning">{badge}</span>}
 										</NavLink>
 									);
 								})}

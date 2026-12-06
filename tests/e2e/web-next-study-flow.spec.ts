@@ -71,7 +71,7 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Sessão concluída' : 'Session done' })).toBeVisible();
 
 		await page.getByRole('button', { name: pt ? 'Conta: admin' : 'Account: admin' }).tap();
-		await page.getByRole('menuitem', { name: pt ? 'Ajustes' : 'Settings', exact: true }).tap();
+		await page.getByRole('menuitem', { name: pt ? 'Configurações' : 'Settings', exact: true }).tap();
 		await page.getByRole('navigation', { name: pt ? 'Seções dos ajustes' : 'Settings sections' }).getByRole('combobox').selectOption('updates');
 		await page.getByText(pt ? 'Histórico de atualizações (1)' : 'Update history (1)', { exact: true }).tap();
 		await expect(page.getByText(pt ? 'Revertido' : 'Rolled back', { exact: true })).toBeVisible();

@@ -396,8 +396,8 @@ test('the account menu opens appearance after sign-in and keeps the chosen palet
 
 	await page.emulateMedia({ colorScheme: 'dark' });
 	await expect(root).toHaveAttribute('data-theme', 'dark');
-	await expect(root).toHaveCSS('--background', /^#17181b$/i);
-	await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#17181B');
+	await expect(root).toHaveCSS('--background', /^#1c1d1f$/i);
+	await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#1C1D1F');
 	await page.screenshot({ path: testInfo.outputPath('account-graphite-default-375.png') });
 	await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark', exact: true }).click();
 	await page.getByRole('group', { name: 'Surface palette' }).getByRole('button', { name: 'Kindle sepia' }).click();
