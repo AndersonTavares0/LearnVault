@@ -172,6 +172,18 @@ test('opens a lesson from a search hit on a file inside its folder', async ({ pa
 	await expect(page.getByLabel('Video', { exact: true }).locator('option:checked')).toHaveText('Lesson.mp4');
 });
 
+test('Escape closes the desktop search and keeps focus in its field (issue #756)', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await signIn(page, origin);
+	const search = page.getByRole('combobox', { name: 'Search notes, courses and lessons' });
+	await page.keyboard.press('Control+k');
+	await expect(search).toBeFocused();
+	await page.keyboard.type('own');
+	await page.keyboard.press('Escape');
+	await expect(search).toBeFocused();
+	await expect(search).toHaveValue('');
+});
+
 test('Space activates the focused Close button during flashcard review', async ({ page, origin }) => {
 	await signIn(page, origin);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();

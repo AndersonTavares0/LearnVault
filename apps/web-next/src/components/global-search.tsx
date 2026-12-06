@@ -147,6 +147,10 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		if (event.key !== 'Escape') return false;
 		event.preventDefault();
 		close(true);
+		// The phone sheet is gone, so focus goes back to its opener. On desktop the field stays
+		// visible: keep focus there instead of dropping it on the document.
+		if (mobile) input.current?.blur();
+		else if (document.activeElement === document.body) input.current?.focus();
 		return true;
 	};
 
