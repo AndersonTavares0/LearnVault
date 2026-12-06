@@ -97,6 +97,21 @@ export function ProgressPage() {
 		<div className="space-y-4">
 			<PageHeader icon={ChartNoAxesColumn} title={tr('Your progress', 'Seu progresso')} />
 
+			<section aria-label={tr('Summary', 'Resumo')} className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+				{[
+					{ label: tr('Study time this week', 'Tempo de estudo na semana'), value: ((m) => `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, '0')}`)(focus.data?.weekMinutes ?? weekDays.reduce((sum, day) => sum + day.minutes, 0)), note: tr('from the focus timer', 'pelo timer de foco') },
+					{ label: tr('Streak', 'Sequência'), value: tr(`${study.currentStreak} ${study.currentStreak === 1 ? 'day' : 'days'}`, `${study.currentStreak} ${study.currentStreak === 1 ? 'dia' : 'dias'}`), note: tr('a day counts with 1 lesson, 5 min of video or 1 review', 'o dia conta com 1 aula, 5 min de vídeo ou 1 revisão') },
+					{ label: tr('Lessons finished', 'Aulas concluídas'), value: String(rewards.data.completedLessons), note: tr('in total', 'no total') },
+					{ label: tr('Level', 'Nível'), value: String(game.level.level), note: `${game.level.xp} XP` }
+				].map((stat) => (
+					<div key={stat.label} className="rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card px-5 py-4">
+						<p className="text-xs text-muted-foreground">{stat.label}</p>
+						<p className="mt-1.5 font-mono text-[1.625rem] leading-tight font-medium tracking-tight tabular-nums">{stat.value}</p>
+						<p className="mt-2 text-xs text-muted-foreground">{stat.note}</p>
+					</div>
+				))}
+			</section>
+
 			{(catalog.isError && !catalog.data) || (recent.isError && !recent.data) ? (
 				<QueryFailure message={tr('Could not load course progress.', 'Não foi possível carregar o progresso dos cursos.')} retry={() => {
 					if (catalog.isError) void catalog.refetch();

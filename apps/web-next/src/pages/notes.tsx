@@ -150,7 +150,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 		return <li key={note.noteId} className="group grid grid-cols-[4.75rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 py-4 xl:grid-cols-[4.75rem_minmax(0,1fr)_auto] xl:gap-x-4">
 			<div className="shrink-0 pt-0.5">
 					{location ? (
-						<Link to={href('course', location.courseId, location.lesson.path, position).replace(/^#/, '')} aria-label={pdf ? `${location.lesson.title} · ${positionLabel}` : tr(`Open ${location.lesson.title} at ${positionLabel}`, `Abrir ${location.lesson.title} em ${positionLabel}`)} className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-md after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"><span className="rounded-md border border-primary/45 px-2 py-0.5 text-[11.5px] font-semibold tabular-nums text-primary hover:bg-primary/10">
+						<Link to={href('course', location.courseId, location.lesson.path, position).replace(/^#/, '')} aria-label={pdf ? `${location.lesson.title} · ${positionLabel}` : tr(`Open ${location.lesson.title} at ${positionLabel}`, `Abrir ${location.lesson.title} em ${positionLabel}`)} className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-md after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"><span className="rounded-md bg-ink-blue-soft px-2 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-ink-blue-text">
 							{positionLabel}</span>
 						</Link>
 					) : (
@@ -168,7 +168,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 						</div>
 					</form>
 				) : (
-					<Markdown text={note.content} className="max-w-[68ch] text-[15px] leading-[1.6] text-foreground" />
+					<Markdown text={note.content} className="max-w-[68ch] text-[15px] leading-[1.6] text-ink-blue-text" />
 				)}
 			</div>
 			<div className="col-start-2 flex flex-wrap items-center gap-x-2 text-[12.5px] text-muted-foreground xl:col-start-auto">
