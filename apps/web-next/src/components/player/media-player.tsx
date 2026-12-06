@@ -474,7 +474,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 						{capabilities.data?.transcoding && <Button onClick={() => startTranscode(false)}><Zap />{tr('Play with on-demand transcoding', 'Usar modo de compatibilidade')}</Button>}
 						{capabilities.data?.transcoding && showReencode && <Button variant="outline" onClick={() => startTranscode(true)}>{tr('Re-encode video (H.264)', 'Tentar em outro formato')}</Button>}
 						{capabilities.data?.systemPlayer && <Button variant="outline" onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</Button>}
-						<Link to="/" className={buttonVariants({ variant: 'ghost' })}>{tr('Go to My learning', 'Ir para Meu aprendizado')}</Link>
+						<Link to="/" className={buttonVariants({ variant: 'outline' })}>{tr('Go to My learning', 'Ir para Meu aprendizado')}</Link>
 					</div>
 				</div>
 			) : (

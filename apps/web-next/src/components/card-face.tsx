@@ -53,7 +53,7 @@ function InlineRun({ item }: { item: Inline }) {
 function ClozeNode({ cloze, revealed }: { cloze: ClozeToken; revealed: boolean }) {
 	if (!revealed) {
 		return (
-			<span className="inline-flex items-baseline rounded-[3px] border-b-2 border-dashed border-warning/75 bg-warning-tint/75 px-1.5 py-0.5 font-medium text-warning">
+			<span className="inline-flex items-baseline rounded-[3px] border border-dashed border-warning/75 bg-warning-tint/75 px-1.5 py-0.5 font-medium text-warning">
 				<span aria-hidden="true">{cloze.hint ? `[${cloze.hint}]` : '[…]'}</span>
 				<span className="sr-only">
 					{cloze.hint
@@ -64,7 +64,7 @@ function ClozeNode({ cloze, revealed }: { cloze: ClozeToken; revealed: boolean }
 		);
 	}
 	return (
-		<mark className="rounded-[3px] border-b-2 border-warning/60 bg-warning-tint px-1.5 py-0.5 font-semibold text-foreground">
+		<mark className="rounded-[3px] border border-warning/60 bg-warning-tint px-1.5 py-0.5 font-semibold text-foreground">
 			{parseInline(cloze.answer).map((part, idx) => (
 				<InlineRun key={idx} item={part} />
 			))}
