@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent,
 import { Link, useSearchParams } from 'react-router';
 import { CardFace } from '@/components/card-face';
 import { ConfirmDelete } from '@/components/confirm-delete';
-import { CoursePicker, GONE } from '@/components/course-picker';
+import { CoursePicker, GONE, type DeckStats } from '@/components/course-picker';
 import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -575,14 +575,17 @@ export function ReviewPage() {
 
 	const courseOf = (card: Flashcard) => findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId ?? GONE;
 	const decks = useMemo(() => {
-		const map = new Map<string, { due: number; total: number }>();
+		const map = new Map<string, DeckStats>();
+		const byDeck = new Map<string, Flashcard[]>();
 		for (const card of all) {
 			const id = findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId ?? GONE;
 			const deck = map.get(id) ?? { due: 0, total: 0 };
 			deck.total += 1;
 			if (card.nextDue <= now) deck.due += 1;
 			map.set(id, deck);
+			byDeck.set(id, [...(byDeck.get(id) ?? []), card]);
 		}
+		for (const [id, deck] of map) deck.stages = summarizeStages(byDeck.get(id) ?? [], now);
 		return map;
 	}, [all, catalog.data, now]);
 
@@ -988,7 +991,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 				)}
 				{current ? (
 					<>
-						<div className="study-surface flex min-h-[15rem] flex-col p-5 sm:p-8" aria-live="polite">
+						<div className="study-surface flex min-h-[max(15rem,45dvh)] flex-col p-5 sm:p-10" aria-live="polite">
 							<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
 								<span className="inline-flex items-center gap-1.5">
 									<span aria-hidden="true" className={cn('size-2 rounded-full', STAGE_DOT_CLASS[currentStage])} />
@@ -1035,7 +1038,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 								</form>
 							) : (
 								<div className="my-auto space-y-5 py-4 text-center sm:py-5">
-									<h1 className="font-heading text-xl leading-snug font-semibold sm:text-2xl [&_pre]:text-sm [&_pre]:font-normal">
+									<h1 className="font-reading text-2xl leading-snug font-medium sm:text-3xl [&_pre]:text-sm [&_pre]:font-normal">
 										<CardFace text={displayedFront} revealed={revealed || effectiveReverse} />
 									</h1>
 									{revealed && (
