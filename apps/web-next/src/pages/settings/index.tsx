@@ -56,8 +56,8 @@ export function SettingsPage() {
 	return (
 		<ActiveSection.Provider value={active}>
 		<div className="space-y-8">
-		<PageHeader title={tr('Settings', 'Ajustes')} />
-		<div className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-12">
+		<PageHeader title={tr('Settings', 'Configurações')} />
+		<div className="lg:grid lg:grid-cols-[216px_minmax(0,1fr)] lg:gap-12">
 			{/* Buttons, not `#id` links: the hash belongs to the router. */}
 			<nav aria-label={tr('Settings sections', 'Seções dos ajustes')} className="mb-6 lg:sticky lg:top-6 lg:mb-0 lg:self-start">
 				<div className="space-y-2 lg:hidden">
@@ -69,14 +69,14 @@ export function SettingsPage() {
 				<ul className="hidden lg:block lg:space-y-1">
 					{sections.map((section) => (
 						<li key={section.id}>
-							<button type="button" aria-current={active === section.id ? 'page' : undefined} onClick={() => setActive(section.id)} className={cn('flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm whitespace-nowrap transition-colors hover:bg-muted', active === section.id ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+							<button type="button" aria-current={active === section.id ? 'page' : undefined} onClick={() => setActive(section.id)} className={cn('flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm whitespace-nowrap transition-colors hover:bg-muted', active === section.id ? 'bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]' : 'text-secondary-foreground hover:text-foreground')}>
 								{section.label}
 							</button>
 						</li>
 					))}
 				</ul>
 			</nav>
-			<div className="min-w-0 max-w-3xl space-y-10">
+			<div className="min-w-0 max-w-[720px] space-y-10">
 			<Section id="appearance" title={tr('Appearance', 'Aparência')} description={tr('Language, colour and what My learning shows. Kept in this browser only.', 'Idioma, cor e o que o Início mostra. Guardado só neste navegador.')}>
 				<AppearanceSettings />
 			</Section>

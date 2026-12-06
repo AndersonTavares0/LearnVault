@@ -106,7 +106,7 @@ Prefer semantic utilities (`bg-card`, `text-muted-foreground`) over raw colours.
 ### Named Rules
 **The Blue Means Yours Rule.** Blue ink never signals state or action; it marks the learner's own position and writing.
 **The Cue Rule.** Colour never carries state alone; add text or shape.
-Surface presets (Warm, Stone, Crisp, Sepia) and accent presets (Cobalt, Petrol, Forest, Terracotta, Plum) or a custom hex stay selectable in Settings; saved choices are respected. Defaults are the Caderno paper surface and the graphite accent. Contrast holds for every preset on light and dark (axe).
+Surface presets (Warm, Stone, Crisp, Sepia) and accent presets (Cobalt, Petrol, Terracotta, Plum; the green Forest preset was removed and a saved Forest choice returns to the default graphite) or a custom hex stay selectable in Settings; saved choices are respected. Defaults are the Caderno paper surface and the graphite accent. Contrast holds for every preset on light and dark (axe).
 
 ## Typography
 

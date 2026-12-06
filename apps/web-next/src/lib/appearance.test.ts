@@ -116,9 +116,13 @@ describe('brand palette', () => {
 });
 
 describe('trimmed palettes', () => {
-	it('offers exactly five surfaces and six accents, ink first', () => {
+	it('maps a saved green accent preset to the default accent', () => {
+		for (const hex of ['#2F6B3F', '#6FBF86']) expect(readAppearance({ getItem: () => JSON.stringify({ accent: hex }) }).accent, hex).toBe(DEFAULT_APPEARANCE.accent);
+	});
+
+	it('offers exactly five surfaces and five accents, ink first', () => {
 		expect([...SURFACES]).toEqual(['paper', 'warm', 'stone', 'crisp', 'sepia']);
-		expect(ACCENT_PRESETS.map((preset) => preset.id)).toEqual(['ink', 'cobalt', 'petrol', 'forest', 'terracotta', 'plum']);
+		expect(ACCENT_PRESETS.map((preset) => preset.id)).toEqual(['ink', 'cobalt', 'petrol', 'terracotta', 'plum']);
 	});
 
 	it('falls back to the default surface when a removed one was saved', () => {

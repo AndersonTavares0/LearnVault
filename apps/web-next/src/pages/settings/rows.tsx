@@ -23,7 +23,7 @@ export function SettingsRow({ label, help, htmlFor, group = false, children, cla
 		</div>
 	);
 	return (
-		<div role={group ? 'group' : undefined} aria-labelledby={group ? id : undefined} className={cn('flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6', className)}>
+		<div role={group ? 'group' : undefined} aria-labelledby={group ? id : undefined} className={cn('flex flex-col gap-2 py-3.5 sm:min-h-16 sm:flex-row sm:items-center sm:justify-between sm:gap-6', className)}>
 			{text}
 			<div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">{children}</div>
 		</div>

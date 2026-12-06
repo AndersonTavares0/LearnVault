@@ -14,7 +14,6 @@ export const ACCENT_PRESETS = [
 	{ id: 'ink', hex: '#2A2B2E', dark: '#E9EAEB', tone: '#2A2B2E' },
 	{ id: 'cobalt', hex: '#2353B8', dark: '#7AA2F7' },
 	{ id: 'petrol', hex: '#115E59', dark: '#4EC0B3' },
-	{ id: 'forest', hex: '#2F6B3F', dark: '#6FBF86' },
 	{ id: 'terracotta', hex: '#B2472D', dark: '#F08A6B' },
 	{ id: 'plum', hex: '#7A3B7B', dark: '#C58BD0' }
 ] as const;
@@ -89,6 +88,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
 };
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
+/** The removed green accent preset (light, dark): a saved choice falls back to the default accent. */
+const REMOVED_GREEN = ['#2F6B3F', '#6FBF86'];
 
 const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T => ((allowed as readonly unknown[]).includes(value) ? (value as T) : fallback);
 const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
@@ -100,7 +101,7 @@ export function parseAppearance(value: unknown): Appearance {
 	return {
 		theme: pick(raw.theme, THEMES, d.theme),
 		surface: pick(raw.surface, SURFACES, d.surface),
-		accent: typeof raw.accent === 'string' && HEX.test(raw.accent) ? raw.accent.toUpperCase() : d.accent,
+		accent: typeof raw.accent === 'string' && HEX.test(raw.accent) && !REMOVED_GREEN.includes(raw.accent.toUpperCase()) ? raw.accent.toUpperCase() : d.accent,
 		reward: pick(raw.reward, REWARD_COLORS, d.reward),
 		radius: pick(raw.radius, RADII, d.radius),
 		cardStyle: pick(raw.cardStyle, CARD_STYLES, d.cardStyle),

@@ -225,7 +225,7 @@ test('customizing the look passes axe for every accent and breaks no CSP rule', 
 	for (const theme of ['Light', 'Dark']) {
 		await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: theme }).click();
 		await expect(page.locator('html')).toHaveAttribute('data-theme', theme.toLowerCase());
-		for (const accent of ['Ink', 'Cobalt', 'Petrol', 'Forest', 'Terracotta', 'Plum']) {
+		for (const accent of ['Ink', 'Cobalt', 'Petrol', 'Terracotta', 'Plum']) {
 			await page.getByRole('group', { name: 'Accent color' }).getByRole('button', { name: accent }).click();
 			brand.add(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()));
 			await expectNoAxeViolations(page, `settings/${theme}/${accent}`);

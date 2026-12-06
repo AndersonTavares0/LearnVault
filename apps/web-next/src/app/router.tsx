@@ -54,7 +54,7 @@ export const routes: RouteObject[] = [
 			{ path: 'review', element: <TitledPage en="Review" ptBr="Revisão"><ReviewPage /></TitledPage> },
 			{ path: 'notes', element: <TitledPage en="Notes" ptBr="Notas"><NotesPage /></TitledPage> },
 			{ path: 'history', element: <TitledPage en="Watch history" ptBr="Histórico de aulas"><HistoryPage /></TitledPage> },
-			{ path: 'settings', element: <TitledPage en="Settings" ptBr="Ajustes"><SettingsPage /></TitledPage> }
+			{ path: 'settings', element: <TitledPage en="Settings" ptBr="Configurações"><SettingsPage /></TitledPage> }
 		]
 	},
 	{ path: '*', element: <LegacyRedirect /> }
