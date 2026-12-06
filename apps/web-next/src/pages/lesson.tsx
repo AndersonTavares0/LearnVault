@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, CircleCheck, Circle, FileText, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CircleCheck, Circle, FileText, PanelLeft, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { safeStorage } from '@/app/preferences';
@@ -59,6 +59,11 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const setCompleted = useSetLessonCompleted();
 	const player = useRef<PlayerHandle | null>(null);
 	const playerArea = useRef<HTMLDivElement>(null);
+	// From lg the lesson owns the window: the app rail and top bar step aside (app.css, html[data-lesson]).
+	useEffect(() => {
+		document.documentElement.dataset.lesson = '';
+		return () => { delete document.documentElement.dataset.lesson; };
+	}, []);
 	const [time, setTime] = useState(0);
 	const [tab, setTab] = useState('notes');
 	// Cinema gives the picture the whole width; the course content can also be hidden. Both are remembered.
@@ -290,26 +295,34 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	return (
 		<div ref={observeLessonWidth} className="@container/lesson space-y-3.5 lg:space-y-5">
 			{!pdf && !text && <ShortcutsDialog />}
-			<header className="flex items-center justify-between gap-3 lg:flex-wrap lg:gap-x-6 lg:gap-y-3">
-				<nav aria-label={tr('Breadcrumb', 'Caminho')} className="flex min-w-0 flex-1 items-center gap-1.5 text-sm lg:max-w-full lg:flex-none">
+			<header className="flex items-center justify-between gap-3 lg:sticky lg:top-0 lg:z-30 lg:h-[52px] lg:flex-nowrap lg:gap-2 lg:border-b lg:border-border lg:bg-card lg:px-3">
+				<Link to={path(href('course', courseId))} aria-label={tr('Back to course', 'Voltar ao curso')} className="hidden size-9 shrink-0 items-center justify-center rounded-lg text-secondary-foreground hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:inline-flex"><ChevronLeft className="size-[18px]" strokeWidth={1.75} aria-hidden="true" /></Link>
+				{!cinemaActive && <Button variant="ghost" size="icon" className="hidden shrink-0 @min-[56rem]/lesson:inline-flex" aria-pressed={contentOpen} onClick={() => setContentOpen(!contentOpen)} aria-label={contentOpen ? tr('Hide contents', 'Ocultar conteúdo') : tr('Show contents', 'Mostrar conteúdo')}><PanelLeft strokeWidth={1.75} /></Button>}
+				<nav aria-label={tr('Breadcrumb', 'Caminho')} className="flex min-w-0 flex-1 items-center gap-1.5 text-sm lg:text-[13px]">
 					<Link to={path(href('course', courseId))} className="inline-flex min-h-11 min-w-0 items-center gap-1 font-medium text-muted-foreground hover:text-foreground">
-						<ChevronLeft className="size-4 shrink-0" aria-hidden="true" /><span className="truncate">{course.title}</span>
+						<ChevronLeft className="size-4 shrink-0 lg:hidden" aria-hidden="true" /><span className="truncate">{course.title}</span>
 					</Link>
+					{moduleTitle && <span aria-hidden="true" className="hidden text-muted-foreground lg:inline">/</span>}
+					{moduleTitle && <span className="hidden min-w-0 truncate text-muted-foreground lg:inline">{moduleTitle}</span>}
+					<span aria-hidden="true" className="hidden text-muted-foreground lg:inline">/</span>
+					<span aria-current="page" className="hidden min-w-0 truncate font-medium lg:inline">{displayTitle}</span>
 				</nav>
 				<div className="flex shrink-0 items-center gap-2">
-					{cinemaActive ? (
-						<Button variant="secondary" className="hidden lg:inline-flex" onClick={exitCinema}>{tr('Exit cinema', 'Sair do cinema')}</Button>
-					) : (
-					<Button variant="ghost" className="hidden @min-[56rem]/lesson:inline-flex" aria-pressed={contentOpen} onClick={() => setContentOpen(!contentOpen)} aria-label={contentOpen ? tr('Hide contents', 'Ocultar conteúdo') : tr('Show contents', 'Mostrar conteúdo')}>{tr('Contents', 'Conteúdo')}</Button>
+					{cinemaActive && <Button variant="secondary" className="hidden lg:inline-flex" onClick={exitCinema}>{tr('Exit cinema', 'Sair do cinema')}</Button>}
+					{studySyncSupported && mediaId && (
+						<Button variant="outline" aria-pressed={isDone} disabled={setCompleted.isPending} title={tr('Mark or unmark this lesson completed regardless of playback position', 'Marcar ou desmarcar esta aula como concluída, independente da posição do vídeo')} onClick={() => setCompleted.mutate({ mediaId, completed: !isDone }, { onSuccess: (updated) => client.setQueryData(['progress', mediaId], updated) })}>
+							{isDone ? <CircleCheck className="text-primary" /> : <Circle />}{isDone ? tr('Completed', 'Concluída') : tr('Mark as completed', 'Marcar como concluída')}
+						</Button>
 					)}
+					{next && <Button className="hidden lg:inline-flex" onClick={() => goTo(next.path)}>{tr('Next', 'Próxima')}<ChevronRight aria-hidden="true" /></Button>}
 				</div>
 			</header>
 
 			{progress.isError && <QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />}
 
-			<div className={cn('grid gap-x-8 gap-y-6', !wide && '@min-[56rem]/lesson:grid-cols-[minmax(0,1fr)_minmax(17rem,30%)]')}>
+			<div className={cn('grid gap-x-6 gap-y-6 lg:gap-y-0 lg:items-start', wide ? 'lg:grid-cols-[minmax(0,1fr)_368px]' : 'lg:grid-cols-[272px_minmax(0,1fr)_368px]')}>
 				{/* The lamp sits behind the player: the one thing to study now. Phones get the video edge to edge and docked while scrolling notes/cards. */}
-				<div className="min-w-0 space-y-5">
+				<div className={cn('min-w-0 space-y-5 lg:row-start-1 lg:px-6 lg:py-5', wide ? 'lg:col-start-1' : 'lg:col-start-2 [:root[data-sidebar=right]_&]:lg:col-start-1')}>
 					<div className="space-y-1">
 						<h1 className="text-balance text-2xl leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{displayTitle}</h1>
 						{(moduleTitle || position >= 0) && <p className="text-sm text-muted-foreground">{moduleTitle}{moduleTitle && position >= 0 && <span aria-hidden="true"> · </span>}{position >= 0 && <span className="tabular-nums">{tr(`Lesson ${position + 1} of ${sequence.length}`, `Aula ${position + 1} de ${sequence.length}`)}</span>}</p>}
@@ -375,11 +388,6 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 					)}
 
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-						{studySyncSupported && mediaId && (
-							<Button variant="outline" aria-pressed={isDone} disabled={setCompleted.isPending} title={tr('Mark or unmark this lesson completed regardless of playback position', 'Marcar ou desmarcar esta aula como concluída, independente da posição do vídeo')} onClick={() => setCompleted.mutate({ mediaId, completed: !isDone }, { onSuccess: (updated) => client.setQueryData(['progress', mediaId], updated) })}>
-								{isDone ? <CircleCheck className="text-primary" /> : <Circle />}{isDone ? tr('Completed', 'Concluída') : tr('Mark as completed', 'Marcar como concluída')}
-							</Button>
-						)}
 						{!pdf && playableMedia && resumeAt !== null && time < resumeAt && (
 							<Button variant="secondary" onClick={() => player.current?.seek(resumeAt)}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>
 						)}
@@ -393,6 +401,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						</label>}
 					</div>
 
+				</div>
+
+				<div className={cn('min-w-0 lg:row-start-1 lg:sticky lg:top-[52px] lg:max-h-[calc(100dvh-52px)] lg:self-start lg:overflow-y-auto lg:border-l lg:border-border lg:bg-card lg:px-5', wide ? 'lg:col-start-2' : 'lg:col-start-3 [:root[data-sidebar=right]_&]:lg:col-start-2')}>
 					<Tabs value={activeTab} onValueChange={(value) => setTab(String(value))} className={cn('gap-0', !hasCards && '@min-[56rem]/lesson:hidden')}>
 						<TabsList variant="line" aria-label={tr('Lesson tools', 'Ferramentas da aula')} className="w-full justify-start gap-1 border-b border-[var(--study-rule)] px-0 group-data-horizontal/tabs:h-auto [&>[role=tab]]:min-h-11 [&>[role=tab]]:flex-none [&>[role=tab]]:px-3">
 							{hasNotes && <TabsTrigger value="notes">{tr('Notes', 'Notas')}{' '}<span className="tabular-nums text-muted-foreground">{noteCount}</span></TabsTrigger>}
@@ -431,7 +442,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 					</Tabs>
 				</div>
 
-				<aside aria-label={tr('Course outline', 'Estrutura do curso')} data-outline-scroll className={cn('lesson-rail hidden min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:overflow-y-auto lg:rounded-xl lg:border lg:border-[var(--study-rule)] lg:bg-card lg:p-4 [:root[data-sidebar=left]_&]:lg:order-first', !wide && '@min-[56rem]/lesson:block')}>
+				<aside aria-label={tr('Course outline', 'Estrutura do curso')} data-outline-scroll className={cn('lesson-rail hidden min-w-0 lg:sticky lg:top-[52px] lg:max-h-[calc(100dvh-52px)] lg:self-start lg:overflow-y-auto lg:border-r lg:border-border lg:bg-[var(--sidebar-lesson,var(--background))] lg:px-2 lg:py-3 lg:row-start-1 lg:col-start-1 [:root[data-sidebar=right]_&]:lg:col-start-3 [:root[data-sidebar=right]_&]:lg:border-r-0 [:root[data-sidebar=right]_&]:lg:border-l', !wide && '@min-[56rem]/lesson:block')}>
 					{outline}
 				</aside>
 			</div>

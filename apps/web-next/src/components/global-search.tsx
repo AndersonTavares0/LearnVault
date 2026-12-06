@@ -94,7 +94,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 			const isShortcut = (event.key === 'k' || event.key === 'K') && (event.ctrlKey || event.metaKey);
 			if (!isShortcut && (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || typing)) return;
 			event.preventDefault();
-			if (isNarrow() || collapsed) {
+			if (isNarrow() || collapsed || input.current?.checkVisibility?.() === false) {
 				openOverlay();
 				return;
 			}

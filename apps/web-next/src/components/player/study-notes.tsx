@@ -160,7 +160,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 									</div>
 								</form>
 							) : (
-								<NoteBody text={note.content} />
+								<div className="text-ink-blue-text"><NoteBody text={note.content} /></div>
 							)}
 						</li>
 					))}
