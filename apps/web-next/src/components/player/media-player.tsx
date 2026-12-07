@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { AudioStage } from '@/components/player/audio-stage';
 import { playerShortcuts } from '@/components/player/shortcuts-dialog';
 import { tr } from '@/lib/i18n';
 import {
@@ -465,6 +466,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 
 	return (
 		<div className="space-y-3">
+			{kind === 'audio' && <AudioStage courseId={courseId} />}
 			<p role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{notice}</p>
 			{errorCode !== null && serverBusy !== null ? (
 				<div role="alert" className="space-y-3 rounded-xl bg-[#101112] px-6 py-14 text-center text-[#E8E8E6]">

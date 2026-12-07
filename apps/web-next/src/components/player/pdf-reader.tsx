@@ -400,7 +400,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 
 	return (
 		<div className="@container space-y-3">
-			<div role="toolbar" aria-label={tr('PDF controls', 'Controles do PDF')} onKeyDown={bar.onKeyDown} className="flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border bg-card p-1.5 sm:gap-2 sm:p-2">
+			<div role="toolbar" aria-label={tr('PDF controls', 'Controles do PDF')} onKeyDown={bar.onKeyDown} className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border bg-card p-1.5 sm:gap-2 sm:p-2">
 				{/* Start: reading mode and zoom. */}
 				<div className="flex min-w-0 items-center gap-1">
 					<DropdownMenu>
@@ -485,7 +485,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 			</div>
 
 			{findOpen && load.state === 'ready' && (
-				<form role="search" aria-label={tr('Search in the document', 'Buscar no documento')} onSubmit={(event) => void runSearch(event)} className="flex flex-wrap items-center gap-2 rounded-2xl border bg-card p-2">
+				<form role="search" aria-label={tr('Search in the document', 'Buscar no documento')} onSubmit={(event) => void runSearch(event)} className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2">
 					<div className="relative min-w-0 flex-1">
 						<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 						<Input ref={findInput} type="search" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeFind(); } }} aria-label={tr('Search in the document', 'Buscar no documento')} placeholder={tr('Search in the document', 'Buscar no documento')} className="h-11 pl-9" />
@@ -510,7 +510,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 			)}
 
 			{markMode && studySyncSupported && mediaId && load.state === 'ready' && (
-				<div role="toolbar" aria-label={tr('Mark the selected text', 'Marcar o texto selecionado')} className="flex flex-wrap items-center gap-2 rounded-2xl border bg-card p-2">
+				<div role="toolbar" aria-label={tr('Mark the selected text', 'Marcar o texto selecionado')} className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2">
 					<ColorSwatches label={tr('Ink color', 'Cor da tinta')} value={markColor} onChange={setMarkColor} />
 					{/* Mouse-down is cancelled so pressing a mark button keeps the text selected. */}
 					<Button variant="outline" size="sm" aria-keyshortcuts="h" disabled={!hasSelection || create.isPending} onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => mark('highlight')}><Highlighter />{tr('Highlight', 'Destacar')}</Button>
