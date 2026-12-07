@@ -32,6 +32,29 @@ afterEach(() => {
 });
 
 describe('global search', () => {
+	it('lists client-side actions for ">" and runs one', async () => {
+		const { router } = renderApp('/', {});
+		fireEvent.change(searchbox(), { target: { value: '> prog' } });
+		expect(await screen.findByRole('group', { name: 'Actions' })).toBeTruthy();
+		expect(screen.queryByRole('group', { name: 'Notes' })).toBeNull();
+		fireEvent.keyDown(searchbox(), { key: 'Enter' });
+		await waitFor(() => expect(router.state.location.pathname).toBe('/progress'));
+	});
+
+	it('narrows the results to a tab and counts the notes', async () => {
+		renderApp('/', {});
+		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
+		await screen.findByRole('group', { name: 'Notes' });
+		const notesTab = screen.getByRole('tab', { name: /^Notes/ });
+		expect(notesTab.textContent).toContain('1');
+		fireEvent.click(notesTab);
+		expect(screen.queryByRole('group', { name: 'Lessons' })).toBeNull();
+		expect(screen.getByRole('group', { name: 'Notes' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('tab', { name: 'Transcripts' }));
+		expect(screen.queryByRole('group', { name: 'Notes' })).toBeNull();
+		expect(await screen.findByText(/No results for/)).toBeTruthy();
+	});
+
 	it('groups notes, courses and lessons and opens a note at its timestamp', async () => {
 		const { router } = renderApp('/', {});
 		fireEvent.change(searchbox(), { target: { value: 'borrow' } });

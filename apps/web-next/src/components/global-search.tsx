@@ -1,16 +1,23 @@
-import { Bookmark, BookOpen, Layers, NotebookPen, Play, Search, X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Bookmark, BookOpen, CornerDownLeft, FileText, Layers, NotebookPen, Play, Search, Zap, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useCatalog, useSearch } from '@/app/data';
+import { useCatalog, useRecent, useSearch } from '@/app/data';
+import { safeStorage } from '@/app/preferences';
+import { updateAppearance } from '@/lib/appearance';
+import { matchActions, parseCues, searchCues, type Cue, type PaletteAction } from '@/lib/palette';
+import { startTimer } from '@/lib/pomodoro-store';
+import { subtitleFormat } from '@/lib/player';
+import { decodeText } from '@/lib/text-lesson';
 import { tr } from '@/lib/i18n';
 import { formatNotePosition } from '@/lib/notes-export';
 import { findLessonPdf } from '@/lib/pdf';
 import { formatDuration } from '@/lib/player';
 import { findLessonLocation, href } from '@/lib/router';
-import type { SearchBookmarkResult, SearchCourseResult, SearchFlashcardResult, SearchLessonResult, SearchNoteResult, SearchResults } from '@/lib/transport';
+import { transport, type Catalog, type CatalogNode, type SearchBookmarkResult, SearchCourseResult, SearchFlashcardResult, SearchLessonResult, SearchNoteResult, SearchResults } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 
 type Item =
@@ -18,7 +25,38 @@ type Item =
 	| { kind: 'flashcard'; card: SearchFlashcardResult }
 	| { kind: 'bookmark'; mark: SearchBookmarkResult }
 	| { kind: 'course'; course: SearchCourseResult }
-	| { kind: 'lesson'; lesson: SearchLessonResult };
+	| { kind: 'lesson'; lesson: SearchLessonResult }
+	| { kind: 'cue'; hit: TranscriptHit }
+	| { kind: 'action'; action: PaletteAction };
+
+type Tab = 'all' | 'lessons' | 'notes' | 'cards' | 'marks' | 'transcripts';
+type TranscriptHit = { courseId: string; courseTitle: string; lessonPath: string; lessonTitle: string; start: number; text: string };
+type Transcript = { courseId: string; courseTitle: string; lessonPath: string; lessonTitle: string; cues: Cue[] };
+
+const TRANSCRIPT_FILES = 60;
+const TRANSCRIPT_BYTES = 1_000_000;
+
+/** Reads the subtitle files (.vtt/.srt) of the first lessons in the catalog; they are the only transcripts the app has. */
+async function loadTranscripts(catalog: Catalog): Promise<Transcript[]> {
+	const found: { courseId: string; courseTitle: string; lesson: CatalogNode; file: CatalogNode['files'][number] }[] = [];
+	const walk = (course: CatalogNode, node: CatalogNode) => {
+		if (node.role === 'lesson') {
+			const file = [...node.files, ...node.looseFiles].find((entry) => entry.kind === 'subtitle' && ['vtt', 'srt'].includes(subtitleFormat(entry.path)));
+			if (file && course.courseId) found.push({ courseId: course.courseId, courseTitle: course.title, lesson: node, file });
+		}
+		node.children.forEach((child) => walk(course, child));
+	};
+	catalog.nodes.forEach((course) => walk(course, course));
+	const loaded = await Promise.all(found.slice(0, TRANSCRIPT_FILES).map(async ({ courseId, courseTitle, lesson, file }) => {
+		try {
+			const { bytes } = await transport.readMediaSlice(file, courseId, TRANSCRIPT_BYTES);
+			return { courseId, courseTitle, lessonPath: lesson.path, lessonTitle: lesson.title, cues: parseCues(decodeText(bytes)) };
+		} catch {
+			return null;
+		}
+	}));
+	return loaded.filter((entry): entry is Transcript => entry !== null);
+}
 
 const EMPTY: SearchResults = { notes: [], courses: [], lessons: [], flashcards: [], bookmarks: [] };
 
@@ -51,23 +89,57 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	const [active, setActive] = useState(-1);
 	// The control that opened the palette, so dismissal can hand focus back to it.
 	const opener = useRef<HTMLElement | null>(null);
-	const ready = query.trim().length >= 2;
-	const search = useSearch(query, open);
-	const results = search.data ?? EMPTY;
-	const { data: catalog } = useCatalog(open && results.notes.length > 0);
+	const actionsOnly = query.trimStart().startsWith('>');
+	const ready = query.trim().length >= 2 || actionsOnly;
+	const search = useSearch(actionsOnly ? '' : query, open);
+	const results = actionsOnly ? EMPTY : search.data ?? EMPTY;
+	const { data: catalog } = useCatalog(open && ready);
+	const transcripts = useQuery({ queryKey: ['transcripts', catalog?.nodes.length ?? 0], enabled: open && ready && !actionsOnly && Boolean(catalog), staleTime: Infinity, retry: false, queryFn: () => loadTranscripts(catalog!) });
+	const recent = useRecent(open && ready);
+	const [tab, setTab] = useState<Tab>('all');
 	const pdfNoteIds = useMemo(() => new Set(results.notes.flatMap((note) => {
 		const lesson = findLessonLocation(catalog ?? null, note.mediaId)?.lesson;
 		return lesson && findLessonPdf(lesson) ? [note.noteId] : [];
 	})), [catalog, results.notes]);
 	const flashcards = useMemo(() => results.flashcards ?? [], [results.flashcards]);
 	const bookmarks = useMemo(() => results.bookmarks ?? [], [results.bookmarks]);
-	const items = useMemo<Item[]>(() => [
-		...results.notes.map((note) => ({ kind: 'note' as const, note })),
-		...flashcards.map((card) => ({ kind: 'flashcard' as const, card })),
-		...bookmarks.map((mark) => ({ kind: 'bookmark' as const, mark })),
-		...results.courses.map((course) => ({ kind: 'course' as const, course })),
-		...results.lessons.map((lesson) => ({ kind: 'lesson' as const, lesson }))
-	], [results.notes, results.courses, results.lessons, flashcards, bookmarks]);
+	const hits = useMemo<TranscriptHit[]>(() => (ready && !actionsOnly ? (transcripts.data ?? []).flatMap((entry) => searchCues(entry.cues, query, 2).map((cue) => ({ courseId: entry.courseId, courseTitle: entry.courseTitle, lessonPath: entry.lessonPath, lessonTitle: entry.lessonTitle, start: cue.start, text: cue.text }))).slice(0, 8) : []), [ready, actionsOnly, transcripts.data, query]);
+	const resume = findResume(recent.data, catalog);
+	const actions: PaletteAction[] = [
+		...(resume ? [{ id: 'resume', label: tr(`Continue ${resume.title}`, `Continuar ${resume.title}`), keywords: 'continue resume continuar retomar aula lesson' }] : []),
+		{ id: 'review', label: tr('Go to Review', 'Ir para Revisão'), keywords: 'review revisão cartões flashcards' },
+		{ id: 'library', label: tr('Go to Library', 'Ir para Biblioteca'), keywords: 'library biblioteca cursos courses' },
+		{ id: 'notes', label: tr('Go to Notes', 'Ir para Notas'), keywords: 'notes notas' },
+		{ id: 'progress', label: tr('Go to Progress', 'Ir para Progresso'), keywords: 'progress progresso' },
+		{ id: 'history', label: tr('Go to History', 'Ir para Histórico'), keywords: 'history histórico' },
+		{ id: 'settings', label: tr('Go to Settings', 'Ir para Configurações'), keywords: 'settings configurações ajustes' },
+		{ id: 'theme', label: tr('Switch light/dark theme', 'Alternar tema claro/escuro'), keywords: 'theme tema escuro claro dark light' },
+		{ id: 'focus', label: tr('Start the focus timer', 'Iniciar o timer de foco'), keywords: 'focus timer pomodoro foco' }
+	];
+	const matched = ready ? matchActions(actions, query) : { only: false, actions: [] as PaletteAction[] };
+	const sections = useMemo(() => {
+		const all: { id: string; tab: Tab; label: string; items: Item[] }[] = [
+			{ id: 'notes', tab: 'notes', label: tr('Notes', 'Notas'), items: results.notes.map((note) => ({ kind: 'note' as const, note })) },
+			{ id: 'cards', tab: 'cards', label: tr('Flashcards', 'Cartões'), items: flashcards.map((card) => ({ kind: 'flashcard' as const, card })) },
+			{ id: 'marks', tab: 'marks', label: tr('Marks', 'Marcadores'), items: bookmarks.map((mark) => ({ kind: 'bookmark' as const, mark })) },
+			{ id: 'courses', tab: 'lessons', label: tr('Courses', 'Cursos'), items: results.courses.map((course) => ({ kind: 'course' as const, course })) },
+			{ id: 'lessons', tab: 'lessons', label: tr('Lessons', 'Aulas'), items: results.lessons.map((lesson) => ({ kind: 'lesson' as const, lesson })) },
+			{ id: 'transcripts', tab: 'transcripts', label: tr('Transcripts', 'Transcrições'), items: hits.map((hit) => ({ kind: 'cue' as const, hit })) },
+			{ id: 'actions', tab: 'all', label: tr('Actions', 'Ações'), items: matched.actions.map((action) => ({ kind: 'action' as const, action })) }
+		];
+		return all.filter((section) => section.items.length > 0);
+	}, [results.notes, results.courses, results.lessons, flashcards, bookmarks, hits, matched.actions]);
+	const visible = useMemo(() => sections.filter((section) => (matched.only ? section.id === 'actions' : tab === 'all' || section.tab === tab)), [sections, tab, matched.only]);
+	const items = useMemo<Item[]>(() => visible.flatMap((section) => section.items), [visible]);
+	const count = (id: string) => sections.filter((section) => section.tab === id).reduce((sum, section) => sum + section.items.length, 0);
+	const tabs: { id: Tab; label: string; count: number }[] = [
+		{ id: 'all', label: tr('All', 'Tudo'), count: 0 },
+		{ id: 'lessons', label: tr('Courses and lessons', 'Cursos e aulas'), count: 0 },
+		{ id: 'notes', label: tr('Notes', 'Notas'), count: count('notes') },
+		{ id: 'cards', label: tr('Flashcards', 'Cartões'), count: count('cards') },
+		{ id: 'marks', label: tr('Marks', 'Marcadores'), count: count('marks') },
+		{ id: 'transcripts', label: tr('Transcripts', 'Transcrições'), count: count('transcripts') }
+	];
 
 	useEffect(() => {
 		if (active < 0) return;
@@ -130,12 +202,22 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		if (restoreFocus) back?.focus();
 	};
 
+	const runAction = (id: string) => {
+		const go: Record<string, string> = { review: '/review', library: '/library', notes: '/notes', progress: '/progress', history: '/history', settings: '/settings' };
+		if (go[id]) navigate(go[id]);
+		else if (id === 'resume' && resume) navigate(href('course', resume.courseId, resume.path, resume.position).replace(/^#/, ''));
+		else if (id === 'theme') updateAppearance({ theme: document.documentElement.classList.contains('dark') ? 'light' : 'dark' }, safeStorage());
+		else if (id === 'focus') startTimer();
+	};
+
 	const openItem = (item: Item) => {
 		if (item.kind === 'note') {
 			const position = pdfNoteIds.has(item.note.noteId) && item.note.positionSeconds === 0 ? null : item.note.positionSeconds;
 			navigate(href('course', item.note.courseId, item.note.lessonPath, position).replace(/^#/, ''));
 		} else if (item.kind === 'flashcard') navigate(href('course', item.card.courseId, item.card.lessonPath, item.card.positionSeconds).replace(/^#/, ''));
 		else if (item.kind === 'bookmark') navigate(href('course', item.mark.courseId, item.mark.lessonPath, item.mark.positionSeconds).replace(/^#/, ''));
+		else if (item.kind === 'cue') navigate(href('course', item.hit.courseId, item.hit.lessonPath, item.hit.start).replace(/^#/, ''));
+		else if (item.kind === 'action') runAction(item.action.id);
 		else if (item.kind === 'lesson') navigate(href('course', item.lesson.courseId, item.lesson.path).replace(/^#/, ''));
 		else navigate(href('course', item.course.courseId).replace(/^#/, ''));
 		close();
@@ -180,6 +262,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 
 	const showPanel = open && ready;
 	const total = items.length;
+	const settled = actionsOnly || (!search.isPending && !search.isError);
 	const overlay = mobile;
 	return (
 		<>
@@ -235,96 +318,25 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 					</div>
 				)}
 				{showPanel && (
+					<>
+					<div role="tablist" aria-label={tr('Search scope', 'Escopo da busca')} className="flex flex-wrap items-center gap-1 border-t border-border px-3 py-2">
+						{tabs.map((entry) => (
+							<button key={entry.id} type="button" role="tab" aria-selected={tab === entry.id} tabIndex={-1} onClick={() => { setTab(entry.id); setActive(-1); }} className={cn('min-h-8 rounded-md px-2.5 text-sm transition-colors', tab === entry.id ? 'bg-[var(--segment)] font-medium text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+								{entry.label}{entry.count > 0 && <span className="ml-1.5 text-xs tabular-nums">{entry.count}</span>}
+							</button>
+						))}
+					</div>
 					<div id="global-search-results" role="listbox" aria-label={tr('Search results', 'Resultados da busca')} className={cn('overflow-y-auto rounded-[var(--radius)] border border-[var(--study-rule)] bg-popover p-2', overlay ? 'max-h-[calc(100dvh-12rem)] w-full rounded-none border-0 border-t shadow-none' : 'absolute top-[calc(100%+0.5rem)] right-0 z-50 max-h-[min(75vh,34rem)] w-[min(34rem,calc(100vw-17rem))] shadow-xl')}>
-					{search.isPending && <p role="status" className="px-3 py-4 text-sm text-muted-foreground">{tr('Searching…', 'Buscando…')}</p>}
-					{search.isError && <p role="alert" className="px-3 py-4 text-sm text-destructive">{tr('Search is unavailable right now.', 'A busca não está disponível agora.')}</p>}
-					{!search.isPending && !search.isError && total === 0 && <p role="status" className="px-3 py-4 text-sm text-muted-foreground">{tr(`No results for “${query.trim()}”.`, `Nenhum resultado para “${query.trim()}”.`)}</p>}
-					{!search.isPending && !search.isError && total > 0 && (
+					{search.isPending && !actionsOnly && <p role="status" className="px-3 py-4 text-sm text-muted-foreground">{tr('Searching…', 'Buscando…')}</p>}
+					{search.isError && !actionsOnly && <p role="alert" className="px-3 py-4 text-sm text-destructive">{tr('Search is unavailable right now.', 'A busca não está disponível agora.')}</p>}
+					{settled && total === 0 && <p role="status" className="px-3 py-4 text-sm text-muted-foreground">{tr(`No results for “${query.trim()}”.`, `Nenhum resultado para “${query.trim()}”.`)}</p>}
+					{settled && tab === 'transcripts' && total === 0 && transcripts.data?.length === 0 && <p className="px-3 pb-3 text-xs text-muted-foreground">{tr('No lesson in this library has subtitle files (.vtt or .srt), so there is nothing to search here.', 'Nenhuma aula desta biblioteca tem legendas (.vtt ou .srt), então não há o que buscar aqui.')}</p>}
+					{settled && total > 0 && (
 						<p className="border-b border-[var(--study-rule)] px-3 pt-1 pb-2 text-xs text-muted-foreground tabular-nums">{total === 1 ? tr('1 result', '1 resultado') : tr(`${total} results`, `${total} resultados`)}</p>
 					)}
-					{!search.isPending && !search.isError && results.notes.length > 0 && (
-						<Group label={tr('Notes', 'Notas')}>
-							{results.notes.map((note, index) => (
-								<Option key={note.noteId} id={`global-search-${index}`} active={active === index} onClick={() => openItem({ kind: 'note', note })}>
-									<span className="mt-0.5 text-primary" aria-hidden="true"><NotebookPen className="size-4" /></span>
-									<span className="min-w-0 flex-1 space-y-0.5">
-										<span className="flex flex-wrap items-baseline gap-x-2">
-											<span className="font-medium">{note.lessonTitle}</span>
-											<span className="text-xs text-muted-foreground">{note.courseTitle} · {pdfNoteIds.has(note.noteId)
-												? formatNotePosition(note.positionSeconds, true)
-												: tr(`Opens at ${formatDuration(note.positionSeconds)}`, `Abre em ${formatDuration(note.positionSeconds)}`)}</span>
-										</span>
-										<Marked text={note.snippet} />
-									</span>
-								</Option>
-							))}
-						</Group>
-					)}
-					{!search.isPending && !search.isError && flashcards.length > 0 && (
-						<Group label={tr('Flashcards', 'Cartões')}>
-							{flashcards.map((card, offset) => {
-								const index = results.notes.length + offset;
-								return (
-									<Option key={card.cardId} id={`global-search-${index}`} active={active === index} onClick={() => openItem({ kind: 'flashcard', card })}>
-										<span className="mt-0.5 text-primary" aria-hidden="true"><Layers className="size-4" /></span>
-										<span className="min-w-0 flex-1 space-y-0.5">
-											<span className="flex flex-wrap items-baseline gap-x-2">
-												<span className="font-medium">{card.lessonTitle}</span>
-												<span className="text-xs text-muted-foreground">{card.courseTitle}{card.positionSeconds !== null ? ` · ${formatDuration(card.positionSeconds)}` : ''}</span>
-											</span>
-											<Marked text={card.snippet} />
-										</span>
-									</Option>
-								);
-							})}
-						</Group>
-					)}
-					{!search.isPending && !search.isError && bookmarks.length > 0 && (
-						<Group label={tr('Marks', 'Marcadores')}>
-							{bookmarks.map((mark, offset) => {
-								const index = results.notes.length + flashcards.length + offset;
-								return (
-									<Option key={mark.bookmarkId} id={`global-search-${index}`} active={active === index} onClick={() => openItem({ kind: 'bookmark', mark })}>
-										<span className="mt-0.5 text-primary" aria-hidden="true"><Bookmark className="size-4" /></span>
-										<span className="min-w-0 flex-1 space-y-0.5">
-											<span className="flex flex-wrap items-baseline gap-x-2">
-												<span className="font-medium">{mark.lessonTitle}</span>
-												<span className="text-xs text-muted-foreground">{mark.courseTitle} · {mark.kind === 'pdf' ? tr(`Page ${mark.positionSeconds}`, `Página ${mark.positionSeconds}`) : formatDuration(mark.positionSeconds)}</span>
-											</span>
-											<Marked text={mark.snippet} />
-										</span>
-									</Option>
-								);
-							})}
-						</Group>
-					)}
-					{!search.isPending && !search.isError && results.courses.length > 0 && (
-						<Group label={tr('Courses', 'Cursos')}>
-							{results.courses.map((course, offset) => {
-								const index = results.notes.length + flashcards.length + bookmarks.length + offset;
-								return (
-									<Option key={course.courseId} id={`global-search-${index}`} active={active === index} onClick={() => openItem({ kind: 'course', course })}>
-										<span className="mt-0.5 text-primary" aria-hidden="true"><BookOpen className="size-4" /></span>
-										<span className="min-w-0 flex-1"><span className="block font-medium">{course.title}</span><span className="text-xs text-muted-foreground">{tr('Course', 'Curso')}</span></span>
-									</Option>
-								);
-							})}
-						</Group>
-					)}
-					{!search.isPending && !search.isError && results.lessons.length > 0 && (
-						<Group label={tr('Lessons', 'Aulas')}>
-							{results.lessons.map((lesson, offset) => {
-								const index = results.notes.length + flashcards.length + bookmarks.length + results.courses.length + offset;
-								return (
-									<Option key={lesson.mediaId} id={`global-search-${index}`} active={active === index} onClick={() => openItem({ kind: 'lesson', lesson })}>
-										<span className="mt-0.5 text-primary" aria-hidden="true"><Play className="size-4" /></span>
-										<span className="min-w-0 flex-1"><span className="block font-medium">{lesson.title}</span><span className="text-xs text-muted-foreground">{[lesson.courseTitle, lessonModule(lesson.path, lesson.courseTitle)].filter(Boolean).join(' · ')}</span></span>
-									</Option>
-								);
-							})}
-						</Group>
-					)}
+					{settled && <Sections visible={visible} active={active} pdfNoteIds={pdfNoteIds} onPick={openItem} />}
 				</div>
+				</>
 			)}
 				{overlay && (
 					<p aria-hidden="true" className="hidden items-center gap-3 border-t border-border px-4 py-2 text-xs text-muted-foreground lg:flex">
@@ -339,6 +351,82 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		</>
 	);
 }
+
+function ItemRow({ item, pdfNoteIds }: { item: Item; pdfNoteIds: ReadonlySet<string> }): ReactNode {
+	const icon = (node: ReactNode) => <span className="mt-0.5 text-primary" aria-hidden="true">{node}</span>;
+	if (item.kind === 'note') {
+		const { note } = item;
+		return (<>
+			{icon(<NotebookPen className="size-4" />)}
+			<span className="min-w-0 flex-1 space-y-0.5">
+				<span className="flex flex-wrap items-baseline gap-x-2">
+					<span className="font-medium">{note.lessonTitle}</span>
+					<span className="text-xs text-muted-foreground">{note.courseTitle} · {pdfNoteIds.has(note.noteId) ? formatNotePosition(note.positionSeconds, true) : tr(`Opens at ${formatDuration(note.positionSeconds)}`, `Abre em ${formatDuration(note.positionSeconds)}`)}</span>
+				</span>
+				<Marked text={note.snippet} />
+			</span>
+		</>);
+	}
+	if (item.kind === 'flashcard') {
+		const { card } = item;
+		return (<>
+			{icon(<Layers className="size-4" />)}
+			<span className="min-w-0 flex-1 space-y-0.5">
+				<span className="flex flex-wrap items-baseline gap-x-2">
+					<span className="font-medium">{card.lessonTitle}</span>
+					<span className="text-xs text-muted-foreground">{card.courseTitle}{card.positionSeconds !== null ? ` · ${formatDuration(card.positionSeconds)}` : ''}</span>
+				</span>
+				<Marked text={card.snippet} />
+			</span>
+		</>);
+	}
+	if (item.kind === 'bookmark') {
+		const { mark } = item;
+		return (<>
+			{icon(<Bookmark className="size-4" />)}
+			<span className="min-w-0 flex-1 space-y-0.5">
+				<span className="flex flex-wrap items-baseline gap-x-2">
+					<span className="font-medium">{mark.lessonTitle}</span>
+					<span className="text-xs text-muted-foreground">{mark.courseTitle} · {mark.kind === 'pdf' ? tr(`Page ${mark.positionSeconds}`, `Página ${mark.positionSeconds}`) : formatDuration(mark.positionSeconds)}</span>
+				</span>
+				<Marked text={mark.snippet} />
+			</span>
+		</>);
+	}
+	if (item.kind === 'course') return (<>{icon(<BookOpen className="size-4" />)}<span className="min-w-0 flex-1"><span className="block font-medium">{item.course.title}</span><span className="text-xs text-muted-foreground">{tr('Course', 'Curso')}</span></span></>);
+	if (item.kind === 'lesson') return (<>{icon(<Play className="size-4" />)}<span className="min-w-0 flex-1"><span className="block font-medium">{item.lesson.title}</span><span className="text-xs text-muted-foreground">{[item.lesson.courseTitle, lessonModule(item.lesson.path, item.lesson.courseTitle)].filter(Boolean).join(' · ')}</span></span></>);
+	if (item.kind === 'cue') return (<>{icon(<FileText className="size-4" />)}<span className="min-w-0 flex-1 space-y-0.5"><span className="flex flex-wrap items-baseline gap-x-2"><span className="font-mono text-xs tabular-nums text-ink-blue-text">{formatDuration(item.hit.start)}</span><span className="font-medium">{item.hit.lessonTitle}</span><span className="text-xs text-muted-foreground">{item.hit.courseTitle}</span></span><span className="line-clamp-2 block text-xs text-muted-foreground">“{item.hit.text}”</span></span></>);
+	return (<>{icon(item.action.id === 'resume' ? <Play className="size-4" /> : <Zap className="size-4" />)}<span className="min-w-0 flex-1 font-medium">{item.action.label}</span>{item.action.id === 'resume' && <CornerDownLeft className="mt-0.5 size-4 text-muted-foreground" aria-hidden="true" />}</>);
+};
+
+/** The most recent unfinished lesson that is still in the catalog. */
+function findResume(recent: readonly { mediaId: string; completed: boolean; positionSeconds: number }[] | undefined, catalog: Catalog | undefined) {
+	for (const entry of recent ?? []) {
+		if (entry.completed) continue;
+		const place = findLessonLocation(catalog ?? null, entry.mediaId);
+		if (place) return { courseId: place.courseId, path: place.lesson.path, title: place.lesson.title, position: entry.positionSeconds };
+	}
+	return null;
+}
+
+function Sections({ visible, active, pdfNoteIds, onPick }: { visible: { id: string; label: string; items: Item[] }[]; active: number; pdfNoteIds: ReadonlySet<string>; onPick: (item: Item) => void }) {
+	let offset = 0;
+	return visible.map((section) => {
+		const start = offset;
+		offset += section.items.length;
+		return (
+			<Group key={section.id} label={section.label}>
+				{section.items.map((item, position) => (
+					<Option key={itemKey(item)} id={`global-search-${start + position}`} active={active === start + position} onClick={() => onPick(item)}>
+						<ItemRow item={item} pdfNoteIds={pdfNoteIds} />
+					</Option>
+				))}
+			</Group>
+		);
+	});
+}
+
+const itemKey = (item: Item): string => item.kind === 'note' ? `n${item.note.noteId}` : item.kind === 'flashcard' ? `f${item.card.cardId}` : item.kind === 'bookmark' ? `b${item.mark.bookmarkId}` : item.kind === 'course' ? `c${item.course.courseId}` : item.kind === 'lesson' ? `l${item.lesson.mediaId}` : item.kind === 'cue' ? `t${item.hit.courseId}${item.hit.lessonPath}${item.hit.start}` : `a${item.action.id}`;
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
 	return (
