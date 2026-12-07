@@ -1,14 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowUpRight, CircleHelp, Download, Eye, Layers, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, ChevronLeft, CircleHelp, Download, Eye, Layers, Pencil, Play, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CardFace } from '@/components/card-face';
-import { CardTable } from '@/components/card-table';
+import { CardTable, STAGE_CHIP } from '@/components/card-table';
 import { CardImportButton, CardImportDialog, type CourseOption } from '@/components/card-import';
 import { ConfirmDelete } from '@/components/confirm-delete';
-import { CoursePicker, GONE, type DeckStats } from '@/components/course-picker';
+import { CoursePicker, GONE, nextLabel, type DeckStats } from '@/components/course-picker';
 import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -30,12 +31,17 @@ import { getLocale, tr } from '@/lib/i18n';
 import { formatDuration, studySyncSupported } from '@/lib/player';
 import { findCourse, findLessonLocation, href } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
+import { reviewSessionActive } from '@/lib/review-session';
 import { transport, type CatalogNode, type Flashcard, type ReviewRating } from '@/lib/transport';
 import { cn } from '@/lib/utils';
-import { useCatalog } from '@/app/data';
+import { useCatalog, useNotes } from '@/app/data';
 import { QueryFailure } from '@/components/query-failure';
 import { PageHeader } from '@/app/shell';
 
+/** A key cap, as in the Review board: a small bordered box with a thicker bottom edge. */
+const KBD = 'inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] border border-b-2 border-border-strong bg-card px-1.5 font-mono text-[11px] font-medium text-secondary-foreground';
+
+const nowMs = () => Date.now();
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 const CARDS = ['flashcards', 'all'] as const;
 /** The review deck that queues every due card, across courses. */
@@ -187,18 +193,21 @@ export function ReviewPage() {
 		const byDeck = new Map<string, Flashcard[]>();
 		for (const card of all) {
 			const id = findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId ?? GONE;
-			const deck = map.get(id) ?? { due: 0, total: 0 };
+			const deck: DeckStats = map.get(id) ?? { due: 0, total: 0 };
 			deck.total += 1;
 			if (card.nextDue <= now) deck.due += 1;
 			map.set(id, deck);
 			byDeck.set(id, [...(byDeck.get(id) ?? []), card]);
 		}
-		for (const [id, deck] of map) deck.stages = summarizeStages(byDeck.get(id) ?? [], now);
+		for (const [id, deck] of map) {
+			const list = byDeck.get(id) ?? [];
+			deck.stages = summarizeStages(list, now);
+			deck.next = list.reduce<number | null>((soonest, card) => (card.nextDue > now && (soonest === null || card.nextDue < soonest) ? card.nextDue : soonest), null);
+		}
 		return map;
 	}, [all, catalog.data, now]);
 
 	const coursesWithLessons = useMemo(() => collectCoursesWithLessons(catalog.data?.nodes ?? []), [catalog.data]);
-	const overviewStages = useMemo(() => summarizeStages(all, now), [all, now]);
 
 	const enrichedAll = useMemo(() => all.map((card) => {
 		const loc = findLessonLocation(catalog.data ?? null, card.mediaId);
@@ -219,7 +228,7 @@ export function ReviewPage() {
 	if (cards.isPending || catalog.isPending) return <p role="status" className="text-muted-foreground">{tr('Loading cards…', 'Carregando cartões…')}</p>;
 	if ((cards.isError && !cards.data) || (catalog.isError && !catalog.data)) {
 		const failed = cards.isError && !cards.data ? cards : catalog;
-		return <QueryFailure message={tr('Could not load your review cards.', 'Não foi possível carregar seus cartões de revisão.')} retry={() => void failed.refetch()} />;
+		return <QueryFailure page message={tr('Could not load your review cards.', 'Não foi possível carregar seus cartões de revisão.')} retry={() => void failed.refetch()} />;
 	}
 	if (courseId === ALL) return <Deck courseId={ALL} title={tr('All courses', 'Todos os cursos')} cards={all} now={now} onSyncNow={syncNow} />;
 	if (courseId) {
@@ -260,45 +269,58 @@ export function ReviewPage() {
 	}
 	// The server count matches the queue; the deck sum is the offline/failed fallback.
 	const due = dueCount.data ?? [...decks.values()].reduce((sum, deck) => sum + deck.due, 0);
+	const deckCount = [...decks.keys()].filter((id) => id !== GONE).length || decks.size;
+	const nextDue = all.reduce<number | null>((soonest, card) => (card.nextDue > now && (soonest === null || card.nextDue < soonest) ? card.nextDue : soonest), null);
 	return (
-		<div className="space-y-8">
-			<div className="space-y-3">
-				<PageHeader
-					title={tr('Review', 'Revisão')}
-					description={due === 0 ? tr('Nothing is due right now. Cards come back when they are due.', 'Nada vence agora. Os cartões voltam quando vencerem.') : formatCount(due, tr('card is due', 'cartão vence agora'), tr('cards are due', 'cartões vencem agora'))}
-					actions={(
-						<div className="flex flex-wrap items-center gap-2">
-							{coursesWithLessons.length > 0 && (
-								<Button type="button" variant="outline" size="lg" aria-haspopup="dialog" onClick={() => setHubImportOpen((open) => !open)}>
-									<Upload className="size-4" aria-hidden="true" />
-									{tr('Import from Anki', 'Importar do Anki')}
-								</Button>
-							)}
-							{due > 0 && <Link to={`/review?course=${ALL}&start=1`} className={cn(buttonVariants({ size: 'lg' }), 'px-8')}>{tr('Start review', 'Começar revisão')}</Link>}
-						</div>
-					)}
-				/>
-				<StageSummaryBar counts={overviewStages} />
-			</div>
+		<div className="space-y-6">
+			<PageHeader
+				title={tr('Review', 'Revisão')}
+				description={`${tr(`${formatCount(due, 'card', 'cards')} for today in ${formatCount(deckCount, 'deck', 'decks')}`, `${formatCount(due, 'cartão', 'cartões')} para hoje em ${formatCount(deckCount, 'baralho', 'baralhos')}`)}${due > 0 ? ` · ${tr(`about ${Math.max(1, Math.round(due / 3))} min`, `cerca de ${Math.max(1, Math.round(due / 3))} min`)}` : ''}`}
+				actions={(
+					<div className="flex flex-wrap items-center gap-2">
+						{coursesWithLessons.length > 0 && (
+							<Button type="button" variant="outline" size="lg" aria-haspopup="dialog" onClick={() => setHubImportOpen((open) => !open)}>
+								{tr('Import', 'Importar')}
+							</Button>
+						)}
+						{(exportTsvUrl || exportMdUrl) && (
+							<DropdownMenu>
+								<DropdownMenuTrigger render={<Button type="button" variant="outline" size="lg" />}>{tr('Export', 'Exportar')}</DropdownMenuTrigger>
+								<DropdownMenuContent align="end">
+									{exportTsvUrl && (
+										// eslint-disable-next-line jsx-a11y/anchor-has-content -- the menu item renders its label into this anchor
+										<DropdownMenuItem render={<a href={exportTsvUrl} download="learnvault-cards.tsv" />}><Download aria-hidden="true" />{tr('Export for Anki', 'Exportar para o Anki')}</DropdownMenuItem>
+									)}
+									{exportMdUrl && (
+										// eslint-disable-next-line jsx-a11y/anchor-has-content -- the menu item renders its label into this anchor
+										<DropdownMenuItem render={<a href={exportMdUrl} download="learnvault-cards.md" />}><Download aria-hidden="true" />{tr('Export Markdown', 'Exportar Markdown')}</DropdownMenuItem>
+									)}
+								</DropdownMenuContent>
+							</DropdownMenu>
+						)}
+						{due > 0 && <Link to={`/review?course=${ALL}&start=1`} className={cn(buttonVariants({ size: 'lg' }), 'px-5')}>{tr(`Review all ${due}`, `Revisar os ${due}`)}</Link>}
+					</div>
+				)}
+			/>
 			{coursesWithLessons.length > 0 && <CardImportDialog open={hubImportOpen} onOpenChange={setHubImportOpen} courses={coursesWithLessons} existingCards={all} onImported={syncNow} />}
-			<CoursePicker stats={decks} to={(id) => `/review?course=${encodeURIComponent(id)}`} />
+			{due === 0 && <NothingDue next={nextDue ? nextLabel({ due: 0, next: nextDue }, now) : null} />}
+			<CoursePicker stats={decks} now={now} to={(id, mode) => `/review?course=${encodeURIComponent(id)}${mode ? `&${mode}=1` : ''}`} />
 			<CardTable cards={all} now={now} />
-			{(exportTsvUrl || exportMdUrl) && (
-				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--study-rule)] pt-4 text-sm text-muted-foreground">
-					<p className="mr-auto">{tr('Create cards in a lesson’s Cards tab, inside any deck, or import an Anki export above.', 'Crie cartões na aba Cartões de uma aula, dentro de qualquer baralho, ou importe um arquivo do Anki acima.')}</p>
-					{exportTsvUrl && (
-						<a href={exportTsvUrl} download="learnvault-cards.tsv" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-							<Download className="size-4" aria-hidden="true" />{tr('Export for Anki', 'Exportar para o Anki')}
-						</a>
-					)}
-					{exportMdUrl && (
-						<a href={exportMdUrl} download="learnvault-cards.md" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-							<Download className="size-4" aria-hidden="true" />{tr('Export Markdown', 'Exportar Markdown')}
-						</a>
-					)}
-				</div>
-			)}
 		</div>
+	);
+}
+
+/** Empty state of the queue (Review board, "Nada para hoje"): when the next card returns and where to go from here. */
+function NothingDue({ next }: { next: string | null }) {
+	return (
+		<section aria-labelledby="nothing-due-heading" className="flex max-w-md flex-col gap-3 rounded-[14px] border border-border bg-card p-7">
+			<h2 id="nothing-due-heading" className="font-reading text-[22px] font-medium">{tr('No card is due right now', 'Nenhum cartão devido agora')}</h2>
+			<p className="text-[13px] text-secondary-foreground">{next ? tr(`The next one is due ${next}. `, `O próximo vence ${next}. `) : ''}{tr('You can practice without affecting the intervals.', 'Você pode praticar sem afetar os intervalos.')}</p>
+			<div className="mt-3 flex flex-col gap-2">
+				<Link to={`/review?course=${ALL}&practice=1`} className={buttonVariants({ variant: 'outline' })}>{tr('Practice all decks', 'Praticar todos os baralhos')}</Link>
+				<Link to="/notes" className={buttonVariants({ variant: 'ghost' })}>{tr('Create cards from your notes', 'Criar cartões a partir das notas')}</Link>
+			</div>
+		</section>
 	);
 }
 
@@ -309,12 +331,17 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 	const due = useMemo(() => cards.filter((card) => card.nextDue <= now), [cards, now]);
 	// The session works through the queued cards when it started, so its count stays put.
 	const [params] = useSearchParams();
-	const [queue, setQueue] = useState<string[] | null>(() => (params.get('start') && due.length > 0 ? due.map((card) => card.cardId) : null));
+	// `?start=1` queues what is due; `?practice=1` (a deck's "Praticar") queues every card without touching the schedule.
+	const autoStart = params.get('start') && due.length > 0 ? 'review' : params.get('practice') && cards.length > 0 ? 'practice' : null;
+	const [queue, setQueue] = useState<string[] | null>(() => (autoStart ? (autoStart === 'review' ? due : cards).map((card) => card.cardId) : null));
 	const [tally, setTally] = useState<Partial<Record<ReviewRating, number>>>({});
 	const [missedIds, setMissedIds] = useState<string[]>([]);
-	const [practice, setPractice] = useState(false);
+	const [practice, setPractice] = useState(autoStart === 'practice');
 	const [reverse, setReverse] = useState(false);
 	const [done, setDone] = useState(0);
+	const [startedAt, setStartedAt] = useState(nowMs);
+	const [endedAt, setEndedAt] = useState<number | null>(null);
+	const notes = useNotes();
 	const [revealed, setRevealed] = useState(false);
 	const [showShortcuts, setShowShortcuts] = useState(false);
 	const [sessionEditing, setSessionEditing] = useState<{ cardId: string; front: string; back: string } | null>(null);
@@ -367,6 +394,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 			setRevealed(false);
 			setSessionEditing(null);
 			setDone((value) => value + 1);
+			setEndedAt(nowMs());
 		},
 		onError: () => {
 			requestAnimationFrame(() => retryRef.current?.focus());
@@ -406,6 +434,12 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 	const wrapper = useRef<HTMLDivElement>(null);
 	// The button that was focused disappears when the answer shows, so focus moves to the session itself and 1-4 keep working.
 	useEffect(() => { if (revealed) wrapper.current?.focus(); }, [revealed]);
+	// While a session runs the shell hides the rail and the top bar (Review board).
+	const inSession = queue !== null;
+	useEffect(() => {
+		reviewSessionActive.set(inSession);
+		return () => reviewSessionActive.set(false);
+	}, [inSession]);
 	const location = current ? findLessonLocation(catalog.data ?? null, current.mediaId) : null;
 	const leave = () => {
 		review.reset();
@@ -422,6 +456,8 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 		review.reset();
 		setPractice(isPractice);
 		setQueue(list.map((card) => card.cardId));
+		setStartedAt(nowMs());
+		setEndedAt(null);
 		setDone(0);
 		setRevealed(false);
 		setTally({});
@@ -432,8 +468,10 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 		if (!current || review.isPending || sessionEditing) return;
 		if (practice) {
 			if (rating === 'again') setQueue((q) => (q ? [...q, current.cardId] : q));
+			setTally((value) => ({ ...value, [rating]: (value[rating] ?? 0) + 1 }));
 			setRevealed(false);
 			setDone((value) => value + 1);
+			setEndedAt(nowMs());
 			return;
 		}
 		review.mutate({ cardId: current.cardId, rating });
@@ -540,186 +578,222 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 		const effectiveReverse = reverse && !isCloze;
 		const displayedFront = current ? (effectiveReverse ? current.back : current.front) : '';
 		const displayedBack = current ? (effectiveReverse ? current.front : current.back) : '';
+		// The counters are what is still ahead. shortcut: there is no learning-step data, so a due card with an interval under a week counts as "learning".
+		const ahead = live.slice(done).map((id) => cards.find((card) => card.cardId === id)).filter((card): card is Flashcard => Boolean(card));
+		const aheadNew = ahead.filter((card) => cardStage(card, now) === 'new').length;
+		const aheadLearning = ahead.filter((card) => cardStage(card, now) !== 'new' && card.intervalDays < 7).length;
+		const deckTitle = courseId === ALL ? tr('All decks', 'Todos os baralhos') : title;
+		const lessonNote = current ? (notes.data ?? []).filter((note) => note.mediaId === current.mediaId && note.content.trim()).sort((a, b) => Math.abs(a.positionSeconds - (current.positionSeconds ?? 0)) - Math.abs(b.positionSeconds - (current.positionSeconds ?? 0)) || b.updatedAt - a.updatedAt)[0] : undefined;
+		const lastCard = cards.find((card) => card.cardId === live[live.length - 1]);
+		const lastLocation = lastCard ? findLessonLocation(catalog.data ?? null, lastCard.mediaId) : null;
+		const missed = tally.again ?? 0;
+		const minutes = Math.max(1, Math.round(((endedAt ?? startedAt) - startedAt) / 60_000));
+		const tomorrow = cards.filter((card) => card.nextDue <= now + 86_400).length;
 
 		return (
 			// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- keyboard shortcuts for the review controls inside
-			<div ref={wrapper} tabIndex={-1} className="mx-auto max-w-[720px] space-y-4 outline-none sm:space-y-5" onKeyDown={onKeyDown}>
-				<div className="flex items-center gap-2 sm:gap-3">
-					<Button variant="ghost" size="icon" className="size-11 shrink-0" onClick={leave} aria-label={tr('Close', 'Fechar')}><ArrowLeft /></Button>
-					<div className="min-w-0 flex-1">
-						<p className="truncate text-sm font-medium">{title}{practice && <span className="font-normal text-muted-foreground"> · {tr('Practice, schedule unchanged', 'Prática, agenda mantida')}</span>}</p>
-						<div role="progressbar" aria-label={tr(`${done} of ${total} cards reviewed`, `${done} de ${total} cartões revisados`)} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border-strong/45">
-							<div className="h-full rounded-full bg-primary transition-[width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
-						</div>
-					</div>
-					<p className="shrink-0 text-sm tabular-nums text-muted-foreground">{current ? tr(`${done + 1} of ${total}`, `${done + 1} de ${total}`) : tr(`${total} of ${total}`, `${total} de ${total}`)}</p>
-					{current && (
+			<div ref={wrapper} tabIndex={-1} className="flex min-h-full flex-col outline-none" onKeyDown={onKeyDown}>
+				<header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-card px-3 sm:px-6">
+					<Button variant="ghost" onClick={leave}><ChevronLeft aria-hidden="true" />{tr('Leave review', 'Sair da revisão')}</Button>
+					<span aria-hidden="true" className="hidden h-5 w-px bg-border sm:block" />
+					<p className="hidden min-w-0 truncate text-sm sm:block"><span className="font-medium">{deckTitle}</span><span className="text-muted-foreground"> · {practice ? tr('practice, schedule unchanged', 'prática, agenda mantida') : tr('due today', 'devidos hoje')}</span></p>
+					<div className="ml-auto flex items-center gap-3.5">
+						<span className="font-mono text-[13px] whitespace-nowrap text-secondary-foreground">{current ? tr(`${done + 1} of ${total}`, `${done + 1} de ${total}`) : tr(`${total} of ${total}`, `${total} de ${total}`)}</span>
+						{current && (
+							<span className="hidden gap-2.5 text-xs whitespace-nowrap text-muted-foreground md:flex">
+								<span><b className="font-mono font-medium text-ink-blue-text">{aheadNew}</b> {tr('new', 'novos')}</span>
+								<span><b className="font-mono font-medium text-due-text">{aheadLearning}</b> {tr('learning', 'aprendendo')}</span>
+								<span><b className="font-mono font-medium text-foreground">{ahead.length - aheadNew - aheadLearning}</b> {tr('to review', 'a revisar')}</span>
+							</span>
+						)}
 						<Button
 							type="button"
-							variant="ghost"
+							variant={showShortcuts ? 'secondary' : 'ghost'}
 							size="icon"
 							className="size-11 shrink-0"
-							aria-label={tr('Edit card', 'Editar cartão')}
-							aria-expanded={Boolean(sessionEditing)}
-							title={tr('Edit card (E)', 'Editar cartão (E)')}
-							onClick={() => setSessionEditing((prev) => (prev ? null : { cardId: current.cardId, front: current.front, back: current.back }))}
+							aria-label={tr('Keyboard shortcuts', 'Atalhos de teclado')}
+							aria-expanded={showShortcuts}
+							title={tr('Keyboard shortcuts (?)', 'Atalhos de teclado (?)')}
+							onClick={() => setShowShortcuts((value) => !value)}
 						>
-							<Pencil className="size-4" aria-hidden="true" />
+							<CircleHelp className="size-4" aria-hidden="true" />
 						</Button>
-					)}
-					<Button
-						type="button"
-						variant={showShortcuts ? 'secondary' : 'ghost'}
-						size="icon"
-						className="size-11 shrink-0"
-						aria-label={tr('Keyboard shortcuts', 'Atalhos de teclado')}
-						aria-expanded={showShortcuts}
-						title={tr('Keyboard shortcuts (?)', 'Atalhos de teclado (?)')}
-						onClick={() => setShowShortcuts((value) => !value)}
-					>
-						<CircleHelp className="size-4" aria-hidden="true" />
-					</Button>
-				</div>
-				{showShortcuts && (
-					<div role="region" aria-label={tr('Keyboard shortcuts', 'Atalhos de teclado')} className="rounded-lg border border-[var(--study-rule)] bg-panel/70 px-4 py-3 text-xs text-muted-foreground">
-						<ul className="flex flex-wrap gap-x-5 gap-y-2">
-							<li className="inline-flex items-center gap-1.5"><kbd className="rounded border border-[var(--study-rule)] bg-card px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">Space</kbd> {tr('Show answer', 'Mostrar resposta')}</li>
-							<li className="inline-flex items-center gap-1.5"><kbd className="rounded border border-[var(--study-rule)] bg-card px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">1–4</kbd> {tr('Rate Again / Hard / Good / Easy', 'Avaliar De novo / Difícil / Bom / Fácil')}</li>
-							<li className="inline-flex items-center gap-1.5"><kbd className="rounded border border-[var(--study-rule)] bg-card px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">E</kbd> {tr('Edit card', 'Editar cartão')}</li>
-							<li className="inline-flex items-center gap-1.5"><kbd className="rounded border border-[var(--study-rule)] bg-card px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">?</kbd> {tr('Toggle shortcuts', 'Mostrar/ocultar atalhos')}</li>
-						</ul>
 					</div>
-				)}
-				{current ? (
-					<>
-						<div className="flex min-h-[max(15rem,50dvh)] flex-col rounded-2xl border border-border bg-card p-5 shadow-[0_12px_32px_-20px_rgba(27,28,29,.25)] sm:p-12" aria-live="polite">
-							<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-								<span className="inline-flex items-center gap-1.5">
-									<span aria-hidden="true" className={cn('size-2 rounded-full', STAGE_DOT_CLASS[currentStage])} />
-									<span>{stageLabel(currentStage)}</span>
-									{current.intervalDays > 0 && <span className="tabular-nums">· {tr(`${current.intervalDays}d interval`, `intervalo de ${current.intervalDays}d`)}</span>}
-								</span>
-								{location && <p className="min-w-0 truncate">{courseId === ALL && `${location.courseTitle} · `}{location.lesson.title}{current.positionSeconds == null ? '' : ` · ${formatDuration(current.positionSeconds)}`}</p>}
-								<div className="flex items-center gap-1.5">
-									{isCloze && <span className="rounded bg-warning-tint px-1.5 py-0.5 text-[11px] font-medium text-warning">{tr('Cloze', 'Cloze')}</span>}
-									{effectiveReverse && <span className="rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium text-foreground">{tr('Reversed', 'Invertido')}</span>}
-								</div>
+				</header>
+				<div role="progressbar" aria-label={tr(`${done} of ${total} cards reviewed`, `${done} de ${total} cartões revisados`)} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} className="h-0.5 shrink-0 bg-border">
+					<div className="h-full bg-primary transition-[width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+				</div>
+				<div className="flex flex-1 flex-col items-center px-4 pt-6 pb-6 sm:px-6 sm:pt-10 sm:pb-7">
+					<div className="flex w-full max-w-[720px] flex-1 flex-col gap-4">
+						{showShortcuts && (
+							<div role="region" aria-label={tr('Keyboard shortcuts', 'Atalhos de teclado')} className="rounded-lg border border-[var(--study-rule)] bg-panel/70 px-4 py-3 text-xs text-muted-foreground">
+								<ul className="flex flex-wrap gap-x-5 gap-y-2">
+									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>Space</kbd> {tr('Show answer', 'Mostrar resposta')}</li>
+									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>1–4</kbd> {tr('Rate Again / Hard / Good / Easy', 'Avaliar De novo / Difícil / Bom / Fácil')}</li>
+									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>E</kbd> {tr('Edit card', 'Editar cartão')}</li>
+									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>?</kbd> {tr('Toggle shortcuts', 'Mostrar/ocultar atalhos')}</li>
+								</ul>
 							</div>
-							{sessionEditing && sessionEditing.cardId === current.cardId ? (
-								<form onSubmit={submitSessionEdit} className="my-auto space-y-3 pt-4" aria-label={tr('Edit card', 'Editar cartão')}>
-									<div className="space-y-1.5">
-										<div className="flex flex-wrap items-center justify-between gap-2">
-											<Label htmlFor="session-edit-front">{tr('Front', 'Frente')}</Label>
-											<Button
-												type="button"
-												variant="outline"
-												size="xs"
-												onClick={() => applyClozeToField(sessionFrontRef, sessionEditing.front, (nextFront) => setSessionEditing({ ...sessionEditing, front: nextFront }))}
-												aria-keyshortcuts="Control+Shift+C"
-												title={tr('Wrap selected text as Cloze (Ctrl+Shift+C)', 'Transformar seleção em Cloze (Ctrl+Shift+C)')}
-											>
-												{tr('Cloze', 'Cloze')} <span className="font-mono text-xs opacity-75">{'{{c1::…}}'}</span>
-											</Button>
-										</div>
-										{/* eslint-disable-next-line jsx-a11y/no-autofocus -- quick edit requested by the learner */}
-										<textarea ref={sessionFrontRef} id="session-edit-front" autoFocus rows={2} maxLength={4000} required value={sessionEditing.front} onChange={(event) => setSessionEditing({ ...sessionEditing, front: event.target.value })} className="w-full rounded-lg border border-input bg-background p-2.5 text-sm leading-relaxed" />
-									</div>
-									<div className="space-y-1.5">
-										<Label htmlFor="session-edit-back">{tr('Back', 'Verso')}</Label>
-										<textarea id="session-edit-back" rows={3} maxLength={4000} required value={sessionEditing.back} onChange={(event) => setSessionEditing({ ...sessionEditing, back: event.target.value })} className="w-full rounded-lg border border-input bg-background p-2.5 text-sm leading-relaxed" />
-									</div>
-									{saveEdit.error && <p role="alert" className="text-sm text-destructive">{saveEdit.error.message}</p>}
-									<div className="flex items-center justify-between gap-2">
-										<span className="hidden text-xs text-muted-foreground sm:inline">{tr('Ctrl+Enter saves · Esc cancels', 'Ctrl+Enter salva · Esc cancela')}</span>
-										<div className="ml-auto flex gap-2">
-											<Button type="button" variant="outline" size="sm" onClick={() => setSessionEditing(null)}>{tr('Cancel', 'Cancelar')}</Button>
-											<Button type="submit" size="sm" disabled={saveEdit.isPending || !sessionEditing.front.trim() || !sessionEditing.back.trim()}>{saveEdit.isPending ? tr('Saving…', 'Salvando…') : tr('Save card', 'Salvar cartão')}</Button>
-										</div>
-									</div>
-								</form>
-							) : (
-								<div className="my-auto space-y-5 py-4 text-center sm:py-5">
-									<h1 className="font-reading text-2xl leading-snug font-medium sm:text-3xl [&_pre]:text-sm [&_pre]:font-normal">
-										<CardFace text={displayedFront} revealed={revealed || effectiveReverse} />
-									</h1>
-									{revealed && (
-										<>
-											{shouldShowBack(current.front, current.back, effectiveReverse) && (
-												<div className="mx-auto max-w-prose border-t border-[var(--study-rule)] pt-5 text-lg leading-relaxed">
-													<CardFace text={displayedBack} revealed />
+						)}
+						{current ? (
+							<>
+								<div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-muted-foreground">
+									<span className={cn('inline-flex h-6 items-center rounded-md px-2 text-xs font-medium', STAGE_CHIP[currentStage])}>{stageLabel(currentStage)}</span>
+									{isCloze && <span className="inline-flex h-6 items-center rounded-md bg-ink-blue-soft px-2 text-xs font-medium text-ink-blue-text">{tr('Cloze', 'Lacuna')}</span>}
+									{effectiveReverse && <span className="inline-flex h-6 items-center rounded-md bg-panel px-2 text-xs font-medium text-foreground">{tr('Reversed', 'Invertido')}</span>}
+									{location && (
+										<Link to={href('course', location.courseId, location.lesson.path, current.positionSeconds).replace(/^#/, '')} className="inline-flex min-h-6 min-w-0 items-center gap-1.5 rounded text-secondary-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+											<Play className="size-[15px] shrink-0" aria-hidden="true" />
+											<span className="truncate">{courseId === ALL && `${location.courseTitle} · `}{location.lesson.title}{current.positionSeconds == null ? '' : <> {tr('at', 'em')} <span className="font-mono">{formatDuration(current.positionSeconds)}</span></>}</span>
+										</Link>
+									)}
+									<Button
+										type="button"
+										variant="ghost"
+										size="sm"
+										className="ml-auto"
+										aria-label={tr('Edit card', 'Editar cartão')}
+										aria-expanded={Boolean(sessionEditing)}
+										title={tr('Edit card (E)', 'Editar cartão (E)')}
+										onClick={() => setSessionEditing((prev) => (prev ? null : { cardId: current.cardId, front: current.front, back: current.back }))}
+									>
+										{tr('Edit', 'Editar')} <kbd aria-hidden="true" className={KBD}>E</kbd>
+									</Button>
+								</div>
+								<article className="flex min-h-[max(18rem,48dvh)] flex-1 flex-col rounded-[14px] border border-border bg-card p-5 shadow-[0_1px_0_var(--border),0_18px_36px_-28px_rgba(25,29,26,.35)] sm:px-14 sm:py-12" aria-live="polite">
+									{sessionEditing && sessionEditing.cardId === current.cardId ? (
+										<form onSubmit={submitSessionEdit} className="my-auto space-y-3" aria-label={tr('Edit card', 'Editar cartão')}>
+											<div className="space-y-1.5">
+												<div className="flex flex-wrap items-center justify-between gap-2">
+													<Label htmlFor="session-edit-front">{tr('Front', 'Frente')}</Label>
+													<Button
+														type="button"
+														variant="outline"
+														size="xs"
+														onClick={() => applyClozeToField(sessionFrontRef, sessionEditing.front, (nextFront) => setSessionEditing({ ...sessionEditing, front: nextFront }))}
+														aria-keyshortcuts="Control+Shift+C"
+														title={tr('Wrap selected text as Cloze (Ctrl+Shift+C)', 'Transformar seleção em Cloze (Ctrl+Shift+C)')}
+													>
+														{tr('Cloze', 'Cloze')} <span className="font-mono text-xs opacity-75">{'{{c1::…}}'}</span>
+													</Button>
 												</div>
+												{/* eslint-disable-next-line jsx-a11y/no-autofocus -- quick edit requested by the learner */}
+												<textarea ref={sessionFrontRef} id="session-edit-front" autoFocus rows={2} maxLength={4000} required value={sessionEditing.front} onChange={(event) => setSessionEditing({ ...sessionEditing, front: event.target.value })} className="w-full rounded-lg border border-input bg-background p-2.5 text-sm leading-relaxed" />
+											</div>
+											<div className="space-y-1.5">
+												<Label htmlFor="session-edit-back">{tr('Back', 'Verso')}</Label>
+												<textarea id="session-edit-back" rows={3} maxLength={4000} required value={sessionEditing.back} onChange={(event) => setSessionEditing({ ...sessionEditing, back: event.target.value })} className="w-full rounded-lg border border-input bg-background p-2.5 text-sm leading-relaxed" />
+											</div>
+											{saveEdit.error && <p role="alert" className="text-sm text-destructive">{saveEdit.error.message}</p>}
+											<div className="flex items-center justify-between gap-2">
+												<span className="hidden text-xs text-muted-foreground sm:inline">{tr('Ctrl+Enter saves · Esc cancels', 'Ctrl+Enter salva · Esc cancela')}</span>
+												<div className="ml-auto flex gap-2">
+													<Button type="button" variant="outline" size="sm" onClick={() => setSessionEditing(null)}>{tr('Cancel', 'Cancelar')}</Button>
+													<Button type="submit" size="sm" disabled={saveEdit.isPending || !sessionEditing.front.trim() || !sessionEditing.back.trim()}>{saveEdit.isPending ? tr('Saving…', 'Salvando…') : tr('Save card', 'Salvar cartão')}</Button>
+												</div>
+											</div>
+										</form>
+									) : (
+										<>
+											<h1 className="font-reading text-2xl leading-[1.4] font-normal text-pretty sm:text-[30px] [&_pre]:text-sm [&_pre]:font-normal">
+												<CardFace text={displayedFront} revealed={revealed || effectiveReverse} />
+											</h1>
+											{revealed && (
+												<>
+													{shouldShowBack(current.front, current.back, effectiveReverse) && (
+														<div className="mt-8 max-w-prose border-t border-[var(--study-rule)] pt-8 text-lg leading-relaxed">
+															<CardFace text={displayedBack} revealed />
+														</div>
+													)}
+													{lessonNote && (
+														<div className={cn('border-t border-[var(--study-rule)] pt-6', shouldShowBack(current.front, current.back, effectiveReverse) ? 'mt-6' : 'mt-8')}>
+															<p className="mb-2.5 text-xs text-muted-foreground">{tr('Your note on this lesson', 'Sua nota nesta aula')}</p>
+															<p className="font-reading text-[17px] leading-[1.65] text-ink-blue-text">{lessonNote.content}</p>
+														</div>
+													)}
+												</>
 											)}
-											{location && <Link to={href('course', location.courseId, location.lesson.path, current.positionSeconds).replace(/^#/, '')} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{current.positionSeconds === null ? tr('Open the lesson', 'Abrir a aula') : tr(`Open the lesson at ${formatDuration(current.positionSeconds)}`, `Abrir a aula em ${formatDuration(current.positionSeconds)}`)}<ArrowUpRight aria-hidden="true" /></Link>}
+											<div className="mt-auto flex flex-col gap-4 pt-8">
+												{!revealed && (
+													/* eslint-disable-next-line jsx-a11y/no-autofocus -- the session is keyboard-first; focus starts on its one action */
+													<Button size="lg" className="h-11 w-full" autoFocus onClick={() => setRevealed(true)} aria-keyshortcuts="Space Enter">{tr('Show answer', 'Mostrar resposta')} <kbd aria-hidden="true" className="inline-flex h-5 items-center rounded-[5px] border border-white/50 px-1.5 font-mono text-[11px] font-medium">{tr('Space', 'Espaço')}</kbd></Button>
+												)}
+												{!practice && <SeenFooter cardId={current.cardId} nextDue={current.nextDue} now={now} />}
+											</div>
 										</>
 									)}
-								</div>
-							)}
-						</div>
-						{!sessionEditing && (revealed ? (
-							practice ? (
-								<div className="mx-auto grid max-w-md grid-cols-2 gap-3">
-									<Button variant="outline" size="lg" className="min-h-12 transition-none active:scale-[0.98]" onClick={() => rate('again')} aria-keyshortcuts="1">{tr('Review again', 'Revisar de novo')}</Button>
-									<Button size="lg" className="min-h-12 transition-none active:scale-[0.98]" onClick={() => rate('good')} aria-keyshortcuts="3">{tr('Got it', 'Acertei')}</Button>
-								</div>
-							) : (
-								<div className="space-y-3">
-									<div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-										{REVIEW_RATINGS.map((rating, index) => (
-											<Button
-												key={rating}
-												variant="outline"
-												size="lg"
-												className={cn('h-auto min-h-16 flex-col gap-0.5 rounded-lg py-2 transition-none active:scale-[0.98]', rating === 'good' && 'border-foreground ring-1 ring-foreground')}
-												disabled={review.isPending}
-												onClick={() => rate(rating)}
-												aria-keyshortcuts={String(index + 1)}
-											>
-												<span>{ratingLabel(rating)}<kbd aria-hidden="true" className="ml-1.5 hidden rounded border border-border-strong px-1 font-mono text-[11px] font-normal text-muted-foreground sm:inline">{index + 1}</kbd></span>
-												<span className="font-mono text-xs font-normal text-muted-foreground">{previewIntervalLabel(current.intervalDays, rating)}</span>
-											</Button>
-										))}
-									</div>
-									{review.error && (
-										<div role="alert" className="flex flex-col gap-3 rounded-lg border border-destructive/40 bg-card px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
-											<p className="min-w-0 flex-1 text-destructive">{tr('Could not save the rating. This card is still in the session; try again or pick another rating.', 'Não foi possível salvar a avaliação. O cartão ainda está nesta sessão; tente novamente ou escolha outra avaliação.')}</p>
-											{review.variables && review.variables.cardId === current.cardId && (
-												<Button ref={retryRef} type="button" variant="outline" size="sm" className="shrink-0 self-start sm:self-center" disabled={review.isPending} onClick={() => rate(review.variables!.rating)}>
-													{tr('Try again', 'Tentar novamente')}
-												</Button>
+								</article>
+								{!sessionEditing && revealed && (
+									practice ? (
+										<div className="mx-auto grid w-full max-w-md grid-cols-2 gap-3">
+											<Button variant="outline" size="lg" className="min-h-12 transition-none active:scale-[0.98]" onClick={() => rate('again')} aria-keyshortcuts="1">{tr('Review again', 'Revisar de novo')}</Button>
+											<Button size="lg" className="min-h-12 transition-none active:scale-[0.98]" onClick={() => rate('good')} aria-keyshortcuts="3">{tr('Got it', 'Acertei')}</Button>
+										</div>
+									) : (
+										<div className="space-y-3">
+											<div role="group" aria-label={tr('How well did you remember?', 'Como foi lembrar?')} className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+												{REVIEW_RATINGS.map((rating, index) => (
+													<Button
+														key={rating}
+														variant="outline"
+														size="lg"
+														className={cn('h-auto min-h-16 flex-col gap-0.5 rounded-[10px] py-2 transition-none active:scale-[0.98]', rating === 'good' && 'border-foreground ring-1 ring-foreground')}
+														disabled={review.isPending}
+														onClick={() => rate(rating)}
+														aria-keyshortcuts={String(index + 1)}
+													>
+														<span>{ratingLabel(rating)}<kbd aria-hidden="true" className={cn(KBD, 'ml-2 hidden sm:inline-flex')}>{index + 1}</kbd></span>
+														<span className="font-mono text-xs font-normal text-muted-foreground">{previewIntervalLabel(current.intervalDays, rating)}</span>
+													</Button>
+												))}
+											</div>
+											<p className="hidden text-center text-xs text-muted-foreground sm:block">{tr('Space or 3 for Good · the interval shows before you choose', 'Espaço ou 3 para Bom · o intervalo aparece antes de você escolher')}</p>
+											{review.error && (
+												<div role="alert" className="flex flex-col gap-3 rounded-lg border border-destructive/40 bg-card px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
+													<p className="min-w-0 flex-1 text-destructive">{tr('Could not save the rating. This card is still in the session; try again or pick another rating.', 'Não foi possível salvar a avaliação. O cartão ainda está nesta sessão; tente novamente ou escolha outra avaliação.')}</p>
+													{review.variables && review.variables.cardId === current.cardId && (
+														<Button ref={retryRef} type="button" variant="outline" size="sm" className="shrink-0 self-start sm:self-center" disabled={review.isPending} onClick={() => rate(review.variables!.rating)}>
+															{tr('Try again', 'Tentar novamente')}
+														</Button>
+													)}
+												</div>
 											)}
 										</div>
-									)}
-								</div>
-							)
+									)
+								)}
+							</>
 						) : (
-							<div className="flex flex-col items-center gap-2">
-								{/* eslint-disable-next-line jsx-a11y/no-autofocus -- the session is keyboard-first; focus starts on its one action */}
-								<Button size="lg" className="min-h-12 px-10" autoFocus onClick={() => setRevealed(true)} aria-keyshortcuts="Space Enter">{tr('Show answer', 'Mostrar resposta')}</Button>
-								<p className="hidden text-sm text-muted-foreground sm:block">{tr('or press Space', 'ou aperte Espaço')}</p>
+							<div className="flex flex-col gap-3.5 rounded-[14px] border border-border bg-card p-6 sm:p-8">
+								<h1 className="font-reading text-[22px] font-medium">{practice ? tr('Session done', 'Sessão concluída') : tr('Session done', 'Revisão de hoje feita')}</h1>
+								<div className="grid grid-cols-3 gap-3">
+									<div><p className="font-mono text-[22px]">{done}</p><p className="text-xs text-muted-foreground">{done === 1 ? tr('card reviewed', 'cartão revisado') : tr('cards reviewed', 'cartões revisados')}</p></div>
+									<div><p className="font-mono text-[22px]">{done > 0 ? Math.round(((done - missed) / done) * 100) : 0}%</p><p className="text-xs text-muted-foreground">{tr('correct', 'acertos')}</p></div>
+									<div><p className="font-mono text-[22px]">{minutes} min</p><p className="text-xs text-muted-foreground">{tr('time', 'tempo')}</p></div>
+								</div>
+								{done > 0 && (
+									<ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
+										{REVIEW_RATINGS.filter((rating) => tally[rating]).map((rating) => <li key={rating}>{ratingLabel(rating)} <span className="font-medium text-foreground tabular-nums">{tally[rating]}</span></li>)}
+									</ul>
+								)}
+								{!practice && tomorrow > 0 && <p className="text-[13px] text-secondary-foreground">{tr('Tomorrow: ', 'Amanhã: ')}<span className="font-mono">{tomorrow}</span> {tomorrow === 1 ? tr('card.', 'cartão.') : tr('cards.', 'cartões.')}</p>}
+								<div className="mt-3 flex flex-wrap gap-2">
+									{lastLocation ? (
+										<Link to={href('course', lastLocation.courseId, lastLocation.lesson.path, null).replace(/^#/, '')} className={cn(buttonVariants({ size: 'lg' }), 'max-w-full')}><span className="truncate">{tr(`Back to ${lastLocation.lesson.title}`, `Voltar para ${lastLocation.lesson.title}`)}</span></Link>
+									) : (
+										<Button size="lg" onClick={leave}>{tr('Back to the deck', 'Voltar ao baralho')}</Button>
+									)}
+									{!practice && missedCards.length > 0 && (
+										<Button size="lg" variant="outline" onClick={() => startSession(missedCards, true)}>
+											{tr(`Practice the ${missedCards.length} I missed`, `Praticar os ${missedCards.length} que errei`)}
+										</Button>
+									)}
+									{cards.length > 0 && <Button size="lg" variant="outline" onClick={() => startSession(cards, true)}>{tr('Practice all cards', 'Praticar todos')}</Button>}
+									{lastLocation && <Button size="lg" variant="ghost" onClick={leave}>{tr('Back to the deck', 'Voltar ao baralho')}</Button>}
+								</div>
 							</div>
-						))}
-						{!practice && <ReviewHistory cardId={current.cardId} nextDue={current.nextDue} now={now} />}
-					</>
-				) : (
-					<div className="study-surface space-y-5 px-6 py-10 text-center">
-						<h1 className="font-heading text-3xl font-semibold">{tr('Session done', 'Sessão concluída')}</h1>
-						<p className="text-muted-foreground">{formatCount(done, tr('card reviewed.', 'cartão revisado.'), tr('cards reviewed.', 'cartões revisados.'))}</p>
-						{!practice && done > 0 && (
-							<ul className="flex flex-wrap justify-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
-								{REVIEW_RATINGS.filter((rating) => tally[rating]).map((rating) => <li key={rating}>{ratingLabel(rating)} <span className="font-medium text-foreground tabular-nums">{tally[rating]}</span></li>)}
-							</ul>
 						)}
-						<div className="flex flex-wrap justify-center gap-2">
-							<Button size="lg" onClick={leave}>{tr('Back to the deck', 'Voltar ao baralho')}</Button>
-							{!practice && missedCards.length > 0 && (
-								<Button size="lg" variant="secondary" onClick={() => startSession(missedCards, true)}>
-									{tr(`Re-study missed (${missedCards.length})`, `Revisar errados (${missedCards.length})`)}
-								</Button>
-							)}
-							{cards.length > 0 && <Button size="lg" variant="outline" onClick={() => startSession(cards, true)}>{tr('Practice all cards', 'Praticar todos')}</Button>}
-						</div>
 					</div>
-				)}
+				</div>
 			</div>
 		);
 	}
@@ -730,7 +804,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 			<PageHeader icon={Layers} title={courseId === ALL ? tr('All due cards', 'Todos os cartões a vencer') : tr(`${title} cards`, `Cartões de ${title}`)} description={formatCount(cards.length, courseId === ALL ? tr('card across all courses.', 'cartão em todos os cursos.') : tr('card in this deck.', 'cartão neste baralho.'), courseId === ALL ? tr('cards across all courses.', 'cartões em todos os cursos.') : tr('cards in this deck.', 'cartões neste baralho.'))} />
 
 			<Tabs defaultValue="study">
-				<TabsList variant="line" aria-label={tr('Deck sections', 'Seções do baralho')}>
+				<TabsList aria-label={tr('Deck sections', 'Seções do baralho')}>
 					<TabsTrigger value="study">{tr('Study', 'Estudar')}</TabsTrigger>
 					<TabsTrigger value="browse">{tr('Browse cards', 'Gerenciar cartões')} ({cards.length})</TabsTrigger>
 				</TabsList>
@@ -959,34 +1033,24 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 	);
 }
 
-/** Compact history for the card on screen: rating, interval before it, when it happened. */
-function ReviewHistory({ cardId, nextDue, now }: { cardId: string; nextDue: number; now: number }) {
+/** What the card has been through, as the sheet's footer: how many times it was seen and how the last review went. */
+function SeenFooter({ cardId, nextDue, now }: { cardId: string; nextDue: number; now: number }) {
 	const history = useQuery({ queryKey: ['flashcard-reviews', cardId], queryFn: () => transport.listFlashcardReviews(cardId, 8) });
 	const date = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(getLocale(), { dateStyle: 'medium' });
 
-	if (history.isPending) return <p role="status" className="text-sm text-muted-foreground">{tr('Loading review history…', 'Carregando histórico de revisões…')}</p>;
-	if (history.error) return <p role="alert" className="text-sm text-destructive">{history.error.message}</p>;
-	const reviews = history.data?.items ?? [];
+	if (history.isPending) return <p role="status" className="text-xs text-muted-foreground">{tr('Loading review history…', 'Carregando histórico de revisões…')}</p>;
+	if (history.error) return <p role="alert" className="text-xs text-destructive">{history.error.message}</p>;
+	const last = history.data?.items[0];
 	const total = history.data?.total ?? 0;
-	if (total === 0) return <p className="text-sm text-muted-foreground">{tr('This card has not been reviewed yet.', 'Este cartão ainda não foi revisado.')}</p>;
+	if (total === 0 || !last) return <p className="text-xs text-muted-foreground">{tr('This card has not been reviewed yet.', 'Este cartão ainda não foi revisado.')}</p>;
 
 	return (
-		<section aria-labelledby={`reviews-${cardId}`} className="border-t border-[var(--study-rule)] pt-3 text-sm">
-			<div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-				<h2 id={`reviews-${cardId}`} className="font-semibold">{formatCount(total, tr('review', 'revisão'), tr('reviews', 'revisões'))}</h2>
-				<p className="text-xs text-muted-foreground">
-					{tr(`Last ${date(reviews[0]?.reviewedAt ?? 0)} · next ${nextDue <= now ? 'now' : date(nextDue)}`, `Última em ${date(reviews[0]?.reviewedAt ?? 0)} · próxima ${nextDue <= now ? 'agora' : date(nextDue)}`)}
-				</p>
-			</div>
-			<ol className="mt-2 space-y-1">
-				{reviews.map((review) => (
-					<li key={review.reviewId} className="flex flex-wrap items-baseline gap-x-2 text-xs">
-						<span className="font-medium">{ratingLabel(review.rating)}</span>
-						<span className="text-muted-foreground">{tr(`${review.previousIntervalDays} d before`, `${review.previousIntervalDays} d antes`)}</span>
-						<time dateTime={new Date(review.reviewedAt * 1000).toISOString()} className="ml-auto text-muted-foreground">{date(review.reviewedAt)}</time>
-					</li>
-				))}
-			</ol>
-		</section>
+		<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+			<span>{total === 1 ? tr('Seen 1 time', 'Visto 1 vez') : tr(`Seen ${total} times`, `Visto ${total} vezes`)}</span>
+			<span aria-hidden="true">·</span>
+			<span>{tr(`last time ${date(last.reviewedAt)}, rated ${ratingLabel(last.rating)}`, `última vez em ${date(last.reviewedAt)}, nota ${ratingLabel(last.rating)}`)}</span>
+			<span aria-hidden="true">·</span>
+			<span>{nextDue <= now ? tr('due now', 'vence agora') : tr(`next ${date(nextDue)}`, `próxima ${date(nextDue)}`)}</span>
+		</p>
 	);
 }

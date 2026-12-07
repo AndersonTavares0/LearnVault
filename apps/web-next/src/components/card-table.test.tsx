@@ -26,7 +26,7 @@ describe('all cards table', () => {
 	it('searches, filters by deck and edits the selected card with the existing mutations', async () => {
 		const update = vi.spyOn(transport, 'updateFlashcard').mockResolvedValue({ ...card('a', 'own'), front: 'front edited' });
 		renderApp('/review', { catalog });
-		const table = await screen.findByRole('table');
+		const table = await screen.findByRole('table', { name: 'All cards' });
 		expect(within(table).getAllByRole('row')).toHaveLength(4);
 		expect(within(table).getByText('Cloze')).toBeTruthy();
 		fireEvent.change(screen.getByLabelText('Deck'), { target: { value: 'go' } });
@@ -45,7 +45,7 @@ describe('all cards table', () => {
 	it('deletes the selected card after confirming', async () => {
 		const remove = vi.spyOn(transport, 'deleteFlashcard').mockResolvedValue(undefined);
 		renderApp('/review', { catalog });
-		await screen.findByRole('table');
+		await screen.findByRole('table', { name: 'All cards' });
 		fireEvent.click(within(screen.getByRole('complementary', { name: 'Selected card' })).getByRole('button', { name: 'Delete' }));
 		fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete card' }));
 		await waitFor(() => expect(remove).toHaveBeenCalledWith('a'));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeOutlineIndex, MAX_OUTLINE_DEPTH, MAX_OUTLINE_ITEMS, readOutline, type OutlineSource, clampPage, containsText, foldText, markHits, quoteWithPage, findLessonPdf, formatFileSize, isPdf, lessonPdfId, marksToMarkdown, markToEditorValues, nextPage, pageAt, pagesMatching, pageScroll, pageWindow, pdfCommand, sanitizeQuote, selectionBoxes, stepZoom } from './pdf';
+import { activeOutlineIndex, MAX_OUTLINE_DEPTH, MAX_OUTLINE_ITEMS, readOutline, type OutlineSource, clampPage, containsText, foldText, markHits, quoteWithPage, findLessonPdf, formatFileSize, isPdf, lessonPdfId, marksToMarkdown, markToEditorValues, nextPage, PDF_MARK_COLORS, pageAt, pagesMatching, pageScroll, pageWindow, pdfCommand, sanitizeQuote, selectionBoxes, stepZoom } from './pdf';
 import type { FileEntry, Lesson, PdfAnnotation } from './transport';
 
 const file = (name: string, extra: Partial<FileEntry> = {}): FileEntry => ({ name, path: `c/${name}`, size: 1, mediaId: name, kind: 'material', availability: 'available', ...extra });
@@ -270,11 +270,17 @@ describe('markToEditorValues', () => {
 		const [one] = markToEditorValues(item, [0, 0, 400, 300], 0);
 		expect(one.value.rect).toEqual([40, 210, 240, 240]);
 		expect(one.value.pageIndex).toBe(1);
-		expect(one.value.color).toEqual([232, 192, 106]);
+		expect(one.value.color).toEqual([242, 213, 92]);
 	});
 	it('turns an underline into a thin band at the foot of the line', () => {
 		const [one] = markToEditorValues({ ...item, kind: 'underline' }, [0, 0, 400, 300], 0);
 		expect(one.value.rect[3] - one.value.rect[1]).toBeCloseTo(4.5);
 		expect(one.value.rect[1]).toBeCloseTo(210);
+	});
+});
+
+describe('mark colors', () => {
+	it('follows the LessonPdf board and keeps the stored `green` key as a neutral gray', () => {
+		expect(PDF_MARK_COLORS).toEqual({ yellow: '#F2D55C', green: '#C4C4C0', blue: '#8FA8EE', pink: '#E9A0B8' });
 	});
 });

@@ -8,7 +8,7 @@ import type { PdfAnnotation, PdfAnnotationColor } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 
 export const MARK_COLORS = Object.keys(PDF_MARK_COLORS) as PdfAnnotationColor[];
-export const colorName = (color: PdfAnnotationColor) => ({ yellow: tr('Yellow', 'Amarelo'), green: tr('Green', 'Verde'), blue: tr('Blue', 'Azul'), pink: tr('Pink', 'Rosa') })[color];
+export const colorName = (color: PdfAnnotationColor) => ({ yellow: tr('Yellow', 'Amarelo'), green: tr('Gray', 'Cinza'), blue: tr('Blue', 'Azul'), pink: tr('Pink', 'Rosa') })[color];
 const kindName = (kind: PdfAnnotation['kind']) => ({ highlight: tr('Highlight', 'Destaque'), underline: tr('Underline', 'Sublinhado'), note: tr('Note', 'Nota') })[kind];
 
 /** A row of four round swatches; the chosen one is ringed and announced by `aria-checked`. */

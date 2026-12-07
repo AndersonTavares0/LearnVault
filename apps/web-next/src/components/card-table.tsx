@@ -19,7 +19,7 @@ const PAGE = 8;
 type Stage = ReturnType<typeof cardStage>;
 type Filter = 'all' | Stage;
 
-const STAGE_CHIP: Record<Stage, string> = {
+export const STAGE_CHIP: Record<Stage, string> = {
 	new: 'bg-ink-blue-soft text-ink-blue-text',
 	learning: 'bg-due-soft text-due-text',
 	due: 'bg-accent text-foreground',
@@ -103,7 +103,7 @@ export function CardTable({ cards, now }: { cards: Flashcard[]; now: number }) {
 				{visible.length === 0 ? (
 					<p role="status" className="px-5 py-8 text-sm text-muted-foreground">{tr('No cards match.', 'Nenhum cartão encontrado.')}</p>
 				) : (
-					<table className="w-full border-collapse text-sm">
+					<table aria-labelledby="all-cards-heading" className="w-full border-collapse text-sm">
 						<thead>
 							<tr className="text-left text-xs text-muted-foreground">
 								<th scope="col" className="py-2 pr-3 pl-5 font-normal">{tr('Front', 'Frente')}</th>
@@ -162,6 +162,7 @@ function CardEditor({ card, location, now, onGone }: { card: Flashcard; location
 	});
 	const history = useQuery({ queryKey: ['flashcard-reviews', card.cardId], queryFn: () => transport.listFlashcardReviews(card.cardId, 8) });
 	const date = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(getLocale(), { day: '2-digit', month: 'short' });
+	const peak = Math.max(1, ...(history.data?.items ?? []).map((review) => (review.nextDue - review.reviewedAt) / 86400));
 	const dirty = front !== card.front || back !== card.back;
 	const area = 'w-full resize-y rounded-lg border border-[var(--study-rule)] bg-card px-2.5 py-2 font-reading text-[15px] leading-[1.45] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
 
@@ -180,15 +181,23 @@ function CardEditor({ card, location, now, onGone }: { card: Flashcard; location
 				) : (history.data?.items ?? []).length === 0 ? (
 					<p className="text-[13px] text-muted-foreground">{card.nextDue <= now && card.intervalDays === 0 ? tr('This card has not been reviewed yet.', 'Este cartão ainda não foi revisado.') : tr('No reviews recorded.', 'Nenhuma revisão registrada.')}</p>
 				) : (
+					<>
+					<div role="img" aria-label={tr('Intervals', 'Intervalos')} className="mb-2.5 flex h-12 items-end gap-1">
+						{[...history.data!.items].reverse().map((review) => {
+							const days = Math.max(0, (review.nextDue - review.reviewedAt) / 86400);
+							return <i key={review.reviewId} className={cn('max-w-10 flex-1 rounded-[2px]', review.rating === 'again' ? 'bg-destructive' : days < 1 ? 'bg-due' : 'bg-foreground')} style={{ height: `${Math.max(4, (days / peak) * 48)}px` }} />;
+						})}
+					</div>
 					<ol className="space-y-0.5">
 						{history.data!.items.map((review) => (
 							<li key={review.reviewId} className="flex min-h-[26px] items-center gap-2.5 text-[13px]">
-								<time dateTime={new Date(review.reviewedAt * 1000).toISOString()} className="w-16 font-mono text-muted-foreground">{date(review.reviewedAt)}</time>
+								<time dateTime={new Date(review.reviewedAt * 1000).toISOString()} className="w-20 shrink-0 font-mono whitespace-nowrap text-muted-foreground">{date(review.reviewedAt)}</time>
 								<span className="flex-1">{ratingLabel(review.rating)}</span>
 								<span className="font-mono text-muted-foreground">{review.previousIntervalDays} d</span>
 							</li>
 						))}
 					</ol>
+					</>
 				)}
 			</div>
 			{(save.isError || remove.isError) && <p role="alert" className="text-sm text-destructive">{tr('Could not save the change. Try again.', 'Não foi possível salvar a alteração. Tente de novo.')}</p>}

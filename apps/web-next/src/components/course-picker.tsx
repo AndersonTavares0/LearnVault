@@ -1,24 +1,37 @@
 import { cn } from '@/lib/utils';
-import { ChevronRight } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
+import { buttonVariants } from '@/components/ui/button';
 import { formatCount } from '@/lib/catalog';
-import { tr } from '@/lib/i18n';
+import { coverIndex } from '@/lib/cover';
+import { getLocale, tr } from '@/lib/i18n';
 import { buildLibrary } from '@/lib/library';
 import { useCatalog, useFavorites, useRecent } from '@/app/data';
 
 /** The id of the group of items whose lessons are no longer in the library. */
 export const GONE = '__gone';
 
-export type DeckStats = { due: number; total: number; stages?: Record<'new' | 'due' | 'learning' | 'mastered', number> };
+export type DeckStats = { due: number; total: number; next?: number | null; stages?: Record<'new' | 'due' | 'learning' | 'mastered', number> };
 
-const STAGE_BAR = { new: 'bg-ink-blue', due: 'bg-due', learning: 'bg-foreground', mastered: 'bg-border-strong' } as const;
+const STAGE_BAR = { new: 'bg-ink-blue', learning: 'bg-due', due: 'bg-foreground', mastered: 'bg-border-strong' } as const;
+
+/** When a deck's next card comes back: "now" when something is due, "tomorrow 08:00" or a short date otherwise. */
+export function nextLabel(deck: Pick<DeckStats, 'due' | 'next'>, now: number): string {
+	if (deck.due > 0) return tr('now', 'agora');
+	if (!deck.next) return '—';
+	const at = new Date(deck.next * 1000);
+	const time = at.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' });
+	if (at.toDateString() === new Date(now * 1000).toDateString()) return time;
+	if (at.toDateString() === new Date((now + 86400) * 1000).toDateString()) return tr(`tomorrow ${time}`, `amanhã ${time}`);
+	return at.toLocaleDateString(getLocale(), { day: '2-digit', month: 'short' });
+}
 
 /**
- * The review decks as a plain list: courses that have cards first, most due on top, each a single
- * link with what is waiting inside. Courses without cards stay out of the way until asked for.
+ * The review decks as a table (ReviewDecks board): courses that have cards first, most due on top,
+ * each with its stage bar, what is due, when the next card returns, and its practice / review actions.
+ * Courses without cards stay out of the way until asked for.
  */
-export function CoursePicker({ stats, to }: { stats: Map<string, DeckStats>; to: (courseId: string) => string }) {
+export function CoursePicker({ stats, to, now }: { stats: Map<string, DeckStats>; to: (courseId: string, mode?: 'start' | 'practice') => string; now: number }) {
 	const catalog = useCatalog();
 	const recent = useRecent();
 	const favorites = useFavorites();
@@ -31,36 +44,61 @@ export function CoursePicker({ stats, to }: { stats: Map<string, DeckStats>; to:
 		return rows.sort((a, b) => b.due - a.due || Number(b.favorite) - Number(a.favorite) || a.title.localeCompare(b.title));
 	}, [entries, stats]);
 	const without = entries.filter((entry) => !stats.has(entry.courseId));
+	const stageNames = { new: tr('new', 'novos'), learning: tr('learning', 'aprendendo'), due: tr('in review', 'em revisão'), mastered: tr('mastered', 'dominados') };
 
 	return (
 		<>
-			<section aria-labelledby="decks-heading" className="overflow-hidden rounded-xl border border-border bg-card">
-				<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-3.5">
+			<section aria-labelledby="decks-heading" className="overflow-hidden rounded-[14px] border border-border bg-card">
+				<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-5 py-3.5">
 					<h2 id="decks-heading" className="font-sans text-[15px] font-semibold">{tr('Decks', 'Baralhos')}</h2>
 					<p className="text-xs text-muted-foreground">{tr('one per course, created with its first card', 'um por curso, criado sozinho com o primeiro cartão')}</p>
-					<p aria-hidden="true" className="ml-auto flex gap-3 text-xs text-muted-foreground">
-						{([['new', tr('New', 'Novo')], ['due', tr('Due', 'A vencer')], ['learning', tr('Learning', 'Aprendendo')], ['mastered', tr('Mastered', 'Dominado')]] as const).map(([key, label]) => <span key={key} className="inline-flex items-center gap-1.5"><span className={cn('size-2 rounded-sm', STAGE_BAR[key])} />{label}</span>)}
+					<p aria-hidden="true" className="ml-auto flex gap-3.5 text-xs text-muted-foreground">
+						{([['new', tr('New', 'Novo')], ['learning', tr('Learning', 'Aprendendo')], ['due', tr('Review', 'Revisão')], ['mastered', tr('Mastered', 'Dominado')]] as const).map(([key, label]) => <span key={key} className="inline-flex items-center gap-1.5"><span className={cn('size-2.5 rounded-[3px]', STAGE_BAR[key])} />{label}</span>)}
 					</p>
 				</div>
-				<ul className="divide-y divide-[var(--study-rule)] border-t border-[var(--study-rule)]">
-					{decks.map((deck) => (
-						<li key={deck.id}>
-							<Link to={to(deck.id)} className="group flex min-h-14 items-center gap-4 px-5 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
-								<span className="min-w-0 flex-1">
-									<span className="block truncate font-medium [overflow-wrap:anywhere]">{deck.title}</span>
-									<span className="block text-sm text-muted-foreground">{formatCount(deck.total, tr('card', 'cartão'), tr('cards', 'cartões'))}</span>
-								</span>
-								{deck.stages && deck.total > 0 && (
-									<span aria-hidden="true" className="hidden h-1.5 w-80 shrink-0 gap-px overflow-hidden rounded-full bg-border sm:flex">
-										{(Object.keys(STAGE_BAR) as (keyof typeof STAGE_BAR)[]).map((key) => deck.stages![key] > 0 && <span key={key} className={STAGE_BAR[key]} style={{ width: `${(deck.stages![key] / deck.total) * 100}%` }} />)}
-									</span>
-								)}
-								<span className={deck.due > 0 ? 'shrink-0 text-sm font-medium text-foreground' : 'shrink-0 text-sm text-muted-foreground'}>{deck.due > 0 ? tr(`${deck.due} due`, `${deck.due} ${deck.due === 1 ? 'vence' : 'vencem'}`) : tr('Nothing due', 'Nada vence')}</span>
-								<ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-							</Link>
-						</li>
-					))}
-				</ul>
+				<div className="overflow-x-auto">
+					<table aria-labelledby="decks-heading" className="w-full border-collapse">
+						<thead>
+							<tr className="border-t border-border text-left text-xs font-medium text-muted-foreground">
+								<th scope="col" className="py-2.5 pr-3 pl-5 font-medium">{tr('Deck', 'Baralho')}</th>
+								<th scope="col" className="hidden w-80 px-3 py-2.5 font-medium md:table-cell">{tr('Stages', 'Estágios')}</th>
+								<th scope="col" className="w-[90px] px-3 py-2.5 text-right font-medium">{tr('Due', 'Devidos')}</th>
+								<th scope="col" className="hidden w-[120px] px-3 py-2.5 font-medium sm:table-cell">{tr('Next', 'Próximo')}</th>
+								<th scope="col" className="py-2.5 pr-3 pl-3 sm:w-[210px] sm:pr-5"><span className="sr-only">{tr('Actions', 'Ações')}</span></th>
+							</tr>
+						</thead>
+						<tbody>
+							{decks.map((deck) => (
+								<tr key={deck.id} className="border-t border-[var(--study-rule)]">
+									<td className="h-12 py-1.5 pr-3 pl-5">
+										<span className="flex items-center gap-3">
+											{deck.id !== GONE && <span aria-hidden="true" className={`cover-plate cover-g${coverIndex(deck.id, deck.title)} h-7 w-2 shrink-0 rounded-[2px] shadow-none`} />}
+											<span className="min-w-0">
+												<Link to={to(deck.id)} className="block max-w-72 truncate font-medium [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">{deck.title}</Link>
+												<span className="block text-xs text-muted-foreground">{formatCount(deck.total, tr('card', 'cartão'), tr('cards', 'cartões'))}</span>
+											</span>
+										</span>
+									</td>
+									<td className="hidden px-3 md:table-cell">
+										{deck.stages && deck.total > 0 && (
+											<span role="img" aria-label={(Object.keys(STAGE_BAR) as (keyof typeof STAGE_BAR)[]).map((key) => `${deck.stages![key]} ${stageNames[key]}`).join(', ')} className="flex h-2 gap-0.5 overflow-hidden rounded">
+												{(Object.keys(STAGE_BAR) as (keyof typeof STAGE_BAR)[]).map((key) => deck.stages![key] > 0 && <span key={key} className={STAGE_BAR[key]} style={{ flex: deck.stages![key] }} />)}
+											</span>
+										)}
+									</td>
+									<td className={cn('px-3 text-right font-mono text-sm font-medium', deck.due === 0 && 'text-muted-foreground')}>{deck.due}</td>
+									<td className="hidden px-3 text-[13px] text-muted-foreground sm:table-cell">{nextLabel(deck, now)}</td>
+									<td className="py-1 pr-3 pl-3 text-right sm:pr-5">
+										<span className="inline-flex gap-1">
+											{deck.total > 0 && <Link to={to(deck.id, 'practice')} aria-label={tr(`Practice ${deck.title}`, `Praticar ${deck.title}`)} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'max-sm:hidden')}>{tr('Practice', 'Praticar')}</Link>}
+											<Link to={to(deck.id, deck.due > 0 ? 'start' : undefined)} aria-label={deck.due > 0 ? tr(`Review ${deck.due} from ${deck.title}`, `Revisar ${deck.due} de ${deck.title}`) : tr(`View cards in ${deck.title}`, `Ver cartões de ${deck.title}`)} className={buttonVariants({ variant: 'outline', size: 'sm' })}>{deck.due > 0 ? tr(`Review ${deck.due}`, `Revisar ${deck.due}`) : tr('View cards', 'Ver cartões')}</Link>
+										</span>
+									</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
 			</section>
 			{without.length > 0 && (
 				<div className="text-sm text-muted-foreground">
