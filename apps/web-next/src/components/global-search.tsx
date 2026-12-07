@@ -196,10 +196,11 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 					<Search />
 				</Button>
 			)}
-			<div ref={box} role={overlay ? 'dialog' : undefined} aria-modal={overlay || undefined} aria-label={overlay ? tr('Search library and study tools', 'Buscar na biblioteca e nas ferramentas de estudo') : undefined} className={cn('relative', overlay
-				? 'fixed inset-0 z-50 flex flex-col bg-background/95 p-4 backdrop-blur-xs lg:items-center lg:pt-[10vh]'
+			<div ref={box} onPointerDown={(event) => { if (overlay && event.target === box.current) close(true); }} role={overlay ? 'dialog' : undefined} aria-modal={overlay || undefined} aria-label={overlay ? tr('Search library and study tools', 'Buscar na biblioteca e nas ferramentas de estudo') : undefined} className={cn('relative', overlay
+				? 'fixed inset-0 z-50 flex flex-col bg-foreground/25 p-4 backdrop-blur-[2px] lg:items-center lg:pt-[12vh]'
 				: collapsed ? 'hidden' : 'hidden w-44 lg:block lg:w-full')}>
-				<div className={cn('relative flex items-center', overlay && 'w-full lg:max-w-2xl')}>
+				<div className={cn(overlay && 'w-full overflow-hidden rounded-xl border border-border bg-popover shadow-2xl lg:max-w-[720px]')}>
+				<div className={cn('relative flex items-center', overlay && 'h-14 px-1')}>
 					<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 					<Input
 						ref={input}
@@ -213,10 +214,10 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 						aria-label={tr('Search notes, courses and lessons', 'Buscar notas, cursos e aulas')}
 						aria-keyshortcuts="/ Control+K Meta+K"
 						placeholder={overlay ? tr('Search courses, lessons and notes', 'Buscar cursos, aulas e notas') : tr('Search all', 'Buscar em tudo')}
-						onFocus={() => setOpen(true)}
+						onFocus={() => { if (!overlay && !collapsed) openOverlay(); else setOpen(true); }}
 						onChange={(event) => { setQuery(event.target.value); setOpen(true); setActive(-1); }}
 						onKeyDown={onKeyDown}
-						className={cn('pl-9 [&::-webkit-search-cancel-button]:hidden', overlay ? 'pr-12' : query ? 'pr-10' : 'pr-14')}
+						className={cn('pl-9 [&::-webkit-search-cancel-button]:hidden', overlay ? 'h-12 border-0 bg-transparent pr-12 text-base shadow-none focus-visible:ring-0' : query ? 'pr-10' : 'pr-14')}
 					/>
 					{!overlay && !query && shortcut && (
 						<kbd aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded border border-border bg-panel px-1.5 py-0.5 font-sans text-[11px] font-medium text-muted-foreground lg:block">{shortcut}</kbd>
@@ -229,12 +230,12 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 					{overlay && <Button variant="ghost" size="icon" className="absolute top-0 right-0" ref={closeButton} onKeyDown={(event) => { if (dismiss(event)) return; if (event.key === 'Tab' && !event.shiftKey) { event.preventDefault(); input.current?.focus(); } }} onClick={() => close(true)} aria-label={tr('Close search', 'Fechar busca')}><X /></Button>}
 				</div>
 				{overlay && !ready && (
-					<div className="mt-3 w-full rounded-[var(--radius)] border border-[var(--study-rule)] bg-popover px-4 py-3 text-sm text-muted-foreground lg:max-w-2xl lg:shadow-xl">
+					<div className="border-t border-border px-4 py-3 text-sm text-muted-foreground">
 						{tr('Type at least 2 characters to search courses, lessons, and notes.', 'Digite ao menos 2 caracteres para buscar cursos, aulas e notas.')}
 					</div>
 				)}
 				{showPanel && (
-					<div id="global-search-results" role="listbox" aria-label={tr('Search results', 'Resultados da busca')} className={cn('overflow-y-auto rounded-[var(--radius)] border border-[var(--study-rule)] bg-popover p-2', overlay ? 'mt-3 w-full max-h-[calc(100dvh-6rem)] lg:max-w-2xl lg:shadow-xl' : 'absolute top-[calc(100%+0.5rem)] right-0 z-50 max-h-[min(75vh,34rem)] w-[min(34rem,calc(100vw-17rem))] shadow-xl')}>
+					<div id="global-search-results" role="listbox" aria-label={tr('Search results', 'Resultados da busca')} className={cn('overflow-y-auto rounded-[var(--radius)] border border-[var(--study-rule)] bg-popover p-2', overlay ? 'max-h-[calc(100dvh-12rem)] w-full rounded-none border-0 border-t shadow-none' : 'absolute top-[calc(100%+0.5rem)] right-0 z-50 max-h-[min(75vh,34rem)] w-[min(34rem,calc(100vw-17rem))] shadow-xl')}>
 					{search.isPending && <p role="status" className="px-3 py-4 text-sm text-muted-foreground">{tr('Searching…', 'Buscando…')}</p>}
 					{search.isError && <p role="alert" className="px-3 py-4 text-sm text-destructive">{tr('Search is unavailable right now.', 'A busca não está disponível agora.')}</p>}
 					{!search.isPending && !search.isError && total === 0 && <p role="status" className="px-3 py-4 text-sm text-muted-foreground">{tr(`No results for “${query.trim()}”.`, `Nenhum resultado para “${query.trim()}”.`)}</p>}
@@ -325,6 +326,15 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 					)}
 				</div>
 			)}
+				{overlay && (
+					<p aria-hidden="true" className="hidden items-center gap-3 border-t border-border px-4 py-2 text-xs text-muted-foreground lg:flex">
+						<span><kbd className="mr-1 rounded border border-border-strong px-1 font-mono text-[11px]">↑</kbd><kbd className="mr-1 rounded border border-border-strong px-1 font-mono text-[11px]">↓</kbd>{tr('navigate', 'navegar')}</span>
+						<span><kbd className="mr-1 rounded border border-border-strong px-1 font-mono text-[11px]">↵</kbd>{tr('open', 'abrir')}</span>
+						<span><kbd className="mr-1 rounded border border-border-strong px-1 font-mono text-[11px]">Esc</kbd>{tr('close', 'fechar')}</span>
+						<span className="ml-auto">{tr('Local search, nothing leaves the server', 'Busca local, nada sai do servidor')}</span>
+					</p>
+				)}
+				</div>
 			</div>
 		</>
 	);
