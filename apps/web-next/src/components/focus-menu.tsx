@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
 import { tr } from '@/lib/i18n';
-import { formatClock, modeLabel, POMODORO_MODES } from '@/lib/pomodoro';
+import { formatClock, modeLabel, modeSeconds, POMODORO_MODES } from '@/lib/pomodoro';
 import { abandonTimer, focusSync, pauseTimer, pomodoro, resetTimer, retryFocusSessions, setMode, skipTimer, startTimer } from '@/lib/pomodoro-store';
 import { cn } from '@/lib/utils';
 
@@ -40,12 +40,18 @@ export function FocusMenu({ collapsed = false }: { collapsed?: boolean }) {
 					<DialogTitle>Pomodoro</DialogTitle>
 					<DialogDescription>{tr(`Cycle ${state.cycle + 1} · ${status}`, `Ciclo ${state.cycle + 1} · ${status}`)}</DialogDescription>
 				</DialogHeader>
-				<div role="group" aria-label={tr('Timer mode', 'Modo do timer')} className="grid grid-cols-3 gap-1">
+				<div className="relative mx-auto grid size-40 place-items-center">
+					<svg viewBox="0 0 160 160" aria-hidden="true" className="absolute inset-0 -rotate-90">
+						<circle cx="80" cy="80" r="76" fill="none" strokeWidth="3" className="stroke-border" />
+						<circle cx="80" cy="80" r="76" fill="none" strokeWidth="3" strokeLinecap="round" strokeDasharray={2 * Math.PI * 76} strokeDashoffset={2 * Math.PI * 76 * (1 - Math.min(1, Math.max(0, 1 - state.remainingSeconds / Math.max(1, modeSeconds(state.mode, state.settings)))))} className="stroke-foreground" />
+					</svg>
+					<p className="text-center font-mono text-4xl font-medium tabular-nums" aria-label={tr(`${clock} remaining`, `${clock} restantes`)}>{clock}</p>
+				</div>
+				<div role="group" aria-label={tr('Timer mode', 'Modo do timer')} className="grid grid-cols-3 gap-0.5 rounded-lg bg-muted p-0.5">
 					{POMODORO_MODES.map((mode) => (
-						<Button key={mode} size="sm" variant={state.mode === mode ? 'secondary' : 'ghost'} aria-pressed={state.mode === mode} onClick={() => setMode(mode)}>{modeLabel(mode)}</Button>
+						<button key={mode} type="button" aria-pressed={state.mode === mode} onClick={() => setMode(mode)} className={cn('min-h-9 rounded-md text-sm transition-colors focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none', state.mode === mode ? 'bg-card font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{modeLabel(mode)}</button>
 					))}
 				</div>
-				<p className={cn('text-center font-mono text-6xl font-semibold tabular-nums', running && 'text-primary')} aria-label={tr(`${clock} remaining`, `${clock} restantes`)}>{clock}</p>
 				<p role="status" aria-live="polite" className="text-center text-sm text-muted-foreground empty:hidden">{announcement}</p>
 				<div className="flex flex-wrap justify-center gap-2">
 					<Button onClick={() => (running ? pauseTimer() : startTimer())}>{running ? tr('Pause', 'Pausar') : paused ? tr('Resume', 'Retomar') : tr('Start', 'Iniciar')}</Button>

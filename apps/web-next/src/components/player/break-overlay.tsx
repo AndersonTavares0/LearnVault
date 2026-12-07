@@ -27,25 +27,25 @@ export function BreakOverlay({ phase, mode, remainingSeconds, running, notes, on
 	const primary = useRef<HTMLButtonElement>(null);
 	useEffect(() => primary.current?.focus(), [phase]);
 	return (
-		<div role="region" aria-label={tr('Break', 'Pausa')} className="absolute inset-0 z-10 grid place-items-center rounded-xl bg-black/85 p-4">
-			<div className="w-full max-w-sm space-y-4 rounded-2xl bg-card p-6 text-center text-card-foreground shadow-lg">
+		<div role="region" aria-label={tr('Break', 'Pausa')} className="absolute inset-0 z-10 grid place-items-center rounded-xl bg-[#202123] p-4 text-[#E8E8E6]">
+			<div className="w-full max-w-md space-y-4 text-center">
 				{phase === 'break' ? (
 					<>
-						<p className="font-mono text-5xl font-semibold tabular-nums" aria-label={tr(`${formatClock(remainingSeconds)} remaining`, `${formatClock(remainingSeconds)} restantes`)}>{formatClock(remainingSeconds)}</p>
-						<h2 className="font-serif text-2xl font-bold text-balance">{tr(`Round done. ${modeLabel(mode)}.`, `Rodada concluída. ${modeLabel(mode)}.`)}</h2>
-						<p className="text-muted-foreground">{tr('The lesson is paused and waits for you.', 'A aula está pausada e espera por você.')}</p>
-						{!running && <Button ref={primary} className="w-full" onClick={onStart}>{tr('Start break', 'Iniciar pausa')}</Button>}
-						{notes > 0 && <Button ref={running ? primary : undefined} variant="outline" className="w-full" onClick={onOpenNotes}>{tr(`Re-read your ${notes} notes`, `Reler suas ${notes} notas`)}</Button>}
+						<p className="font-mono text-7xl font-medium tabular-nums" aria-label={tr(`${formatClock(remainingSeconds)} remaining`, `${formatClock(remainingSeconds)} restantes`)}>{formatClock(remainingSeconds)}</p>
+						<h2 className="font-reading text-xl font-medium text-balance">{tr(`Round done. ${modeLabel(mode)}.`, `Rodada concluída. ${modeLabel(mode)}.`)}</h2>
+						<p className="text-[#A9AAAD]">{tr('The lesson is paused and waits for you.', 'A aula está pausada e espera por você.')}</p>
+						{!running && <Button ref={primary} className="w-full bg-[#E8E8E6] text-[#202123] hover:bg-white" onClick={onStart}>{tr('Start break', 'Iniciar pausa')}</Button>}
+						{notes > 0 && <Button ref={running ? primary : undefined} variant="outline" className="w-full border-white/20 bg-transparent text-[#E8E8E6] hover:bg-white/10 hover:text-white" onClick={onOpenNotes}>{tr(`Re-read your ${notes} notes`, `Reler suas ${notes} notas`)}</Button>}
 						<div className="flex justify-center gap-2">
-							<Button variant="outline" onClick={onSkip}>{tr('Skip break', 'Pular pausa')}</Button>
-							<Button variant="outline" onClick={onEnd}>{tr('End session', 'Encerrar sessão')}</Button>
+							<Button variant="outline" className="border-white/20 bg-transparent text-[#E8E8E6] hover:bg-white/10 hover:text-white" onClick={onSkip}>{tr('Skip break', 'Pular pausa')}</Button>
+							<Button variant="outline" className="border-white/20 bg-transparent text-[#E8E8E6] hover:bg-white/10 hover:text-white" onClick={onEnd}>{tr('End session', 'Encerrar sessão')}</Button>
 						</div>
 					</>
 				) : (
 					<>
-						<h2 className="font-serif text-2xl font-bold text-balance">{tr('Break over', 'Pausa encerrada')}</h2>
-						<p className="text-muted-foreground">{tr('Pick the lesson up where you stopped.', 'Retome a aula de onde parou.')}</p>
-						<Button ref={primary} className="w-full" onClick={onResume}>{tr('Resume lesson', 'Retomar aula')}</Button>
+						<h2 className="font-reading text-xl font-medium text-balance">{tr('Break over', 'Pausa encerrada')}</h2>
+						<p className="text-[#A9AAAD]">{tr('Pick the lesson up where you stopped.', 'Retome a aula de onde parou.')}</p>
+						<Button ref={primary} className="w-full bg-[#E8E8E6] text-[#202123] hover:bg-white" onClick={onResume}>{tr('Resume lesson', 'Retomar aula')}</Button>
 					</>
 				)}
 			</div>
