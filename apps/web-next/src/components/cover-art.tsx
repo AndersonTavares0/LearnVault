@@ -21,9 +21,9 @@ export function CoverArt({ title, courseId, total, compact = false }: Props) {
 	return (
 		<div aria-hidden="true" className={`cover-plate cover-g${coverIndex(courseId, title)} absolute inset-0 @container overflow-hidden`}>
 			{!compact && (
-				<div className="absolute inset-0 flex flex-col justify-between" style={{ padding: '8cqi' }}>
-					<p className="line-clamp-4 hyphens-auto text-balance break-words font-[family-name:var(--font-reading)] font-semibold" style={{ fontSize: 'clamp(12px, 9cqi, 28px)', lineHeight: 1.2, overflowWrap: 'anywhere' }}>{title}</p>
-					{total > 0 && <p className="mt-2 shrink-0 font-medium" style={{ color: 'var(--cover-sub)', fontSize: 'clamp(11px, 4cqi, 13px)' }}>{lessons}</p>}
+				<div className="absolute inset-0 flex flex-col justify-between" style={{ padding: '9cqi 8cqi' }}>
+					{total > 0 ? <p className="shrink-0 font-medium tracking-[0.06em] uppercase" style={{ color: 'var(--cover-sub)', fontSize: 'clamp(9px, 6cqi, 11px)' }}>{lessons}</p> : <span />}
+					<p className="line-clamp-5 hyphens-auto text-balance break-words font-[family-name:var(--font-reading)] font-medium" style={{ fontSize: 'clamp(12px, 10.5cqi, 26px)', lineHeight: 1.15, overflowWrap: 'anywhere' }}>{title}</p>
 				</div>
 			)}
 		</div>

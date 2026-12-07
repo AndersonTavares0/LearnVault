@@ -128,7 +128,7 @@ function MainContent({ pathname, search }: { pathname: string; search: string })
 			if (positions.size > 20) positions.delete(positions.keys().next().value!);
 		} : undefined} className="app-scroll min-h-0 flex-1 overflow-y-auto scroll-pb-[calc(4.5rem+env(safe-area-inset-bottom))] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring lg:scroll-pb-4 print:overflow-visible [&_h1:focus]:outline-none">
 			{/* The phone tab bar floats over the bottom edge, hence the extra clearance. */}
-			<div data-app-main-inner className="mx-auto w-full max-w-[var(--container-max,88rem)] px-5 pt-8 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-10 sm:pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-10">
+			<div data-app-main-inner className="mx-auto w-full max-w-[var(--container-max,72.5rem)] px-5 pt-8 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-8 sm:pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-10">
 				<Outlet context={libraryBatchSizes} />
 			</div>
 		</main>

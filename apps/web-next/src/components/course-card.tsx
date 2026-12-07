@@ -112,50 +112,40 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 		);
 	}
 	if (variant === 'grid') {
-		const current = entry.status === 'in_progress' && entry.next ? playableLessons(entry.course).findIndex((lesson) => lesson.path === entry.next?.path) : -1;
-		const doneLabel = entry.done > 0 ? tr(`${entry.done} done`, `${entry.done} ${entry.done === 1 ? 'concluída' : 'concluídas'}`) : entry.status === 'in_progress' ? tr('Started', 'Iniciado') : tr('Not started', 'Não iniciado');
+		const percent = entry.total ? Math.round((entry.done / entry.total) * 100) : 0;
+		const lessons = entry.total || countCatalogNode(entry.course).lessons;
+		const status = entry.status === 'completed'
+			? <span className="inline-flex h-[22px] w-fit items-center rounded-md bg-[var(--segment)] px-2 text-xs font-medium text-foreground">{tr('Completed', 'Concluído')}</span>
+			: entry.done > 0 || entry.status === 'in_progress'
+				? <span className="flex items-center gap-2 text-xs text-muted-foreground"><span aria-hidden="true" className="h-[3px] flex-1 overflow-hidden rounded-full bg-border"><span className="block h-full bg-ink-blue" style={{ width: `${percent}%` }} /></span><span className="font-mono tabular-nums">{percent}%</span></span>
+				: <span className="text-xs text-muted-foreground">{tr('Not started', 'Não iniciado')}</span>;
 		return (
-			<li className="study-surface group/card relative flex min-w-0 flex-col has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
-				<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} className="aspect-[4/3] w-full rounded-b-none rounded-t-[var(--radius-lg)] ring-0" />
-				<div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-					<div className="flex min-w-0 items-start justify-between gap-x-1">
-						<h3 className="min-w-0 flex-1 pt-1 text-sm leading-snug font-semibold tracking-tight">
-							<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="after:absolute after:inset-0 after:rounded-[var(--radius-lg)] after:content-[''] hover:underline focus-visible:underline focus-visible:outline-none">
-								<span className="line-clamp-2 min-w-0 wrap-anywhere">{entry.course.title}</span>
-							</Link>
-						</h3>
-					</div>
-					<div className="mt-auto flex min-w-0 items-end justify-between gap-x-1">
-						<div className="min-w-0 flex-1">
-							{entry.total > 0 ? (
-								<div className="flex flex-col gap-1.5">
-									{(entry.done > 0 || current >= 0) && (look.showProgress || entry.done > 0) && (
-										<LessonSegments done={entry.done} total={entry.total} current={current >= 0 ? current : undefined} />
-									)}
-									<p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
-										<span>{formatCount(entry.total, tr('lesson', 'aula'), tr('lessons', 'aulas'))}</span>
-										<span className={entry.status === 'completed' ? 'font-medium text-primary' : undefined}>{doneLabel}</span>
-									</p>
-								</div>
-							) : (
-								<p className="mt-auto text-xs text-muted-foreground">{progressLabel(entry)}</p>
+			<li className="group/card relative flex min-w-0 flex-col gap-2">
+				<Link to={routerPath(href('course', entry.courseId))} tabIndex={-1} aria-hidden="true" className="block transition-transform duration-150 ease-[var(--ease-out)] group-hover/card:-translate-y-0.5 motion-reduce:transition-none">
+					<CourseCover course={entry.course} profile={profile} done={entry.done} total={entry.total} className="book-cover w-full ring-0" />
+				</Link>
+				<div className="flex min-w-0 items-start gap-1">
+					<h3 className="min-w-0 flex-1 text-sm leading-snug font-medium">
+						<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="rounded-sm hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+							<span className="line-clamp-2 min-w-0 wrap-anywhere">{entry.course.title}</span>
+						</Link>
+					</h3>
+					{(studySyncSupported || manageable) && (
+						<div className="-mt-1 -mr-1.5 flex shrink-0 items-center text-muted-foreground">
+							{studySyncSupported && (
+								<Button variant="ghost" size="icon-sm" aria-pressed={entry.favorite} disabled={toggle.isPending} onClick={() => toggle.mutate({ courseId: entry.courseId, favorite: !entry.favorite })}
+									aria-label={entry.favorite ? tr(`Remove ${entry.course.title} from favorites`, `Remover ${entry.course.title} dos favoritos`) : tr(`Add ${entry.course.title} to favorites`, `Adicionar ${entry.course.title} aos favoritos`)}
+									className="opacity-70 group-focus-within/card:opacity-100 group-hover/card:opacity-100 aria-pressed:text-ink-blue aria-pressed:opacity-100 [@media(hover:none)]:opacity-100">
+									<Star className={cn(entry.favorite && 'fill-current')} aria-hidden="true" />
+								</Button>
 							)}
+							{manageable && <CourseManagement course={entry.course} courseId={entry.courseId} lessons={entry.total} compact />}
 						</div>
-						{(studySyncSupported || manageable) && (
-							<div className="relative z-10 -mr-2 -mb-2 ml-auto flex shrink-0 items-center text-muted-foreground">
-								{studySyncSupported && (
-									<Button variant="ghost" size="icon" aria-pressed={entry.favorite} disabled={toggle.isPending} onClick={() => toggle.mutate({ courseId: entry.courseId, favorite: !entry.favorite })}
-										aria-label={entry.favorite ? tr(`Remove ${entry.course.title} from favorites`, `Remover ${entry.course.title} dos favoritos`) : tr(`Add ${entry.course.title} to favorites`, `Adicionar ${entry.course.title} aos favoritos`)}
-										className="rounded-full aria-pressed:text-primary">
-										<Star className={cn(entry.favorite && 'fill-current')} aria-hidden="true" />
-									</Button>
-								)}
-								{manageable && <CourseManagement course={entry.course} courseId={entry.courseId} lessons={entry.total} compact className="rounded-full" />}
-							</div>
-						)}
-					</div>
-					{favoriteError}
+					)}
 				</div>
+				<span className="text-xs text-muted-foreground tabular-nums">{formatCount(lessons, tr('lesson', 'aula'), tr('lessons', 'aulas'))}{look.showCategories && entry.category && entry.category.toLowerCase() !== 'library' ? ` · ${entry.category}` : ''}</span>
+				{status}
+				{favoriteError}
 			</li>
 		);
 	}

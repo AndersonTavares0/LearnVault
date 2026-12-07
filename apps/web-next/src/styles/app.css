@@ -244,37 +244,38 @@
  * Ten curated hue pairs per theme; ink contrast against both stops is >= 4.5:1 (cover.test.ts reads this block).
  */
 .cover-plate {
-  --cover-ink: oklch(0.22 0.03 260);
-  --cover-sub: oklch(0.32 0.03 260);
+  --cover-ink: oklch(0.97 0.004 90);
+  --cover-sub: oklch(0.88 0.008 90);
   background-image: linear-gradient(145deg, var(--cover-from), var(--cover-to));
+  box-shadow: inset 4px 0 0 rgb(0 0 0 / 0.22);
   color: var(--cover-ink);
 }
 :root[data-theme="dark"] .cover-plate {
-  --cover-ink: oklch(0.96 0.01 90);
-  --cover-sub: oklch(0.86 0.015 90);
+  --cover-ink: oklch(0.96 0.004 90);
+  --cover-sub: oklch(0.86 0.008 90);
 }
+.cover-g0 { --cover-from: oklch(0.42 0.025 250); --cover-to: oklch(0.42 0.025 250); }
+.cover-g1 { --cover-from: oklch(0.38 0.09 25); --cover-to: oklch(0.38 0.09 25); }
+.cover-g2 { --cover-from: oklch(0.40 0.05 255); --cover-to: oklch(0.40 0.05 255); }
+.cover-g3 { --cover-from: oklch(0.47 0.08 75); --cover-to: oklch(0.47 0.08 75); }
+.cover-g4 { --cover-from: oklch(0.38 0.06 310); --cover-to: oklch(0.38 0.06 310); }
+.cover-g5 { --cover-from: oklch(0.42 0.05 215); --cover-to: oklch(0.42 0.05 215); }
+.cover-g6 { --cover-from: oklch(0.36 0.006 90); --cover-to: oklch(0.36 0.006 90); }
+.cover-g7 { --cover-from: oklch(0.45 0.09 45); --cover-to: oklch(0.45 0.09 45); }
+.cover-g8 { --cover-from: oklch(0.44 0.03 70); --cover-to: oklch(0.44 0.03 70); }
+.cover-g9 { --cover-from: oklch(0.38 0.07 280); --cover-to: oklch(0.38 0.07 280); }
+:root[data-theme="dark"] .cover-g0 { --cover-from: oklch(0.38 0.025 250); --cover-to: oklch(0.38 0.025 250); }
+:root[data-theme="dark"] .cover-g1 { --cover-from: oklch(0.34 0.09 25); --cover-to: oklch(0.34 0.09 25); }
+:root[data-theme="dark"] .cover-g2 { --cover-from: oklch(0.36 0.05 255); --cover-to: oklch(0.36 0.05 255); }
+:root[data-theme="dark"] .cover-g3 { --cover-from: oklch(0.43 0.08 75); --cover-to: oklch(0.43 0.08 75); }
+:root[data-theme="dark"] .cover-g4 { --cover-from: oklch(0.34 0.06 310); --cover-to: oklch(0.34 0.06 310); }
+:root[data-theme="dark"] .cover-g5 { --cover-from: oklch(0.38 0.05 215); --cover-to: oklch(0.38 0.05 215); }
+:root[data-theme="dark"] .cover-g6 { --cover-from: oklch(0.32 0.006 90); --cover-to: oklch(0.32 0.006 90); }
+:root[data-theme="dark"] .cover-g7 { --cover-from: oklch(0.41 0.09 45); --cover-to: oklch(0.41 0.09 45); }
+:root[data-theme="dark"] .cover-g8 { --cover-from: oklch(0.40 0.03 70); --cover-to: oklch(0.40 0.03 70); }
+:root[data-theme="dark"] .cover-g9 { --cover-from: oklch(0.34 0.07 280); --cover-to: oklch(0.34 0.07 280); }
 /* light */
-.cover-g0 { --cover-from: oklch(0.93 0.045 25); --cover-to: oklch(0.86 0.07 55); }
-.cover-g1 { --cover-from: oklch(0.93 0.045 70); --cover-to: oklch(0.86 0.07 100); }
-.cover-g2 { --cover-from: oklch(0.93 0.045 110); --cover-to: oklch(0.86 0.07 145); }
-.cover-g3 { --cover-from: oklch(0.93 0.045 160); --cover-to: oklch(0.86 0.07 190); }
-.cover-g4 { --cover-from: oklch(0.93 0.045 200); --cover-to: oklch(0.86 0.07 230); }
-.cover-g5 { --cover-from: oklch(0.93 0.045 235); --cover-to: oklch(0.86 0.07 265); }
-.cover-g6 { --cover-from: oklch(0.93 0.045 270); --cover-to: oklch(0.86 0.07 300); }
-.cover-g7 { --cover-from: oklch(0.93 0.045 305); --cover-to: oklch(0.86 0.07 335); }
-.cover-g8 { --cover-from: oklch(0.93 0.045 345); --cover-to: oklch(0.86 0.07 15); }
-.cover-g9 { --cover-from: oklch(0.93 0.045 15); --cover-to: oklch(0.86 0.07 45); }
 /* dark */
-:root[data-theme="dark"] .cover-g0 { --cover-from: oklch(0.32 0.07 25); --cover-to: oklch(0.24 0.05 55); }
-:root[data-theme="dark"] .cover-g1 { --cover-from: oklch(0.32 0.07 70); --cover-to: oklch(0.24 0.05 100); }
-:root[data-theme="dark"] .cover-g2 { --cover-from: oklch(0.32 0.07 110); --cover-to: oklch(0.24 0.05 145); }
-:root[data-theme="dark"] .cover-g3 { --cover-from: oklch(0.32 0.07 160); --cover-to: oklch(0.24 0.05 190); }
-:root[data-theme="dark"] .cover-g4 { --cover-from: oklch(0.32 0.07 200); --cover-to: oklch(0.24 0.05 230); }
-:root[data-theme="dark"] .cover-g5 { --cover-from: oklch(0.32 0.07 235); --cover-to: oklch(0.24 0.05 265); }
-:root[data-theme="dark"] .cover-g6 { --cover-from: oklch(0.32 0.07 270); --cover-to: oklch(0.24 0.05 300); }
-:root[data-theme="dark"] .cover-g7 { --cover-from: oklch(0.32 0.07 305); --cover-to: oklch(0.24 0.05 335); }
-:root[data-theme="dark"] .cover-g8 { --cover-from: oklch(0.32 0.07 345); --cover-to: oklch(0.24 0.05 15); }
-:root[data-theme="dark"] .cover-g9 { --cover-from: oklch(0.32 0.07 15); --cover-to: oklch(0.24 0.05 45); }
 
 /* Headings use lining figures so counts line up with titles. */
 .font-heading, h1, h2, h3 { font-variant-numeric: lining-nums; }
@@ -296,9 +297,9 @@
 :root[data-font="system"] { --ui-font: ui-sans-serif, system-ui, "Segoe UI", sans-serif; --heading-font: var(--ui-font); }
 :root[data-font="serif"] { --ui-font: "Literata Variable", ui-serif, Georgia, serif; }
 
-:root[data-page-width="focused"] { --container-max: 72rem; }
-:root[data-page-width="standard"] { --container-max: 88rem; }
-:root[data-page-width="wide"] { --container-max: 112rem; }
+:root[data-page-width="focused"] { --container-max: 64rem; }
+:root[data-page-width="standard"] { --container-max: 72.5rem; }
+:root[data-page-width="wide"] { --container-max: 96rem; }
 
 :root[data-surface="paper"] {
   /* Caderno de estudo, light: neutral paper, white sheets, graphite ink. */
@@ -323,6 +324,11 @@
   --track: #8A8B8E;
   --success: #2A2B2E;
   --success-tint: #ECECE9;
+  --sheet-soft: #FBFBFA;
+  --segment: #EDEDEA;
+  --due: #8A5A00;
+  --due-soft: #F6EBD3;
+  --due-text: #6B4700;
 }
 :root[data-theme="dark"][data-surface="paper"] {
   /* Caderno de estudo, dark. */
@@ -348,6 +354,11 @@
   --track: #727478;
   --success: #E9EAEB;
   --success-tint: #2C2E31;
+  --sheet-soft: #202224;
+  --segment: #2C2E31;
+  --due: #E0AD4A;
+  --due-soft: #3A3020;
+  --due-text: #E0AD4A;
 }
 :root[data-surface="lamplight"] {
   --background: #F6F4EE;
@@ -670,7 +681,7 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
   transform-origin: 0% 0%;
 }
 .pdf-text-layer span.pdf-hit {
-  background: color-mix(in oklch, #E0AD4A 50%, transparent);
+  background: color-mix(in oklch, #A8761F 55%, transparent);
   border-radius: 2px;
 }
 .pdf-text-layer ::selection {
@@ -681,6 +692,14 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
 ::selection {
   background: color-mix(in oklch, var(--primary) 30%, transparent);
 }
+
+/* Caderno: tokens that every surface may use, with fallbacks for the non-paper surfaces. */
+:root { --sheet-soft: color-mix(in oklch, var(--card) 70%, var(--background)); --segment: var(--panel); --due: #8A5A00; --due-soft: #F6EBD3; --due-text: #6B4700; }
+:root[data-theme="dark"] { --due: #E0AD4A; --due-soft: #3A3020; --due-text: #E0AD4A; }
+/* A cloth book cover: 5:7, spine on the left, square spine corners. */
+.book-cover { aspect-ratio: 5 / 7; border-radius: 3px 8px 8px 3px !important; }
+/* Dot leader between a title and its figure, as in a table of contents. */
+.dot-leader { flex: 1 1 1.5rem; min-width: 1.5rem; margin: 0 8px; align-self: baseline; border-bottom: 1.5px dotted var(--border-strong); transform: translateY(-4px); }
 
 /* Editorial study room primitives: hairline dividers, restrained paper surfaces, tabular monospaced figures. */
 .study-surface {

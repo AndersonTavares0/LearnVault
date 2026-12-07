@@ -74,11 +74,11 @@ export function CourseCover({ course, profile, className, eager = false, done = 
 	return (
 		<span ref={element} aria-hidden="true" className={cn('relative block aspect-[4/3] overflow-hidden rounded-[var(--radius)] bg-muted ring-1 ring-inset ring-foreground/10 dark:ring-white/12', className)}>
 			<CoverArt title={course.title} courseId={courseIdOf(course)} total={total} compact={compact} />
-			{/* The ribbon is blue ink: "you stopped here". One per cover, only while the course is under way. */}
-			{!compact && done > 0 && done < total && <span className="absolute top-0 right-3 h-6 w-3.5 bg-ink-blue [clip-path:polygon(0_0,100%_0,100%_100%,50%_72%,0_100%)]" />}
 			{image && <img key={image} src={image} alt="" width={600} height={400} loading={eager ? 'eager' : 'lazy'} decoding="async" className="absolute inset-0 size-full object-cover opacity-0 data-[ready]:opacity-100 dark:brightness-[1.02] dark:saturate-[1.04]" onLoad={({ currentTarget }) => {
 				if (hasImageDetail(currentTarget)) currentTarget.dataset.ready = '';
 			}} />}
+			{/* The ribbon is blue ink: "you stopped here". One per cover, only while the course is under way. */}
+			{!compact && done > 0 && done < total && <span className="absolute top-0 right-[10%] h-[17%] max-h-8 w-[11%] max-w-4 bg-ink-blue [clip-path:polygon(0_0,100%_0,100%_100%,50%_75%,0_100%)]" />}
 		</span>
 	);
 }
