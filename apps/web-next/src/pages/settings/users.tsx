@@ -98,7 +98,7 @@ export function UserSettings({ courses }: { courses: CatalogNode[] }) {
 
 			<form onSubmit={submit} className="space-y-4 rounded-[14px] border border-[var(--study-rule)] bg-card p-5">
 				<h3 className="text-[15px] font-semibold">{tr('New account', 'Nova conta')}</h3>
-				<div className="grid gap-4 sm:grid-cols-2">
+				<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 					<div className="space-y-2">
 						<Label htmlFor="new-user-name">{tr('Username', 'Usuário')}</Label>
 						<Input id="new-user-name" autoComplete="off" autoCapitalize="none" spellCheck={false} required value={username} onChange={(event) => setUsername(event.target.value)} />

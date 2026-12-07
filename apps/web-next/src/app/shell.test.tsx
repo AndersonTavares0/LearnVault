@@ -38,6 +38,18 @@ describe('app shell', () => {
 		expect(document.activeElement).toBe(screen.getByRole('heading', homeHeading));
 	});
 
+	it('puts the library back where the learner stopped after a visit to a course', async () => {
+		const { router } = renderApp('/library', { catalog });
+		const main = await screen.findByRole('main');
+		await screen.findByRole('heading', { level: 1, name: 'Library' });
+		main.scrollTop = 480;
+		fireEvent.scroll(main);
+		await act(() => router.navigate('/course/rust'));
+		expect(main.scrollTop).toBe(0);
+		await act(() => router.navigate(-1));
+		await waitFor(() => expect(main.scrollTop).toBe(480));
+	});
+
 	it('keeps the current focus on search and hash changes within a page', async () => {
 		const { router } = renderApp('/settings');
 		const search = screen.getByRole('combobox', { name: 'Search notes, courses and lessons' });

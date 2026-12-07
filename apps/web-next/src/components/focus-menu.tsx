@@ -24,6 +24,8 @@ export function FocusMenu({ collapsed = false }: { collapsed?: boolean }) {
 	const paused = state.status === 'paused';
 	const status = running ? tr('running', 'em andamento') : paused ? tr('paused', 'pausado') : tr('ready', 'pronto');
 	const clock = formatClock(state.remainingSeconds);
+	const showClock = !collapsed && (running || paused);
+	const mode = modeLabel(state.mode);
 
 	// Completion summary; the live region announces it when a block finishes.
 	const announcement = !state.lastCompleted ? '' : state.lastCompleted.mode === 'focus'
@@ -32,8 +34,8 @@ export function FocusMenu({ collapsed = false }: { collapsed?: boolean }) {
 
 	return (
 		<Dialog open={open} onOpenChange={(next) => { setOpen(next); setConfirmAbandon(false); }}>
-			<DialogTrigger render={<Button variant={running ? 'secondary' : 'ghost'} size={!collapsed && (running || paused) ? 'sm' : 'icon'} title={collapsed ? tr('Pomodoro timer', 'Cronômetro Pomodoro') : undefined} aria-label={tr(`Pomodoro: ${status}, ${modeLabel(state.mode)}, ${clock}`, `Pomodoro: ${status}, ${modeLabel(state.mode)}, ${clock}`)} />}>
-				<Timer />{!collapsed && (running || paused) && <><span className="font-mono tabular-nums">{clock}</span><span className="text-xs font-normal text-secondary-foreground">{modeLabel(state.mode).toLowerCase()}</span></>}
+			<DialogTrigger render={<Button variant={running ? 'secondary' : 'ghost'} size={showClock ? 'sm' : 'icon'} title={collapsed ? tr('Pomodoro timer', 'Cronômetro Pomodoro') : undefined} aria-label={showClock ? `Pomodoro: ${clock} ${mode.toLowerCase()}, ${status}` : `Pomodoro: ${status}, ${mode}, ${clock}`} />}>
+				<Timer />{showClock && <><span className="font-mono tabular-nums">{clock}</span>{' '}<span className="text-xs font-normal text-secondary-foreground">{mode.toLowerCase()}</span></>}
 			</DialogTrigger>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>

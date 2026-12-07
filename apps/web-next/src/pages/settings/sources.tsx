@@ -95,7 +95,7 @@ export function SourceSettings() {
 
 			<form onSubmit={submit} className="space-y-4 rounded-[14px] border border-[var(--study-rule)] bg-card p-5">
 				<h3 className="text-[15px] font-semibold">{tr('Add a source', 'Adicionar uma fonte')}</h3>
-				<div className="grid gap-4 sm:grid-cols-2">
+				<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 					<div className="space-y-2">
 						<Label htmlFor="source-name">{tr('Name', 'Nome')}</Label>
 						<Input id="source-name" required maxLength={MAX_NAME} autoComplete="off" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} aria-invalid={Boolean(nameIssue) || undefined} />
@@ -107,7 +107,7 @@ export function SourceSettings() {
 						{addressIssue && <p id="source-url-error" className="text-sm text-destructive">{addressIssue}</p>}
 						{!addressIssue && form.url.toLowerCase().startsWith('smb://') && <p id="source-url-hint" className="text-sm text-muted-foreground">{tr('Format: smb://server/share/folder. The share is required; the connection is read-only.', 'Formato: smb://servidor/compartilhamento/pasta. O compartilhamento é obrigatório; a conexão é somente leitura.')}</p>}
 						{!addressIssue && isPlainScheme(form.url) && <p id="source-url-hint" className="text-sm text-muted-foreground">{tr('Plain http:// and dav:// send the password without transport encryption.', 'http:// e dav:// enviam a senha sem criptografia de transporte.')}</p>}
-						{!addressIssue && !form.url.toLowerCase().startsWith('smb://') && !isPlainScheme(form.url) && <p id="source-url-hint" className="text-sm text-muted-foreground">{tr('Nextcloud: davs://host/remote.php/dav/files/USER/folder (with two-factor sign-in, use an app password). NAS or Samba: smb://server/share/folder.', 'Nextcloud: davs://host/remote.php/dav/files/USUARIO/pasta (com login em duas etapas, use uma senha de app). NAS ou Samba: smb://servidor/compartilhamento/pasta.')}</p>}
+						{!addressIssue && !form.url.toLowerCase().startsWith('smb://') && !isPlainScheme(form.url) && <p id="source-url-hint" className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{tr('Nextcloud: davs://host/remote.php/dav/files/USER/folder (with two-factor sign-in, use an app password). NAS or Samba: smb://server/share/folder.', 'Nextcloud: davs://host/remote.php/dav/files/USUARIO/pasta (com login em duas etapas, use uma senha de app). NAS ou Samba: smb://servidor/compartilhamento/pasta.')}</p>}
 					</div>
 					<div className="space-y-2">
 						<Label htmlFor="source-username">{tr('Username (optional)', 'Usuário (opcional)')}</Label>

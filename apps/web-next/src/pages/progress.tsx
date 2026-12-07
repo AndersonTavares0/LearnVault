@@ -163,7 +163,7 @@ export function ProgressPage() {
 							{' '}{study.currentStreak > 0 ? tr(`Streak: ${formatCount(study.currentStreak, 'day', 'days')}.`, `Sequência: ${formatCount(study.currentStreak, 'dia', 'dias')}.`) : tr('No streak yet.', 'Sem sequência ainda.')}
 						</p>
 					</div>
-					<ol aria-label={tr('Study days this week', 'Dias de estudo desta semana')} className="flex gap-3">
+					<ol aria-label={tr('Study days this week', 'Dias de estudo desta semana')} className="flex justify-between gap-1 sm:justify-start sm:gap-3">
 						{weekDays.map((day) => (
 							<li key={day.day} className="flex flex-col items-center gap-1.5 text-xs text-muted-foreground">
 								<span aria-hidden="true" className={cn('grid size-8 place-items-center rounded-full border', day.active ? 'border-primary bg-primary text-primary-foreground' : day.day === study.today ? 'border-foreground' : 'border-[var(--study-rule)]')}>{day.active && <Check className="size-4" />}</span>

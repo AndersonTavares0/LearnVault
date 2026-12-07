@@ -115,11 +115,12 @@ export function SettingsPage() {
 				</Section>
 			)}
 			{!server && <Section id="profile" title={tr('Profile', 'Perfil')} description={tr('Local library on this device. There is no account to sign in to.', 'Biblioteca local neste dispositivo. Não há conta para entrar.')} />}
-			{studySyncSupported && (
+			{!locked && studySyncSupported && (
 				<Section id="study" title={tr('Study habits', 'Hábitos de estudo')} description={tr('Your weekly goal and streak are personal to your account. A missed week never resets your badges.', 'Sua meta semanal e sequência são pessoais da sua conta. Uma semana sem estudar nunca zera seus emblemas.')}>
 					<WeeklyGoal />
 				</Section>
 			)}
+			{!locked && (<>
 			<Section id="focus" title={tr('Focus timer', 'Timer de foco')} description={tr('Block lengths, alarm and automation for the Pomodoro timer.', 'Duração dos blocos, alarme e automação do timer Pomodoro.')}>
 				<FocusSettings />
 			</Section>
@@ -149,6 +150,7 @@ export function SettingsPage() {
 			<Section id="about" title={tr('About', 'Sobre')}>
 				<AboutSettings />
 			</Section>
+			</>)}
 			</div>
 		</div>
 		</div>

@@ -99,6 +99,9 @@ function DocumentLock() {
 	return null;
 }
 
+/** The shelves (home and the library) remember where the learner stopped. */
+const restoresScroll = (pathname: string) => pathname === '/' || pathname === '/library';
+
 function MainContent({ pathname, search }: { pathname: string; search: string }) {
 	const main = useRef<HTMLElement>(null);
 	const previousPath = useRef(pathname);
@@ -109,7 +112,7 @@ function MainContent({ pathname, search }: { pathname: string; search: string })
 		previousPath.current = pathname;
 		const content = main.current;
 		if (!content) return;
-		const savedPosition = pathname === '/' ? (libraryPositions.current.get(search) ?? 0) : 0;
+		const savedPosition = restoresScroll(pathname) ? (libraryPositions.current.get(pathname + search) ?? 0) : 0;
 		const focusHeading = () => {
 			const heading = content.querySelector('h1');
 			if (!heading) return false;
@@ -136,10 +139,11 @@ function MainContent({ pathname, search }: { pathname: string; search: string })
 	}, [pathname, search]);
 
 	return (
-		<main ref={main} id="main" tabIndex={-1} onScroll={pathname === '/' ? (event) => {
+		<main ref={main} id="main" tabIndex={-1} onScroll={restoresScroll(pathname) ? (event) => {
 			const positions = libraryPositions.current;
-			positions.delete(search);
-			positions.set(search, event.currentTarget.scrollTop);
+			const key = pathname + search;
+			positions.delete(key);
+			positions.set(key, event.currentTarget.scrollTop);
 			if (positions.size > 20) positions.delete(positions.keys().next().value!);
 		} : undefined} className="app-scroll min-h-0 flex-1 overflow-y-auto scroll-pb-[calc(4.5rem+env(safe-area-inset-bottom))] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring lg:scroll-pb-4 print:overflow-visible [&_h1:focus]:outline-none">
 			{/* The phone tab bar floats over the bottom edge, hence the extra clearance. */}
@@ -397,13 +401,13 @@ function AccountMenu({ username, userId, isAdmin, collapsed = false }: { usernam
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger render={<Button variant="ghost" size="icon" title={collapsed ? username : undefined} className={cn('max-lg:hidden', !collapsed && 'lg:h-12 lg:w-full lg:justify-start lg:gap-2.5 lg:px-2 lg:text-left')} aria-label={tr(`Account: ${username}`, `Conta: ${username}`)} />}>
-					{/* The initials are drawn by CSS so they stay out of the visible label, which must match "Account: <name>". */}
+					{/* The initials are drawn by CSS so they stay out of the visible label, which must match "Account: <name>"; the role below it is drawn the same way. */}
 					<span data-initial={username.trim().slice(0, 2).toUpperCase() || '?'} className="grid size-7 shrink-0 place-items-center rounded-full bg-[#414346] text-xs font-semibold text-white before:content-[attr(data-initial)] dark:bg-[#34363A] dark:text-[#E9EAEB]" aria-hidden="true" />
 					{!collapsed && (
 						<>
 							<span className="flex min-w-0 flex-col text-left leading-tight">
 								<span className="truncate text-sm font-medium">{username}</span>
-								{isAdmin && <span aria-hidden="true" className="truncate text-xs font-normal text-muted-foreground">{tr('Administrator', 'Administrador')}</span>}
+								{isAdmin && <span aria-hidden="true" data-role={tr('Administrator', 'Administrador')} className="truncate text-xs font-normal text-muted-foreground before:content-[attr(data-role)]" />}
 							</span>
 							<ChevronsUpDown className="ml-auto size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
 						</>

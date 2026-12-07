@@ -60,6 +60,16 @@ describe('forced credentials change', () => {
 		for (const spy of spies) expect(spy).not.toHaveBeenCalled();
 	});
 
+	it('shows only the sign-in details while locked and asks the server for nothing else', async () => {
+		const spies = spyOnProtected();
+		renderBare('/settings', temporary);
+		expect(await screen.findByLabelText('Current password')).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: 'Study habits' })).toBeNull();
+		expect(screen.queryByRole('heading', { name: 'Focus timer' })).toBeNull();
+		expect(screen.queryByRole('heading', { name: 'Accounts and course access' })).toBeNull();
+		for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+	});
+
 	it('words the banner in Brazilian Portuguese', async () => {
 		setLocale('pt-BR', null);
 		renderApp('/settings', { user: temporary });
