@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Bookmark, Captions, Check, Clapperboard, Download, ExternalLink, Gauge, Keyboard, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, RotateCcw, RotateCw, Settings, TriangleAlert, VideoOff, Volume2, VolumeX, Zap } from 'lucide-react';
+import { Bookmark, Captions, Check, Clapperboard, Download, ExternalLink, Gauge, Keyboard, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, RotateCcw, RotateCw, ScrollText, Settings, TriangleAlert, VideoOff, Volume2, VolumeX, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Link } from 'react-router';
@@ -43,6 +43,9 @@ type Props = {
 	/** Cinema mode: the page gives the picture the whole width. The button shows only when the page offers it. */
 	cinema?: boolean;
 	onCinema?: () => void;
+	/** Synchronized transcript side panel toggle (Udemy-style). */
+	transcriptOpen?: boolean;
+	onTranscript?: () => void;
 	/** Lets the page seek the player (notes jump to their timestamp). */
 	handle: (handle: PlayerHandle | null) => void;
 	/** For audio, the lesson's title block moves into the stage beside the cover. */
@@ -80,7 +83,7 @@ function useCaptions(subtitle: FileEntry | null, courseId: string) {
 	return { src: null, message, download: url };
 }
 
-export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onTime, onDuration, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, handle, audioHeading }: Props) {
+export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onTime, onDuration, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, transcriptOpen = false, onTranscript, handle, audioHeading }: Props) {
 	const lessonPreference = preferences.lessons[lessonPreferenceKey(courseId, lesson.path)] ?? {};
 	const available = (files: FileEntry[]) => files.filter((file) => file.availability?.trim().toLowerCase() !== 'missing');
 	const playable = selectPlayableMedia(lesson.media, preferredMediaId ?? lessonPreference.mediaId);
@@ -547,6 +550,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 					{mediaId && <Button variant="ghost" size="icon" className={audioButton} disabled={addBookmark.isPending} onClick={() => addBookmark.mutate({ positionSeconds: Math.floor(now), label: tr(`Marker at ${formatDuration(now)}`, `Marcador em ${formatDuration(now)}`) })} aria-label={tr('Add timestamp here', 'Marcar este ponto')}><Bookmark /></Button>}
 					<Button variant="ghost" size="icon" className={audioButton} aria-pressed={muted} onClick={() => { if (media.current) media.current.muted = !media.current.muted; }} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
 					{captions.src && <Button variant="ghost" size="icon" className={audioButton} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
+					{onTranscript && <Button variant="ghost" size="icon" className={audioButton} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
 					{settingsMenu}
 				</div>
 			</div>
@@ -564,6 +568,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 				<span className="mx-0.5 font-mono text-xs tabular-nums max-[374px]:hidden sm:mx-2"><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}{total > 0 && <span className={onVideo ? 'text-white/70' : 'text-muted-foreground'}> / {formatDuration(total)}</span>}</span>
 				<div className="ml-auto flex flex-wrap items-center justify-end">
 					{captions.src && <Button variant="ghost" size="icon" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
+					{onTranscript && <Button variant="ghost" size="icon" className={look} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
 					{loopText && (
 						<Button variant="ghost" size="sm" className={cn(look, 'h-11 w-auto px-3 text-xs')} aria-pressed onClick={cycleLoop}><Repeat />{loopText}</Button>
 					)}
@@ -589,7 +594,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 				<audio key={attempt} {...mediaProps}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default />}</audio>
 			) : (
 				// eslint-disable-next-line jsx-a11y/media-has-caption
-				<video key={attempt} {...mediaProps} onClick={togglePlay} className="aspect-video w-full cursor-pointer bg-black sm:max-lg:max-h-[40svh] lg:max-h-[calc(100svh-19rem)]">{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default />}</video>
+				<video key={attempt} {...mediaProps} onClick={togglePlay} className="aspect-video w-full cursor-pointer bg-black sm:max-lg:max-h-[40svh] lg:max-h-[calc(100svh-14rem)]">{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default />}</video>
 			)}
 			{kind === 'video' && (loading || !playing) && (
 				<div role="status" aria-live="polite" className="pointer-events-none absolute top-3 left-3 rounded-full bg-black/75 px-3 py-1 text-xs font-medium text-white">
