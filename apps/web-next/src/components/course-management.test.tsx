@@ -25,6 +25,11 @@ function show(node = course(), onRemoved?: () => void) {
 	);
 }
 
+const confirmRemoval = async (dialog: HTMLElement) => {
+	fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Rust from Zero' } });
+	fireEvent.click(within(dialog).getByRole('button', { name: 'Remove course' }));
+};
+
 const choose = async (name: string) => {
 	fireEvent.click(screen.getByRole('button', { name: 'Manage Rust from Zero' }));
 	fireEvent.click(await screen.findByRole('menuitem', { name }));
@@ -37,7 +42,8 @@ describe('CourseManagement', () => {
 		await choose('Remove course');
 		const dialog = await screen.findByRole('alertdialog');
 		expect(remove).not.toHaveBeenCalled();
-		fireEvent.click(within(dialog).getByRole('button', { name: 'Remove course' }));
+		expect((within(dialog).getByRole('button', { name: 'Remove course' }) as HTMLButtonElement).disabled).toBe(true);
+		await confirmRemoval(dialog);
 		await waitFor(() => expect(remove).toHaveBeenCalledWith('c1'));
 		expect(await screen.findByText('Library home')).toBeTruthy();
 	});
@@ -47,7 +53,7 @@ describe('CourseManagement', () => {
 		const onRemoved = vi.fn();
 		show(course(), onRemoved);
 		await choose('Remove course');
-		fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove course' }));
+		await confirmRemoval(await screen.findByRole('alertdialog'));
 		await waitFor(() => expect(onRemoved).toHaveBeenCalled());
 		expect(screen.queryByText('Library home')).toBeNull();
 	});
@@ -56,7 +62,7 @@ describe('CourseManagement', () => {
 		vi.spyOn(transport, 'removeCourse').mockRejectedValue(new Error('EIO /srv/secret/path'));
 		show();
 		await choose('Remove course');
-		fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove course' }));
+		await confirmRemoval(await screen.findByRole('alertdialog'));
 		expect(await screen.findByText('Could not remove the course.')).toBeTruthy();
 		expect(screen.queryByText(/secret/)).toBeNull();
 		expect(screen.getByRole('alertdialog')).toBeTruthy();

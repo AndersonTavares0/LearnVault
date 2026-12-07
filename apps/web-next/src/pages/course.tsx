@@ -386,7 +386,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					</AlertDialogHeader>
 					<AlertDialogFooter>
 						<AlertDialogCancel>{tr('Cancel', 'Cancelar')}</AlertDialogCancel>
-						<AlertDialogAction disabled={batchComplete.isPending} onClick={() => batchComplete.mutate({ mediaIds: doneMediaIds, completed: false }, { onSettled: () => setConfirmReset(false) })}>
+						<AlertDialogAction variant="destructive" disabled={batchComplete.isPending} onClick={() => batchComplete.mutate({ mediaIds: doneMediaIds, completed: false }, { onSettled: () => setConfirmReset(false) })}>
 							{tr('Reset progress', 'Reiniciar progresso')}
 						</AlertDialogAction>
 					</AlertDialogFooter>

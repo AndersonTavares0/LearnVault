@@ -25,8 +25,8 @@ export function CourseCategoryDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>{tr('Course category', 'Categoria do curso')}</DialogTitle>
-					<DialogDescription>{course.title}</DialogDescription>
+					<DialogTitle>{tr(`Organize “${course.title}”`, `Organizar “${course.title}”`)}</DialogTitle>
+					<DialogDescription className="sr-only">{tr('Course category', 'Categoria do curso')}</DialogDescription>
 				</DialogHeader>
 				{open && <CategoryForm course={course} courseId={courseId} onClose={() => onOpenChange(false)} />}
 			</DialogContent>
@@ -69,7 +69,7 @@ function CategoryForm({
 	return (
 		<form onSubmit={save} className="space-y-4">
 			<div className="space-y-2">
-				<Label htmlFor={`category-input-${courseId}`}>{tr('Category name', 'Nome da categoria')}</Label>
+				<Label htmlFor={`category-input-${courseId}`}>{tr('Category', 'Categoria')}</Label>
 				<Input
 					id={`category-input-${courseId}`}
 					value={draft}
@@ -80,7 +80,7 @@ function CategoryForm({
 			</div>
 			{suggestions.length > 0 && (
 				<div className="space-y-1.5">
-					<p className="text-xs font-medium text-muted-foreground">{tr('Existing categories', 'Categorias existentes')}</p>
+					<p className="text-[13px] font-medium">{tr('Existing categories', 'Categorias existentes')}</p>
 					<div className="flex flex-wrap gap-1.5">
 						{suggestions.map((name) => (
 							<Button key={name} type="button" size="xs" variant={draft.trim() === name ? 'selected' : 'outline'} onClick={() => setDraft(name)}>

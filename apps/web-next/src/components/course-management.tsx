@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { CourseCategoryDialog } from '@/components/course-category-dialog';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { formatCount } from '@/lib/catalog';
 import { tr } from '@/lib/i18n';
@@ -34,6 +36,7 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 	const [confirming, setConfirming] = useState(false);
 	const [categorizing, setCategorizing] = useState(false);
 	const [message, setMessage] = useState('');
+	const [typed, setTyped] = useState('');
 	const cover = useCourseCover();
 	const fileInput = useRef<HTMLInputElement>(null);
 	const report = { onError: (error: Error) => setMessage(actionError(error, tr('Could not update the course.', 'Não foi possível atualizar o curso.'))) };
@@ -87,7 +90,7 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<p role="status" aria-live="polite" className="basis-full text-sm text-muted-foreground empty:hidden">{message}</p>
-			<AlertDialog open={confirming} onOpenChange={setConfirming}>
+			<AlertDialog open={confirming} onOpenChange={(open) => { setConfirming(open); if (!open) setTyped(''); }}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
 						<AlertDialogTitle>{tr(`Remove “${course.title}” from the library?`, `Remover “${course.title}” da biblioteca?`)}</AlertDialogTitle>
@@ -98,10 +101,14 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 							)}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
+					<div className="space-y-1.5">
+						<Label htmlFor={`remove-confirm-${courseId}`} className="block leading-snug font-medium">{tr('Type ', 'Digite ')}<span className="font-mono text-xs">{course.title}</span>{tr(' to confirm', ' para confirmar')}</Label>
+						<Input id={`remove-confirm-${courseId}`} value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" spellCheck={false} />
+					</div>
 					{remove.error && <p role="alert" className="text-sm text-destructive">{actionError(remove.error, tr('Could not remove the course.', 'Não foi possível remover o curso.'))}</p>}
 					<AlertDialogFooter>
 						<AlertDialogCancel>{tr('Cancel', 'Cancelar')}</AlertDialogCancel>
-						<AlertDialogAction variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(courseId, { onSuccess: finishRemoval })}>
+						<AlertDialogAction variant="destructive" disabled={remove.isPending || typed.trim() !== course.title.trim()} onClick={() => remove.mutate(courseId, { onSuccess: finishRemoval })}>
 							{remove.isPending ? tr('Removing…', 'Removendo…') : tr('Remove course', 'Remover curso')}
 						</AlertDialogAction>
 					</AlertDialogFooter>
