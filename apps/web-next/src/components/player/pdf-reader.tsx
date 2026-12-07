@@ -539,6 +539,12 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 				<aside aria-label={tr('Contents panel', 'Painel de sumário')} className={cn('flex min-h-0 flex-col border-border bg-[var(--sheet-soft)] px-2 max-lg:order-2 max-lg:max-h-96 max-lg:border-t lg:border-r', !left && 'hidden')}>
 					{load.state === 'ready' && <PdfContents doc={load.doc} page={current} pages={pages} outline={outline?.docKey === docKey ? outline.items : null} onGo={go} course={course} />}
 				</aside>
+				<div role="toolbar" aria-label={tr('Mobile reader actions', 'Ações rápidas do leitor')} className="flex items-center justify-around border-t border-border bg-card px-2 py-1.5 text-xs sm:hidden max-lg:order-3">
+					<button type="button" onClick={() => setLeft(!left)} aria-pressed={left} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-medium text-secondary-foreground hover:text-foreground aria-pressed:bg-[var(--segment)] aria-pressed:text-foreground">{tr('Contents', 'Sumário')}</button>
+					{canMark && <button type="button" onClick={() => mark('highlight')} disabled={create.isPending} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-medium text-secondary-foreground hover:text-foreground disabled:opacity-50">{tr('Highlight', 'Marcar')}</button>}
+					<button type="button" onClick={() => setRight(!right)} aria-pressed={right} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-medium text-secondary-foreground hover:text-foreground aria-pressed:bg-[var(--segment)] aria-pressed:text-foreground">{tr('Marks', 'Marcas')}</button>
+					<button type="button" onClick={() => save({ pdfTheme: theme === 'paper' ? 'sepia' : theme === 'sepia' ? 'night' : 'paper' })} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-medium text-secondary-foreground hover:text-foreground">{tr('Theme', 'Tema')}</button>
+				</div>
 
 				<div ref={area} className="relative min-h-0 min-w-0 bg-muted max-lg:order-1">
 					{load.state === 'error' ? (

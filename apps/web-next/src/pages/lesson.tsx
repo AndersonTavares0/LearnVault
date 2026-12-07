@@ -432,7 +432,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							cinema={cinemaActive}
 							onCinema={() => setCinema(!cinema)}
 							handle={(value) => { player.current = value; }}
-							audioHeading={audioLesson ? { title: displayTitle, context: [moduleTitle, position >= 0 ? tr(`Lesson ${position + 1} of ${sequence.length}`, `Aula ${position + 1} de ${sequence.length}`) : null].filter(Boolean).join(' · '), action: favoriteButton } : undefined}
+							audioHeading={audioLesson ? { title: displayTitle, context: [moduleTitle, position >= 0 ? tr(`Track ${position + 1} of ${sequence.length}`, `Faixa ${position + 1} de ${sequence.length}`) : null].filter(Boolean).join(' · '), action: favoriteButton } : undefined}
 						/>
 						</ErrorBoundary>
 						)}

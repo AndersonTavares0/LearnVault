@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Bookmark, Captions, Clapperboard, ExternalLink, Keyboard, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, RotateCcw, RotateCw, Settings, TriangleAlert, VideoOff, Volume2, VolumeX, Zap } from 'lucide-react';
+import { Bookmark, Captions, Check, Clapperboard, Download, ExternalLink, Gauge, Keyboard, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, RotateCcw, RotateCw, Settings, TriangleAlert, VideoOff, Volume2, VolumeX, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Link } from 'react-router';
@@ -411,6 +411,16 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			<input type="range" aria-label={tr('Seek', 'Posição')} min={0} max={span} step={1} disabled={total <= 0} value={total > 0 ? Math.min(Math.floor(now), span) : 0}
 				aria-valuetext={total > 0 ? `${formatDuration(now)} / ${formatDuration(total)}` : tr('Duration unavailable', 'Duração indisponível')}
 				onChange={(event) => seek(Number(event.target.value))} className={cn('player-seek block h-11 min-h-11 w-full cursor-pointer disabled:cursor-default disabled:opacity-40 lg:h-5 lg:min-h-5', onVideo && 'player-seek-video')} style={{ '--p': `${total > 0 ? Math.min(100, (now / span) * 100) : 0}%` } as React.CSSProperties} />
+			{loop && loop.b !== null && span > 0 && (
+				<span
+					aria-hidden="true"
+					className="pointer-events-none absolute top-1/2 h-5 -translate-y-1/2 rounded border border-dashed border-ink-blue bg-ink-blue/15"
+					style={{
+						left: `${Math.min(100, (Math.min(loop.a, loop.b) / span) * 100)}%`,
+						width: `${Math.max(1, (Math.abs(loop.b - loop.a) / span) * 100)}%`
+					}}
+				/>
+			)}
 			{noteTicks.map((at) => (
 				<span key={at} aria-hidden="true" className="pointer-events-none absolute top-1/2 h-3 w-0.5 -translate-x-px -translate-y-1/2 rounded-full bg-current opacity-80" style={{ left: `${(at / span) * 100}%` }} />
 			))}
@@ -425,31 +435,84 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			)}
 		</div>
 	);
+	const subtitleDownloadUrl = subtitle ? transport.mediaUrl(subtitle, courseId) : null;
+	const subtitleDisplay = subtitle ? (subtitleLanguage(subtitle.name)?.toUpperCase() ?? subtitle.name) : tr('Off', 'Desligadas');
 	const settingsMenu = (
 		<DropdownMenu>
 			<DropdownMenuTrigger render={<Button variant="ghost" size="icon" className={look} aria-label={tr('Player settings', 'Configurações do player')} />}><Settings /></DropdownMenuTrigger>
-			<DropdownMenuContent align="end" side="top" container={stage} className="w-64">
-				<DropdownMenuItem onClick={cycleLoop}><Repeat />{loop ? tr('Loop: next step', 'Laço: próximo passo') : tr('Loop a section', 'Repetir um trecho')}</DropdownMenuItem>
+			<DropdownMenuContent align="end" side="top" container={stage} className="w-72 border-white/10 bg-[#16171A] text-[#E9EAEB]">
+				<DropdownMenuSub>
+					<DropdownMenuSubTrigger className="focus:bg-white/10 focus:text-white">
+						<Gauge className="size-4" aria-hidden="true" />
+						<span>{tr('Speed', 'Velocidade')}</span>
+						<span aria-hidden="true" className="ml-auto font-mono text-xs text-[#A8AAAD]">{speed}×</span>
+					</DropdownMenuSubTrigger>
+					<DropdownMenuSubContent container={stage} className="w-36 border-white/10 bg-[#16171A] text-[#E9EAEB]">
+						<DropdownMenuRadioGroup value={String(speed)} onValueChange={(value) => changeSpeed(Number(value) as PlaybackSpeed)}>
+							{PLAYBACK_SPEEDS.map((value) => (
+								<DropdownMenuRadioItem key={value} value={String(value)} className="font-mono focus:bg-white/10 focus:text-white">{value}×</DropdownMenuRadioItem>
+							))}
+						</DropdownMenuRadioGroup>
+					</DropdownMenuSubContent>
+				</DropdownMenuSub>
 				{available(lesson.subtitles).length > 0 && (
 					<DropdownMenuSub>
-						<DropdownMenuSubTrigger><Captions />{tr('Subtitles', 'Legendas')}</DropdownMenuSubTrigger>
-						<DropdownMenuSubContent container={stage} className="w-64">
+						<DropdownMenuSubTrigger className="focus:bg-white/10 focus:text-white">
+							<Captions className="size-4" aria-hidden="true" />
+							<span>{tr('Subtitles', 'Legendas')}</span>
+							<span aria-hidden="true" className="ml-auto max-w-24 truncate text-xs text-[#A8AAAD]">{subtitleDisplay}</span>
+						</DropdownMenuSubTrigger>
+						<DropdownMenuSubContent container={stage} className="w-64 border-white/10 bg-[#16171A] text-[#E9EAEB]">
 							<DropdownMenuRadioGroup value={lessonPreference.subtitleId === null ? '' : subtitle?.mediaId ?? ''} onValueChange={chooseSubtitle}>
-								<DropdownMenuRadioItem value="">{tr('Off', 'Desligadas')}</DropdownMenuRadioItem>
-								{available(lesson.subtitles).map((file) => <DropdownMenuRadioItem key={file.mediaId} value={file.mediaId ?? ''}>{file.name}</DropdownMenuRadioItem>)}
+								<DropdownMenuRadioItem value="" className="focus:bg-white/10 focus:text-white">{tr('Off', 'Desligadas')}</DropdownMenuRadioItem>
+								{available(lesson.subtitles).map((file) => <DropdownMenuRadioItem key={file.mediaId} value={file.mediaId ?? ''} className="focus:bg-white/10 focus:text-white">{file.name}</DropdownMenuRadioItem>)}
 							</DropdownMenuRadioGroup>
 						</DropdownMenuSubContent>
 					</DropdownMenuSub>
 				)}
-				{onVideo && supportsPip && <DropdownMenuItem onClick={togglePip}><PictureInPicture2 />{pip ? tr('Close picture-in-picture', 'Fechar picture-in-picture') : tr('Picture-in-picture', 'Picture-in-picture')}</DropdownMenuItem>}
-				{capabilities.data?.transcoding && <DropdownMenuItem onClick={() => (transcode ? setTranscode(null) : startTranscode(false))}><Zap />{transcode ? tr('Stop transcoding', 'Sair do modo de compatibilidade') : tr('Play with transcoding', 'Usar modo de compatibilidade')}</DropdownMenuItem>}
-				{capabilities.data?.systemPlayer && <DropdownMenuItem onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</DropdownMenuItem>}
+				<DropdownMenuItem onClick={cycleLoop} className="focus:bg-white/10 focus:text-white">
+					<Repeat className="size-4" aria-hidden="true" />
+					<span>{loop ? tr('Loop: next step', 'Repetir trecho A–B') : tr('Loop a section', 'Repetir trecho A–B')}</span>
+					<span aria-hidden="true" className="ml-auto text-xs text-[#A8AAAD]">{loop ? (loop.b !== null ? `${formatDuration(loop.a)}–${formatDuration(loop.b)}` : tr('Start set', 'Início')) : tr('Off', 'Desligado')}</span>
+				</DropdownMenuItem>
+				{onVideo && supportsPip && (
+					<DropdownMenuItem onClick={togglePip} className="focus:bg-white/10 focus:text-white">
+						<PictureInPicture2 className="size-4" aria-hidden="true" />
+						<span>{pip ? tr('Close picture-in-picture', 'Fechar picture-in-picture') : tr('Picture-in-picture', 'Picture-in-picture')}</span>
+						<span aria-hidden="true" className="ml-auto font-mono text-xs text-[#A8AAAD]">P</span>
+					</DropdownMenuItem>
+				)}
+				{subtitle && subtitleDownloadUrl && (
+					// eslint-disable-next-line jsx-a11y/anchor-has-content -- the menu item renders its label into this anchor
+					<DropdownMenuItem render={<a href={subtitleDownloadUrl} download={subtitle.name} />} className="focus:bg-white/10 focus:text-white">
+						<Download className="size-4" aria-hidden="true" />
+						<span>{tr('Download subtitle', 'Baixar legenda')}</span>
+						<span aria-hidden="true" className="ml-auto font-mono text-xs text-[#A8AAAD]">.{subtitleFormat(subtitle.path) || 'vtt'}</span>
+					</DropdownMenuItem>
+				)}
+				{capabilities.data?.transcoding && (
+					<DropdownMenuItem onClick={() => (transcode ? setTranscode(null) : startTranscode(false))} className="focus:bg-white/10 focus:text-white">
+						<Zap className="size-4" aria-hidden="true" />
+						<span>{transcode ? tr('Stop transcoding', 'Sair do modo de compatibilidade') : tr('Play with transcoding', 'Usar modo de compatibilidade')}</span>
+					</DropdownMenuItem>
+				)}
+				{capabilities.data?.systemPlayer && (
+					<DropdownMenuItem onClick={openSystemPlayer} className="focus:bg-white/10 focus:text-white">
+						<ExternalLink className="size-4" aria-hidden="true" />
+						<span>{tr('Open in system player', 'Abrir no player do sistema')}</span>
+					</DropdownMenuItem>
+				)}
+				<DropdownMenuItem disabled className="opacity-80">
+					<Check className="size-4" aria-hidden="true" />
+					<span>{tr('Remember for this course', 'Lembrar para este curso')}</span>
+					<span aria-hidden="true" className="ml-auto text-xs text-[#A8AAAD]">{tr('On', 'Ligado')}</span>
+				</DropdownMenuItem>
 				<DropdownMenuSub>
-					<DropdownMenuSubTrigger><Keyboard />{tr('Keyboard shortcuts', 'Atalhos de teclado')}</DropdownMenuSubTrigger>
-					<DropdownMenuSubContent container={stage} className="w-72 p-2 text-xs">
+					<DropdownMenuSubTrigger className="focus:bg-white/10 focus:text-white"><Keyboard className="size-4" aria-hidden="true" />{tr('Keyboard shortcuts', 'Atalhos de teclado')}</DropdownMenuSubTrigger>
+					<DropdownMenuSubContent container={stage} className="w-72 border-white/10 bg-[#16171A] p-2 text-xs text-[#E9EAEB]">
 						<dl className="space-y-1.5 px-1.5 py-1">
 							{playerShortcuts().map(([label, keys]) => (
-								<div key={label} className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-mono font-semibold">{keys}</dd></div>
+								<div key={label} className="flex items-center justify-between gap-3"><dt className="text-[#A8AAAD]">{label}</dt><dd className="font-mono font-semibold">{keys}</dd></div>
 							))}
 						</dl>
 					</DropdownMenuSubContent>
