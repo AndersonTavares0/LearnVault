@@ -6,9 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { tr } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import { courseIdOf, transport, type CatalogNode, type LocalUser } from '@/lib/transport';
 
 const usersKey = ['admin-users'] as const;
+const ROW_GRID = 'grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.3fr)_auto] items-center gap-x-4 px-5';
 
 /** Course access for one account: everything, or exactly the ticked courses. */
 function AccessPicker({ id, courses, unrestricted, selected, onChange }: { id: string; courses: CatalogNode[]; unrestricted: boolean; selected: string[]; onChange: (next: { unrestricted: boolean; selected: string[] }) => void }) {
@@ -85,12 +87,17 @@ export function UserSettings({ courses }: { courses: CatalogNode[] }) {
 		<div className="space-y-6">
 			{error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
 			<p role="status" aria-live="polite" className="text-sm empty:hidden">{message}</p>
-			<ul className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">
-				{(users.data ?? []).map((user) => <UserRow key={user.userId} user={user} courses={courses} onSaved={(text) => { setMessage(text); void refresh(); }} onRemove={() => setRemoving(user)} />)}
-			</ul>
+			<div className="overflow-hidden rounded-[14px] border border-[var(--study-rule)] bg-card">
+				<div aria-hidden="true" className={cn(ROW_GRID, 'hidden border-b border-[var(--study-rule)] py-3 text-xs text-muted-foreground sm:grid')}>
+					<span>{tr('Person', 'Pessoa')}</span><span>{tr('Role', 'Papel')}</span><span>{tr('Course access', 'Acesso a cursos')}</span><span className="w-14" />
+				</div>
+				<ul className="divide-y divide-[var(--study-rule)]">
+					{(users.data ?? []).map((user) => <UserRow key={user.userId} user={user} courses={courses} onSaved={(text) => { setMessage(text); void refresh(); }} onRemove={() => setRemoving(user)} />)}
+				</ul>
+			</div>
 
-			<form onSubmit={submit} className="max-w-xl space-y-4 pt-2">
-				<h3 className="text-base font-semibold">{tr('New account', 'Nova conta')}</h3>
+			<form onSubmit={submit} className="space-y-4 rounded-[14px] border border-[var(--study-rule)] bg-card p-5">
+				<h3 className="text-[15px] font-semibold">{tr('New account', 'Nova conta')}</h3>
 				<div className="grid gap-4 sm:grid-cols-2">
 					<div className="space-y-2">
 						<Label htmlFor="new-user-name">{tr('Username', 'Usuário')}</Label>
@@ -120,28 +127,33 @@ export function UserSettings({ courses }: { courses: CatalogNode[] }) {
 
 function UserRow({ user, courses, onSaved, onRemove }: { user: LocalUser; courses: CatalogNode[]; onSaved: (message: string) => void; onRemove: () => void }) {
 	const [access, setAccess] = useState({ unrestricted: user.allowedCourseIds === null, selected: user.allowedCourseIds ?? [] });
+	const [editing, setEditing] = useState(false);
 	const save = useMutation({
 		mutationFn: () => transport.setUserCourseAccess!(user.userId, access.unrestricted ? null : access.selected),
 		onSuccess: () => onSaved(tr(`Access for “${user.username}” saved.`, `Acesso de “${user.username}” salvo.`))
 	});
-	const summary = user.isAdmin
-		? tr('Administrator · all courses', 'Administrador · todos os cursos')
-		: user.allowedCourseIds === null ? tr('All courses', 'Todos os cursos') : tr(`${user.allowedCourseIds.length} of ${courses.length} courses`, `${user.allowedCourseIds.length} de ${courses.length} cursos`);
+	const summary = user.isAdmin || user.allowedCourseIds === null ? tr('All courses', 'Todos os cursos') : tr(`${user.allowedCourseIds.length} of ${courses.length} courses`, `${user.allowedCourseIds.length} de ${courses.length} cursos`);
 	return (
-		<li className="space-y-1 py-3">
-			<div className="flex flex-wrap items-center gap-2">
-				<p className="mr-auto min-w-0 break-words"><span className="font-medium">{user.username}</span> <span className="text-sm text-muted-foreground">· {summary}</span></p>
-				{!user.isAdmin && <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={onRemove}>{tr('Remove account', 'Remover conta')}</Button>}
+		<li>
+			<div className={cn(ROW_GRID, 'grid-cols-[minmax(0,1fr)_auto] gap-y-1 py-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.3fr)_auto]')}>
+				<span className="flex min-w-0 items-center gap-3">
+					<span aria-hidden="true" className="grid size-[30px] shrink-0 place-items-center rounded-full bg-[#45505C] text-[11px] font-medium text-white">{user.username.slice(0, 2).toUpperCase()}</span>
+					<span className="min-w-0 break-words font-mono text-[13px]">{user.username}</span>
+				</span>
+				<span className="order-last col-span-2 text-[13px] text-muted-foreground sm:order-none sm:col-span-1 sm:text-foreground">{user.isAdmin ? tr('Administrator', 'Administrador') : tr('Student', 'Aluno')}<span className="sm:hidden"> · {summary}</span></span>
+				<span className="hidden text-[13px] sm:block">{summary}</span>
+				{user.isAdmin ? <span className="w-14" /> : <Button variant="ghost" size="sm" className="justify-self-end" aria-expanded={editing} aria-label={tr(`Change course access for ${user.username}`, `Alterar acesso de ${user.username}`)} onClick={() => setEditing((open) => !open)}>{tr('Edit', 'Editar')}</Button>}
 			</div>
-			{!user.isAdmin && (
-				<details>
-					<summary className="min-h-11 cursor-pointer content-center text-sm font-medium">{tr(`Change course access for ${user.username}`, `Alterar acesso de ${user.username}`)}</summary>
-					<div className="space-y-3 pt-2">
-						<AccessPicker id={`access-${user.userId}`} courses={courses} unrestricted={access.unrestricted} selected={access.selected} onChange={setAccess} />
-						{save.error && <p role="alert" className="text-sm text-destructive">{save.error.message}</p>}
-						<Button size="sm" disabled={save.isPending} onClick={() => save.mutate()}>{tr('Save access', 'Salvar acesso')}</Button>
+			{editing && !user.isAdmin && (
+				<div className="space-y-3 border-t border-[var(--study-rule)] bg-muted/30 px-5 py-4">
+					<p className="text-[13px] font-medium">{tr(`Access for ${user.username}`, `Acesso de ${user.username}`)}</p>
+					<AccessPicker id={`access-${user.userId}`} courses={courses} unrestricted={access.unrestricted} selected={access.selected} onChange={setAccess} />
+					{save.error && <p role="alert" className="text-sm text-destructive">{save.error.message}</p>}
+					<div className="flex flex-wrap justify-end gap-2">
+						<Button variant="outline" className="border-destructive/40 text-destructive hover:text-destructive" onClick={onRemove}>{tr('Remove account', 'Remover conta')}</Button>
+						<Button disabled={save.isPending} onClick={() => save.mutate()}>{tr('Save access', 'Salvar acesso')}</Button>
 					</div>
-				</details>
+				</div>
 			)}
 		</li>
 	);

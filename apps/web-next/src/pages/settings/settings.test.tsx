@@ -52,7 +52,7 @@ describe('settings', () => {
 		expect(await screen.findByText('Weekly goal set to 5 study days.')).toBeTruthy();
 
 		fireEvent.click(within(group).getByRole('button', { name: '6' }));
-		expect((await screen.findByRole('alert')).textContent).toContain('Could not save weekly goal.');
+		expect((await within(document.getElementById('study')!).findByRole('alert')).textContent).toContain('Could not save weekly goal.');
 	});
 
 
@@ -71,6 +71,19 @@ describe('settings', () => {
 		expect(screen.getByRole('link', { name: /Download backup/ }).getAttribute('href')).toBe('/api/admin/backup');
 		fireEvent.click(screen.getByRole('button', { name: 'Updates' }));
 		expect(await screen.findByText('You are using the latest version.')).toBeTruthy();
+	});
+
+	it('stacks every section on one page and scrolls to the one picked in the nav or the link', async () => {
+		const scroll = vi.fn();
+		Element.prototype.scrollIntoView = scroll;
+		renderApp('/settings#updates', { catalog, user: admin });
+		for (const name of ['Appearance', 'Profile', 'Updates', 'Accounts and course access', 'Backup']) expect(await screen.findByRole('heading', { name })).toBeTruthy();
+		// The link's hash scrolls to that section on arrival.
+		await waitFor(() => expect(scroll.mock.contexts.some((el) => (el as HTMLElement).id === 'updates')).toBe(true));
+		fireEvent.click(screen.getByRole('button', { name: 'Backup' }));
+		expect(scroll.mock.contexts.at(-1)).toBe(document.getElementById('backup'));
+		expect(screen.getByRole('button', { name: 'Backup' }).getAttribute('aria-current')).toBe('page');
+		delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
 	});
 
 	it('falls back to Appearance for a section the account cannot access', async () => {

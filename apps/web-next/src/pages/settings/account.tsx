@@ -1,13 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CircleUser } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { PasswordField } from '@/components/password-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { tr } from '@/lib/i18n';
 import { transport, type User } from '@/lib/transport';
+import { SettingsRow } from './rows';
 import { keys } from '@/app/data';
 import { safeStorage } from '@/app/preferences';
 
@@ -84,9 +83,14 @@ export function AvatarSettings({ user }: { user: User }) {
 	};
 
 	const src = version && !failed ? transport.userAvatarUrl(version) : '';
+	const initials = user.username.slice(0, 2).toUpperCase();
 	return (
-		<div className="flex flex-wrap items-center gap-4 border-y border-[var(--study-rule)] py-4">
-			{preview ? <PreviewCanvas file={preview} label={tr('Preview of the new photo', 'Prévia da nova foto')} /> : src ? <img src={src} alt={tr(`Photo of ${user.username}`, `Foto de ${user.username}`)} onError={() => setFailed(true)} className="size-20 rounded-full object-cover" /> : <CircleUser className="size-20 text-muted-foreground" aria-hidden="true" />}
+		<div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4">
+			{preview ? <PreviewCanvas file={preview} label={tr('Preview of the new photo', 'Prévia da nova foto')} /> : src ? <img src={src} alt={tr(`Photo of ${user.username}`, `Foto de ${user.username}`)} onError={() => setFailed(true)} className="size-16 rounded-full object-cover" /> : <span aria-hidden="true" className="grid size-16 place-items-center rounded-full bg-[#45505C] text-[22px] font-medium text-white">{initials}</span>}
+			<div className="min-w-0 flex-1 basis-48">
+				<p className="text-sm font-medium">{tr('Photo', 'Foto')}</p>
+				<p className="text-sm text-muted-foreground">{tr('PNG, JPEG or WebP up to 2 MB. Without a photo, your initials show.', 'PNG, JPG ou WebP até 2 MB. Sem foto, usamos suas iniciais.')}</p>
+			</div>
 			<div className="flex flex-wrap gap-2">
 				<input ref={input} type="file" accept={AVATAR_TYPES.join(',')} onChange={choose} className="sr-only" id="avatar-file" tabIndex={-1} aria-hidden="true" />
 				{preview ? (
@@ -129,17 +133,21 @@ export function CredentialsForm({ user }: { user: User }) {
 		if (!tooShort && !save.isPending) save.mutate();
 	};
 	return (
-		<form onSubmit={submit} className="max-w-md space-y-5">
-			<PasswordField id="current-password" label={tr('Current password', 'Senha atual')} autoComplete="current-password" required value={current} onChange={(event) => setCurrent(event.target.value)} />
-			<div className="space-y-2">
-				<Label htmlFor="new-username">{tr('Username', 'Usuário')}</Label>
-				<Input id="new-username" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={username} onChange={(event) => setUsername(event.target.value)} />
+		<form onSubmit={submit} className="divide-y divide-[var(--study-rule)]">
+			<SettingsRow label={tr('Username', 'Usuário')} help={tr('Used to sign in.', 'Usado para entrar.')} htmlFor="new-username">
+				<Input id="new-username" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={username} onChange={(event) => setUsername(event.target.value)} className="w-full font-mono sm:w-60" />
+			</SettingsRow>
+			<SettingsRow label={tr('Current password', 'Senha atual')} help={tr('Needed to change the username or password.', 'Necessária para trocar usuário ou senha.')}>
+				<div className="w-full sm:w-60"><PasswordField id="current-password" label={tr('Current password', 'Senha atual')} labelClassName="sr-only" autoComplete="current-password" required value={current} onChange={(event) => setCurrent(event.target.value)} /></div>
+			</SettingsRow>
+			<SettingsRow label={tr('New password', 'Nova senha')} help={<span id="new-password-hint" className={tooShort ? 'text-destructive' : undefined}>{tr(`Use at least ${MIN_PASSWORD} characters. A passphrase is easier to remember.`, `Use ao menos ${MIN_PASSWORD} caracteres. Uma frase-senha é mais fácil de lembrar.`)}</span>}>
+				<div className="w-full sm:w-60"><PasswordField id="new-password" label={tr('New password', 'Nova senha')} labelClassName="sr-only" autoComplete="new-password" required value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby="new-password-hint" aria-invalid={tooShort || undefined} /></div>
+			</SettingsRow>
+			<div className="flex flex-wrap items-center justify-end gap-3 py-3.5">
+				{save.error && <p role="alert" className="mr-auto text-sm text-destructive">{save.error.message}</p>}
+				{save.isSuccess && <p role="status" className="mr-auto text-sm">{tr('Credentials updated. Your other sessions were signed out.', 'Credenciais atualizadas. Suas outras sessões foram encerradas.')}</p>}
+				<Button type="submit" disabled={save.isPending || tooShort}>{save.isPending ? tr('Saving…', 'Salvando…') : tr('Update credentials', 'Atualizar credenciais')}</Button>
 			</div>
-			<PasswordField id="new-password" label={tr('New password', 'Nova senha')} autoComplete="new-password" required value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby="new-password-hint" aria-invalid={tooShort || undefined} />
-			<p id="new-password-hint" className={tooShort ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>{tr(`Use at least ${MIN_PASSWORD} characters. A passphrase is easier to remember.`, `Use ao menos ${MIN_PASSWORD} caracteres. Uma frase-senha é mais fácil de lembrar.`)}</p>
-			{save.error && <p role="alert" className="text-sm text-destructive">{save.error.message}</p>}
-			{save.isSuccess && <p role="status" className="text-sm">{tr('Credentials updated. Your other sessions were signed out.', 'Credenciais atualizadas. Suas outras sessões foram encerradas.')}</p>}
-			<Button type="submit" disabled={save.isPending || tooShort}>{save.isPending ? tr('Saving…', 'Salvando…') : tr('Update credentials', 'Atualizar credenciais')}</Button>
 		</form>
 	);
 }

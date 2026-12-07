@@ -1,10 +1,13 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { transport, type Catalog } from '@/lib/transport';
 import { admin, renderApp } from '@/test/render-app';
 import { canEncrypt, isEncryptedBackupName, passwordStrength } from './backup';
 
 const catalog: Catalog = { complete: true, looseFiles: [], nodes: [] };
+
+// The page stacks every section, so other sections' alerts (unmocked lists) must not match.
+const inBackup = () => within(document.getElementById('backup')!);
 
 afterEach(() => {
 	cleanup();
@@ -37,7 +40,7 @@ describe('backup settings', () => {
 		fireEvent.click(screen.getByRole('switch', { name: /Encrypt with a password/ }));
 		fireEvent.change(screen.getByLabelText('Backup password (12+ characters)'), { target: { value: 'a long enough pass' } });
 		fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'different' } });
-		expect(screen.getByRole('alert').textContent).toContain('do not match');
+		expect(inBackup().getByRole('alert').textContent).toContain('do not match');
 		const button = screen.getByRole('button', { name: /Download encrypted backup/ }) as HTMLButtonElement;
 		expect(button.disabled).toBe(true);
 		fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'a long enough pass' } });
@@ -61,7 +64,7 @@ describe('backup settings', () => {
 
 			// Unrecognized file is rejected immediately without opening the confirm dialog.
 			fireEvent.change(input, { target: { files: [new File(['not a learnvault backup'], 'notes.txt')] } });
-			expect((await screen.findByRole('alert')).textContent).toBe('This file is not a LearnVault backup.');
+			expect((await inBackup().findByRole('alert')).textContent).toBe('This file is not a LearnVault backup.');
 			expect(open.disabled).toBe(true);
 			fireEvent.click(open);
 			expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -69,7 +72,7 @@ describe('backup settings', () => {
 			// Valid encrypted .lvbackup prompts for a password.
 			fireEvent.change(input, { target: { files: [new File(['LVBACKUP1\npayload'], 'b.lvbackup')] } });
 			const pwInput = (await screen.findByLabelText('Backup password')) as HTMLInputElement;
-			expect(screen.queryByRole('alert')).toBeNull();
+			expect(inBackup().queryByRole('alert')).toBeNull();
 			expect(open.disabled).toBe(true);
 			fireEvent.change(pwInput, { target: { value: 'secret-passphrase' } });
 			expect(open.disabled).toBe(false);
@@ -106,7 +109,7 @@ describe('backup settings', () => {
 		await waitFor(() => expect(open.disabled).toBe(false));
 		fireEvent.click(open);
 		fireEvent.click(await screen.findByRole('button', { name: 'Replace and restore' }));
-		expect((await screen.findByRole('alert')).textContent).toContain('Wrong password');
+		expect((await inBackup().findByRole('alert')).textContent).toContain('Wrong password');
 		expect(screen.getByLabelText('Choose backup file…')).toBeTruthy();
 	});
 });

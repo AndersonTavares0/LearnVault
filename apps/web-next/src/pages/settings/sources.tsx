@@ -86,15 +86,15 @@ export function SourceSettings() {
 			) : sources.isError ? (
 				<QueryFailure message={tr('Remote sources could not be loaded.', 'Não foi possível carregar as fontes remotas.')} retry={() => void sources.refetch()} />
 			) : (sources.data?.length ?? 0) === 0 ? (
-				<p className="border-y border-[var(--study-rule)] py-6 text-sm text-muted-foreground">{tr('No remote sources yet. Add a read-only WebDAV or SMB folder below; its courses will appear in your library after you choose and read the source.', 'Ainda não há fontes remotas. Adicione abaixo uma pasta WebDAV ou SMB somente leitura; os cursos aparecerão na biblioteca depois que você escolher e ler a fonte.')}</p>
+				<p className="rounded-[14px] border border-[var(--study-rule)] bg-card px-5 py-6 text-sm text-muted-foreground">{tr('No remote sources yet. Add a read-only WebDAV or SMB folder below; its courses will appear in your library after you choose and read the source.', 'Ainda não há fontes remotas. Adicione abaixo uma pasta WebDAV ou SMB somente leitura; os cursos aparecerão na biblioteca depois que você escolher e ler a fonte.')}</p>
 			) : (
-				<ul className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">
+				<ul className="divide-y divide-[var(--study-rule)] overflow-hidden rounded-[14px] border border-[var(--study-rule)] bg-card">
 					{sources.data!.map((source) => <SourceRow key={source.id} source={source} onMessage={setMessage} onRemoved={() => { setMessage(tr(`Source “${source.name}” removed.`, `Fonte “${source.name}” removida.`)); void client.invalidateQueries({ queryKey: sourcesKey }); }} />)}
 				</ul>
 			)}
 
-			<form onSubmit={submit} className="max-w-xl space-y-4 pt-2">
-				<h3 className="text-base font-semibold">{tr('Add a source', 'Adicionar uma fonte')}</h3>
+			<form onSubmit={submit} className="space-y-4 rounded-[14px] border border-[var(--study-rule)] bg-card p-5">
+				<h3 className="text-[15px] font-semibold">{tr('Add a source', 'Adicionar uma fonte')}</h3>
 				<div className="grid gap-4 sm:grid-cols-2">
 					<div className="space-y-2">
 						<Label htmlFor="source-name">{tr('Name', 'Nome')}</Label>
@@ -130,17 +130,16 @@ function SourceRow({ source, onRemoved, onMessage }: { source: RemoteSource; onR
 		onSuccess: (removed) => { if (removed) { setConfirming(false); onRemoved(); } }
 	});
 	return (
-		<li className="space-y-2 py-4">
+		<li className="space-y-2 px-5 py-4">
 			<div className="flex flex-wrap items-start gap-2">
 				<div className="mr-auto min-w-0 space-y-1">
-					<p className="font-medium break-words">{source.name}</p>
-					<p className="text-sm break-all text-muted-foreground"><span className="font-mono">{source.url}</span>{source.username && ` · ${source.username}`}</p>
+					<p className="flex flex-wrap items-center gap-2 text-sm font-medium break-words">{source.name}<span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-secondary-foreground">{source.hasPassword ? tr('Password saved', 'Senha salva') : tr('No password', 'Sem senha')}</span></p>
+					<p className="text-xs break-all text-muted-foreground"><span className="font-mono">{source.url}</span>{source.username && ` · ${source.username}`}</p>
 				</div>
 				<Button variant="outline" size="sm" disabled={test.isPending} onClick={() => test.mutate()}>{test.isPending ? tr('Testing…', 'Testando…') : tr('Test connection', 'Testar conexão')}</Button>
 				{!source.credentialError && <SourceCourses source={source} onMessage={onMessage} />}
 				<Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={remove.isPending} onClick={() => setConfirming(true)}>{tr('Remove', 'Remover')}</Button>
 			</div>
-			<p className="text-sm text-muted-foreground">{source.hasPassword ? tr('Password saved', 'Senha salva') : tr('No password', 'Sem senha')}</p>
 			{source.credentialError && <p role="alert" className="text-sm text-destructive">{tr('The stored password cannot be read. Restore the encryption key or add the source again.', 'Não é possível ler a senha guardada. Restaure a chave de criptografia ou adicione a fonte de novo.')}</p>}
 			{test.data && <p role="status" className={test.data.ok ? 'text-sm' : 'text-sm text-destructive'}>{test.data.ok ? testMessage(test.data) : sourceFailure(test.data.error)}</p>}
 			{test.error && <p role="alert" className="text-sm text-destructive">{sourceFailure(null)}</p>}
