@@ -313,10 +313,10 @@ export interface Transport {
 	search(query: string, limit?: number): Promise<SearchResults>;
 	createNote(mediaId: string, positionSeconds: number, content: string): Promise<StudyNote>;
 	updateNote(noteId: string, content: string): Promise<StudyNote>;
-	listBookmarks(mediaId: string): Promise<MediaBookmark[]>;
+	listBookmarks(mediaId?: string): Promise<MediaBookmark[]>;
 	createBookmark(mediaId: string, positionSeconds: number, label: string): Promise<MediaBookmark>;
 	deleteBookmark(bookmarkId: string): Promise<void>;
-	listPdfAnnotations(mediaId: string): Promise<PdfAnnotation[]>;
+	listPdfAnnotations(mediaId?: string): Promise<PdfAnnotation[]>;
 	createPdfAnnotation(mediaId: string, input: NewPdfAnnotation): Promise<PdfAnnotation>;
 	updatePdfAnnotation(annotationId: string, change: { color?: PdfAnnotationColor; content?: string }): Promise<PdfAnnotation>;
 	deletePdfAnnotation(annotationId: string): Promise<void>;
@@ -1637,8 +1637,9 @@ export class HttpTransport implements Transport {
 		});
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not delete note.', 'Não foi possível excluir a anotação.'));
 	}
-	async listBookmarks(mediaId: string): Promise<MediaBookmark[]> {
-		const response = await fetch(`/api/study/bookmarks?media_id=${encodeURIComponent(mediaId)}`);
+	async listBookmarks(mediaId?: string): Promise<MediaBookmark[]> {
+		const url = mediaId ? `/api/study/bookmarks?media_id=${encodeURIComponent(mediaId)}` : '/api/study/bookmarks';
+		const response = await fetch(url);
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load timestamps.', 'Não foi possível carregar os marcadores.'));
 		const data = await response.json();
 		return (Array.isArray(data.items) ? data.items : []).map(normalizeBookmark);
@@ -1656,8 +1657,9 @@ export class HttpTransport implements Transport {
 		const response = await fetch(`/api/study/bookmarks/${encodeURIComponent(bookmarkId)}`, { method: 'DELETE' });
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not delete timestamp.', 'Não foi possível excluir o marcador.'));
 	}
-	async listPdfAnnotations(mediaId: string): Promise<PdfAnnotation[]> {
-		const response = await fetch(`/api/study/pdf-annotations?media_id=${encodeURIComponent(mediaId)}`);
+	async listPdfAnnotations(mediaId?: string): Promise<PdfAnnotation[]> {
+		const url = mediaId ? `/api/study/pdf-annotations?media_id=${encodeURIComponent(mediaId)}` : '/api/study/pdf-annotations';
+		const response = await fetch(url);
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load annotations.', 'Não foi possível carregar as anotações do PDF.'));
 		const data = await response.json();
 		return (Array.isArray(data.items) ? data.items : []).map(normalizePdfAnnotation);
@@ -2062,9 +2064,9 @@ export class DesktopTransport implements Transport {
 			throw desktopError(cause, tr('Could not delete note.', 'Não foi possível excluir a anotação.'));
 		}
 	}
-	async listBookmarks(mediaId: string): Promise<MediaBookmark[]> {
+	async listBookmarks(mediaId?: string): Promise<MediaBookmark[]> {
 		try {
-			const res = await invoke<unknown>('desktop_list_bookmarks', { mediaId });
+			const res = await invoke<unknown>('desktop_list_bookmarks', mediaId ? { mediaId } : {});
 			return (Array.isArray(res) ? res : []).map(normalizeBookmark);
 		} catch (cause) {
 			throw desktopError(cause, tr('Could not load timestamps.', 'Não foi possível carregar os marcadores.'));
@@ -2085,9 +2087,9 @@ export class DesktopTransport implements Transport {
 			throw desktopError(cause, tr('Could not delete timestamp.', 'Não foi possível excluir o marcador.'));
 		}
 	}
-	async listPdfAnnotations(mediaId: string): Promise<PdfAnnotation[]> {
+	async listPdfAnnotations(mediaId?: string): Promise<PdfAnnotation[]> {
 		try {
-			const res = await invoke<unknown>('desktop_list_pdf_annotations', { mediaId });
+			const res = await invoke<unknown>('desktop_list_pdf_annotations', mediaId ? { mediaId } : {});
 			return (Array.isArray(res) ? res : []).map(normalizePdfAnnotation);
 		} catch (cause) {
 			throw desktopError(cause, tr('Could not load annotations.', 'Não foi possível carregar as anotações do PDF.'));

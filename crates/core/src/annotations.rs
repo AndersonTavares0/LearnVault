@@ -250,6 +250,24 @@ pub fn list_pdf_annotations(
     Ok(items)
 }
 
+/// Lists all of the owner's PDF annotations across lessons, newest first.
+pub fn list_all_pdf_annotations(db: &Database, owner_id: &str) -> Result<Vec<PdfAnnotation>> {
+    validate_owner(owner_id)?;
+    let conn = db.connection();
+    let mut statement = conn.prepare(&format!(
+        "SELECT {COLUMNS} FROM pdf_annotation
+         WHERE owner_id = ?1
+         ORDER BY updated_at DESC, created_at DESC, annotation_id DESC
+         LIMIT 100"
+    ))?;
+    let rows = statement.query_map(params![owner_id], from_row)?;
+    let mut items = Vec::new();
+    for row in rows {
+        items.push(row?);
+    }
+    Ok(items)
+}
+
 /// Creates an annotation. A note needs text; a highlight or underline may have none.
 pub fn create_pdf_annotation(
     db: &Database,

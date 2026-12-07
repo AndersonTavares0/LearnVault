@@ -423,14 +423,14 @@ pub async fn desktop_delete_note(
         .map_err(|_| IpcError::study_unavailable())?
 }
 
-/// IPC command: lists the local owner's timestamp bookmarks for one lesson.
+/// IPC command: lists the local owner's timestamp bookmarks for one lesson or across all lessons.
 #[tauri::command]
 pub async fn desktop_list_bookmarks(
     state: State<'_, DesktopState>,
-    media_id: String,
+    media_id: Option<String>,
 ) -> Result<Vec<MediaBookmarkDto>, IpcError> {
     let state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || state.list_bookmarks(&media_id))
+    tauri::async_runtime::spawn_blocking(move || state.list_bookmarks(media_id.as_deref()))
         .await
         .map_err(|_| IpcError::study_unavailable())?
 }
@@ -463,14 +463,14 @@ pub async fn desktop_delete_bookmark(
         .map_err(|_| IpcError::study_unavailable())?
 }
 
-/// IPC command: lists the local owner's annotations on one PDF.
+/// IPC command: lists the local owner's annotations on one PDF or across all PDFs.
 #[tauri::command]
 pub async fn desktop_list_pdf_annotations(
     state: State<'_, DesktopState>,
-    media_id: String,
+    media_id: Option<String>,
 ) -> Result<Vec<PdfAnnotationDto>, IpcError> {
     let state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || state.list_pdf_annotations(&media_id))
+    tauri::async_runtime::spawn_blocking(move || state.list_pdf_annotations(media_id.as_deref()))
         .await
         .map_err(|_| IpcError::study_unavailable())?
 }

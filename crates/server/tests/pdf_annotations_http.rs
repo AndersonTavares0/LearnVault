@@ -377,11 +377,12 @@ async fn annotations_need_a_session_and_the_same_origin() {
         .unwrap();
     assert_eq!(cross_origin.status(), StatusCode::FORBIDDEN);
 
-    let malformed = app
+    // Without media_id, the endpoint lists all of the user's accessible PDF annotations.
+    let all = app
         .oneshot(get_with_cookie("/api/study/pdf-annotations", &cookie))
         .await
         .unwrap();
-    assert_eq!(malformed.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(all.status(), StatusCode::OK);
 }
 
 fn seed_course_media(temp: &TempDir, library_id: &str, media: &[&str]) {

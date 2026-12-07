@@ -42,8 +42,8 @@ mod migrations;
 
 pub use annotations::{
     MAX_PDF_PAGE, MAX_PDF_RECTS, NewPdfAnnotation, PdfAnnotation, PdfAnnotationColor,
-    PdfAnnotationKind, PdfRect, create_pdf_annotation, delete_pdf_annotation, list_pdf_annotations,
-    pdf_annotation_media_id, update_pdf_annotation,
+    PdfAnnotationKind, PdfRect, create_pdf_annotation, delete_pdf_annotation,
+    list_all_pdf_annotations, list_pdf_annotations, pdf_annotation_media_id, update_pdf_annotation,
 };
 pub use auth::{
     AuthSession, AuthUser, LocalUserSummary, MAX_DISPLAY_NAME_CHARS, SessionSummary,
@@ -116,8 +116,8 @@ pub use study::{
     count_due_flashcards, count_flashcard_reviews, create_flashcard, create_media_bookmark,
     create_study_note, delete_flashcard, delete_media_bookmark, delete_study_note,
     flashcard_media_id, flashcard_media_id_for_owner, flashcard_review_stats, list_all_flashcards,
-    list_all_study_notes, list_favorites, list_flashcard_reviews, list_flashcards,
-    list_media_bookmarks, list_study_notes, media_bookmark_media_id,
+    list_all_media_bookmarks, list_all_study_notes, list_favorites, list_flashcard_reviews,
+    list_flashcards, list_media_bookmarks, list_study_notes, media_bookmark_media_id,
     media_bookmark_media_id_for_owner, recent_study, record_position, reset_flashcard,
     review_flashcard, set_completed, set_course_favorite, set_flashcard_suspended,
     set_lesson_favorite, study_note_media_id, study_note_media_id_for_owner, study_page,

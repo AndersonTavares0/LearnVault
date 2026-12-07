@@ -326,16 +326,29 @@ function UpNextQueue({ entries, catalog }: { entries: CourseEntry[]; catalog: Ca
 }
 
 /**
- * "Seus marcadores": the latest notes with their place (time chip or page), then starred lessons to fill the list.
- * Starred lessons keep a home here now that the separate favorites strip is gone.
+ * "Seus marcadores": latest notes, timestamp bookmarks, and PDF highlights merged by recency,
+ * then starred lessons to fill the list.
  */
 function Marks({ mediaIds, catalog }: { mediaIds: string[]; catalog: Catalog | undefined }) {
 	const notes = useNotes();
-	const noted = [...(notes.data ?? [])].sort((a, b) => b.updatedAt - a.updatedAt).flatMap((note) => {
-		const location = findLessonLocation(catalog ?? null, note.mediaId);
-		return location ? [{ key: note.noteId, location, note }] : [];
-	}).slice(0, 5);
-	const starred = mediaIds.map((id) => findLessonLocation(catalog ?? null, id)).filter((location): location is LessonLocation => location !== null && !noted.some((item) => item.location.lesson.path === location.lesson.path)).slice(0, 5 - noted.length);
+	const bookmarks = useQuery({ queryKey: ['bookmarks', 'all'], enabled: studySyncSupported, queryFn: () => transport.listBookmarks() });
+	const annotations = useQuery({ queryKey: ['pdf-annotations', 'all'], enabled: studySyncSupported, queryFn: () => transport.listPdfAnnotations() });
+	type MarkItem = { key: string; kind: 'note' | 'bookmark' | 'highlight'; location: LessonLocation; text: string; position: number | null; positionLabel: string; at: number };
+	const unified: MarkItem[] = [
+		...(notes.data ?? []).flatMap((note): MarkItem[] => {
+			const location = findLessonLocation(catalog ?? null, note.mediaId);
+			return location ? [{ key: `n:${note.noteId}`, kind: 'note', location, text: plainTextMarkdown(note.content) || location.lesson.title, position: note.positionSeconds || null, positionLabel: formatNotePosition(note.positionSeconds, Boolean(findLessonPdf(location.lesson))), at: note.updatedAt }] : [];
+		}),
+		...(bookmarks.data ?? []).flatMap((bookmark): MarkItem[] => {
+			const location = findLessonLocation(catalog ?? null, bookmark.mediaId);
+			return location ? [{ key: `b:${bookmark.bookmarkId}`, kind: 'bookmark', location, text: bookmark.label || location.lesson.title, position: bookmark.positionSeconds || null, positionLabel: formatDuration(bookmark.positionSeconds), at: bookmark.createdAt }] : [];
+		}),
+		...(annotations.data ?? []).flatMap((annotation): MarkItem[] => {
+			const location = findLessonLocation(catalog ?? null, annotation.mediaId);
+			return location ? [{ key: `a:${annotation.annotationId}`, kind: 'highlight', location, text: annotation.quote || annotation.content || location.lesson.title, position: annotation.page, positionLabel: `p. ${annotation.page}`, at: annotation.updatedAt || annotation.createdAt }] : [];
+		})
+	].sort((a, b) => b.at - a.at).slice(0, 5);
+	const starred = mediaIds.map((id) => findLessonLocation(catalog ?? null, id)).filter((location): location is LessonLocation => location !== null && !unified.some((item) => item.location.lesson.path === location.lesson.path)).slice(0, 5 - unified.length);
 	const labelOf = (location: LessonLocation) => lessonLabels(findCourse(catalog ?? null, location.courseId)?.children ?? []).get(location.lesson.path);
 	const chip = 'font-mono text-ink-blue-text tabular-nums';
 	const row = 'flex gap-2.5 px-4 py-2.5 hover:bg-[var(--sheet-soft)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
@@ -345,17 +358,17 @@ function Marks({ mediaIds, catalog }: { mediaIds: string[]; catalog: Catalog | u
 				<h2 id="bookmarks-heading" className="text-base font-semibold">{tr('Your bookmarks', 'Seus marcadores')}</h2>
 				<Link to="/notes" className="ml-auto text-sm text-muted-foreground hover:text-foreground hover:underline">{tr('See notes', 'Ver notas')}</Link>
 			</div>
-			{noted.length + starred.length === 0 ? (
-				<p className="rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card px-4 py-3 text-sm text-muted-foreground">{tr('Notes and starred lessons show up here.', 'Suas notas e aulas com estrela aparecem aqui.')}</p>
+			{unified.length + starred.length === 0 ? (
+				<p className="rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card px-4 py-3 text-sm text-muted-foreground">{tr('Notes, timestamps, PDF highlights, and starred lessons show up here.', 'Suas notas, marcadores, destaques de PDF e aulas com estrela aparecem aqui.')}</p>
 			) : (
 				<ul className="rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card py-1.5">
-					{noted.map(({ key, location, note }) => (
-						<li key={key}>
-							<Link to={routerPath(href('course', location.courseId, location.lesson.path, note.positionSeconds || null))} className={row}>
-								<PenLine className="mt-0.5 size-[18px] shrink-0 text-ink-blue" aria-hidden="true" />
+					{unified.map((item) => (
+						<li key={item.key}>
+							<Link to={routerPath(href('course', item.location.courseId, item.location.lesson.path, item.position))} className={row}>
+								{item.kind === 'bookmark' ? <Bookmark className="mt-0.5 size-[18px] shrink-0 text-ink-blue" aria-hidden="true" /> : <PenLine className="mt-0.5 size-[18px] shrink-0 text-ink-blue" aria-hidden="true" />}
 								<span className="flex min-w-0 flex-1 flex-col leading-snug">
-									<span className="line-clamp-2 font-reading text-sm wrap-anywhere">{plainTextMarkdown(note.content) || location.lesson.title}</span>
-									<span className="truncate text-xs text-muted-foreground">{tr('Note', 'Nota')} · {location.courseTitle}{labelOf(location) && <> {labelOf(location)}</>} · <span className={chip}>{formatNotePosition(note.positionSeconds, Boolean(findLessonPdf(location.lesson)))}</span></span>
+									<span className="line-clamp-2 font-reading text-sm wrap-anywhere">{item.text}</span>
+									<span className="truncate text-xs text-muted-foreground">{item.kind === 'note' ? tr('Note', 'Nota') : item.kind === 'bookmark' ? tr('Timestamp', 'Marcador') : tr('Highlight', 'Destaque')} · {item.location.courseTitle}{labelOf(item.location) && <> {labelOf(item.location)}</>} · <span className={chip}>{item.positionLabel}</span></span>
 								</span>
 							</Link>
 						</li>

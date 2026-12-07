@@ -260,12 +260,16 @@ pub fn delete_note(database: &Database, note_id: &str) -> Result<(), IpcError> {
     }
 }
 
-/// Lists the local owner's annotations on one PDF.
+/// Lists the local owner's annotations on one PDF or across all PDFs.
 pub fn list_pdf_annotations(
     database: &Database,
-    media_id: &str,
+    media_id: Option<&str>,
 ) -> Result<Vec<PdfAnnotationDto>, IpcError> {
-    learnvault_core::list_pdf_annotations(database, LOCAL_OWNER_ID, media_id)
+    let result = match media_id.filter(|s| !s.trim().is_empty()) {
+        Some(id) => learnvault_core::list_pdf_annotations(database, LOCAL_OWNER_ID, id),
+        None => learnvault_core::list_all_pdf_annotations(database, LOCAL_OWNER_ID),
+    };
+    result
         .map(|items| items.into_iter().map(PdfAnnotationDto::from).collect())
         .map_err(study_error)
 }
@@ -500,12 +504,16 @@ pub fn set_lesson_favorite(
         .map_err(study_error)
 }
 
-/// Lists the local owner's timestamp bookmarks for one lesson.
+/// Lists the local owner's timestamp bookmarks for one lesson or across all lessons.
 pub fn list_bookmarks(
     database: &Database,
-    media_id: &str,
+    media_id: Option<&str>,
 ) -> Result<Vec<MediaBookmarkDto>, IpcError> {
-    learnvault_core::list_media_bookmarks(database, LOCAL_OWNER_ID, media_id)
+    let result = match media_id.filter(|s| !s.trim().is_empty()) {
+        Some(id) => learnvault_core::list_media_bookmarks(database, LOCAL_OWNER_ID, id),
+        None => learnvault_core::list_all_media_bookmarks(database, LOCAL_OWNER_ID),
+    };
+    result
         .map(|items| items.into_iter().map(MediaBookmarkDto::from).collect())
         .map_err(study_error)
 }

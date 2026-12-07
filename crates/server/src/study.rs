@@ -146,7 +146,8 @@ struct NotesResponse {
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct BookmarksQuery {
-    media_id: String,
+    #[serde(default)]
+    media_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -184,7 +185,8 @@ struct BookmarksResponse {
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct PdfAnnotationsQuery {
-    media_id: String,
+    #[serde(default)]
+    media_id: Option<String>,
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct PdfRectDto {
@@ -1244,20 +1246,40 @@ pub(crate) async fn list_bookmarks(
     };
     let owner = user.user_id;
     let admin = user.is_admin;
-    let lookup = query.media_id.clone();
-    match run_study(&state, move |db| {
-        require_media_access(db, &owner, admin, &lookup)?;
-        learnvault_core::list_media_bookmarks(db, &owner, &query.media_id)
-    })
-    .await
-    {
-        Ok(items) => private_no_store(
-            Json(BookmarksResponse {
-                items: items.into_iter().map(MediaBookmarkResponse::from).collect(),
-            })
-            .into_response(),
-        ),
-        Err(failure) => study_failure_response(failure),
+    if let Some(media_id) = query.media_id.filter(|s| !s.trim().is_empty()) {
+        let lookup = media_id.clone();
+        match run_study(&state, move |db| {
+            require_media_access(db, &owner, admin, &lookup)?;
+            learnvault_core::list_media_bookmarks(db, &owner, &media_id)
+        })
+        .await
+        {
+            Ok(items) => private_no_store(
+                Json(BookmarksResponse {
+                    items: items.into_iter().map(MediaBookmarkResponse::from).collect(),
+                })
+                .into_response(),
+            ),
+            Err(failure) => study_failure_response(failure),
+        }
+    } else {
+        match run_study(&state, move |db| {
+            let items = learnvault_core::list_all_media_bookmarks(db, &owner)?;
+            Ok(items
+                .into_iter()
+                .filter(|item| require_media_access(db, &owner, admin, &item.media_id).is_ok())
+                .collect::<Vec<_>>())
+        })
+        .await
+        {
+            Ok(items) => private_no_store(
+                Json(BookmarksResponse {
+                    items: items.into_iter().map(MediaBookmarkResponse::from).collect(),
+                })
+                .into_response(),
+            ),
+            Err(failure) => study_failure_response(failure),
+        }
     }
 }
 
@@ -1369,19 +1391,40 @@ pub(crate) async fn list_pdf_annotations(
     };
     let owner = user.user_id;
     let admin = user.is_admin;
-    match run_study(&state, move |db| {
-        require_media_access(db, &owner, admin, &query.media_id)?;
-        learnvault_core::list_pdf_annotations(db, &owner, &query.media_id)
-    })
-    .await
-    {
-        Ok(items) => private_no_store(
-            Json(PdfAnnotationsResponse {
-                items: items.into_iter().map(PdfAnnotationResponse::from).collect(),
-            })
-            .into_response(),
-        ),
-        Err(failure) => study_failure_response(failure),
+    if let Some(media_id) = query.media_id.filter(|s| !s.trim().is_empty()) {
+        let lookup = media_id.clone();
+        match run_study(&state, move |db| {
+            require_media_access(db, &owner, admin, &lookup)?;
+            learnvault_core::list_pdf_annotations(db, &owner, &media_id)
+        })
+        .await
+        {
+            Ok(items) => private_no_store(
+                Json(PdfAnnotationsResponse {
+                    items: items.into_iter().map(PdfAnnotationResponse::from).collect(),
+                })
+                .into_response(),
+            ),
+            Err(failure) => study_failure_response(failure),
+        }
+    } else {
+        match run_study(&state, move |db| {
+            let items = learnvault_core::list_all_pdf_annotations(db, &owner)?;
+            Ok(items
+                .into_iter()
+                .filter(|item| require_media_access(db, &owner, admin, &item.media_id).is_ok())
+                .collect::<Vec<_>>())
+        })
+        .await
+        {
+            Ok(items) => private_no_store(
+                Json(PdfAnnotationsResponse {
+                    items: items.into_iter().map(PdfAnnotationResponse::from).collect(),
+                })
+                .into_response(),
+            ),
+            Err(failure) => study_failure_response(failure),
+        }
     }
 }
 

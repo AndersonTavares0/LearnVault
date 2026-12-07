@@ -805,8 +805,11 @@ impl DesktopState {
         Ok(())
     }
 
-    /// Lists the local owner's timestamp bookmarks for one lesson.
-    pub fn list_bookmarks(&self, media_id: &str) -> Result<Vec<MediaBookmarkDto>, IpcError> {
+    /// Lists the local owner's timestamp bookmarks for one lesson or across all lessons.
+    pub fn list_bookmarks(
+        &self,
+        media_id: Option<&str>,
+    ) -> Result<Vec<MediaBookmarkDto>, IpcError> {
         let database = self
             .database
             .lock()
@@ -843,8 +846,11 @@ impl DesktopState {
         Ok(())
     }
 
-    /// Lists the local owner's annotations on one PDF.
-    pub fn list_pdf_annotations(&self, media_id: &str) -> Result<Vec<PdfAnnotationDto>, IpcError> {
+    /// Lists the local owner's annotations on one PDF or across all PDFs.
+    pub fn list_pdf_annotations(
+        &self,
+        media_id: Option<&str>,
+    ) -> Result<Vec<PdfAnnotationDto>, IpcError> {
         let database = self
             .database
             .lock()

@@ -1634,6 +1634,27 @@ pub fn list_media_bookmarks(
     Ok(bookmarks)
 }
 
+/// Lists all of the owner's timestamp bookmarks across lessons, newest first.
+pub fn list_all_media_bookmarks(db: &Database, owner_id: &str) -> Result<Vec<MediaBookmark>> {
+    validate_owner(owner_id)?;
+    let conn = db.connection();
+
+    let mut statement = conn.prepare(
+        "SELECT bookmark_id, media_id, position_seconds, label, created_at
+         FROM media_bookmark
+         WHERE owner_id = ?1
+         ORDER BY created_at DESC, bookmark_id DESC
+         LIMIT 100",
+    )?;
+    let rows = statement.query_map(rusqlite::params![owner_id], bookmark_from_row)?;
+
+    let mut bookmarks = Vec::new();
+    for bookmark in rows {
+        bookmarks.push(bookmark?);
+    }
+    Ok(bookmarks)
+}
+
 /// Creates a time marker for the owner and the media.
 pub fn create_media_bookmark(
     db: &Database,

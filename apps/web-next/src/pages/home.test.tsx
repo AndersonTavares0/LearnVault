@@ -225,7 +225,7 @@ describe('Sign in', () => {
 		cleanup();
 		vi.restoreAllMocks();
 		renderApp('/', { catalog, rewards });
-		expect(await screen.findByText('Notes and starred lessons show up here.')).toBeTruthy();
+		expect(await screen.findByText('Notes, timestamps, PDF highlights, and starred lessons show up here.')).toBeTruthy();
 	});
 
 	it('puts Today and the bookmarks above the library and leaves nothing after the grid', async () => {
