@@ -16,6 +16,7 @@ import { NotesPage } from '@/pages/notes';
 import { HistoryPage } from '@/pages/history';
 import { ReviewPage } from '@/pages/review';
 import { SettingsPage } from '@/pages/settings';
+import { YouPage } from '@/pages/you';
 
 /** Strips the leading `#` so a legacy hash can be used as a router path. */
 const toPath = (hash: string) => hash.replace(/^#/, '');
@@ -54,6 +55,7 @@ export const routes: RouteObject[] = [
 			{ path: 'review', element: <TitledPage en="Review" ptBr="Revisão"><ReviewPage /></TitledPage> },
 			{ path: 'notes', element: <TitledPage en="Notes" ptBr="Notas"><NotesPage /></TitledPage> },
 			{ path: 'history', element: <TitledPage en="Watch history" ptBr="Histórico de aulas"><HistoryPage /></TitledPage> },
+			{ path: 'you', element: <TitledPage en="You" ptBr="Você"><YouPage /></TitledPage> },
 			{ path: 'settings', element: <TitledPage en="Settings" ptBr="Configurações"><SettingsPage /></TitledPage> }
 		]
 	},

@@ -22,7 +22,7 @@ export const THEMES = ['light', 'dark', 'system'] as const;
 export const SURFACES = ['paper', 'warm', 'stone', 'crisp', 'sepia'] as const;
 
 export const SURFACE_SWATCHES: Record<(typeof SURFACES)[number], { light: string; dark: string; edgeLight: string; edgeDark: string }> = {
-	paper: { light: '#F7F7F5', dark: '#1C1D1F', edgeLight: '#E5E5E2', edgeDark: '#2C2E31' },
+	paper: { light: '#F7F7F5', dark: '#141516', edgeLight: '#E5E5E2', edgeDark: '#2C2E31' },
 	warm: { light: '#FBF7F1', dark: '#161719', edgeLight: '#E7D8C6', edgeDark: '#36383C' },
 	stone: { light: '#F4F5F7', dark: '#0E1014', edgeLight: '#DCE0E8', edgeDark: '#2B313E' },
 	crisp: { light: '#FFFFFF', dark: '#060607', edgeLight: '#E5E7EB', edgeDark: '#27272A' },

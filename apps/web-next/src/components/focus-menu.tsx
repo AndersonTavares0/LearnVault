@@ -33,7 +33,7 @@ export function FocusMenu({ collapsed = false }: { collapsed?: boolean }) {
 	return (
 		<Dialog open={open} onOpenChange={(next) => { setOpen(next); setConfirmAbandon(false); }}>
 			<DialogTrigger render={<Button variant={running ? 'secondary' : 'ghost'} size={!collapsed && (running || paused) ? 'sm' : 'icon'} title={collapsed ? tr('Pomodoro timer', 'Cronômetro Pomodoro') : undefined} aria-label={tr(`Pomodoro: ${status}, ${modeLabel(state.mode)}, ${clock}`, `Pomodoro: ${status}, ${modeLabel(state.mode)}, ${clock}`)} />}>
-				<Timer />{!collapsed && (running || paused) && <span className="font-mono tabular-nums">{clock}</span>}
+				<Timer />{!collapsed && (running || paused) && <><span className="font-mono tabular-nums">{clock}</span><span className="text-xs font-normal text-secondary-foreground">{modeLabel(state.mode).toLowerCase()}</span></>}
 			</DialogTrigger>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>

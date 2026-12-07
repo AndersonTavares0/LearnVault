@@ -1,16 +1,14 @@
-import { Keyboard, KeyRound, ChartNoAxesColumn, History, House, Layers, Library, LogOut, Moon, NotebookPen, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
+import { ChevronsUpDown, createLucideIcon, History, Keyboard, KeyRound, LogOut, Moon, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { routerPath } from '@/components/course-card';
-import { CourseCover } from '@/components/course-cover';
 import { DesktopTitlebar } from '@/components/desktop-titlebar';
 import { GlobalSearch } from '@/components/global-search';
 import { IndexingIndicator } from '@/components/indexing-indicator';
 import { OfflineBanner } from '@/components/offline-banner';
 import { UpdateNotice } from '@/components/update-notice';
 import { FocusMenu } from '@/components/focus-menu';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLocale } from '@/hooks/use-locale';
@@ -21,23 +19,37 @@ import { useStore } from '@/hooks/use-store';
 import { appearanceStore, resolveTheme, updateAppearance } from '@/lib/appearance';
 import { tr } from '@/lib/i18n';
 import { buildLibrary } from '@/lib/library';
+import { coverIndex } from '@/lib/cover';
 import { findCourse, href } from '@/lib/router';
-import { focusSaved, focusSync, retryFocusSessions, setFocusOutboxScope } from '@/lib/pomodoro-store';
+import { focusSaved, setFocusOutboxScope } from '@/lib/pomodoro-store';
 import { playerPreferencesScope } from '@/lib/player-preferences';
-import { progressOutbox, setProgressOutboxScope } from '@/lib/progress-outbox';
+import { setProgressOutboxScope } from '@/lib/progress-outbox';
 import { SESSION_EXPIRED_EVENT } from '@/lib/session-guard';
 import { studySyncSupported } from '@/lib/player';
 import { transport, transportKind } from '@/lib/transport';
 import { cn } from '@/lib/utils';
-import { keys, useCatalog, useRecent, useSession, useSignOut } from './data';
-import { clearUserLocalData, safeStorage } from './preferences';
+import { keys, useCatalog, useRecent, useSession } from './data';
+import { safeStorage } from './preferences';
+import { useSignOutFlow } from './sign-out';
 
+/** The board's glyphs (Rail and Mobile boards), drawn on lucide's 24px grid so they match the rest of the icons. */
+const glyph = (name: string, d: string) => createLucideIcon(name, [['path', { d }]]);
+const HomeGlyph = glyph('board-home', 'M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z');
+const LibraryGlyph = glyph('board-library', 'M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z');
+const ReviewGlyph = glyph('board-review', 'M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 9h6M9 13h4');
+const CardGlyph = glyph('board-cards', 'M3 5h18v14H3zM3 10h18');
+const NotesGlyph = glyph('board-notes', 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z');
+const ProgressGlyph = glyph('board-progress', 'M4 20V10M10 20V4M16 20v-7M22 20H2');
+const YouGlyph = glyph('board-you', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0');
+
+/** Rail order follows the Rail board: Início, Biblioteca, Revisão, Notas, Progresso, Histórico. */
 const navItems = () => [
-	{ to: '/', label: tr('My learning', 'Início'), icon: House, end: true },
-	{ to: '/library', label: tr('Library', 'Biblioteca'), icon: Library, end: true },
-	{ to: '/review', label: tr('Review', 'Revisão'), icon: Layers },
-	{ to: '/progress', label: tr('Progress', 'Progresso'), icon: ChartNoAxesColumn },
-	{ to: '/notes', label: tr('Notes', 'Notas'), icon: NotebookPen }
+	{ to: '/', label: tr('My learning', 'Início'), icon: HomeGlyph, end: true },
+	{ to: '/library', label: tr('Library', 'Biblioteca'), icon: LibraryGlyph, end: true },
+	{ to: '/review', label: tr('Review', 'Revisão'), icon: ReviewGlyph },
+	{ to: '/notes', label: tr('Notes', 'Notas'), icon: NotesGlyph },
+	{ to: '/progress', label: tr('Progress', 'Progresso'), icon: ProgressGlyph },
+	{ to: '/history', label: tr('Watch history', 'Histórico'), icon: History, end: true }
 ];
 
 /** Cards due now, for the Review badge; the same query the Review page uses. */
@@ -46,9 +58,11 @@ function useDueCount(): number {
 	return due.data ?? 0;
 }
 
-const NAV_ITEM = 'relative flex min-h-11 items-center rounded-[7px] text-sm font-medium whitespace-nowrap transition-colors duration-150 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+const NAV_ITEM = 'relative flex h-[34px] items-center rounded-[7px] text-sm font-medium whitespace-nowrap pointer-coarse:h-11 transition-colors duration-150 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
 const NAV_ON = 'bg-sidebar-accent font-medium text-foreground shadow-[0_0_0_1px_var(--border)]';
 const NAV_OFF = 'text-secondary-foreground hover:bg-foreground/[0.04] hover:text-foreground';
+const ICON_ON = 'text-foreground';
+const ICON_OFF = 'text-muted-foreground';
 
 const SIDEBAR_COLLAPSED_KEY = 'learnvault-sidebar-collapsed';
 
@@ -129,7 +143,7 @@ function MainContent({ pathname, search }: { pathname: string; search: string })
 			if (positions.size > 20) positions.delete(positions.keys().next().value!);
 		} : undefined} className="app-scroll min-h-0 flex-1 overflow-y-auto scroll-pb-[calc(4.5rem+env(safe-area-inset-bottom))] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring lg:scroll-pb-4 print:overflow-visible [&_h1:focus]:outline-none">
 			{/* The phone tab bar floats over the bottom edge, hence the extra clearance. */}
-			<div data-app-main-inner className="mx-auto w-full max-w-[var(--container-max,72.5rem)] px-5 pt-8 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-8 sm:pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-10">
+			<div data-app-main-inner className="mx-auto w-full max-w-[var(--container-max,72.5rem)] px-5 pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-4 lg:pt-8 sm:pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-10">
 				<Outlet context={libraryBatchSizes} />
 			</div>
 		</main>
@@ -198,20 +212,21 @@ export function AppShell() {
 					data-app-chrome
 					data-sidebar-collapsed={collapsed ? 'true' : undefined}
 					className={cn(
-						'shrink-0 border-b border-[var(--study-rule)] bg-background/95 lg:border-r lg:border-b-0 lg:bg-sidebar lg:transition-[width] lg:duration-200 lg:ease-[var(--ease-out)] print:hidden',
+						'shrink-0 bg-background lg:border-r lg:border-[var(--study-rule)] lg:bg-sidebar lg:transition-[width] lg:duration-200 lg:ease-[var(--ease-out)] print:hidden',
 						lessonRoute && 'lg:hidden',
 						collapsed ? 'lg:w-[68px]' : 'lg:w-[232px]'
 					)}
 				>
-					<div className={cn('mx-auto flex h-16 max-w-[var(--container-max,88rem)] items-center gap-x-3 px-4 sm:gap-x-8 sm:px-10 lg:h-full lg:max-w-none lg:flex-col lg:gap-1 lg:py-4', collapsed ? 'lg:items-center lg:px-2' : 'lg:items-stretch lg:px-3')}>
-						<div className={cn('flex items-center lg:pb-2.5', collapsed ? 'lg:flex-col lg:gap-1' : 'lg:justify-between lg:gap-1')}>
+					{/* Phones: a slim bar with search and the focus timer. Everything else lives in the tab bar and "Você". */}
+					<div className={cn('mx-auto flex h-12 max-w-[var(--container-max,88rem)] items-center gap-x-1 px-3 sm:px-8 lg:h-full lg:max-w-none lg:flex-col lg:gap-0.5 lg:pt-3.5 lg:pb-3', collapsed ? 'lg:items-center lg:px-2' : 'lg:items-stretch lg:px-2.5')}>
+						<div className={cn('hidden items-center lg:mb-3 lg:flex lg:h-10', collapsed ? 'lg:mb-2 lg:h-auto lg:flex-col lg:gap-1' : 'lg:justify-between lg:gap-1 lg:pr-1 lg:pl-2.5')}>
 							<Link
 								to="/"
 								title="LearnVault"
 								aria-label={tr('LearnVault home', 'Início do LearnVault')}
 								className={cn(
-									'inline-flex min-h-11 items-center gap-2 rounded-lg font-reading text-xl font-semibold tracking-tight transition-colors hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:text-2xl lg:text-[19px]',
-									collapsed ? 'lg:sr-only' : 'lg:px-2'
+									'inline-flex min-h-10 items-center gap-2 rounded-lg font-reading text-[19px] font-semibold tracking-tight transition-colors hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+									collapsed && 'lg:sr-only'
 								)}
 							>
 								<span className={cn(collapsed && 'lg:sr-only')}>LearnVault</span>
@@ -225,15 +240,15 @@ export function AppShell() {
 								aria-label={collapsed ? tr('Expand sidebar', 'Expandir barra lateral') : tr('Collapse sidebar', 'Compactar barra lateral')}
 								title={collapsed ? tr('Expand sidebar', 'Expandir barra lateral') : tr('Collapse sidebar', 'Compactar barra lateral')}
 								onClick={toggleCollapsed}
-								className="hidden shrink-0 text-muted-foreground hover:text-foreground lg:inline-flex"
+								className="hidden size-8 shrink-0 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-muted pointer-coarse:size-11 lg:inline-flex"
 							>
 								{collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
 							</Button>
 						</div>
 						{!locked && !wide && <GlobalSearch collapsed={collapsed} shortcut={searchShortcut()} />}
 						{!locked && (
-							<nav id="app-sidebar-nav" aria-label={tr('Main', 'Principal')} className={cn('hidden flex-col gap-1 lg:mt-2 lg:flex', collapsed && 'lg:w-full lg:items-center')}>
-								{[...navItems(), { to: '/history', label: tr('Watch history', 'Histórico'), icon: History, end: true }].map((item) => {
+							<nav id="app-sidebar-nav" aria-label={tr('Main', 'Principal')} className={cn('hidden flex-col gap-0.5 lg:flex', collapsed && 'lg:w-full lg:items-center')}>
+								{navItems().map((item) => {
 									const badge = item.to === '/review' && due > 0 ? due : 0;
 									return (
 										<NavLink
@@ -241,27 +256,35 @@ export function AppShell() {
 											to={item.to}
 											end={item.end}
 											title={collapsed ? item.label : undefined}
-											className={({ isActive }) => cn(NAV_ITEM, collapsed ? 'lg:size-11 lg:justify-center lg:px-0' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}
+											className={({ isActive }) => cn(NAV_ITEM, collapsed ? 'lg:size-9 lg:justify-center lg:px-0 pointer-coarse:lg:size-11' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}
 										>
-											<item.icon className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
-											<span className={cn(collapsed && 'lg:sr-only')}>{item.label}</span>
-											{badge > 0 && !collapsed && <span className="ml-auto rounded-[5px] bg-warning-tint px-1.5 py-px font-mono text-[11px] text-warning">{badge}</span>}
+											{({ isActive }) => (
+												<>
+													<item.icon className={cn('size-[18px] shrink-0', isActive ? ICON_ON : ICON_OFF)} strokeWidth={1.75} aria-hidden="true" />
+													<span className={cn(collapsed && 'lg:sr-only')}>{item.label}</span>
+													{badge > 0 && !collapsed && <span className="ml-auto rounded-[5px] bg-due-soft px-1.5 py-px font-mono text-[11px] text-due-text">{badge}</span>}
+												</>
+											)}
 										</NavLink>
 									);
 								})}
 							</nav>
 						)}
-						{!locked && !collapsed && <InProgress profile={user.userId} />}
-						{!locked && (
-							<NavLink to="/settings" title={collapsed ? tr('Settings', 'Configurações') : undefined} className={({ isActive }) => cn(NAV_ITEM, 'hidden lg:mt-auto lg:flex', collapsed ? 'lg:size-11 lg:justify-center lg:px-0' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}>
-								<Settings className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
-								<span className={cn(collapsed && 'lg:sr-only')}>{tr('Settings', 'Configurações')}</span>
-							</NavLink>
-						)}
-						<div className={cn('ml-auto flex items-center gap-1 lg:ml-0 lg:ml-0 lg:w-full lg:border-t lg:border-[var(--study-rule)] lg:pt-2.5', collapsed ? 'lg:flex-col lg:items-center lg:gap-1' : 'lg:gap-0.5')}>
+						{!locked && !collapsed && <InProgress />}
+						<div className={cn('ml-auto flex items-center gap-1 lg:mt-auto lg:ml-0 lg:w-full lg:flex-col lg:border-t lg:border-[var(--study-rule)] lg:pt-2.5', collapsed ? 'lg:items-center lg:gap-1' : 'lg:items-stretch lg:gap-0.5')}>
+							{!locked && <MobileSearchButton />}
 							{!locked && !wide && <FocusMenu collapsed={collapsed} />}
-							{!wide && <ThemeToggle />}
-							<AccountMenu username={user.username} userId={user.userId} collapsed={collapsed} />
+							{!locked && (
+								<NavLink to="/settings" title={collapsed ? tr('Settings', 'Configurações') : undefined} className={({ isActive }) => cn(NAV_ITEM, 'hidden lg:flex', collapsed ? 'lg:size-9 lg:justify-center lg:px-0 pointer-coarse:lg:size-11' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}>
+									{({ isActive }) => (
+										<>
+											<Settings className={cn('size-[18px] shrink-0', isActive ? ICON_ON : ICON_OFF)} strokeWidth={1.75} aria-hidden="true" />
+											<span className={cn(collapsed && 'lg:sr-only')}>{tr('Settings', 'Configurações')}</span>
+										</>
+									)}
+								</NavLink>
+							)}
+							<AccountMenu username={user.username} userId={user.userId} isAdmin={Boolean(user.isAdmin)} collapsed={collapsed} />
 						</div>
 					</div>
 				</header>
@@ -276,7 +299,7 @@ export function AppShell() {
 					)}
 					<MainContent key={user.userId} pathname={location.pathname} search={location.search} />
 				</div>
-				{!locked && <MobileTabs />}
+				{!locked && <MobileTabs due={due} />}
 			</div>
 		</div>
 	);
@@ -286,7 +309,7 @@ export function AppShell() {
 function TopBar({ locked }: { locked: boolean }) {
 	useLocale();
 	return (
-		<div data-app-topbar className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border bg-background px-6 print:hidden">
+		<div data-app-topbar className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border bg-background px-6 print:hidden pointer-fine:[&_button.h-11]:h-9 pointer-fine:[&_button.size-11]:size-9 pointer-fine:[&_input]:h-9 dark:[&_input]:bg-card">
 			<Crumb enabled={!locked} />
 			<div className="ml-auto flex min-w-0 flex-[0_1_26rem] items-center">
 				{!locked && <GlobalSearch shortcut={searchShortcut()} />}
@@ -364,20 +387,27 @@ function SkipLink() {
 	);
 }
 
-function AccountMenu({ username, userId, collapsed = false }: { username: string; userId: string; collapsed?: boolean }) {
+/** Account row at the foot of the rail (Rail board): initials, name, role and the up/down chevrons. On phones the account lives in "Você". */
+function AccountMenu({ username, userId, isAdmin, collapsed = false }: { username: string; userId: string; isAdmin: boolean; collapsed?: boolean }) {
 	useLocale();
 	const navigate = useNavigate();
-	const signOut = useSignOut();
-	const [unsynced, setUnsynced] = useState<{ sessions: number; positions: number } | null>(null);
-	const leave = () => signOut.mutate(undefined, { onSettled: () => { clearUserLocalData(userId); navigate('/login', { replace: true }); } });
+	const { requestSignOut, dialog } = useSignOutFlow(userId);
 
 	return (
 		<>
 			<DropdownMenu>
-				<DropdownMenuTrigger render={<Button variant="ghost" size="icon" title={collapsed ? username : undefined} className={cn(!collapsed && 'lg:order-first lg:min-w-0 lg:flex-1 lg:justify-start lg:gap-2 lg:px-2')} aria-label={tr(`Account: ${username}`, `Conta: ${username}`)} />}>
-					{/* The initial is drawn by CSS so it stays out of the visible label, which must match "Account: <name>". */}
-					<span data-initial={username.trim()[0]?.toUpperCase() ?? '?'} className="grid size-8 shrink-0 place-items-center rounded-full border border-border bg-muted text-sm font-bold text-foreground before:content-[attr(data-initial)]" aria-hidden="true" />
-					<span className={cn('hidden truncate text-sm font-medium', !collapsed && 'lg:block')}>{username}</span>
+				<DropdownMenuTrigger render={<Button variant="ghost" size="icon" title={collapsed ? username : undefined} className={cn('max-lg:hidden', !collapsed && 'lg:h-12 lg:w-full lg:justify-start lg:gap-2.5 lg:px-2 lg:text-left')} aria-label={tr(`Account: ${username}`, `Conta: ${username}`)} />}>
+					{/* The initials are drawn by CSS so they stay out of the visible label, which must match "Account: <name>". */}
+					<span data-initial={username.trim().slice(0, 2).toUpperCase() || '?'} className="grid size-7 shrink-0 place-items-center rounded-full bg-[#414346] text-xs font-semibold text-white before:content-[attr(data-initial)] dark:bg-[#34363A] dark:text-[#E9EAEB]" aria-hidden="true" />
+					{!collapsed && (
+						<>
+							<span className="flex min-w-0 flex-col text-left leading-tight">
+								<span className="truncate text-sm font-medium">{username}</span>
+								{isAdmin && <span aria-hidden="true" className="truncate text-xs font-normal text-muted-foreground">{tr('Administrator', 'Administrador')}</span>}
+							</span>
+							<ChevronsUpDown className="ml-auto size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+						</>
+					)}
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-56">
 					{/* Base UI requires group labels inside a group. */}
@@ -389,41 +419,16 @@ function AccountMenu({ username, userId, collapsed = false }: { username: string
 					<DropdownMenuItem onClick={() => navigate('/settings#appearance')}><Palette />{tr('Appearance', 'Aparência')}</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => navigate('/history')}><History />{tr('Watch history', 'Histórico de aulas')}</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => navigate('/settings')}><Settings />{tr('Settings', 'Configurações')}</DropdownMenuItem>
-					{transportKind === 'http' && (
-						<DropdownMenuItem onClick={() => {
-							const counts = { sessions: focusSync.get().pending.length, positions: progressOutbox.get().length };
-							if (counts.sessions > 0 || counts.positions > 0) setUnsynced(counts);
-							else leave();
-						}}>
-							<LogOut />{tr('Sign out', 'Sair')}
-						</DropdownMenuItem>
-					)}
+					{transportKind === 'http' && <DropdownMenuItem onClick={requestSignOut}><LogOut />{tr('Sign out', 'Sair')}</DropdownMenuItem>}
 				</DropdownMenuContent>
 			</DropdownMenu>
-			{/* Unsynced focus sessions stay queued for this user; unsaved positions are dropped. Sign-out warns first (docs/design/security.md). */}
-			<AlertDialog open={unsynced !== null} onOpenChange={(open) => !open && setUnsynced(null)}>
-				<AlertDialogContent>
-					<AlertDialogHeader>
-						<AlertDialogTitle>{tr('Some study data is not saved yet', 'Alguns dados de estudo ainda não foram salvos')}</AlertDialogTitle>
-						<AlertDialogDescription>
-							{[
-								unsynced?.sessions ? tr(`${unsynced.sessions} focus session(s) are waiting to reach the server. If you sign out now they stay in this browser and sync the next time you sign in here.`, `${unsynced.sessions} sessão(ões) de foco aguardam envio ao servidor. Se você sair agora, elas ficam neste navegador e sincronizam no próximo acesso por aqui.`) : '',
-								unsynced?.positions ? tr('Your latest lesson position is not saved and will be discarded if you sign out now.', 'Sua posição mais recente na aula não foi salva e será descartada se você sair agora.') : ''
-							].filter(Boolean).join(' ')}
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					<AlertDialogFooter>
-						<AlertDialogCancel onClick={() => void retryFocusSessions()}>{tr('Stay and sync', 'Ficar e sincronizar')}</AlertDialogCancel>
-						<AlertDialogAction onClick={() => { setUnsynced(null); leave(); }}>{tr('Sign out anyway', 'Sair mesmo assim')}</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
+			{dialog}
 		</>
 	);
 }
 
-/** The rail's quiet list: up to five started courses, most recently studied first. Desktop only; hidden when empty. */
-function InProgress({ profile }: { profile: string }) {
+/** The rail's quiet list (Rail board): up to five started courses, a colour tick in the cover's hue, the title and the percentage. Desktop only; hidden when empty. */
+function InProgress() {
 	useLocale();
 	const catalog = useCatalog();
 	const recent = useRecent();
@@ -433,13 +438,13 @@ function InProgress({ profile }: { profile: string }) {
 		.slice(0, 5), [catalog.data, recent.data]);
 	if (courses.length === 0) return null;
 	return (
-		<section aria-labelledby="rail-in-progress" className="hidden pt-4 lg:block">
+		<section aria-labelledby="rail-in-progress" className="hidden pt-[22px] lg:block">
 			<h2 id="rail-in-progress" className="px-2.5 pb-1.5 text-xs font-medium text-muted-foreground">{tr('In progress', 'Em andamento')}</h2>
 			<ul className="space-y-0.5">
 				{courses.map((entry) => (
 					<li key={entry.courseId}>
-						<Link to={routerPath(href('course', entry.courseId))} className="flex min-h-11 items-center gap-2.5 rounded-[7px] px-2.5 py-1 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-							<CourseCover course={entry.course} profile={profile} compact className="aspect-[4/3] w-[34px] shrink-0 rounded-[4px] ring-0" />
+						<Link to={routerPath(href('course', entry.courseId))} className="flex h-[34px] items-center gap-2.5 rounded-[7px] px-2.5 text-[13px] text-secondary-foreground transition-colors pointer-coarse:h-11 hover:bg-foreground/[0.04] hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+							<span aria-hidden="true" className={`cover-plate cover-g${coverIndex(entry.courseId, entry.course.title)} h-3.5 w-1.5 shrink-0 rounded-[2px] shadow-none`} />
 							<span className="min-w-0 flex-1 truncate">{entry.course.title}</span>
 							{entry.total > 0 && <span aria-hidden="true" className="font-mono text-[11px] text-muted-foreground">{Math.round((entry.done / entry.total) * 100)}%</span>}
 						</Link>
@@ -450,28 +455,49 @@ function InProgress({ profile }: { profile: string }) {
 	);
 }
 
-function MobileTabs() {
+/** Phone search: the trigger the bottom bar used to carry; GlobalSearch listens for this event and opens its full-screen sheet. */
+function MobileSearchButton() {
+	return (
+		<Button
+			type="button"
+			variant="ghost"
+			size="icon"
+			aria-label={tr('Search', 'Buscar')}
+			className="text-foreground lg:hidden"
+			onClick={(event) => {
+				event.currentTarget.focus();
+				window.dispatchEvent(new Event('learnvault:search'));
+			}}
+		>
+			<Search className="size-[22px]" strokeWidth={1.75} />
+		</Button>
+	);
+}
+
+/** Phone tab bar (Mobile board): five destinations. Notes, history and settings sit behind "Você". */
+function MobileTabs({ due }: { due: number }) {
+	const { pathname } = useLocation();
+	const tabs = [
+		{ to: '/', label: tr('My learning', 'Início'), icon: HomeGlyph, end: true },
+		{ to: '/library', label: tr('Library', 'Biblioteca'), icon: LibraryGlyph, end: true },
+		{ to: '/review', label: tr('Review', 'Revisão'), icon: CardGlyph, badge: due },
+		{ to: '/progress', label: tr('Progress', 'Progresso'), icon: ProgressGlyph },
+		{ to: '/you', label: tr('You', 'Você'), icon: YouGlyph, also: ['/notes', '/history', '/settings'] }
+	];
 	return (
 		<nav data-app-chrome aria-label={tr('Sections', 'Seções')} className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden">
-			<ul className="grid grid-cols-6">
-				{navItems().map((item) => (
+			<ul className="grid grid-cols-5">
+				{tabs.map((item) => (
 					<li key={item.to}>
-						<NavLink to={item.to} end={item.end} className={({ isActive }) => cn('relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-0.5 text-center text-[11px] transition-colors', isActive ? 'font-semibold text-primary' : 'text-muted-foreground')}>
-							<item.icon className="size-[22px]" strokeWidth={1.75} aria-hidden="true" />
+						<NavLink to={item.to} end={item.end} className={({ isActive }) => cn('flex min-h-[60px] flex-col items-center justify-center gap-[3px] px-0.5 text-center text-[11px] transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset', isActive || item.also?.some((path) => pathname === path) ? 'font-semibold text-primary' : 'text-muted-foreground')}>
+							<span className="relative">
+								<item.icon className="size-[22px]" strokeWidth={1.75} aria-hidden="true" />
+								{item.badge ? <span className="absolute -top-1 left-[22px] grid h-4 min-w-[18px] place-items-center rounded-full bg-due px-1 font-mono text-[10px] font-normal text-white"><span className="sr-only">{tr(`${item.badge} due, `, `${item.badge} para hoje, `)}</span><span aria-hidden="true">{item.badge}</span></span> : null}
+							</span>
 							{item.label}
 						</NavLink>
 					</li>
 				))}
-				{/* The account menu stays in the topbar; the fifth slot opens the search palette full-screen. */}
-				<li>
-					<button type="button" onClick={(event) => {
-						event.currentTarget.focus();
-						window.dispatchEvent(new Event('learnvault:search'));
-					}} className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-[11px] text-muted-foreground">
-						<Search className="size-[22px]" strokeWidth={1.75} aria-hidden="true" />
-						{tr('Search', 'Buscar')}
-					</button>
-				</li>
 			</ul>
 		</nav>
 	);

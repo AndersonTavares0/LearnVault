@@ -170,15 +170,15 @@
 }
 
 /* Graphite surfaces stay neutral; the warm accent identifies actions and state. */
-/* Dark: the same tokens at graphite values (DarkHome board). */
+/* Dark: the same tokens at graphite values (DarkHome board): page #141516, sheet #1C1D1F, rail #18191B, rule #2C2E31. */
 :root[data-theme="dark"] {
-  --background: #1C1D1F;
+  --background: #141516;
   --brand-deep: color-mix(in oklch, var(--brand) 85%, var(--foreground));
   --brand-ink: color-mix(in oklch, var(--brand) 50%, white);
   --brand-soft: #2C2E31;
   --brand-tint: #26282B;
   --foreground: #E9EAEB;
-  --card: #232527;
+  --card: #1C1D1F;
   --card-foreground: var(--foreground);
   --popover: #26282B;
   --popover-foreground: var(--foreground);
@@ -335,9 +335,9 @@
 }
 :root[data-theme="dark"][data-surface="paper"] {
   /* Caderno de estudo, dark. */
-  --background: #1C1D1F;
+  --background: #141516;
   --foreground: #E9EAEB;
-  --card: #232527;
+  --card: #1C1D1F;
   --card-foreground: #E9EAEB;
   --popover: #26282B;
   --popover-foreground: #E9EAEB;

@@ -1,4 +1,4 @@
-import { Award, BookOpen, Bookmark, ChevronRight, FileText, Flame, FolderPlus, LayoutGrid, List, Play, RefreshCw, Rows3, Search, Sparkles, Video, X } from 'lucide-react';
+import { BookOpen, Bookmark, ChevronRight, FileText, FolderPlus, LayoutGrid, List, Play, RefreshCw, Rows3, Search, Video, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { flushSync } from 'react-dom';
@@ -6,11 +6,9 @@ import { useWide } from '@/hooks/use-wide';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { CourseCard, routerPath } from '@/components/course-card';
 import { lessonMediaId } from '@/components/curriculum';
-import { LessonSegments } from '@/components/lesson-segments';
 import { QueryFailure } from '@/components/query-failure';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { Hero } from '@/components/panel';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -135,12 +133,9 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 			{studySyncSupported && look.showBookmarks && <FavoriteLessons mediaIds={favorites.data?.mediaIds ?? []} catalog={catalog.data} />}
 		</div>
 	) : showStrip && (
-		<div className="grid min-w-0 gap-3 lg:grid-cols-3 lg:gap-4">
+		<div className="flex min-w-0 flex-col gap-4">
 			{next && <ResumeCard next={next} profile={profile} />}
-			<div className={cn('flex min-w-0 flex-col gap-3 empty:hidden', next ? 'lg:col-span-1' : 'lg:col-span-3')}>
-				<Today rewards={rewards.data} completedCourses={completedCourses} />
-				{studySyncSupported && look.showBookmarks && <Bookmarks mediaIds={favorites.data?.mediaIds ?? []} catalog={catalog.data} />}
-			</div>
+			<PhoneStats rewards={rewards.data} />
 		</div>
 	);
 	const status = <StatusFilter counts={library.counts} filter={filter} onFilter={(value) => setParam('filter', value === 'all' ? null : value)} />;
@@ -200,8 +195,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 						<h1 className="study-page-title">{user ? greeting(user.username) : tr('My learning', 'Início')}</h1>
 						<p className="text-sm text-muted-foreground first-letter:uppercase">{new Date().toLocaleDateString(getLocale(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
 					</div>
-					<Link to="/settings#home" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'ml-auto')}>{tr('Customize home', 'Personalizar início')}</Link>
-					<Link to="/history" aria-label={tr('Watch history', 'Histórico de aulas')} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'lg:hidden')}>{tr('History', 'Histórico')}</Link>
+					<Link to="/settings#home" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'ml-auto max-lg:hidden')}>{tr('Customize home', 'Personalizar início')}</Link>
 				</header>
 				{status_line}
 				{discoveredBanner}
@@ -210,13 +204,13 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 				) : (
 					<>
 						{strip}
-						{wide && (studying.length > 0 || (studySyncSupported && look.showBookmarks && (favorites.data?.mediaIds.length ?? 0) > 0)) && (
-							<div className="grid min-w-0 grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-6">
+						{(studying.length > 0 || (studySyncSupported && look.showBookmarks && (favorites.data?.mediaIds.length ?? 0) > 0)) && (
+							<div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
 								<UpNextQueue entries={studying} />
 								{studySyncSupported && look.showBookmarks ? <Marks mediaIds={favorites.data?.mediaIds ?? []} catalog={catalog.data} /> : <div />}
 							</div>
 						)}
-						<ShelfPreview entries={library.entries} profile={profile} total={library.entries.length} />
+						{wide && <ShelfPreview entries={library.entries} profile={profile} total={library.entries.length} />}
 					</>
 				)}
 			</div>
@@ -232,7 +226,6 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 					{library.entries.length > 0 && <p className="text-sm text-muted-foreground"><span className="font-mono">{library.entries.length}</span> {library.entries.length === 1 ? tr('course', 'curso') : tr('courses', 'cursos')} · <span className="font-mono">{lessonTotal}</span> {lessonTotal === 1 ? tr('lesson', 'aula') : tr('lessons', 'aulas')}</p>}
 				</div>
 				<div className="ml-auto flex flex-wrap items-center gap-2">
-					<Link to="/history" aria-label={tr('Watch history', 'Histórico de aulas')} className={cn(buttonVariants({ variant: 'ghost' }), 'px-2 lg:hidden')}>{tr('History', 'Histórico')}</Link>
 					{user?.isAdmin && library.entries.length > 0 && <LibraryActions onMessage={setMessage} onDiscovered={setDiscovered} />}
 				</div>
 			</header>
@@ -487,38 +480,54 @@ function upNext(catalog: Catalog | undefined, recent: StudyProgress[]): UpNext |
 function ResumeCard({ next, profile }: { next: UpNext; profile: string }) {
 	const { courseId, course, lesson, title, index, lessons, done, position } = next;
 	const percent = lessons.length ? Math.round((done / lessons.length) * 100) : 0;
+	const pdf = Boolean(lessonPdfId(lesson));
 	return (
-		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="min-w-0 lg:col-span-2">
-			<Hero className="h-full p-4 sm:p-5">
-				<div className="grid h-full grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-center sm:gap-x-5">
-					<CourseCover course={course} profile={profile} eager done={Math.max(done, 1)} total={Math.max(lessons.length, done + 1)} className="aspect-[4/3] w-full" />
-					<div className="flex min-w-0 flex-col gap-1.5">
-						<p className="text-xs font-medium text-muted-foreground">{tr('Continue', 'Continuar')}</p>
-						<h2 className="text-lg leading-tight font-semibold tracking-tight wrap-anywhere sm:text-2xl">{course.title}</h2>
-						<p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
-							<span className="min-w-0 font-medium wrap-anywhere">{title}</span>
-							<span className="text-xs tabular-nums">{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</span>
-						</p>
-					</div>
-					<div className="col-span-2 flex min-w-0 flex-col gap-3 sm:col-span-2">
-						<div className="flex flex-col gap-1.5">
-							<LessonSegments done={done} total={lessons.length} current={index} />
-							<p className="text-xs text-muted-foreground tabular-nums">{tr(`${done} of ${lessons.length} lessons · ${percent}%`, `${done} de ${lessons.length} aulas · ${percent}%`)}</p>
-						</div>
-						<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-							<Link to={routerPath(href('course', courseId, lesson.path, position))} className={cn(buttonVariants(), 'max-[360px]:gap-1.5 max-[360px]:px-2.5')}>
-								<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{position
-									? lessonPdfId(lesson)
-										? tr(`Resume on page ${position}`, `Continuar na página ${position}`)
-										: tr(`Resume at ${formatDuration(position)}`, `Continuar de ${formatDuration(position)}`)
-									: tr('Start lesson', 'Começar aula')}
-							</Link>
-							<Link to={routerPath(href('course', courseId))} className={cn(buttonVariants({ variant: 'ghost' }), 'max-[360px]:px-1')}>{tr('Open course', 'Abrir curso')}</Link>
-						</div>
-					</div>
-				</div>
-			</Hero>
+		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="min-w-0 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--study-rule)] bg-card">
+			<Link to={routerPath(href('course', courseId))} aria-label={tr('Open course', 'Abrir curso')} className="block focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset">
+				<CourseCover course={course} profile={profile} eager done={Math.max(done, 1)} total={Math.max(lessons.length, done + 1)} className="h-[150px] aspect-auto w-full rounded-none ring-0" />
+			</Link>
+			<div className="flex flex-col gap-2.5 px-4 py-3.5">
+				<h2 className="font-reading text-lg leading-snug font-normal wrap-anywhere">{displayLessonTitle(title)}</h2>
+				<p className="text-[13px] text-[var(--ink-blue-text)]">
+					{position
+						? <>{pdf ? tr('You stopped on page ', 'Você parou na página ') : tr('You stopped at ', 'Você parou em ')}<span className="font-mono tabular-nums">{pdf ? position : formatDuration(position)}</span></>
+						: tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}
+				</p>
+				<div role="img" aria-label={tr(`${done} of ${lessons.length} lessons · ${percent}%`, `${done} de ${lessons.length} aulas · ${percent}%`)} className="h-0.5 bg-border"><i className="block h-full bg-ink-blue" style={{ width: `${percent}%` }} /></div>
+				<Link to={routerPath(href('course', courseId, lesson.path, position))} className={cn(buttonVariants({ size: 'lg' }), 'w-full text-[15px]')}>
+					{position
+						? pdf
+							? tr(`Resume on page ${position}`, `Continuar na página ${position}`)
+							: tr(`Resume at ${formatDuration(position)}`, `Continuar de ${formatDuration(position)}`)
+						: tr('Start lesson', 'Começar aula')}
+				</Link>
+			</div>
 		</section>
+	);
+}
+
+/** Phone tiles (Mobile board): cards to review today and study time this week, each a link to its page. */
+function PhoneStats({ rewards }: { rewards: RewardSummary | undefined }) {
+	const due = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
+	const focus = useQuery({ queryKey: ['focus-summary'], enabled: studySyncSupported, queryFn: () => transport.focusSummary() });
+	if (!studySyncSupported) return null;
+	const cards = due.data ?? 0;
+	const minutes = focus.data?.weekMinutes ?? 0;
+	const goal = rewards && rewards.weeklyGoal > 0 ? Math.min(1, (rewards.study?.weekActiveDays ?? 0) / rewards.weeklyGoal) : 0;
+	const tile = 'flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--study-rule)] bg-card p-3.5 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+	return (
+		<div className="grid grid-cols-2 gap-2.5">
+			<Link to="/review" className={tile}>
+				<span className="text-xs text-muted-foreground">{tr('Review', 'Revisão')}</span>
+				<span className="mt-1 font-mono text-2xl tabular-nums">{cards}</span>
+				<span className={cn('text-xs', cards > 0 ? 'text-[var(--due-text)]' : 'text-muted-foreground')}>{tr(cards === 1 ? 'card today' : 'cards today', cards === 1 ? 'cartão hoje' : 'cartões hoje')}</span>
+			</Link>
+			<Link to="/progress" className={tile}>
+				<span className="text-xs text-muted-foreground">{tr('Week', 'Semana')}</span>
+				<span className="mt-1 font-mono text-2xl tabular-nums">{Math.floor(minutes / 60)} h {String(Math.round(minutes % 60)).padStart(2, '0')}</span>
+				<span aria-hidden="true" className="mt-2 h-0.5 bg-border"><i className="block h-full bg-primary" style={{ width: `${Math.round(goal * 100)}%` }} /></span>
+			</Link>
+		</div>
 	);
 }
 
@@ -740,103 +749,6 @@ function Shelf({ resultsKey, entries, profile, canManage }: { resultsKey: string
 	);
 }
 
-/** Starred lessons. Open on desktop beside the resume card; a collapsed line on phones so the library stays near the top. */
-function Bookmarks({ mediaIds, catalog }: { mediaIds: string[]; catalog: Catalog | undefined }) {
-	const [open, setOpen] = useState(() => typeof window.matchMedia !== 'function' || window.matchMedia('(min-width: 1024px)').matches);
-	const items = mediaIds.map((id) => findLessonLocation(catalog ?? null, id)).filter((location): location is LessonLocation => location !== null).slice(0, 5);
-	if (items.length === 0) return null;
-	return (
-		<section aria-labelledby="bookmarks-heading" className="min-w-0 lg:rounded-[var(--radius-xl)] lg:border lg:border-[var(--study-rule)] lg:bg-card lg:px-4 lg:py-2">
-			<details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-				<summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
-					<h2 id="bookmarks-heading" className="text-sm font-semibold">{tr('Bookmarks', 'Favoritos')}</h2>
-					<span className="study-timecode text-muted-foreground">{items.length}</span>
-				</summary>
-				<ul className="divide-y divide-[var(--study-rule)]">
-					{items.map((location) => (
-						<li key={`${location.courseId}/${location.lesson.path}`}>
-							<Link to={routerPath(href('course', location.courseId, location.lesson.path))} className="group/bm flex min-h-11 items-center gap-2 py-1.5 text-xs transition-colors duration-150 hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-								<span className="min-w-0 flex-1"><span className="block truncate font-semibold">{location.lesson.title}</span><span className="block truncate text-xs text-muted-foreground">{location.courseTitle}</span></span>
-								<ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover/bm:translate-x-0.5" aria-hidden="true" />
-							</Link>
-						</li>
-					))}
-				</ul>
-			</details>
-		</section>
-	);
-}
-
-/** Seven arcs, one per day of the week; studied days are filled. */
-function WeekRing({ days, label, small = false }: { days: number; label: string; small?: boolean }) {
-	const centre = 40;
-	const radius = 33;
-	const step = (Math.PI * 2) / 7;
-	const point = (angle: number) => `${(centre + radius * Math.cos(angle)).toFixed(2)} ${(centre + radius * Math.sin(angle)).toFixed(2)}`;
-	return (
-		<svg viewBox="0 0 80 80" role="img" aria-label={label} className={cn(small ? 'size-12' : 'size-20', 'shrink-0')}>
-			{Array.from({ length: 7 }, (_, i) => {
-				const start = -Math.PI / 2 + i * step + 0.1;
-				const end = -Math.PI / 2 + (i + 1) * step - 0.1;
-				return <path key={i} d={`M ${point(start)} A ${radius} ${radius} 0 0 1 ${point(end)}`} fill="none" strokeWidth="7" className={i < days ? 'stroke-primary' : 'stroke-border-strong/30'} />;
-			})}
-			{!small && <text x={centre} y={centre} textAnchor="middle" dominantBaseline="central" className="fill-foreground text-[17px] font-semibold tabular-nums">{days}/7</text>}
-		</svg>
-	);
-}
-
-/** Today: the week's goal ring and streak beside the resume card. A single line on phones. Detail lives in Progress. */
-function Today({ rewards, completedCourses }: { rewards: RewardSummary | undefined; completedCourses: number }) {
-	const look = useStore(appearanceStore);
-	const study = rewards?.study;
-	if (!rewards || !study) return null;
-	if (!(look.showStreak || look.showXp || look.showGoal || look.showBadges)) return null;
-	const game = buildGamification({ rewards, completedCourses });
-	const days = Math.min(7, study.weekActiveDays);
-	const goalMet = study.weekActiveDays >= rewards.weeklyGoal;
-	const earned = game.badges.filter((badge) => badge.earned).length;
-	const week = tr(`${days} of 7 days studied`, `${days} de 7 dias estudados`);
-	const streak = study.currentStreak;
-	return (
-		<section aria-labelledby="today-heading" className="min-w-0 lg:rounded-[var(--radius-xl)] lg:border lg:border-[var(--study-rule)] lg:bg-card lg:p-4">
-			<h2 id="today-heading" className="mb-3 text-sm font-semibold max-lg:sr-only">{tr('Today', 'Hoje')}</h2>
-			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm lg:flex-col lg:items-stretch lg:gap-3">
-				{look.showStreak && (
-					<p className="flex min-h-11 items-center gap-1.5 tabular-nums lg:order-2 lg:min-h-0">
-						<Flame className="size-4 text-[var(--reward)]" aria-hidden="true" />
-						<span className="font-medium">{tr(`${streak} day streak`, `${streak} ${streak === 1 ? 'dia' : 'dias'} de sequência`)}</span>
-					</p>
-				)}
-				{look.showStreak && look.showGoal && <span aria-hidden="true" className="text-muted-foreground lg:hidden">·</span>}
-				{look.showGoal && (
-					<>
-						<p className="tabular-nums lg:hidden">{tr('Goal', 'Meta')} <b className="font-semibold">{days}/7</b></p>
-						<div className="flex items-center gap-4 max-lg:hidden">
-							<WeekRing days={days} label={tr(`${study.weekActiveDays} of 7 days studied this week`, `${study.weekActiveDays} de 7 dias estudados nesta semana`)} />
-							<div className="min-w-0 space-y-0.5">
-								<p className="font-medium">{tr('Weekly goal', 'Meta da semana')}</p>
-								<p className="text-xs text-muted-foreground tabular-nums">{week}</p>
-								<p className="text-xs text-muted-foreground">{goalMet ? tr('Goal reached', 'Meta atingida') : tr(`${rewards.weeklyGoal - study.weekActiveDays} more to reach the goal of ${rewards.weeklyGoal}`, `Faltam ${rewards.weeklyGoal - study.weekActiveDays} para a meta de ${rewards.weeklyGoal}`)}</p>
-							</div>
-						</div>
-					</>
-				)}
-				{(look.showXp || look.showBadges) && (
-					<ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums max-lg:hidden lg:order-3">
-						{look.showXp && <li className="flex items-center gap-1"><Sparkles className="size-3.5 text-primary/80" aria-hidden="true" />{tr(`Level ${game.level.level} · ${game.level.xp} XP`, `Nível ${game.level.level} · ${game.level.xp} XP`)}</li>}
-						{look.showBadges && <li className="flex items-center gap-1"><Award className="size-3.5 text-[var(--reward)]" aria-hidden="true" /><span>{tr('Badges', 'Emblemas')}</span><span>{earned}/{game.badges.length}</span></li>}
-					</ul>
-				)}
-				<Link to="/progress" className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-lg:ml-auto lg:order-4 lg:min-h-0">
-					<span className="lg:hidden">{tr('Progress', 'Progresso')}</span>
-					<span className="max-lg:hidden">{tr('View full progress', 'Ver progresso completo')}</span>
-					<ChevronRight className="size-3.5" aria-hidden="true" />
-				</Link>
-			</div>
-		</section>
-	);
-}
-
 /** Why a filter shows nothing: say what the tab means and how to fill it, instead of a bare "no results". */
 function EmptyResults({ filter, onClear }: { filter: LibraryFilter; onClear: () => void }) {
 	const copy: Partial<Record<LibraryFilter, [string, string]>> = {
@@ -983,7 +895,7 @@ export function LibraryActions({ onMessage, onDiscovered, empty = false }: { onM
 			<Dialog open={importOpen} onOpenChange={(open) => { setImportOpen(open); if (!open) { setImportError(''); importCourse.reset(); } }}>
 				<DialogContent className="sm:max-w-lg">
 					<DialogHeader>
-						<DialogTitle className="text-2xl">{tr('Import a course', 'Importar um curso')}</DialogTitle>
+						<DialogTitle>{tr('Import a course', 'Importar um curso')}</DialogTitle>
 						<DialogDescription>{tr('Choose a folder for this course. Your files are never moved, renamed or changed.', 'Escolha a pasta do curso. Seus arquivos não serão movidos, renomeados nem alterados.')}</DialogDescription>
 					</DialogHeader>
 					<form onSubmit={submit} className="space-y-4">
