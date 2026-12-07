@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Captions, Clapperboard, ExternalLink, Keyboard, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, Settings, Volume2, VolumeX, Zap } from 'lucide-react';
+import { Captions, Clapperboard, ExternalLink, Keyboard, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, Settings, TriangleAlert, Volume2, VolumeX, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { Link } from 'react-router';
@@ -305,9 +305,10 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	if (!activeSource) {
 		const missing = mediaAvailability(lesson.media) === 'missing';
 		return (
-			<div role="status" className="rounded-lg border bg-card p-6">
-				<p className="font-medium">{missing ? tr('Media unavailable', 'Mídia indisponível') : tr('This lesson has no media to play.', 'Esta aula não tem mídia para reproduzir.')}</p>
-				{missing && <p className="mt-1 text-sm text-muted-foreground">{tr('The media for this lesson is not on disk. The lesson and your progress are kept. Reconnect the drive or restore the file, then use Refresh courses.', 'A mídia desta aula não está no disco. A aula e o seu progresso foram preservados. Reconecte o disco ou reponha o arquivo e use Atualizar cursos.')}</p>}
+			<div role="status" className="rounded-xl bg-[#101112] px-6 py-14 text-center text-[#E8E8E6]">
+				<TriangleAlert aria-hidden="true" className="mx-auto mb-3 size-6 text-[#E3B341]" />
+				<p className="text-[17px] font-semibold">{missing ? tr('Media unavailable', 'Mídia indisponível') : tr('This lesson has no media to play.', 'Esta aula não tem mídia para reproduzir.')}</p>
+				{missing && <p className="mx-auto mt-2 max-w-md text-sm text-[#A9AAAD]">{tr('The media for this lesson is not on disk. The lesson and your progress are kept. Reconnect the drive or restore the file, then use Refresh courses.', 'A mídia desta aula não está no disco. A aula e o seu progresso foram preservados. Reconecte o disco ou reponha o arquivo e use Atualizar cursos.')}</p>}
 			</div>
 		);
 	}
@@ -466,15 +467,15 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		<div className="space-y-3">
 			<p role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{notice}</p>
 			{errorCode !== null && serverBusy !== null ? (
-				<div role="alert" className="space-y-3 rounded-lg border border-destructive/40 bg-card p-6">
-					<p className="font-medium">{errorMessage[0]}</p>
-					<p className="text-sm text-muted-foreground">{errorMessage[1]}</p>
-					<div className="flex flex-wrap gap-2">
-						{(serverBusy || errorCode !== 4) && <Button variant="outline" onClick={retry}>{tr('Try again', 'Tentar de novo')}</Button>}
-						{capabilities.data?.transcoding && <Button onClick={() => startTranscode(false)}><Zap />{tr('Play with on-demand transcoding', 'Usar modo de compatibilidade')}</Button>}
-						{capabilities.data?.transcoding && showReencode && <Button variant="outline" onClick={() => startTranscode(true)}>{tr('Re-encode video (H.264)', 'Tentar em outro formato')}</Button>}
-						{capabilities.data?.systemPlayer && <Button variant="outline" onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</Button>}
-						<Link to="/" className={buttonVariants({ variant: 'outline' })}>{tr('Go to My learning', 'Ir para o Início')}</Link>
+				<div role="alert" className="space-y-3 rounded-xl bg-[#101112] px-6 py-14 text-center text-[#E8E8E6]">
+					<p className="text-[17px] font-semibold">{errorMessage[0]}</p>
+					<p className="mx-auto max-w-md text-sm text-[#A9AAAD]">{errorMessage[1]}</p>
+					<div className="flex flex-wrap justify-center gap-2">
+						{(serverBusy || errorCode !== 4) && <Button variant="outline" className="border-white/15 bg-white/[0.06] text-[#E8E8E6] hover:bg-white/10 hover:text-white" onClick={retry}>{tr('Try again', 'Tentar de novo')}</Button>}
+						{capabilities.data?.transcoding && <Button variant="outline" className="border-white/15 bg-white/[0.06] text-[#E8E8E6] hover:bg-white/10 hover:text-white" onClick={() => startTranscode(false)}><Zap />{tr('Play with on-demand transcoding', 'Usar modo de compatibilidade')}</Button>}
+						{capabilities.data?.transcoding && showReencode && <Button variant="outline" className="border-white/15 bg-white/[0.06] text-[#E8E8E6] hover:bg-white/10 hover:text-white" onClick={() => startTranscode(true)}>{tr('Re-encode video (H.264)', 'Tentar em outro formato')}</Button>}
+						{capabilities.data?.systemPlayer && <Button variant="outline" className="border-white/15 bg-white/[0.06] text-[#E8E8E6] hover:bg-white/10 hover:text-white" onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</Button>}
+						<Link to="/" className={cn(buttonVariants({ variant: 'outline' }), 'border-white/15 bg-white/[0.06] text-[#E8E8E6] hover:bg-white/10 hover:text-white')}>{tr('Go to My learning', 'Ir para o Início')}</Link>
 					</div>
 				</div>
 			) : (

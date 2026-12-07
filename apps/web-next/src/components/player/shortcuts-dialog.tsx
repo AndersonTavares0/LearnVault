@@ -39,7 +39,7 @@ export function ShortcutsDialog() {
 				<DialogTitle>{tr('Keyboard shortcuts', 'Atalhos de teclado')}</DialogTitle>
 				<DialogDescription>{tr('Work while the player has focus.', 'Funcionam com o player em foco.')}</DialogDescription>
 				<dl className="space-y-1.5">
-					{playerShortcuts().map(([label, keys]) => <div key={label} className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-mono font-semibold">{keys}</dd></div>)}
+					{playerShortcuts().map(([label, keys]) => <div key={label} className="flex items-center justify-between gap-3"><dt>{label}</dt><dd className="rounded border border-border-strong px-1.5 py-0.5 font-mono text-xs">{keys}</dd></div>)}
 				</dl>
 			</DialogContent>
 		</Dialog>

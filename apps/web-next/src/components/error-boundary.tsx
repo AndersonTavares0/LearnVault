@@ -10,8 +10,9 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
 	render() {
 		if (!this.state.failed) return this.props.children;
 		return (
-			<div role="alert" className="space-y-3 rounded-lg border bg-card p-4">
-				<p>{tr('This part failed to load', 'Esta parte não carregou')}</p>
+			<div role="alert" className="mx-auto max-w-md space-y-3 rounded-xl border bg-card px-6 py-12 text-center">
+				<p className="font-reading text-xl font-medium">{tr('This part failed to load', 'Esta parte não carregou')}</p>
+				<p className="text-sm text-muted-foreground">{tr('Your progress was not affected.', 'Seu progresso não foi afetado.')}</p>
 				<Button variant="outline" onClick={() => this.setState({ failed: false })}>{tr('Retry', 'Tentar novamente')}</Button>
 			</div>
 		);
