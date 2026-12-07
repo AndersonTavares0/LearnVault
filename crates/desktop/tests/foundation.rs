@@ -362,6 +362,10 @@ fn capability_grants_only_the_core_default_and_the_app_commands() {
     assert!(permissions.contains(&"allow-desktop-review-flashcard"));
     assert!(permissions.contains(&"allow-desktop-list-flashcard-reviews"));
     assert!(permissions.contains(&"allow-desktop-due-flashcard-count"));
+    assert!(permissions.contains(&"allow-desktop-suspend-flashcard"));
+    assert!(permissions.contains(&"allow-desktop-reset-flashcard"));
+    assert!(permissions.contains(&"allow-desktop-undo-flashcard-review"));
+    assert!(permissions.contains(&"allow-desktop-flashcard-stats"));
     assert!(permissions.contains(&"allow-desktop-list-favorites"));
     assert!(permissions.contains(&"allow-desktop-set-course-favorite"));
     assert!(permissions.contains(&"allow-desktop-set-lesson-favorite"));
@@ -372,6 +376,8 @@ fn capability_grants_only_the_core_default_and_the_app_commands() {
     assert!(permissions.contains(&"allow-desktop-claim-daily-mission"));
     assert!(permissions.contains(&"allow-desktop-weekly-goal"));
     assert!(permissions.contains(&"allow-desktop-set-weekly-goal"));
+    assert!(permissions.contains(&"allow-desktop-daily-focus-goal"));
+    assert!(permissions.contains(&"allow-desktop-set-daily-focus-goal"));
     assert!(permissions.contains(&"allow-desktop-media-removal-impact"));
     assert!(permissions.contains(&"allow-desktop-remove-media"));
     assert!(permissions.contains(&"allow-desktop-set-course-order"));
@@ -391,7 +397,7 @@ fn capability_grants_only_the_core_default_and_the_app_commands() {
     assert!(permissions.contains(&"allow-desktop-sync-now"));
     assert_eq!(
         permissions.len(),
-        65,
+        71,
         "the capability must not extend beyond the core, the titlebar controls and the app commands: {permissions:?}"
     );
 }
