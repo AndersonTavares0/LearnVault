@@ -2,11 +2,12 @@ import { PageSkeleton } from '@/components/skeleton';
 import { History } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
+import { ConfirmDelete } from '@/components/confirm-delete';
 import { EmptyState } from '@/components/empty-state';
 import { QueryFailure } from '@/components/query-failure';
 import { PageHeader } from '@/app/shell';
 import { routerPath } from '@/components/course-card';
-import { buttonVariants } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useCatalog, useRecent } from '@/app/data';
 import { courseProgress, displayLessonTitle, formatLocationContext } from '@/lib/catalog';
@@ -18,6 +19,15 @@ import { normalizeForSearch } from '@/lib/search';
 import { Input } from '@/components/ui/input';
 import { findCourse, findLessonLocation, href } from '@/lib/router';
 
+const CLEARED_KEY = 'learnvault:history-cleared-at';
+const readClearedAt = () => {
+	try {
+		return Number(localStorage.getItem(CLEARED_KEY)) || 0;
+	} catch {
+		return 0;
+	}
+};
+
 /**
  * Every lesson the learner watched, most recent first. It is derived from the same study
  * state that drives the resume card, so completing a lesson or moving its position updates
@@ -27,11 +37,25 @@ export function HistoryPage() {
 	useLocale();
 	const catalog = useCatalog();
 	const recent = useRecent();
+	// "Clear history" only hides what was opened so far: progress and completion stay on the server.
+	const [clearedAt, setClearedAt] = useState(readClearedAt);
+	const [confirmClear, setConfirmClear] = useState(false);
+	const clearHistory = () => {
+		const now = Math.floor(Date.now() / 1000);
+		try {
+			localStorage.setItem(CLEARED_KEY, String(now));
+		} catch {
+			// Private mode: the list is only cleared for this visit.
+		}
+		setClearedAt(now);
+		setConfirmClear(false);
+	};
 	const completed = useMemo(() => new Set((recent.data ?? []).filter((item) => item.completed).map((item) => item.mediaId)), [recent.data]);
 
 	const rows = useMemo(() => {
 		const seen = new Set<string>();
 		return (recent.data ?? []).flatMap((item) => {
+			if (item.updatedAt && item.updatedAt <= clearedAt) return [];
 			const location = findLessonLocation(catalog.data ?? null, item.mediaId);
 			if (!location) return [];
 			const key = `${location.courseId}/${location.lesson.path}`;
@@ -41,7 +65,7 @@ export function HistoryPage() {
 			const progress = course ? courseProgress(course, completed) : { done: 0, total: 0 };
 			return [{ item, location, progress }];
 		});
-	}, [catalog.data, recent.data, completed]);
+	}, [catalog.data, recent.data, completed, clearedAt]);
 
 	const [text, setText] = useState('');
 	const [kind, setKind] = useState<'all' | 'video' | 'audio' | 'pdf'>('all');
@@ -70,7 +94,7 @@ export function HistoryPage() {
 
 	return (
 		<div className="space-y-8">
-			<PageHeader icon={History} title={tr('History', 'Histórico')} description={tr('The lessons you opened, most recent first. Each link resumes where you stopped.', 'As aulas que você abriu, da mais recente para a mais antiga. Cada link retoma de onde você parou.')} />
+			<PageHeader icon={History} title={tr('History', 'Histórico')} description={tr('What you opened and where you stopped', 'O que você abriu e onde parou')} actions={rows.length > 0 && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setConfirmClear(true)}>{tr('Clear history', 'Limpar histórico')}</Button>} />
 			{rows.length > 0 && (
 				<div className="flex flex-wrap items-center gap-2">
 					<Input type="search" value={text} onChange={(event) => setText(event.target.value)} aria-label={tr('Search lesson or course', 'Buscar aula ou curso')} placeholder={tr('Search lesson or course', 'Buscar aula ou curso')} className="h-9 w-72 bg-card" />
@@ -91,7 +115,7 @@ export function HistoryPage() {
 				<div className="space-y-4">
 					{days.map(({ label, rows: dayRows }) => (
 						<section key={label} aria-label={label} className="overflow-hidden rounded-xl border border-border bg-card">
-							<h2 className="px-5 py-3 text-sm font-semibold">{label}</h2>
+							<h2 className="flex items-baseline gap-2 px-5 py-3 text-sm font-semibold">{label}<span className="font-mono text-xs font-normal text-muted-foreground">{tr(dayRows.length === 1 ? '1 lesson' : `${dayRows.length} lessons`, dayRows.length === 1 ? '1 aula' : `${dayRows.length} aulas`)}</span></h2>
 							<ol aria-label={tr('Watched lessons', 'Aulas assistidas')} className="divide-y divide-[var(--study-rule)] border-t border-[var(--study-rule)]">
 								{dayRows.map(({ item, location, progress }) => {
 									const watchedAt = item.updatedAt ? new Date(item.updatedAt * 1000) : null;
@@ -125,6 +149,7 @@ export function HistoryPage() {
 					))}
 				</div>
 			)}
+			<ConfirmDelete open={confirmClear} onOpenChange={setConfirmClear} title={tr('Clear history?', 'Limpar o histórico?')} description={tr('The list will be emptied. Your progress, completed lessons and notes are kept.', 'A lista será esvaziada. Seu progresso, as aulas concluídas e as notas são mantidos.')} label={tr('Clear history', 'Limpar histórico')} onConfirm={clearHistory} />
 		</div>
 	);
 }

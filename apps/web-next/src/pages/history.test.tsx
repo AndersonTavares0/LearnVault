@@ -15,6 +15,7 @@ const progress = (mediaId: string, positionSeconds: number, completed: boolean, 
 
 afterEach(() => {
 	cleanup();
+	localStorage.clear();
 	setLocale('en');
 });
 
@@ -47,6 +48,17 @@ describe('Watch history', () => {
 		expect(rows[1].textContent).toContain('Completed');
 		expect(rows[1].querySelector('a')?.getAttribute('href')).toBe('/course/rust/m%2Fr1');
 		expect(screen.getAllByRole('progressbar', { name: /Course progress/ })[0].getAttribute('aria-valuenow')).toBe('1');
+	});
+
+	it('shows a per-day lesson total and clears the list after confirming, keeping progress', async () => {
+		const now = Math.floor(Date.now() / 1000);
+		renderApp('/history', { catalog, recent: [progress('r2', 95, false, now), progress('r1', 0, true, now - 5)] });
+		
+		expect(await screen.findByText('2 lessons')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
+		const dialog = await screen.findByRole('alertdialog');
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Clear history' }));
+		expect(await screen.findByText('No lessons watched yet')).toBeTruthy();
 	});
 
 	it('explains an empty history', async () => {
