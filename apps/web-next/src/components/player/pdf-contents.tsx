@@ -1,10 +1,10 @@
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { tr } from '@/lib/i18n';
 import { activeOutlineIndex, type OutlineItem } from '@/lib/pdf';
 import { cn } from '@/lib/utils';
 
-const THUMB_WIDTH = 96;
+const THUMB_WIDTH = 104;
 
 type Props = {
 	doc: PDFDocumentProxy;
@@ -13,64 +13,68 @@ type Props = {
 	/** The table of contents, or `null` while it is being read. */
 	outline: OutlineItem[] | null;
 	onGo: (page: number) => void;
+	/** The course outline, kept one tab away so every lesson stays reachable from the reader. */
+	course?: ReactNode;
 };
 
 /**
- * Ways to move through a document besides scrolling: its table of contents, with the heading of the
- * current page marked, and a strip of page thumbnails. A document without a table of contents opens
- * on the page list.
+ * The reader's left panel: the table of contents with the heading of the current page marked,
+ * a list of page thumbnails, and the course outline. A document without a table of contents opens on its pages.
  */
-export function PdfContents({ doc, page, pages, outline, onGo }: Props) {
+export function PdfContents({ doc, page, pages, outline, onGo, course }: Props) {
 	const hasOutline = (outline?.length ?? 0) > 0;
-	const [tab, setTab] = useState<'outline' | 'pages'>('outline');
-	const shown = hasOutline ? tab : 'pages';
+	const [chosen, setChosen] = useState<'outline' | 'pages' | 'course' | null>(null);
+	const shown = chosen ?? (outline !== null && !hasOutline ? 'pages' : 'outline');
 	const active = hasOutline ? activeOutlineIndex(outline!, page) : -1;
-	const strip = useRef<HTMLOListElement>(null);
+	const list = useRef<HTMLOListElement>(null);
+	const tabs: ['outline' | 'pages' | 'course', string][] = [['outline', tr('Outline', 'Sumário')], ['pages', tr('Pages', 'Páginas')], ...(course ? [['course', tr('Course', 'Curso')] as ['course', string]] : [])];
 
-	// The strip follows the current page by moving itself, never the page around it.
+	// The thumbnails follow the current page by moving themselves, never the page around them.
 	useEffect(() => {
-		const list = strip.current;
-		const current = list?.querySelector<HTMLElement>('[aria-current="page"]');
-		if (list && current) list.scrollLeft = current.offsetLeft - (list.clientWidth - current.offsetWidth) / 2;
+		const element = list.current;
+		const current = element?.querySelector<HTMLElement>('[aria-current="page"]');
+		if (element && current) element.scrollTop = current.offsetTop - (element.clientHeight - current.offsetHeight) / 2;
 	}, [page, shown]);
 
 	return (
-		<section aria-label={tr('Contents', 'Conteúdo')} className="space-y-3 rounded-2xl border bg-card p-3">
-			{hasOutline && (
-				<div role="group" aria-label={tr('Show', 'Mostrar')} className="flex w-fit gap-1 rounded-full bg-muted p-1">
-					{([['outline', tr('Outline', 'Sumário')], ['pages', tr('Pages', 'Páginas')]] as const).map(([value, label]) => (
-						<button key={value} type="button" aria-pressed={shown === value} onClick={() => setTab(value)}
-							className={cn('min-h-11 rounded-full px-4 text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', shown === value ? 'bg-background shadow-sm' : 'text-muted-foreground')}>{label}</button>
-					))}
-				</div>
-			)}
-			{outline === null && <p role="status" className="text-sm text-muted-foreground">{tr('Reading the contents…', 'Lendo o conteúdo…')}</p>}
-			{outline !== null && !hasOutline && <p className="text-sm text-muted-foreground">{tr('This document has no table of contents, so here are its pages.', 'Este documento não tem sumário, então aqui estão as páginas dele.')}</p>}
-			{shown === 'outline' && hasOutline ? (
-				<ol className="max-h-72 space-y-0.5 overflow-y-auto">
-					{outline!.map((item, index) => (
-						<li key={`${index}-${item.title}`} style={{ paddingInlineStart: `${item.depth * 0.9}rem` }}>
-							{item.page === null ? (
-								<span className="block px-3 py-2 text-sm text-muted-foreground">{item.title}</span>
-							) : (
-								<button type="button" aria-current={index === active ? 'location' : undefined} onClick={() => onGo(item.page!)}
-									className={cn('flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-sm hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', index === active && 'bg-accent font-semibold')}>
-									<span className="min-w-0 break-words">{item.title}</span>
-									<span className="shrink-0 tabular-nums text-muted-foreground">{item.page}</span>
-								</button>
-							)}
-						</li>
-					))}
-				</ol>
-			) : outline !== null && (
-				<ol ref={strip} aria-label={tr('Pages', 'Páginas')} className="flex gap-2 overflow-x-auto pb-2">
-					{Array.from({ length: pages }, (_, index) => index + 1).map((number) => (
-						<li key={number} className="shrink-0">
-							<Thumbnail doc={doc} page={number} current={number === page} onGo={onGo} />
-						</li>
-					))}
-				</ol>
-			)}
+		<section aria-label={tr('Contents', 'Conteúdo')} className="flex min-h-0 flex-1 flex-col">
+			<div role="tablist" aria-label={tr('Contents', 'Conteúdo')} className="mb-2 flex border-b border-border px-2">
+				{tabs.map(([value, label]) => (
+					<button key={value} type="button" role="tab" id={`pdf-left-${value}`} aria-selected={shown === value} aria-controls="pdf-left-panel" onClick={() => setChosen(value)}
+						className={cn('-mb-px mr-4 inline-flex h-10 items-center border-b-2 px-0.5 text-[13px] font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', shown === value ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>{label}</button>
+				))}
+			</div>
+			<div id="pdf-left-panel" role="tabpanel" aria-labelledby={`pdf-left-${shown}`} className="min-h-0 flex-1 overflow-y-auto px-1 pb-3">
+				{shown === 'course' && course}
+				{shown === 'outline' && outline === null && <p role="status" className="px-2 py-2 text-sm text-muted-foreground">{tr('Reading the contents…', 'Lendo o conteúdo…')}</p>}
+				{shown === 'outline' && outline !== null && !hasOutline && <p className="px-2 py-2 text-sm text-muted-foreground">{tr('This document has no table of contents. Use the Pages tab.', 'Este documento não tem sumário. Use a aba Páginas.')}</p>}
+				{shown === 'outline' && hasOutline && (
+					<ol className="space-y-px">
+						{outline!.map((item, index) => (
+							<li key={`${index}-${item.title}`} style={{ paddingInlineStart: `${item.depth * 0.9}rem` }}>
+								{item.page === null ? (
+									<span className="block px-2.5 py-2 text-[13px] text-muted-foreground">{item.title}</span>
+								) : (
+									<button type="button" aria-current={index === active ? 'location' : undefined} onClick={() => onGo(item.page!)}
+										className={cn('flex min-h-8 w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-[13px] hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', index === active && 'bg-accent font-medium text-ink-blue-text')}>
+										<span className="min-w-0 flex-1 truncate">{item.title}</span>
+										<span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">{item.page}</span>
+									</button>
+								)}
+							</li>
+						))}
+					</ol>
+				)}
+				{shown === 'pages' && outline !== null && (
+					<ol ref={list} aria-label={tr('Pages', 'Páginas')} className="grid max-h-full grid-cols-2 gap-2 overflow-y-auto">
+						{Array.from({ length: pages }, (_, index) => index + 1).map((number) => (
+							<li key={number}>
+								<Thumbnail doc={doc} page={number} current={number === page} onGo={onGo} />
+							</li>
+						))}
+					</ol>
+				)}
+			</div>
 		</section>
 	);
 }
@@ -111,8 +115,8 @@ function Thumbnail({ doc, page, current, onGo }: { doc: PDFDocumentProxy; page: 
 
 	return (
 		<button ref={holder} type="button" aria-label={tr(`Go to page ${page}`, `Ir para a página ${page}`)} aria-current={current ? 'page' : undefined} onClick={() => onGo(page)}
-			className={cn('flex min-h-11 flex-col items-center gap-1 rounded-xl border p-1.5 text-xs hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', current && 'border-primary ring-2 ring-primary')}>
-			<canvas ref={canvas} aria-hidden="true" className="block h-auto bg-white" style={{ width: THUMB_WIDTH, minHeight: 40 }} />
+			className={cn('flex min-h-11 w-full flex-col items-center gap-1 rounded-lg border border-transparent p-1.5 font-mono text-[11px] text-muted-foreground hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', current && 'border-ink-blue bg-ink-blue-soft text-ink-blue-text')}>
+			<canvas ref={canvas} aria-hidden="true" className="block h-auto bg-white shadow-xs" style={{ width: THUMB_WIDTH, minHeight: 40 }} />
 			<span className="tabular-nums">{page}</span>
 		</button>
 	);

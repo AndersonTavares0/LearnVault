@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { Captions, Clapperboard, ExternalLink, Keyboard, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, Settings, TriangleAlert, VideoOff, Volume2, VolumeX, Zap } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Bookmark, Captions, Clapperboard, ExternalLink, Keyboard, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, RotateCcw, RotateCw, Settings, TriangleAlert, VideoOff, Volume2, VolumeX, Zap } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Link } from 'react-router';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -8,9 +8,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioG
 import { Label } from '@/components/ui/label';
 import { AudioStage } from '@/components/player/audio-stage';
 import { PanelButton, PlayerPanel, panelText, panelTitle } from '@/components/player/player-panel';
-import { useRescan, useSession } from '@/app/data';
+import { useBookmarkMutations, useRescan, useSession } from '@/app/data';
 import { playerShortcuts } from '@/components/player/shortcuts-dialog';
-import { tr } from '@/lib/i18n';
+import { getLocale, tr } from '@/lib/i18n';
 import {
 	formatDuration, mediaAvailability, mediaPlaybackKind, nextSpeed, PLAYBACK_SPEEDS, playerShortcutAction,
 	resumeTarget, seekPercentPosition, selectPlayableMedia, selectPlayableSubtitle, shouldSavePosition, srtConversionSupported, srtToWebVtt, stepVolume, subtitleFormat, subtitleLanguage, type PlaybackSpeed
@@ -43,6 +43,8 @@ type Props = {
 	onCinema?: () => void;
 	/** Lets the page seek the player (notes jump to their timestamp). */
 	handle: (handle: PlayerHandle | null) => void;
+	/** For audio, the lesson's title block moves into the stage beside the cover. */
+	audioHeading?: { title: string; context?: string; action?: ReactNode };
 };
 
 const SAVE_INTERVAL_MS = 5000;
@@ -76,7 +78,7 @@ function useCaptions(subtitle: FileEntry | null, courseId: string) {
 	return { src: null, message, download: url };
 }
 
-export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onTime, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, handle }: Props) {
+export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onTime, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, handle, audioHeading }: Props) {
 	const lessonPreference = preferences.lessons[lessonPreferenceKey(courseId, lesson.path)] ?? {};
 	const available = (files: FileEntry[]) => files.filter((file) => file.availability?.trim().toLowerCase() !== 'missing');
 	const playable = selectPlayableMedia(lesson.media, preferredMediaId ?? lessonPreference.mediaId);
@@ -86,6 +88,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const isAdmin = Boolean(useSession().data?.user?.isAdmin);
 	const capabilities = useQuery({ queryKey: ['media-capabilities'], staleTime: Infinity, queryFn: () => transport.mediaCapabilities() });
 	const mediaId = playable?.mediaId ?? null;
+	const addBookmark = useBookmarkMutations(mediaId).create;
 	const source = playable ? transport.mediaUrl(playable, courseId) : null;
 	const kind = playable ? mediaPlaybackKind(playable) : 'video';
 	const speed = preferences.courseSpeeds[courseId] ?? (kind === 'audio' ? preferences.audioSpeed : preferences.videoSpeed);
@@ -400,25 +403,90 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const noteTicks = markers.filter((at) => at > 0 && at < span);
 	// Re-encoding is the fallback: it is offered only after on-demand transcoding failed.
 	const showReencode = Boolean(transcode && !transcode.reencode);
+	const seekControl = (
+		<div className="relative">
+			<input type="range" aria-label={tr('Seek', 'Posição')} min={0} max={span} step={1} disabled={total <= 0} value={total > 0 ? Math.min(Math.floor(now), span) : 0}
+				aria-valuetext={total > 0 ? `${formatDuration(now)} / ${formatDuration(total)}` : tr('Duration unavailable', 'Duração indisponível')}
+				onChange={(event) => seek(Number(event.target.value))} className={cn('player-seek block h-11 min-h-11 w-full cursor-pointer disabled:cursor-default disabled:opacity-40 lg:h-5 lg:min-h-5', onVideo && 'player-seek-video')} style={{ '--p': `${total > 0 ? Math.min(100, (now / span) * 100) : 0}%` } as React.CSSProperties} />
+			{noteTicks.map((at) => (
+				<span key={at} aria-hidden="true" className="pointer-events-none absolute top-1/2 h-3 w-0.5 -translate-x-px -translate-y-1/2 rounded-full bg-current opacity-80" style={{ left: `${(at / span) * 100}%` }} />
+			))}
+			{timelineMarkers.length > 0 && (
+				<div className="pointer-events-none absolute inset-x-0 top-0 flex h-11 items-center">
+					{timelineMarkers.map((marker) => (
+						<button key={marker.id} type="button" onClick={() => seek(marker.positionSeconds)} style={{ left: `${(marker.positionSeconds / span) * 100}%` }}
+							className="pointer-events-auto absolute size-3 -translate-x-1/2 rounded-full border border-black/40 bg-[var(--reward-fill)] hover:scale-125 focus-visible:ring-2 focus-visible:ring-ring"
+							aria-label={tr(`Jump to timestamp: ${marker.label}`, `Ir para o marcador: ${marker.label}`)} title={marker.label} />
+					))}
+				</div>
+			)}
+		</div>
+	);
+	const settingsMenu = (
+		<DropdownMenu>
+			<DropdownMenuTrigger render={<Button variant="ghost" size="icon" className={look} aria-label={tr('Player settings', 'Configurações do player')} />}><Settings /></DropdownMenuTrigger>
+			<DropdownMenuContent align="end" side="top" container={stage} className="w-64">
+				<DropdownMenuItem onClick={cycleLoop}><Repeat />{loop ? tr('Loop: next step', 'Laço: próximo passo') : tr('Loop a section', 'Repetir um trecho')}</DropdownMenuItem>
+				{available(lesson.subtitles).length > 0 && (
+					<DropdownMenuSub>
+						<DropdownMenuSubTrigger><Captions />{tr('Subtitles', 'Legendas')}</DropdownMenuSubTrigger>
+						<DropdownMenuSubContent container={stage} className="w-64">
+							<DropdownMenuRadioGroup value={lessonPreference.subtitleId === null ? '' : subtitle?.mediaId ?? ''} onValueChange={chooseSubtitle}>
+								<DropdownMenuRadioItem value="">{tr('Off', 'Desligadas')}</DropdownMenuRadioItem>
+								{available(lesson.subtitles).map((file) => <DropdownMenuRadioItem key={file.mediaId} value={file.mediaId ?? ''}>{file.name}</DropdownMenuRadioItem>)}
+							</DropdownMenuRadioGroup>
+						</DropdownMenuSubContent>
+					</DropdownMenuSub>
+				)}
+				{onVideo && supportsPip && <DropdownMenuItem onClick={togglePip}><PictureInPicture2 />{pip ? tr('Close picture-in-picture', 'Fechar picture-in-picture') : tr('Picture-in-picture', 'Picture-in-picture')}</DropdownMenuItem>}
+				{capabilities.data?.transcoding && <DropdownMenuItem onClick={() => (transcode ? setTranscode(null) : startTranscode(false))}><Zap />{transcode ? tr('Stop transcoding', 'Sair do modo de compatibilidade') : tr('Play with transcoding', 'Usar modo de compatibilidade')}</DropdownMenuItem>}
+				{capabilities.data?.systemPlayer && <DropdownMenuItem onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</DropdownMenuItem>}
+				<DropdownMenuSub>
+					<DropdownMenuSubTrigger><Keyboard />{tr('Keyboard shortcuts', 'Atalhos de teclado')}</DropdownMenuSubTrigger>
+					<DropdownMenuSubContent container={stage} className="w-72 p-2 text-xs">
+						<dl className="space-y-1.5 px-1.5 py-1">
+							{playerShortcuts().map(([label, keys]) => (
+								<div key={label} className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-mono font-semibold">{keys}</dd></div>
+							))}
+						</dl>
+					</DropdownMenuSubContent>
+				</DropdownMenuSub>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+	const remaining = Math.max(0, total - now);
+	const audioButton = 'size-9 rounded-lg text-secondary-foreground';
+	const audioBar = (
+		<div className="space-y-2">
+			{seekControl}
+			<div className="flex items-center font-mono text-xs tabular-nums text-muted-foreground">
+				<span><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}</span>
+				{loopText && <span className="mx-auto font-sans text-ink-blue-text">{loopText}</span>}
+				<span className="ml-auto">-{formatDuration(remaining)}</span>
+			</div>
+			<div role="toolbar" aria-label={tr('Player controls', 'Controles do player')} className="flex flex-wrap items-center gap-x-2 gap-y-2 pt-1">
+				<Button variant="ghost" size="icon" className={audioButton} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><RotateCcw /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
+				<Button size="icon" className="size-12 rounded-full" onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} aria-keyshortcuts="k Space">{playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}</Button>
+				<Button variant="ghost" size="icon" className={audioButton} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><RotateCw /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
+				<div role="radiogroup" aria-label={tr('Speed', 'Velocidade')} className="ml-2 flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
+					{PLAYBACK_SPEEDS.map((value) => (
+						<button key={value} type="button" role="radio" aria-checked={speed === value} onClick={() => changeSpeed(value)} className={cn('h-7 rounded-md px-2 font-mono text-xs focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', speed === value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{String(value).replace('.', getLocale().startsWith('pt') ? ',' : '.')}×</button>
+					))}
+				</div>
+				<span className="hidden max-w-32 text-xs leading-tight text-muted-foreground xl:inline">{tr('remembered for this course', 'lembrada para este curso')}</span>
+				<div className="ml-auto flex flex-wrap items-center gap-1">
+					<Button variant="outline" size="sm" aria-pressed={Boolean(loop)} onClick={cycleLoop}>{loop ? tr('Clear A–B', 'Limpar A–B') : tr('Loop A–B', 'Repetir A–B')}</Button>
+					{mediaId && <Button variant="ghost" size="icon" className={audioButton} disabled={addBookmark.isPending} onClick={() => addBookmark.mutate({ positionSeconds: Math.floor(now), label: tr(`Marker at ${formatDuration(now)}`, `Marcador em ${formatDuration(now)}`) })} aria-label={tr('Add timestamp here', 'Marcar este ponto')}><Bookmark /></Button>}
+					<Button variant="ghost" size="icon" className={audioButton} aria-pressed={muted} onClick={() => { if (media.current) media.current.muted = !media.current.muted; }} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
+					{captions.src && <Button variant="ghost" size="icon" className={audioButton} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
+					{settingsMenu}
+				</div>
+			</div>
+		</div>
+	);
 	const bar = (
 		<div className={cn('space-y-1', onVideo ? 'relative bg-black px-3 pt-1 pb-2 text-white sm:absolute sm:inset-x-0 sm:bottom-0 sm:z-10 sm:bg-transparent sm:bg-linear-to-t sm:from-black/85 sm:via-black/55 sm:to-transparent sm:pt-12 sm:transition-opacity' : 'rounded-[1.5rem] border bg-card p-3', onVideo && (playing ? 'sm:opacity-0 sm:group-hover/player:opacity-100 sm:group-focus-within/player:opacity-100 sm:[@media(hover:none)]:opacity-100' : ''))}>
-			<div className="relative">
-				<input type="range" aria-label={tr('Seek', 'Posição')} min={0} max={span} step={1} disabled={total <= 0} value={total > 0 ? Math.min(Math.floor(now), span) : 0}
-					aria-valuetext={total > 0 ? `${formatDuration(now)} / ${formatDuration(total)}` : tr('Duration unavailable', 'Duração indisponível')}
-					onChange={(event) => seek(Number(event.target.value))} className={cn('player-seek block h-11 min-h-11 w-full cursor-pointer disabled:cursor-default disabled:opacity-40 lg:h-5 lg:min-h-5', onVideo && 'player-seek-video')} style={{ '--p': `${total > 0 ? Math.min(100, (now / span) * 100) : 0}%` } as React.CSSProperties} />
-				{noteTicks.map((at) => (
-					<span key={at} aria-hidden="true" className="pointer-events-none absolute top-1/2 h-3 w-0.5 -translate-x-px -translate-y-1/2 rounded-full bg-current opacity-80" style={{ left: `${(at / span) * 100}%` }} />
-				))}
-				{timelineMarkers.length > 0 && (
-					<div className="pointer-events-none absolute inset-x-0 top-0 flex h-11 items-center">
-						{timelineMarkers.map((marker) => (
-							<button key={marker.id} type="button" onClick={() => seek(marker.positionSeconds)} style={{ left: `${(marker.positionSeconds / span) * 100}%` }}
-								className="pointer-events-auto absolute size-3 -translate-x-1/2 rounded-full border border-black/40 bg-[var(--reward-fill)] hover:scale-125 focus-visible:ring-2 focus-visible:ring-ring"
-								aria-label={tr(`Jump to timestamp: ${marker.label}`, `Ir para o marcador: ${marker.label}`)} title={marker.label} />
-						))}
-					</div>
-				)}
-			</div>
+			{seekControl}
 			<div role="toolbar" aria-label={tr('Player controls', 'Controles do player')} className="flex flex-wrap items-center gap-x-0.5">
 				<Button variant="ghost" size="icon" className={look} onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} aria-keyshortcuts="k Space">{playing ? <Pause /> : <Play />}</Button>
 				<Button variant="ghost" size="icon" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><Rewind /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
@@ -435,36 +503,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 					<select id="player-speed" value={speed} onChange={(event) => changeSpeed(Number(event.target.value) as PlaybackSpeed)} className={cn('h-11 w-14 cursor-pointer appearance-none rounded-full bg-transparent px-1 text-center text-sm font-medium sm:w-16 sm:px-2', onVideo ? 'text-white hover:bg-white/20 [&>option]:bg-card [&>option]:text-foreground' : 'hover:bg-muted')} aria-keyshortcuts="[ ]">
 						{PLAYBACK_SPEEDS.map((value) => <option key={value} value={value}>{value}×</option>)}
 					</select>
-					<DropdownMenu>
-						<DropdownMenuTrigger render={<Button variant="ghost" size="icon" className={look} aria-label={tr('Player settings', 'Configurações do player')} />}><Settings /></DropdownMenuTrigger>
-						<DropdownMenuContent align="end" side="top" container={stage} className="w-64">
-							<DropdownMenuItem onClick={cycleLoop}><Repeat />{loop ? tr('Loop: next step', 'Laço: próximo passo') : tr('Loop a section', 'Repetir um trecho')}</DropdownMenuItem>
-							{available(lesson.subtitles).length > 0 && (
-								<DropdownMenuSub>
-									<DropdownMenuSubTrigger><Captions />{tr('Subtitles', 'Legendas')}</DropdownMenuSubTrigger>
-									<DropdownMenuSubContent container={stage} className="w-64">
-										<DropdownMenuRadioGroup value={lessonPreference.subtitleId === null ? '' : subtitle?.mediaId ?? ''} onValueChange={chooseSubtitle}>
-											<DropdownMenuRadioItem value="">{tr('Off', 'Desligadas')}</DropdownMenuRadioItem>
-											{available(lesson.subtitles).map((file) => <DropdownMenuRadioItem key={file.mediaId} value={file.mediaId ?? ''}>{file.name}</DropdownMenuRadioItem>)}
-										</DropdownMenuRadioGroup>
-									</DropdownMenuSubContent>
-								</DropdownMenuSub>
-							)}
-							{onVideo && supportsPip && <DropdownMenuItem onClick={togglePip}><PictureInPicture2 />{pip ? tr('Close picture-in-picture', 'Fechar picture-in-picture') : tr('Picture-in-picture', 'Picture-in-picture')}</DropdownMenuItem>}
-							{capabilities.data?.transcoding && <DropdownMenuItem onClick={() => (transcode ? setTranscode(null) : startTranscode(false))}><Zap />{transcode ? tr('Stop transcoding', 'Sair do modo de compatibilidade') : tr('Play with transcoding', 'Usar modo de compatibilidade')}</DropdownMenuItem>}
-							{capabilities.data?.systemPlayer && <DropdownMenuItem onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</DropdownMenuItem>}
-							<DropdownMenuSub>
-								<DropdownMenuSubTrigger><Keyboard />{tr('Keyboard shortcuts', 'Atalhos de teclado')}</DropdownMenuSubTrigger>
-								<DropdownMenuSubContent container={stage} className="w-72 p-2 text-xs">
-									<dl className="space-y-1.5 px-1.5 py-1">
-										{playerShortcuts().map(([label, keys]) => (
-											<div key={label} className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-mono font-semibold">{keys}</dd></div>
-										))}
-									</dl>
-								</DropdownMenuSubContent>
-							</DropdownMenuSub>
-						</DropdownMenuContent>
-					</DropdownMenu>
+					{settingsMenu}
 					{onVideo && onCinema && <Button variant="ghost" size="icon" className={cn(look, 'hidden lg:inline-flex')} aria-pressed={cinema} onClick={onCinema} aria-label={tr('Cinema mode', 'Modo cinema')} aria-keyshortcuts="t"><Clapperboard /></Button>}
 					{onVideo && <Button variant="ghost" size="icon" className={look} onClick={toggleFullscreen} aria-label={fullscreen ? tr('Exit fullscreen', 'Sair da tela cheia') : tr('Fullscreen', 'Tela cheia')} aria-keyshortcuts="f">{fullscreen ? <Minimize /> : <Maximize />}</Button>}
 				</div>
@@ -472,9 +511,28 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		</div>
 	);
 
+	const playerGroup = (
+		// The group takes focus so single-key shortcuts only act on the player (WCAG 2.1.4).
+		// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions
+		<div ref={setContainer} role="group" tabIndex={0} onKeyDown={onKeyDown} data-player aria-label={tr('Media player', 'Player de mídia')} aria-describedby="player-shortcuts" aria-keyshortcuts="Space ArrowLeft ArrowRight ArrowUp ArrowDown k j l [ ] f p m n 0 1 2 3 4 5 6 7 8 9 ?" className={cn('relative group/player focus-visible:ring-3 focus-visible:ring-ring', kind === 'audio' ? 'rounded-lg' : 'overflow-hidden bg-black max-sm:rounded-none sm:rounded-xl')}>
+			{/* Captions come from the course's own subtitle files; many lessons have none (WCAG 1.2.2 depends on the content). */}
+			{kind === 'audio' ? (
+				// eslint-disable-next-line jsx-a11y/media-has-caption
+				<audio key={attempt} {...mediaProps}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default />}</audio>
+			) : (
+				// eslint-disable-next-line jsx-a11y/media-has-caption
+				<video key={attempt} {...mediaProps} onClick={togglePlay} className="aspect-video w-full cursor-pointer bg-black sm:max-lg:max-h-[40svh] lg:max-h-[calc(100svh-19rem)]">{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default />}</video>
+			)}
+			{kind === 'video' && (loading || !playing) && (
+				<div role="status" aria-live="polite" className="pointer-events-none absolute top-3 left-3 rounded-full bg-black/75 px-3 py-1 text-xs font-medium text-white">
+					{loading ? tr('Loading…', 'Carregando…') : tr('Paused', 'Pausado')}
+				</div>
+			)}
+			{kind === 'audio' ? audioBar : bar}
+		</div>
+	);
 	return (
 		<div className="space-y-3">
-			{kind === 'audio' && <AudioStage courseId={courseId} />}
 			<p role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{notice}</p>
 			{errorCode !== null && serverBusy !== null ? (
 				<PlayerPanel role="alert">
@@ -490,24 +548,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 					</div>
 				</PlayerPanel>
 			) : (
-				// The group takes focus so single-key shortcuts only act on the player (WCAG 2.1.4).
-				// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions
-				<div ref={setContainer} role="group" tabIndex={0} onKeyDown={onKeyDown} data-player aria-label={tr('Media player', 'Player de mídia')} aria-describedby="player-shortcuts" aria-keyshortcuts="Space ArrowLeft ArrowRight ArrowUp ArrowDown k j l [ ] f p m n 0 1 2 3 4 5 6 7 8 9 ?" className="relative group/player overflow-hidden bg-black max-sm:rounded-none sm:rounded-xl focus-visible:ring-3 focus-visible:ring-ring">
-					{/* Captions come from the course's own subtitle files; many lessons have none (WCAG 1.2.2 depends on the content). */}
-					{kind === 'audio' ? (
-						// eslint-disable-next-line jsx-a11y/media-has-caption
-						<audio key={attempt} {...mediaProps}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default />}</audio>
-					) : (
-						// eslint-disable-next-line jsx-a11y/media-has-caption
-						<video key={attempt} {...mediaProps} onClick={togglePlay} className="aspect-video w-full cursor-pointer bg-black sm:max-lg:max-h-[40svh] lg:max-h-[calc(100svh-19rem)]">{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default />}</video>
-					)}
-					{kind === 'video' && (loading || !playing) && (
-						<div role="status" aria-live="polite" className="pointer-events-none absolute top-3 left-3 rounded-full bg-black/75 px-3 py-1 text-xs font-medium text-white">
-							{loading ? tr('Loading…', 'Carregando…') : tr('Paused', 'Pausado')}
-						</div>
-					)}
-					{bar}
-				</div>
+				kind === 'audio' ? <AudioStage courseId={courseId} title={audioHeading?.title ?? lesson.title} context={audioHeading?.context} action={audioHeading?.action}>{playerGroup}</AudioStage> : playerGroup
 			)}
 
 			{hasChoices && (

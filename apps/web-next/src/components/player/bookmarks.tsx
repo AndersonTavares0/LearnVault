@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { QueryFailure } from '@/components/query-failure';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { Input } from '@/components/ui/input';
@@ -21,7 +22,9 @@ export function Bookmarks({ mediaId, currentTime, onSeek }: { mediaId: string; c
 		if (draft?.label.trim() && !create.isPending) create.mutate({ positionSeconds: draft.position, label: draft.label.trim() }, { onSuccess: () => setDraft(null) });
 	};
 	const error = create.error?.message || remove.error?.message;
-	const items = bookmarks.data ?? [];
+	// In time order, with the one the playhead is in marked.
+	const items = [...(bookmarks.data ?? [])].sort((x, y) => x.positionSeconds - y.positionSeconds);
+	const activeId = [...items].reverse().find((item) => item.positionSeconds <= currentTime)?.bookmarkId;
 
 	return (
 		<div className="space-y-4">
@@ -52,12 +55,16 @@ export function Bookmarks({ mediaId, currentTime, onSeek }: { mediaId: string; c
 			) : items.length === 0 && !draft ? (
 				<p className="text-sm text-muted-foreground">{tr('No timestamps yet.', 'Ainda não há marcadores.')}</p>
 			) : (
-				<ul className="divide-y divide-[var(--study-rule)]">
+				<ul className="space-y-0.5">
 					{items.map((bookmark) => (
-						<li key={bookmark.bookmarkId} className="flex h-11 items-center gap-2.5">
-							<button type="button" onClick={() => onSeek(bookmark.positionSeconds)} aria-label={tr(`Play from ${formatDuration(bookmark.positionSeconds)}`, `Reproduzir de ${formatDuration(bookmark.positionSeconds)}`)} className="group/chip inline-flex min-h-11 min-w-11 items-center justify-center focus-visible:outline-2 focus-visible:outline-ring"><span className="h-5 items-center justify-center rounded-[5px] bg-ink-blue-soft px-1.5 font-mono text-[11px] font-medium tabular-nums text-ink-blue-text group-hover/chip:underline focus-visible:outline-2 focus-visible:outline-ring inline-flex min-w-[46px] items-center justify-center">{formatDuration(bookmark.positionSeconds)}</span></button>
-							<span className="min-w-0 flex-1 py-2 text-sm [overflow-wrap:anywhere]">{bookmark.label}</span>
-							<Button variant="ghost" size="icon" className="-mr-2 text-muted-foreground" onClick={() => setDeleting(bookmark)} disabled={remove.isPending} aria-label={tr(`Delete timestamp: ${bookmark.label}`, `Excluir marcador: ${bookmark.label}`)}>
+						<li key={bookmark.bookmarkId} className="flex items-center">
+							<button type="button" onClick={() => onSeek(bookmark.positionSeconds)} aria-current={bookmark.bookmarkId === activeId ? 'location' : undefined} aria-label={tr(`Play from ${formatDuration(bookmark.positionSeconds)}: ${bookmark.label}`, `Reproduzir de ${formatDuration(bookmark.positionSeconds)}: ${bookmark.label}`)}
+								className={cn('flex min-h-9 min-w-0 flex-1 items-baseline gap-2 rounded-md px-3 py-2 text-left text-[13px] hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', bookmark.bookmarkId === activeId && 'bg-ink-blue-soft font-medium text-ink-blue-text hover:bg-ink-blue-soft')}>
+								<span className="min-w-0 [overflow-wrap:anywhere]">{bookmark.label}</span>
+								<span aria-hidden="true" className="h-px min-w-4 flex-1 border-b border-dotted border-border-strong" />
+								<span className="font-mono text-xs tabular-nums">{formatDuration(bookmark.positionSeconds)}</span>
+							</button>
+							<Button variant="ghost" size="icon" className="size-9 text-muted-foreground" onClick={() => setDeleting(bookmark)} disabled={remove.isPending} aria-label={tr(`Delete timestamp: ${bookmark.label}`, `Excluir marcador: ${bookmark.label}`)}>
 								<Trash2 />
 							</Button>
 						</li>
