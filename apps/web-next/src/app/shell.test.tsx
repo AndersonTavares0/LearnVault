@@ -86,7 +86,7 @@ describe('app shell', () => {
 	it('turns the top bar into a left rail from lg with the destinations, search and account controls', () => {
 		renderApp('/');
 		const bar = screen.getByRole('banner');
-		expect(bar.className).toContain('lg:w-[236px]');
+		expect(bar.className).toContain('lg:w-[232px]');
 		expect(bar.className).toContain('lg:bg-sidebar');
 		const rail = within(bar);
 		const nav = rail.getByRole('navigation', { name: 'Main' });
@@ -108,13 +108,13 @@ describe('app shell', () => {
 		const bar = screen.getByRole('banner');
 		const toggle = within(bar).getByRole('button', { name: 'Collapse sidebar' });
 		expect(toggle.getAttribute('aria-expanded')).toBe('true');
-		expect(bar.className).toContain('lg:w-[236px]');
+		expect(bar.className).toContain('lg:w-[232px]');
 		fireEvent.click(toggle);
 		expect(bar.className).toContain('lg:w-[68px]');
 		expect(within(bar).getByRole('button', { name: 'Expand sidebar' }).getAttribute('aria-expanded')).toBe('false');
 		expect(localStorage.getItem('learnvault-sidebar-collapsed')).toBe('1');
 		fireEvent.click(within(bar).getByRole('button', { name: 'Expand sidebar' }));
-		expect(bar.className).toContain('lg:w-[236px]');
+		expect(bar.className).toContain('lg:w-[232px]');
 		expect(localStorage.getItem('learnvault-sidebar-collapsed')).toBe('0');
 		localStorage.removeItem('learnvault-sidebar-collapsed');
 	});

@@ -234,7 +234,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 					</div>
 				)}
 				{showPanel && (
-					<div id="global-search-results" role="listbox" aria-label={tr('Search results', 'Resultados da busca')} className={cn('overflow-y-auto rounded-[var(--radius)] border border-[var(--study-rule)] bg-popover p-2', overlay ? 'mt-3 w-full max-h-[calc(100dvh-6rem)] lg:max-w-2xl lg:shadow-xl' : 'absolute top-0 left-[calc(100%+0.75rem)] z-50 max-h-[min(75vh,34rem)] w-[min(30rem,calc(100vw-17rem))] shadow-xl')}>
+					<div id="global-search-results" role="listbox" aria-label={tr('Search results', 'Resultados da busca')} className={cn('overflow-y-auto rounded-[var(--radius)] border border-[var(--study-rule)] bg-popover p-2', overlay ? 'mt-3 w-full max-h-[calc(100dvh-6rem)] lg:max-w-2xl lg:shadow-xl' : 'absolute top-[calc(100%+0.5rem)] right-0 z-50 max-h-[min(75vh,34rem)] w-[min(34rem,calc(100vw-17rem))] shadow-xl')}>
 					{search.isPending && <p role="status" className="px-3 py-4 text-sm text-muted-foreground">{tr('Searching…', 'Buscando…')}</p>}
 					{search.isError && <p role="alert" className="px-3 py-4 text-sm text-destructive">{tr('Search is unavailable right now.', 'A busca não está disponível agora.')}</p>}
 					{!search.isPending && !search.isError && total === 0 && <p role="status" className="px-3 py-4 text-sm text-muted-foreground">{tr(`No results for “${query.trim()}”.`, `Nenhum resultado para “${query.trim()}”.`)}</p>}

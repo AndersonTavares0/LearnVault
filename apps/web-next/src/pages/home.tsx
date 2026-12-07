@@ -42,6 +42,12 @@ import { safeStorage } from '@/app/preferences';
 const LIBRARY_RETURN_KEY = 'learnvault-library-return';
 const COURSE_BATCH_SIZE = 60;
 
+/** The board's greeting line: the time of day and the signed-in name. */
+function greeting(name: string): string {
+	const hour = new Date().getHours();
+	return hour < 12 ? tr(`Good morning, ${name}`, `Bom dia, ${name}`) : hour < 18 ? tr(`Good afternoon, ${name}`, `Boa tarde, ${name}`) : tr(`Good evening, ${name}`, `Boa noite, ${name}`);
+}
+
 /** `/` leads with where you stopped; `/library` is the same course shelf without the habit strip. */
 export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) {
 	useLocale();
@@ -150,7 +156,10 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 		<div className="flex flex-col gap-4 sm:gap-6">
 			<div className="flex flex-col gap-2">
 				<div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-					<h1 className="study-page-title">{mode === 'library' ? tr('Library', 'Biblioteca') : tr('My learning', 'Início')}</h1>
+					<div>
+						<h1 className="study-page-title">{mode === 'library' ? tr('Library', 'Biblioteca') : tr('My learning', 'Início')}</h1>
+						{mode === 'home' && user && <p className="mt-1 text-sm text-muted-foreground">{greeting(user.username)} · {new Date().toLocaleDateString(getLocale(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>}
+					</div>
 					<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 						<Link to="/history" aria-label={tr('Watch history', 'Histórico de aulas')} className={cn(buttonVariants({ variant: 'ghost' }), 'px-2 lg:hidden')}>{tr('History', 'Histórico')}</Link>
 						{user?.isAdmin && library.entries.length > 0 && <LibraryActions onMessage={setMessage} onDiscovered={setDiscovered} />}

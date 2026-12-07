@@ -196,7 +196,7 @@ export function AppShell() {
 					data-sidebar-collapsed={collapsed ? 'true' : undefined}
 					className={cn(
 						'shrink-0 border-b border-[var(--study-rule)] bg-background/95 lg:border-r lg:border-b-0 lg:bg-sidebar lg:transition-[width] lg:duration-200 lg:ease-[var(--ease-out)] print:hidden',
-						collapsed ? 'lg:w-[68px]' : 'lg:w-[236px]'
+						collapsed ? 'lg:w-[68px]' : 'lg:w-[232px]'
 					)}
 				>
 					<div className={cn('mx-auto flex h-16 max-w-[var(--container-max,88rem)] items-center gap-x-3 px-4 sm:gap-x-8 sm:px-10 lg:h-full lg:max-w-none lg:flex-col lg:gap-1 lg:py-4', collapsed ? 'lg:items-center lg:px-2' : 'lg:items-stretch lg:px-3')}>

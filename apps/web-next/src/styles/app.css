@@ -670,7 +670,7 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
   transform-origin: 0% 0%;
 }
 .pdf-text-layer span.pdf-hit {
-  background: color-mix(in oklch, var(--reward-fill) 55%, transparent);
+  background: color-mix(in oklch, #E0AD4A 50%, transparent);
   border-radius: 2px;
 }
 .pdf-text-layer ::selection {

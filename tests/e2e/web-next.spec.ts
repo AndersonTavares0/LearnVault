@@ -305,7 +305,7 @@ test('pins the side rail or top bar and scrolls the content region beside or bel
 	const railBox = (await bar.boundingBox())!;
 	const mainBox = (await scroller.boundingBox())!;
 	expect(railBox.x).toBe(0);
-	expect(railBox.width).toBeCloseTo(236, 0);
+	expect(railBox.width).toBeCloseTo(232, 0);
 	expect(mainBox.x).toBeGreaterThanOrEqual(railBox.x + railBox.width);
 
 	await scroller.evaluate((main) => { main.scrollTop = main.scrollHeight; });
