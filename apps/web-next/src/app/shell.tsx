@@ -13,8 +13,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLocale } from '@/hooks/use-locale';
 import { useWide } from '@/hooks/use-wide';
-import { playerShortcuts } from '@/components/player/shortcuts-dialog';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { SHORTCUTS_EVENT, ShortcutsDialog } from '@/components/player/shortcuts-dialog';
 import { useStore } from '@/hooks/use-store';
 import { appearanceStore, resolveTheme, updateAppearance } from '@/lib/appearance';
 import { tr } from '@/lib/i18n';
@@ -348,20 +347,12 @@ function Crumb({ enabled }: { enabled: boolean }) {
 }
 
 function ShortcutsButton() {
-	const modifier = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K';
-	return (
-		<Dialog>
-			<DialogTrigger render={<Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground" aria-label={tr('Keyboard shortcuts', 'Atalhos de teclado')} />}><Keyboard /></DialogTrigger>
-			<DialogContent>
-				<DialogTitle>{tr('Keyboard shortcuts', 'Atalhos de teclado')}</DialogTitle>
-				<DialogDescription>{tr('Search works everywhere; the rest work while the player has focus.', 'A busca funciona em qualquer tela; o resto funciona com o player em foco.')}</DialogDescription>
-				<dl className="space-y-1.5">
-					<div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{tr('Search everything', 'Buscar em tudo')}</dt><dd className="font-mono font-semibold">{modifier} / /</dd></div>
-					{playerShortcuts().map(([label, keys]) => <div key={label} className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-mono font-semibold">{keys}</dd></div>)}
-				</dl>
-			</DialogContent>
-		</Dialog>
-	);
+	// The review session has its own "?" sheet, so the global one stays out of its way.
+	const review = useLocation().pathname.startsWith('/review');
+	return <>
+		<Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground" aria-haspopup="dialog" aria-label={tr('Keyboard shortcuts', 'Atalhos de teclado')} onClick={() => window.dispatchEvent(new Event(SHORTCUTS_EVENT))}><Keyboard /></Button>
+		<ShortcutsDialog keys={!review} />
+	</>;
 }
 
 /** Explains why the library is closed until the temporary password has been replaced. */

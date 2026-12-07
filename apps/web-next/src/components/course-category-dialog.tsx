@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -9,6 +10,8 @@ import { tr } from '@/lib/i18n';
 import type { CatalogNode } from '@/lib/transport';
 import { useCatalog } from '@/app/data';
 import { safeStorage } from '@/app/preferences';
+
+const NEW = '__new__';
 
 export function CourseCategoryDialog({
 	course,
@@ -45,13 +48,20 @@ function CategoryForm({
 }) {
 	const catalog = useCatalog();
 	const customCategories = useStore(courseCategoriesStore);
-	const [draft, setDraft] = useState(() => resolveCourseCategory(course, customCategories) ?? '');
+	const current = resolveCourseCategory(course, customCategories) ?? '';
+	const [draft, setDraft] = useState(current);
+	const [creating, setCreating] = useState(false);
+	const newName = useRef<HTMLInputElement>(null);
+	useEffect(() => { if (creating) newName.current?.focus(); }, [creating]);
 
 	const suggestions = [
 		...new Set(
-			(catalog.data?.nodes ?? [])
-				.map((node) => resolveCourseCategory(node, customCategories))
-				.filter((name): name is string => Boolean(name))
+			[
+				...(current ? [current] : []),
+				...(catalog.data?.nodes ?? [])
+					.map((node) => resolveCourseCategory(node, customCategories))
+					.filter((name): name is string => Boolean(name))
+			]
 		)
 	].sort((a, b) => a.localeCompare(b));
 
@@ -70,24 +80,24 @@ function CategoryForm({
 		<form onSubmit={save} className="space-y-4">
 			<div className="space-y-2">
 				<Label htmlFor={`category-input-${courseId}`}>{tr('Category', 'Categoria')}</Label>
-				<Input
-					id={`category-input-${courseId}`}
-					value={draft}
-					onChange={(event) => setDraft(event.target.value)}
-					placeholder={tr('e.g. Backend, DevOps, Math', 'ex.: Backend, DevOps, Matemática')}
-					maxLength={40}
-				/>
+				<div className="relative">
+					<select
+						id={`category-input-${courseId}`}
+						value={creating ? NEW : draft}
+						onChange={(event) => { if (event.target.value === NEW) { setCreating(true); setDraft(''); } else { setCreating(false); setDraft(event.target.value); } }}
+						className="h-11 w-full appearance-none rounded-lg border border-input bg-transparent pr-9 pl-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 pointer-fine:h-9 dark:bg-input/30"
+					>
+						<option value="">{tr('No category', 'Sem categoria')}</option>
+						{suggestions.map((name) => <option key={name} value={name}>{name}</option>)}
+						<option value={NEW}>{tr('New category…', 'Nova categoria…')}</option>
+					</select>
+					<ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground" />
+				</div>
 			</div>
-			{suggestions.length > 0 && (
-				<div className="space-y-1.5">
-					<p className="text-[13px] font-medium">{tr('Existing categories', 'Categorias existentes')}</p>
-					<div className="flex flex-wrap gap-1.5">
-						{suggestions.map((name) => (
-							<Button key={name} type="button" size="xs" variant={draft.trim() === name ? 'selected' : 'outline'} onClick={() => setDraft(name)}>
-								{name}
-							</Button>
-						))}
-					</div>
+			{creating && (
+				<div className="space-y-2">
+					<Label htmlFor={`category-new-${courseId}`}>{tr('New category name', 'Nome da nova categoria')}</Label>
+					<Input id={`category-new-${courseId}`} ref={newName} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={tr('e.g. Backend, DevOps, Math', 'ex.: Backend, DevOps, Matemática')} maxLength={40} />
 				</div>
 			)}
 			<DialogFooter>

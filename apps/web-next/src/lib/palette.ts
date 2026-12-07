@@ -56,3 +56,11 @@ export function matchActions(actions: readonly PaletteAction[], query: string): 
 	if (words.length === 0) return { only, actions: only ? [...actions] : [] };
 	return { only, actions: actions.filter((action) => words.every((word) => fold(`${action.label} ${action.keywords}`).includes(word))) };
 }
+
+/** Splits `text` into plain and matched runs for the words of `query` (case blind), so titles can be highlighted like FTS snippets. */
+export function highlightParts(text: string, query: string): { text: string; marked: boolean }[] {
+	const words = [...new Set(query.trim().replace(/^>/, '').split(/\s+/).filter(Boolean))].sort((a, b) => b.length - a.length);
+	if (words.length === 0) return [{ text, marked: false }];
+	const pattern = new RegExp(`(${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+	return text.split(pattern).map((part, index) => ({ text: part, marked: index % 2 === 1 })).filter((part) => part.text);
+}

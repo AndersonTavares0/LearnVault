@@ -54,7 +54,7 @@ describe('lesson page', () => {
 		expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Notes 0', 'Cards 0', 'Timestamps 0', 'Contents']);
 	});
 
-	it('opens the shortcut cheat sheet with ? only while the player has focus', async () => {
+	it('opens the shortcut cheat sheet with ? anywhere except while typing', async () => {
 		renderApp('/course/c/c%2FOne', { catalog });
 		const player = await screen.findByRole('group', { name: 'Media player' });
 		const input = document.createElement('input');
@@ -62,8 +62,6 @@ describe('lesson page', () => {
 		fireEvent.keyDown(input, { key: '?' });
 		expect(screen.queryByRole('dialog')).toBeNull();
 		input.remove();
-		fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
-		expect(screen.queryByRole('dialog')).toBeNull();
 		fireEvent.keyDown(player, { key: '?', shiftKey: true });
 		const dialog = await screen.findByRole('dialog', { name: 'Player shortcuts' });
 		expect(dialog.textContent).toContain('Back 10 s');

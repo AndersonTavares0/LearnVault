@@ -11,7 +11,7 @@ import { GlobalSearch } from '@/components/global-search';
 import { Materials } from '@/components/materials';
 import { BreakOverlay } from '@/components/player/break-overlay';
 import { Bookmarks } from '@/components/player/bookmarks';
-import { ShortcutsDialog } from '@/components/player/shortcuts-dialog';
+import { SHORTCUTS_EVENT, ShortcutsDialog } from '@/components/player/shortcuts-dialog';
 import { Flashcards } from '@/components/player/flashcards';
 import { PdfReader } from '@/components/player/pdf-reader';
 import { UpNextPanel } from '@/components/player/up-next-panel';
@@ -471,10 +471,13 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 					</div>
 
 					{!pdf && !text && playableMedia && (
-						<p className="hidden flex-wrap gap-x-3.5 gap-y-1 text-xs text-muted-foreground lg:flex" aria-hidden="true">
-							{[['K', tr('play/pause', 'pausar')], ['J L', '10 s'], ['[ ]', tr('speed', 'velocidade')], ['N', tr('new note', 'nova nota')], ['B', tr('timestamp', 'marcador')], ['?', tr('all shortcuts', 'todos os atalhos')]].map(([keys, label]) => (
-								<span key={keys}>{keys.split(' ').map((key) => <kbd key={key} className="mr-1 rounded border border-b-2 border-border-strong bg-card px-[5px] py-px font-mono text-[11px] text-muted-foreground">{key}</kbd>)}{label}</span>
-							))}
+						<p className="hidden flex-wrap gap-x-3.5 gap-y-1 text-xs text-muted-foreground lg:flex">
+							{[['K', tr('play/pause', 'pausar')], ['J L', '10 s'], ['[ ]', tr('speed', 'velocidade')], ['N', tr('new note', 'nova nota')], ['B', tr('timestamp', 'marcador')], ['?', tr('all shortcuts', 'todos os atalhos')]].map(([keys, label]) => {
+								const chips = keys.split(' ').map((key) => <kbd key={key} className="mr-1 rounded border border-b-2 border-border-strong bg-card px-[5px] py-px font-mono text-[11px] text-muted-foreground">{key}</kbd>);
+								return keys === '?'
+									? <button key={keys} type="button" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={() => window.dispatchEvent(new Event(SHORTCUTS_EVENT))} className="rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">{chips}{label}</button>
+									: <span key={keys}>{chips}{label}</span>;
+							})}
 						</p>
 					)}
 				</div>

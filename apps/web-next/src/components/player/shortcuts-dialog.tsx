@@ -35,26 +35,38 @@ const shortcutGroups = (): [string, [string, string[]][]][] => [
 	]],
 	[tr('Study', 'Estudo'), [
 		[tr('Add note', 'Nova nota no tempo'), ['N']],
+		[tr('Bookmark', 'Marcador'), ['B']],
+		[tr('Search everything', 'Buscar em tudo'), [/Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? '⌘' : 'Ctrl', 'K']],
 		[tr('This list', 'Esta lista'), ['?']]
 	]]
 ];
 
-const insidePlayer = (target: EventTarget | null) =>
+/** Event the topbar button and the lesson hint fire to open the sheet. */
+export const SHORTCUTS_EVENT = 'learnvault:shortcuts';
+
+// "?" opens the sheet from anywhere, unless the learner is typing or a menu/dialog already has the keyboard.
+const canOpenFromKey = (target: EventTarget | null) =>
 	target instanceof HTMLElement &&
-	Boolean(target.closest('[data-player]')) &&
+	!target.closest('[role="dialog"], [role="alertdialog"]') &&
 	!target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]');
 
-export function ShortcutsDialog() {
+/** `keys: false` leaves "?" to a screen that has its own sheet (the review session). */
+export function ShortcutsDialog({ keys = true }: { keys?: boolean } = {}) {
 	const [open, setOpen] = useState(false);
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
-			if (event.key !== '?' || event.ctrlKey || event.metaKey || event.altKey || !insidePlayer(event.target)) return;
+			if (!keys || event.key !== '?' || event.ctrlKey || event.metaKey || event.altKey || !canOpenFromKey(event.target)) return;
 			event.preventDefault();
 			setOpen(true);
 		};
+		const onEvent = () => setOpen(true);
 		document.addEventListener('keydown', onKey);
-		return () => document.removeEventListener('keydown', onKey);
-	}, []);
+		window.addEventListener(SHORTCUTS_EVENT, onEvent);
+		return () => {
+			document.removeEventListener('keydown', onKey);
+			window.removeEventListener(SHORTCUTS_EVENT, onEvent);
+		};
+	}, [keys]);
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
 			<DialogContent className="sm:max-w-2xl">

@@ -44,7 +44,7 @@ export function NotesPage() {
 	if (notes.isPending || catalog.isPending) return <PageSkeleton label={tr('Loading notes…', 'Carregando notas…')} />;
 	if (notes.isError || (catalog.isError && !catalog.data)) {
 		const failed = notes.isError ? notes : catalog;
-		return <QueryFailure message={tr('Could not load your notebook.', 'Não foi possível carregar seu caderno.')} retry={() => void failed.refetch()} />;
+		return <QueryFailure page message={tr('Could not load your notebook.', 'Não foi possível carregar seu caderno.')} retry={() => void failed.refetch()} />;
 	}
 	return <Notebook courseId={params.get('course')} />;
 }

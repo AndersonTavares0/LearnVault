@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchActions, parseCues, searchCues } from './palette';
+import { highlightParts, matchActions, parseCues, searchCues } from './palette';
 
 describe('palette helpers', () => {
 	it('parses VTT and SRT cues with their start seconds', () => {
@@ -29,5 +29,11 @@ describe('palette helpers', () => {
 		expect(matchActions(actions, '>').actions).toHaveLength(2);
 		expect(matchActions(actions, '> tema')).toMatchObject({ only: true, actions: [{ id: 'theme' }] });
 		expect(matchActions(actions, 'zzz').actions).toEqual([]);
+	});
+
+	it('marks every query word in a title, case blind, and escapes regex characters', () => {
+		expect(highlightParts('Borrow checker: borrow rules', 'borrow')).toEqual([{ text: 'Borrow', marked: true }, { text: ' checker: ', marked: false }, { text: 'borrow', marked: true }, { text: ' rules', marked: false }]);
+		expect(highlightParts('a+b (c)', 'a+b (c')).toEqual([{ text: 'a+b', marked: true }, { text: ' ', marked: false }, { text: '(c', marked: true }, { text: ')', marked: false }]);
+		expect(highlightParts('plain', '> ')).toEqual([{ text: 'plain', marked: false }]);
 	});
 });

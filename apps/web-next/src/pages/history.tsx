@@ -89,7 +89,7 @@ export function HistoryPage() {
 	if (catalog.isPending || recent.isPending) return <PageSkeleton label={tr('Loading your history…', 'Carregando seu histórico…')} />;
 	if (catalog.isError || recent.isError) {
 		const failed = catalog.isError ? catalog : recent;
-		return <QueryFailure message={tr('Could not load your history.', 'Não foi possível carregar seu histórico.')} retry={() => void failed.refetch()} />;
+		return <QueryFailure page message={tr('Could not load your history.', 'Não foi possível carregar seu histórico.')} retry={() => void failed.refetch()} />;
 	}
 
 	return (
