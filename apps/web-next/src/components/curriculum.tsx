@@ -320,6 +320,8 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 		);
 	}
 	// Player column: one flat 36px row per lesson, the open one on the blue wash.
+	const compactDuration = missing ? null : lessonDurationSeconds(node);
+	const compactPages = missing || compactDuration !== null ? null : lessonPageCount(node);
 	const compactIcon = missing ? <TriangleAlert className="size-4 text-due" aria-hidden="true" />
 		: isDone ? <CircleCheck className="size-4 text-foreground" aria-hidden="true" />
 		: active ? <Bookmark className="size-4 fill-ink-blue text-ink-blue" aria-hidden="true" />
@@ -340,8 +342,10 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 					<span className="shrink-0 text-[11px]">{tr('Missing media', 'Mídia ausente')}</span>
 				</div>
 			) : (
-				<Link to={href('course', courseId, node.path).replace(/^#/, '')} aria-current={active ? 'page' : undefined} className="flex min-w-0 flex-1 items-center rounded-md hover:underline">
+				<Link to={href('course', courseId, node.path).replace(/^#/, '')} aria-current={active ? 'page' : undefined} className="flex min-w-0 flex-1 items-center gap-2 rounded-md hover:underline">
 					<span className="min-w-0 flex-1 truncate"><span className="sr-only">{tr('Open lesson ', 'Abrir aula ')}</span>{labels.get(node.path)} {label}</span>
+					{compactDuration !== null && <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground tabular-nums">{formatDuration(compactDuration)}</span>}
+					{compactPages !== null && <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground tabular-nums">{compactPages} p.</span>}
 				</Link>
 			)}
 			{reorderMode && onMove && (

@@ -130,20 +130,20 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 					<Link to={routerPath(href('course', entry.courseId))} tabIndex={-1} aria-hidden="true" className="block transition-transform duration-150 ease-[var(--ease-out)] group-hover/card:-translate-y-0.5 motion-reduce:transition-none">
 						<CourseCover course={entry.course} profile={profile} ribbon={active} total={entry.total} className="book-cover w-full ring-0" />
 					</Link>
-					{studySyncSupported && (
-						<Button variant="ghost" size="icon-sm" aria-pressed={entry.favorite} disabled={toggle.isPending} onClick={() => toggle.mutate({ courseId: entry.courseId, favorite: !entry.favorite })}
-							aria-label={entry.favorite ? tr(`Remove ${entry.course.title} from favorites`, `Remover ${entry.course.title} dos favoritos`) : tr(`Add ${entry.course.title} to favorites`, `Adicionar ${entry.course.title} aos favoritos`)}
-							className={cn(small, 'absolute right-1 bottom-1 rounded-md bg-black/45 text-white opacity-0 transition-opacity hover:bg-black/60 hover:text-white focus-visible:opacity-100 group-focus-within/card:opacity-100 group-hover/card:opacity-100 aria-pressed:opacity-100 [@media(hover:none)]:opacity-100')}>
-							<Star className={cn('size-3.5', entry.favorite && 'fill-current')} aria-hidden="true" />
-						</Button>
-					)}
 				</div>
-				<div className="flex min-w-0 items-start gap-1">
+				<div className="flex min-w-0 items-start gap-0.5">
 					<h3 className="min-w-0 flex-1 text-sm leading-snug font-medium">
 						<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="rounded-sm hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 							<span className="line-clamp-2 min-w-0 wrap-anywhere">{entry.course.title}</span>
 						</Link>
 					</h3>
+					{studySyncSupported && (
+						<Button variant="ghost" size="icon-sm" aria-pressed={entry.favorite} disabled={toggle.isPending} onClick={() => toggle.mutate({ courseId: entry.courseId, favorite: !entry.favorite })}
+							aria-label={entry.favorite ? tr(`Remove ${entry.course.title} from favorites`, `Remover ${entry.course.title} dos favoritos`) : tr(`Add ${entry.course.title} to favorites`, `Adicionar ${entry.course.title} aos favoritos`)}
+							className={cn(small, '-mt-1 shrink-0 text-muted-foreground opacity-60 transition-opacity hover:text-foreground focus-visible:opacity-100 group-focus-within/card:opacity-100 group-hover/card:opacity-100 aria-pressed:text-due aria-pressed:opacity-100 [@media(hover:none)]:opacity-100')}>
+							<Star className={cn('size-3.5', entry.favorite && 'fill-current')} aria-hidden="true" />
+						</Button>
+					)}
 					{manageable && <CourseManagement course={entry.course} courseId={entry.courseId} lessons={entry.total} compact className={cn(small, '-mt-1 -mr-1 shrink-0 text-muted-foreground opacity-60 group-focus-within/card:opacity-100 group-hover/card:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100')} />}
 				</div>
 				<span className="text-xs text-muted-foreground tabular-nums">{lessons > 0 ? formatCount(lessons, tr('lesson', 'aula'), tr('lessons', 'aulas')) : ''}{totalDuration > 0 ? ` · ${formatTotalDuration(totalDuration)}` : ''}{look.showCategories && entry.category && entry.category.toLowerCase() !== 'library' ? ` · ${entry.category}` : ''}</span>

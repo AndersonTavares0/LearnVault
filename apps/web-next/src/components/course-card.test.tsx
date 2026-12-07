@@ -154,13 +154,13 @@ describe('CourseCard variants', () => {
 		expect(screen.getByText('Completed')).toBeTruthy();
 	});
 
-	it('keeps the favorite on the cover, then the course link, then management', () => {
+	it('keeps the course link first, then favorite and management beside it', () => {
 		show('grid', undefined, true);
 		const course = screen.getByRole('link', { name: 'Rust from Zero' });
 		const favorite = screen.getByRole('button', { name: 'Add Rust from Zero to favorites' });
 		const manage = screen.getByRole('button', { name: 'Manage Rust from Zero' });
-		expect(favorite.compareDocumentPosition(course)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-		expect(course.compareDocumentPosition(manage)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(course.compareDocumentPosition(favorite)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(favorite.compareDocumentPosition(manage)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
 
 	it.each(['grid', 'shelf', 'list', 'compact'] as const)('%s card shows a focus-visible ring when a child link receives keyboard focus', (variant) => {
