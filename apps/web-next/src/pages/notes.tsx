@@ -168,7 +168,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 						</div>
 					</form>
 				) : (
-					<Markdown text={note.content} className="max-w-[68ch] text-[15px] leading-[1.6] text-ink-blue-text" />
+					<Markdown text={note.content} className="max-w-[68ch] font-reading text-[15px] leading-[1.6] text-ink-blue-text" />
 				)}
 			</div>
 			<div className="col-start-2 flex flex-wrap items-center gap-x-2 text-[12.5px] text-muted-foreground xl:col-start-auto">
@@ -200,7 +200,17 @@ function Notebook({ courseId }: { courseId: string | null }) {
 					</Button>
 				) : undefined}
 			/>
-			<div>
+			<div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start">
+				{courses.length > 0 && (
+					<nav aria-label={tr('Courses', 'Cursos')} className="hidden flex-col gap-0.5 lg:flex">
+						<Link to="/notes" aria-current={courseId === null ? 'page' : undefined} className={cn('flex h-[34px] items-center gap-2.5 rounded-[7px] px-2.5 text-[13px] text-secondary-foreground hover:bg-[var(--segment)]', courseId === null && 'bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]')}>{tr('All courses', 'Todos os cursos')}<span className="ml-auto font-mono font-normal text-muted-foreground">{totalNotes}</span></Link>
+						{courses.map((course) => (
+							<Link key={course.id} to={`/notes?course=${encodeURIComponent(course.id)}`} aria-current={courseId === course.id ? 'page' : undefined} className={cn('flex h-[34px] items-center gap-2.5 rounded-[7px] px-2.5 text-[13px] text-secondary-foreground hover:bg-[var(--segment)]', courseId === course.id && 'bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]')}>
+								<span aria-hidden="true" className="h-[18px] w-1.5 rounded-sm bg-[#45505C]" /><span className="min-w-0 flex-1 truncate">{course.title}</span><span className="font-mono font-normal text-muted-foreground">{course.count}</span>
+							</Link>
+						))}
+					</nav>
+				)}
 				<div className="min-w-0 space-y-6">
 					{totalNotes > 0 && (
 						<div className="flex flex-wrap items-center gap-3">
@@ -209,7 +219,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 								<Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr('Search notes or lessons', 'Buscar notas ou aulas')} aria-label={tr('Search notes', 'Buscar notas')} className="pl-9" />
 							</div>
 							{courses.length > 1 && (
-								<select aria-label={tr('Filter by course', 'Filtrar por curso')} value={courseId ?? ''} onChange={(event) => setParams(event.target.value ? { course: event.target.value } : {})} className="h-11 min-w-0 max-w-full rounded-[var(--radius)] border border-[var(--study-rule)] bg-card px-3 pr-8 text-sm sm:max-w-xs">
+								<select aria-label={tr('Filter by course', 'Filtrar por curso')} value={courseId ?? ''} onChange={(event) => setParams(event.target.value ? { course: event.target.value } : {})} className="h-11 min-w-0 max-w-full lg:hidden rounded-[var(--radius)] border border-[var(--study-rule)] bg-card px-3 pr-8 text-sm sm:max-w-xs">
 									<option value="">{tr('All courses', 'Todos os cursos')}</option>
 									{courses.map((course) => <option key={course.id} value={course.id}>{course.title} ({course.count})</option>)}
 								</select>
@@ -270,8 +280,8 @@ function Notebook({ courseId }: { courseId: string | null }) {
 								</section>
 							));
 							return courseId === null ? (
-								<section key={section.id} aria-label={section.title} className="space-y-1 pb-2">
-									<h2 className="border-t border-[var(--study-rule)] pt-6 text-[15px] font-semibold text-balance">{section.title}<span className="ml-3 text-sm font-normal text-muted-foreground tabular-nums">{tr(`${section.count} ${section.count === 1 ? 'note' : 'notes'}`, `${section.count} ${section.count === 1 ? 'nota' : 'notas'}`)}</span></h2>
+								<section key={section.id} aria-label={section.title} className="overflow-hidden rounded-[14px] border border-border bg-card px-5 pb-4">
+									<h2 className="-mx-5 flex items-center border-b border-border px-5 py-3.5 font-heading text-lg font-medium text-balance">{section.title}<span className="ml-3 text-sm font-normal text-muted-foreground tabular-nums">{tr(`${section.count} ${section.count === 1 ? 'note' : 'notes'}`, `${section.count} ${section.count === 1 ? 'nota' : 'notas'}`)}</span></h2>
 									{lessons}
 								</section>
 							) : <div key={section.id}>{lessons}</div>;

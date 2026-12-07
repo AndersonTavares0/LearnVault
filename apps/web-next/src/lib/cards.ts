@@ -22,7 +22,7 @@ export const REVIEW_RATINGS: readonly ReviewRating[] = ['again', 'hard', 'good',
 
 export function ratingLabel(rating: ReviewRating): string {
 	switch (rating) {
-		case 'again': return tr('Again', 'De novo');
+		case 'again': return tr('Again', 'Errei');
 		case 'hard': return tr('Hard', 'Difícil');
 		case 'good': return tr('Good', 'Bom');
 		case 'easy': return tr('Easy', 'Fácil');

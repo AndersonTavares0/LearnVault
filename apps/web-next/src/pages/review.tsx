@@ -942,7 +942,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 
 		return (
 			// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- keyboard shortcuts for the review controls inside
-			<div ref={wrapper} tabIndex={-1} className="mx-auto max-w-2xl space-y-4 outline-none sm:space-y-5" onKeyDown={onKeyDown}>
+			<div ref={wrapper} tabIndex={-1} className="mx-auto max-w-[720px] space-y-4 outline-none sm:space-y-5" onKeyDown={onKeyDown}>
 				<div className="flex items-center gap-2 sm:gap-3">
 					<Button variant="ghost" size="icon" className="size-11 shrink-0" onClick={leave} aria-label={tr('Close', 'Fechar')}><ArrowLeft /></Button>
 					<div className="min-w-0 flex-1">
@@ -991,7 +991,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 				)}
 				{current ? (
 					<>
-						<div className="study-surface flex min-h-[max(15rem,45dvh)] flex-col p-5 sm:p-10" aria-live="polite">
+						<div className="flex min-h-[max(15rem,50dvh)] flex-col rounded-2xl border border-border bg-card p-5 shadow-[0_12px_32px_-20px_rgba(27,28,29,.25)] sm:p-12" aria-live="polite">
 							<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
 								<span className="inline-flex items-center gap-1.5">
 									<span aria-hidden="true" className={cn('size-2 rounded-full', STAGE_DOT_CLASS[currentStage])} />
@@ -1066,15 +1066,15 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 										{REVIEW_RATINGS.map((rating, index) => (
 											<Button
 												key={rating}
-												variant={rating === 'good' ? 'default' : 'outline'}
+												variant="outline"
 												size="lg"
-												className="h-auto min-h-14 flex-col gap-0.5 py-2 transition-none active:scale-[0.98]"
+												className={cn('h-auto min-h-16 flex-col gap-0.5 rounded-lg py-2 transition-none active:scale-[0.98]', rating === 'good' && 'border-foreground ring-1 ring-foreground')}
 												disabled={review.isPending}
 												onClick={() => rate(rating)}
 												aria-keyshortcuts={String(index + 1)}
 											>
-												<span>{ratingLabel(rating)}<kbd aria-hidden="true" className="ml-1.5 hidden font-sans text-xs font-normal opacity-60 sm:inline">{index + 1}</kbd></span>
-												<span className="text-xs font-normal opacity-80">{previewIntervalLabel(current.intervalDays, rating)}</span>
+												<span>{ratingLabel(rating)}<kbd aria-hidden="true" className="ml-1.5 hidden rounded border border-border-strong px-1 font-mono text-[11px] font-normal text-muted-foreground sm:inline">{index + 1}</kbd></span>
+												<span className="font-mono text-xs font-normal text-muted-foreground">{previewIntervalLabel(current.intervalDays, rating)}</span>
 											</Button>
 										))}
 									</div>

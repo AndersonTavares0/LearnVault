@@ -72,10 +72,10 @@ export function ProgressPage() {
 	}, [recent.data, focus.data?.days, rewards.data?.study.activeDaysYear]);
 	const allTimeDays = useMemo(() => buildAllTimeChartDays(sessions.data ?? [], rewards.data?.study.today ?? ''), [sessions.data, rewards.data?.study.today]);
 
-	if (!studySyncSupported) return <PageHeader title={tr('Your progress', 'Seu progresso')} description={tr('Study tracking is off on this server.', 'O acompanhamento de estudo está desligado neste servidor.')} />;
-	if (rewards.isPending) return <><PageHeader title={tr('Your progress', 'Seu progresso')} /><p role="status" className="text-muted-foreground">{tr('Loading your progress…', 'Carregando seu progresso…')}</p></>;
+	if (!studySyncSupported) return <PageHeader title={tr('Progress', 'Progresso')} description={tr('Study tracking is off on this server.', 'O acompanhamento de estudo está desligado neste servidor.')} />;
+	if (rewards.isPending) return <><PageHeader title={tr('Progress', 'Progresso')} /><p role="status" className="text-muted-foreground">{tr('Loading your progress…', 'Carregando seu progresso…')}</p></>;
 	// A failed refetch keeps showing the last good data.
-	if (!rewards.data || !game) return <><PageHeader title={tr('Your progress', 'Seu progresso')} /><QueryFailure message={rewards.error?.message ?? tr('Could not load your progress.', 'Não foi possível carregar seu progresso.')} retry={() => void rewards.refetch()} /></>;
+	if (!rewards.data || !game) return <><PageHeader title={tr('Progress', 'Progresso')} /><QueryFailure message={rewards.error?.message ?? tr('Could not load your progress.', 'Não foi possível carregar seu progresso.')} retry={() => void rewards.refetch()} /></>;
 
 	const study = rewards.data.study;
 	const goal = rewards.data.weeklyGoal;
@@ -95,7 +95,7 @@ export function ProgressPage() {
 	const earned = game.badges.filter((badge) => badge.earned).length;
 	return (
 		<div className="space-y-4">
-			<PageHeader icon={ChartNoAxesColumn} title={tr('Your progress', 'Seu progresso')} />
+			<PageHeader icon={ChartNoAxesColumn} title={tr('Progress', 'Progresso')} />
 
 			<section aria-label={tr('Summary', 'Resumo')} className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
 				{[
@@ -112,17 +112,48 @@ export function ProgressPage() {
 				))}
 			</section>
 
-			{(catalog.isError && !catalog.data) || (recent.isError && !recent.data) ? (
-				<QueryFailure message={tr('Could not load course progress.', 'Não foi possível carregar o progresso dos cursos.')} retry={() => {
-					if (catalog.isError) void catalog.refetch();
-					if (recent.isError) void recent.refetch();
-				}} />
-			) : catalog.isPending || recent.isPending ? (
-				<p role="status" className="text-sm text-muted-foreground">{tr('Loading course progress…', 'Carregando o progresso dos cursos…')}</p>
-			) : <CoursesPanel entries={library.entries} profile={profile} />}
+			<Panel className="rounded-xl border border-border bg-card p-5 sm:p-6 [&_[data-level='0']]:border-[var(--border-strong)]/60 [&_[data-level='0']]:bg-panel [&_[aria-hidden='true']>span.border]:border-[var(--border-strong)]/60 [&_[aria-hidden='true']>span.border]:bg-panel">
+				<ActivityHeatmap today={study.today} activeDays={study.activeDaysYear} activity={dayActivity} />
+			</Panel>
 
-			<div className="grid gap-x-12 lg:grid-cols-12">
-				<Panel variant="open" className="lg:col-span-7"><section aria-labelledby="week-heading" className="space-y-4">
+			<div className="grid gap-4 lg:grid-cols-12">
+			<Panel className="rounded-xl border border-border bg-card p-5 sm:p-6 lg:col-span-7"><section aria-labelledby="focus-heading" className="space-y-4">
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<h2 id="focus-heading" className="font-heading text-base font-medium">{range === 'week' ? tr('Weekly breakdown', 'Detalhamento semanal') : tr('All-time focus', 'Foco em todo o tempo')}</h2>
+					<div role="group" aria-label={tr('Focus time period', 'Período do tempo de foco')} className="inline-flex rounded-[var(--radius)] border border-[var(--study-rule)] bg-panel p-0.5">
+						{([['week', tr('This week', 'Esta semana')], ['all', tr('All time', 'Todo o tempo')]] as const).map(([value, text]) => (
+							<button key={value} type="button" aria-pressed={range === value} onClick={() => setRange(value)} className={cn('min-h-11 rounded-[calc(var(--radius)-2px)] px-3 text-xs font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none sm:text-sm', range === value ? 'bg-card font-semibold text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground')}>{text}</button>
+						))}
+					</div>
+				</div>
+				{focus.data && <p className="text-sm text-muted-foreground"><span className="font-semibold text-foreground tabular-nums">{formatMinutes(total)}</span> {range === 'week' ? tr('of focus this week.', 'de foco esta semana.') : tr('of focus in total.', 'de foco no total.')} {tr('Only the Pomodoro timer counts here.', 'Só o cronômetro Pomodoro conta aqui.')}</p>}
+				{focus.isPending ? (
+					<p role="status" className="text-sm text-muted-foreground">{tr('Loading focus statistics…', 'Carregando estatísticas de foco…')}</p>
+				) : focusFailed ? (
+					<div className="space-y-2">
+						<p role="alert" className="text-sm text-destructive">{tr('Focus statistics could not be loaded. No focus total is available right now.', 'Não foi possível carregar as estatísticas de foco. O total de foco está indisponível no momento.')}</p>
+						<Button variant="outline" onClick={() => void focus.refetch()}>{tr('Try again', 'Tentar novamente')}</Button>
+					</div>
+				) : (
+					<FocusChart range={range} days={chartDays} emptyAction={noFocus ? <Link to={focusHref} className={buttonVariants({ variant: 'outline' })}>{tr('Start a focus session', 'Iniciar uma sessão de foco')}</Link> : undefined} />
+				)}
+			</section></Panel>
+
+			<Panel className="rounded-xl border border-border bg-card p-5 sm:p-6 lg:col-span-5"><section aria-labelledby="sessions-heading" className="space-y-2">
+				<h2 id="sessions-heading" className="font-heading text-base font-medium">{tr('Recent sessions', 'Sessões recentes')}</h2>
+				{range === 'all' && sessions.isError ? (
+					<div className="space-y-2 border-t border-[var(--study-rule)] pt-3">
+						<p role="alert" className="text-sm text-destructive">{tr('Focus session history could not be loaded.', 'Não foi possível carregar o histórico de sessões de foco.')}</p>
+						<Button variant="outline" onClick={() => void sessions.refetch()}>{tr('Try again', 'Tentar novamente')}</Button>
+					</div>
+				) : !focusFailed && (sessions.data?.length ?? 0) > 0 && (
+					<FocusSessionLog sessions={sessions.data!} expanded={showAllSessions} onToggle={() => setShowAllSessions((value) => !value)} />
+				)}
+				{!focusFailed && (sessions.data?.length ?? 0) === 0 && <p className="text-sm text-muted-foreground">{tr('No sessions yet.', 'Ainda sem sessões.')}</p>}
+			</section></Panel>
+			</div>
+			<div className="grid gap-4 lg:grid-cols-12">
+				<Panel className="rounded-xl border border-border bg-card p-5 sm:p-6 lg:col-span-7"><section aria-labelledby="week-heading" className="space-y-4">
 					<h2 id="week-heading" className="text-[15px] font-semibold">{tr('This week', 'Esta semana')}</h2>
 					<div className="space-y-1">
 						<p className="text-2xl font-semibold tabular-nums">{tr(`${Math.min(study.weekActiveDays, goal)} of ${goal} days`, `${Math.min(study.weekActiveDays, goal)} de ${goal} dias`)}</p>
@@ -141,7 +172,7 @@ export function ProgressPage() {
 					</ol>
 				</section></Panel>
 
-				<Panel variant="open" className="lg:col-span-5"><section aria-labelledby="missions-heading" className="space-y-2">
+				<Panel className="rounded-xl border border-border bg-card p-5 sm:p-6 lg:col-span-5"><section aria-labelledby="missions-heading" className="space-y-2">
 					<h2 id="missions-heading" className="text-[15px] font-semibold">{tr('Today', 'Hoje')}</h2>
 					<ul className="divide-y divide-[var(--study-rule)]">
 						{game.missions.map((mission) => {
@@ -164,41 +195,7 @@ export function ProgressPage() {
 				</section></Panel>
 			</div>
 
-			<Panel variant="open" className="[&_[data-level='0']]:border-[var(--border-strong)]/60 [&_[data-level='0']]:bg-panel [&_[aria-hidden='true']>span.border]:border-[var(--border-strong)]/60 [&_[aria-hidden='true']>span.border]:bg-panel">
-				<ActivityHeatmap today={study.today} activeDays={study.activeDaysYear} activity={dayActivity} />
-			</Panel>
-
-			<Panel variant="open"><section aria-labelledby="focus-heading" className="space-y-4">
-				<div className="flex flex-wrap items-center justify-between gap-2">
-					<h2 id="focus-heading" className="text-[15px] font-semibold">{range === 'week' ? tr('Weekly breakdown', 'Detalhamento semanal') : tr('All-time focus', 'Foco em todo o tempo')}</h2>
-					<div role="group" aria-label={tr('Focus time period', 'Período do tempo de foco')} className="inline-flex rounded-[var(--radius)] border border-[var(--study-rule)] bg-panel p-0.5">
-						{([['week', tr('This week', 'Esta semana')], ['all', tr('All time', 'Todo o tempo')]] as const).map(([value, text]) => (
-							<button key={value} type="button" aria-pressed={range === value} onClick={() => setRange(value)} className={cn('min-h-11 rounded-[calc(var(--radius)-2px)] px-3 text-xs font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none sm:text-sm', range === value ? 'bg-card font-semibold text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground')}>{text}</button>
-						))}
-					</div>
-				</div>
-				{focus.data && <p className="text-sm text-muted-foreground"><span className="font-semibold text-foreground tabular-nums">{formatMinutes(total)}</span> {range === 'week' ? tr('of focus this week.', 'de foco esta semana.') : tr('of focus in total.', 'de foco no total.')} {tr('Only the Pomodoro timer counts here.', 'Só o cronômetro Pomodoro conta aqui.')}</p>}
-				{focus.isPending ? (
-					<p role="status" className="text-sm text-muted-foreground">{tr('Loading focus statistics…', 'Carregando estatísticas de foco…')}</p>
-				) : focusFailed ? (
-					<div className="space-y-2">
-						<p role="alert" className="text-sm text-destructive">{tr('Focus statistics could not be loaded. No focus total is available right now.', 'Não foi possível carregar as estatísticas de foco. O total de foco está indisponível no momento.')}</p>
-						<Button variant="outline" onClick={() => void focus.refetch()}>{tr('Try again', 'Tentar novamente')}</Button>
-					</div>
-				) : (
-					<FocusChart range={range} days={chartDays} emptyAction={noFocus ? <Link to={focusHref} className={buttonVariants({ variant: 'outline' })}>{tr('Start a focus session', 'Iniciar uma sessão de foco')}</Link> : undefined} />
-				)}
-				{range === 'all' && sessions.isError ? (
-					<div className="space-y-2 border-t border-[var(--study-rule)] pt-3">
-						<p role="alert" className="text-sm text-destructive">{tr('Focus session history could not be loaded.', 'Não foi possível carregar o histórico de sessões de foco.')}</p>
-						<Button variant="outline" onClick={() => void sessions.refetch()}>{tr('Try again', 'Tentar novamente')}</Button>
-					</div>
-				) : !focusFailed && (sessions.data?.length ?? 0) > 0 && (
-					<FocusSessionLog sessions={sessions.data!} expanded={showAllSessions} onToggle={() => setShowAllSessions((value) => !value)} />
-				)}
-			</section></Panel>
-
-			<Panel variant="open"><section aria-labelledby="badges-heading" className="space-y-3">
+			<Panel className="rounded-xl border border-border bg-card p-5 sm:p-6"><section aria-labelledby="badges-heading" className="space-y-3">
 				<h2 id="badges-heading" className="text-[15px] font-semibold" aria-label={tr(`Badges, ${earned} of ${game.badges.length}`, `Emblemas, ${earned} de ${game.badges.length}`)}>{tr('Badges', 'Emblemas')}<span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">{tr(`${earned} of ${game.badges.length}`, `${earned} de ${game.badges.length}`)}</span></h2>
 				<p className="text-sm text-muted-foreground tabular-nums">{game.level.xp > 0
 					? tr(`Level ${game.level.level} · ${game.level.title} · ${game.level.xp} XP · ${game.level.xpToNext} XP to the next level`, `Nível ${game.level.level} · ${game.level.title} · ${game.level.xp} XP · ${game.level.xpToNext} XP para o próximo nível`)
@@ -207,6 +204,15 @@ export function ProgressPage() {
 					{game.badges.map((badge) => <BadgeRow key={badge.id} badge={badge} />)}
 				</ul>
 			</section></Panel>
+			{(catalog.isError && !catalog.data) || (recent.isError && !recent.data) ? (
+				<QueryFailure message={tr('Could not load course progress.', 'Não foi possível carregar o progresso dos cursos.')} retry={() => {
+					if (catalog.isError) void catalog.refetch();
+					if (recent.isError) void recent.refetch();
+				}} />
+			) : catalog.isPending || recent.isPending ? (
+				<p role="status" className="text-sm text-muted-foreground">{tr('Loading course progress…', 'Carregando o progresso dos cursos…')}</p>
+			) : <CoursesPanel entries={library.entries} profile={profile} />}
+
 		</div>
 	);
 }
@@ -224,9 +230,9 @@ function CoursesPanel({ entries, profile }: { entries: LibraryEntries; profile: 
 		{ label: tr('Courses completed', 'Cursos concluídos'), value: finished }
 	];
 	return (
-		<Panel variant="open"><section aria-labelledby="courses-heading" className="space-y-4">
+		<Panel className="rounded-xl border border-border bg-card p-5 sm:p-6"><section aria-labelledby="courses-heading" className="space-y-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<h2 id="courses-heading" className="text-lg font-semibold">{tr('Courses', 'Cursos')}</h2>
+				<h2 id="courses-heading" className="font-heading text-lg font-medium">{tr('Courses', 'Cursos')}</h2>
 				<div className="flex flex-wrap items-center gap-1">
 					<Link to={routerPath(href('history'))} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
 						<History aria-hidden="true" />

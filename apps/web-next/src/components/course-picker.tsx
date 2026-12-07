@@ -11,7 +11,7 @@ export const GONE = '__gone';
 
 export type DeckStats = { due: number; total: number; stages?: Record<'new' | 'due' | 'learning' | 'mastered', number> };
 
-const STAGE_BAR = { new: 'bg-ink-blue', due: 'bg-warning', learning: 'bg-primary/60', mastered: 'bg-primary' } as const;
+const STAGE_BAR = { new: 'bg-ink-blue', due: 'bg-due', learning: 'bg-foreground', mastered: 'bg-border-strong' } as const;
 
 /**
  * The review decks as a plain list: courses that have cards first, most due on top, each a single
@@ -34,17 +34,17 @@ export function CoursePicker({ stats, to }: { stats: Map<string, DeckStats>; to:
 	return (
 		<>
 			<section aria-labelledby="decks-heading" className="space-y-2">
-				<h2 id="decks-heading" className="text-[15px] font-semibold">{tr('Decks', 'Baralhos')}</h2>
-				<ul className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">
+				<h2 id="decks-heading" className="font-heading text-base font-medium">{tr('Decks', 'Baralhos')}</h2>
+				<ul className="divide-y divide-[var(--study-rule)] overflow-hidden rounded-xl border border-border bg-card">
 					{decks.map((deck) => (
 						<li key={deck.id}>
-							<Link to={to(deck.id)} className="group flex min-h-14 items-center gap-4 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
+							<Link to={to(deck.id)} className="group flex min-h-14 items-center gap-4 px-5 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
 								<span className="min-w-0 flex-1">
 									<span className="block truncate font-medium [overflow-wrap:anywhere]">{deck.title}</span>
 									<span className="block text-sm text-muted-foreground">{formatCount(deck.total, tr('card', 'cartão'), tr('cards', 'cartões'))}</span>
 								</span>
 								{deck.stages && deck.total > 0 && (
-									<span aria-hidden="true" className="hidden h-0.5 w-40 shrink-0 overflow-hidden rounded-full bg-border sm:flex">
+									<span aria-hidden="true" className="hidden h-1.5 w-80 shrink-0 gap-px overflow-hidden rounded-full bg-border sm:flex">
 										{(Object.keys(STAGE_BAR) as (keyof typeof STAGE_BAR)[]).map((key) => deck.stages![key] > 0 && <span key={key} className={STAGE_BAR[key]} style={{ width: `${(deck.stages![key] / deck.total) * 100}%` }} />)}
 									</span>
 								)}
