@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
-import { CircleAlert, Info, Moon, Sun } from 'lucide-react';
+import { Info, Moon, Sun } from 'lucide-react';
 import { useStore } from '@/hooks/use-store';
 import { appearanceStore, resolveTheme, updateAppearance } from '@/lib/appearance';
 import { safeStorage } from '@/app/preferences';
@@ -74,48 +74,38 @@ export function LoginPage() {
 
 	const error = signIn.error?.message || session.data?.error;
 	const expired = location.state?.sessionExpired === true;
-	const fieldLabel = 'text-sm font-medium text-foreground';
-	// Ledger-style field: underline only, 48px tall, keeps the Input's focus ring.
-	const fieldLine = 'h-11 rounded-lg border border-border-strong bg-card px-3.5 text-base shadow-none focus-visible:border-foreground focus-visible:ring-3 focus-visible:ring-ring/25 dark:bg-background';
+	const fieldLabel = 'text-[13px] font-medium text-foreground';
+	const fieldLine = 'h-[42px] rounded-lg border border-border-strong bg-card px-3 text-sm shadow-none focus-visible:border-foreground focus-visible:ring-3 focus-visible:ring-ring/25 dark:bg-background';
 	const footerButton = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
 	return (
 		<div className="flex min-h-dvh flex-col gap-6 px-4 py-6 sm:px-6">
-			<main id="main" className="mx-auto flex w-full max-w-[20rem] min-w-0 flex-1 flex-col justify-center gap-6">
-				<p className="text-center font-reading text-[1.75rem] font-semibold tracking-[-0.02em]">LearnVault</p>
-				<form onSubmit={submit} className="space-y-5">
-					<div className="space-y-2 text-center">
-						<h1 className="font-heading text-[1.625rem] leading-8 font-semibold tracking-[-0.02em]">{tr('Sign in', 'Entrar')}</h1>
-						<p className="text-[15px] leading-[22px] text-muted-foreground">{tr("Use the account created by this server's administrator.", 'Use a conta criada pelo administrador deste servidor.')}</p>
-					</div>
+			<main id="main" className="mx-auto flex w-full max-w-[20rem] min-w-0 flex-1 flex-col justify-center gap-3.5">
+				<h1 className="sr-only">{tr('Sign in', 'Entrar')}</h1>
+				<p className="text-center font-reading text-xl font-medium">LearnVault</p>
+				<p className="-mt-1 mb-1.5 text-center text-[13px] text-muted-foreground">{tr('Home server', 'Servidor de casa')} · {window.location.host}</p>
+				<form onSubmit={submit} className="flex flex-col gap-3.5">
 					{expired && !error && (
-						<p role="status" className="flex items-start gap-3 rounded-lg bg-info-tint p-3 text-sm text-info">
+						<p role="status" className="flex items-start gap-3 rounded-[10px] bg-info-tint px-3.5 py-2.5 text-[13px] text-info">
 							<Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
 							{sessionExpiredNotice()}
 						</p>
 					)}
-					<div aria-live="polite">
-						{error && (
-							<p id="login-error" role="alert" className="flex items-start gap-3 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-								<CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-								<span>{error}</span>
-							</p>
-						)}
+					<div aria-live="polite" className="empty:hidden">
+						{error && <p id="login-error" role="alert" className="rounded-[10px] bg-destructive/10 px-3.5 py-2.5 text-[13px] text-destructive">{error}</p>}
 					</div>
-					<div className="space-y-2">
+					<div className="space-y-1.5">
 						<Label htmlFor="username" className={fieldLabel}>{tr('Username', 'Usuário')}</Label>
 						<Input id="username" name="username" className={fieldLine} autoComplete="username" autoCapitalize="none" spellCheck={false} required value={username} onChange={(event) => setUsername(event.target.value)} aria-describedby={error ? 'login-error' : undefined} />
 					</div>
-					<PasswordField id="password" label={tr('Password', 'Senha')} labelClassName={fieldLabel} className={cn(fieldLine, 'pr-12')} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby={error ? 'login-error' : undefined} />
-					<label htmlFor="remember" className="flex min-h-11 cursor-pointer items-center justify-between gap-4 text-sm">
-						<span>{tr('Remember username on this device', 'Lembrar usuário neste aparelho')}</span>
-						<input id="remember" type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="peer sr-only" />
-						<span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full border border-[var(--track)] bg-[var(--study-rule)] transition-colors motion-reduce:transition-none peer-checked:border-primary peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background peer-checked:[&>span]:translate-x-5">
-							<span className="absolute top-0.5 left-0.5 size-4 rounded-full bg-background shadow-sm transition-transform motion-reduce:transition-none" />
-						</span>
+					<PasswordField id="password" label={tr('Password', 'Senha')} labelClassName={fieldLabel} className={cn(fieldLine, 'pr-12')} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={error ? true : undefined} aria-describedby={error ? 'login-error' : undefined} />
+					<label htmlFor="remember" className="flex min-h-11 cursor-pointer items-center gap-2 text-[13px]">
+						<input id="remember" type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="size-[15px] accent-primary" />
+						{tr('Remember username on this device', 'Lembrar usuário neste aparelho')}
 					</label>
-					<Button type="submit" size="lg" className="h-12 w-full" disabled={signIn.isPending}>
+					<Button type="submit" className="h-[42px] w-full text-[13px]" disabled={signIn.isPending}>
 						{signIn.isPending ? tr('Signing in…', 'Entrando…') : tr('Sign in', 'Entrar')}
 					</Button>
+					{error && <p className="text-center text-xs text-muted-foreground">{tr('Forgot it? Ask the administrator to reset it.', 'Esqueceu? Peça ao administrador para redefinir.')}</p>}
 				</form>
 			</main>
 			<footer className="mx-auto flex w-full max-w-[20rem] flex-wrap items-center justify-between gap-x-4 text-[13px] text-muted-foreground">
