@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowUpRight, ChevronLeft, CircleHelp, Download, Eye, Layers, Pause, Pencil, Play, Plus, RotateCcw, Search, Trash2, Undo2, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, ChevronLeft, CircleHelp, Download, Eye, Layers, MoreHorizontal, Pause, Pencil, Play, Plus, RotateCcw, Search, Trash2, Undo2, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CardFace } from '@/components/card-face';
 import { CardTable, STAGE_CHIP } from '@/components/card-table';
 import { CardImportButton, CardImportDialog, type CourseOption } from '@/components/card-import';
+import { CardExportDialog } from '@/components/card-export-dialog';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { CoursePicker, GONE, nextLabel, type DeckStats } from '@/components/course-picker';
 import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
@@ -175,6 +176,7 @@ export function ReviewPage() {
 	const [rawNow, setNow] = useState(nowSeconds);
 	const [emptyImportOpen, setEmptyImportOpen] = useState(false);
 	const [hubImportOpen, setHubImportOpen] = useState(false);
+	const [hubExportOpen, setHubExportOpen] = useState(false);
 
 	const all = useMemo(() => cards.data ?? [], [cards.data]);
 	const now = useMemo(() => Math.max(rawNow, ...all.map((c) => c.createdAt)), [rawNow, all]);
@@ -208,21 +210,6 @@ export function ReviewPage() {
 	}, [all, catalog.data, now]);
 
 	const coursesWithLessons = useMemo(() => collectCoursesWithLessons(catalog.data?.nodes ?? []), [catalog.data]);
-
-	const enrichedAll = useMemo(() => all.map((card) => {
-		const loc = findLessonLocation(catalog.data ?? null, card.mediaId);
-		return {
-			front: card.front,
-			back: card.back,
-			tags: loc ? [loc.courseTitle, loc.lesson.title] : undefined,
-			deckName: loc?.courseTitle ?? tr('Library', 'Biblioteca'),
-			lessonTitle: loc?.lesson.title
-		};
-	}), [all, catalog.data]);
-
-	// Export files live only while the links are shown.
-	const exportTsvUrl = useBlobUrl(all.length > 0 ? cardsToTsv(enrichedAll, { includeTags: true }) : null, 'text/tab-separated-values');
-	const exportMdUrl = useBlobUrl(all.length > 0 ? cardsToMarkdown(enrichedAll, tr('LearnVault flashcards', 'Cartões do LearnVault')) : null, 'text/markdown');
 
 	if (!studySyncSupported) return <PageHeader icon={Layers} title={tr('Review', 'Revisão')} description={tr('Study tracking is off on this server.', 'O acompanhamento de estudo está desligado neste servidor.')} />;
 	if (cards.isPending || catalog.isPending) return <p role="status" className="text-muted-foreground">{tr('Loading cards…', 'Carregando cartões…')}</p>;
@@ -283,26 +270,17 @@ export function ReviewPage() {
 								{tr('Import', 'Importar')}
 							</Button>
 						)}
-						{(exportTsvUrl || exportMdUrl) && (
-							<DropdownMenu>
-								<DropdownMenuTrigger render={<Button type="button" variant="outline" size="lg" />}>{tr('Export', 'Exportar')}</DropdownMenuTrigger>
-								<DropdownMenuContent align="end">
-									{exportTsvUrl && (
-										// eslint-disable-next-line jsx-a11y/anchor-has-content -- the menu item renders its label into this anchor
-										<DropdownMenuItem render={<a href={exportTsvUrl} download="learnvault-cards.tsv" />}><Download aria-hidden="true" />{tr('Export for Anki', 'Exportar para o Anki')}</DropdownMenuItem>
-									)}
-									{exportMdUrl && (
-										// eslint-disable-next-line jsx-a11y/anchor-has-content -- the menu item renders its label into this anchor
-										<DropdownMenuItem render={<a href={exportMdUrl} download="learnvault-cards.md" />}><Download aria-hidden="true" />{tr('Export Markdown', 'Exportar Markdown')}</DropdownMenuItem>
-									)}
-								</DropdownMenuContent>
-							</DropdownMenu>
+						{all.length > 0 && (
+							<Button type="button" variant="outline" size="lg" aria-haspopup="dialog" onClick={() => setHubExportOpen(true)}>
+								{tr('Export', 'Exportar')}
+							</Button>
 						)}
 						{due > 0 && <Link to={`/review?course=${ALL}&start=1`} className={cn(buttonVariants({ size: 'lg' }), 'px-5')}>{tr(`Review all ${due}`, `Revisar os ${due}`)}</Link>}
 					</div>
 				)}
 			/>
 			{coursesWithLessons.length > 0 && <CardImportDialog open={hubImportOpen} onOpenChange={setHubImportOpen} courses={coursesWithLessons} existingCards={all} onImported={syncNow} />}
+			<CardExportDialog open={hubExportOpen} onOpenChange={setHubExportOpen} cards={all} catalog={catalog.data ?? null} now={now} />
 			{due === 0 && <NothingDue next={nextDue ? nextLabel({ due: 0, next: nextDue }, now) : null} />}
 			<CoursePicker stats={decks} now={now} to={(id, mode) => `/review?course=${encodeURIComponent(id)}${mode ? `&${mode}=1` : ''}`} />
 			<CardTable cards={all} now={now} />
@@ -475,6 +453,16 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
 			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 			setDeleting(null);
+		}
+	});
+	const suspendSessionCard = useMutation({
+		mutationFn: (cardId: string) => transport.suspendFlashcard!(cardId, true),
+		onSuccess: (updated) => {
+			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === updated.cardId ? updated : item)));
+			setQueue((q) => (q ? q.filter((id) => id !== updated.cardId) : q));
+			setRevealed(false);
+			setSessionEditing(null);
+			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 		}
 	});
 
@@ -734,18 +722,43 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 											<span className="truncate">{courseId === ALL && `${location.courseTitle} · `}{location.lesson.title}{current.positionSeconds == null ? '' : <> {tr('at', 'em')} <span className="font-mono">{formatDuration(current.positionSeconds)}</span></>}</span>
 										</Link>
 									)}
-									<Button
-										type="button"
-										variant="ghost"
-										size="sm"
-										className="ml-auto"
-										aria-expanded={Boolean(sessionEditing)}
-										aria-keyshortcuts="E"
-										title={tr('Edit card (E)', 'Editar cartão (E)')}
-										onClick={() => setSessionEditing((prev) => (prev ? null : { cardId: current.cardId, front: current.front, back: current.back }))}
-									>
-										{tr('Edit', 'Editar')} <kbd aria-hidden="true" className={KBD}>E</kbd>
-									</Button>
+									<div className="ml-auto flex items-center gap-1">
+										<Button
+											type="button"
+											variant="ghost"
+											size="sm"
+											aria-expanded={Boolean(sessionEditing)}
+											aria-keyshortcuts="E"
+											title={tr('Edit card (E)', 'Editar cartão (E)')}
+											onClick={() => setSessionEditing((prev) => (prev ? null : { cardId: current.cardId, front: current.front, back: current.back }))}
+										>
+											{tr('Edit', 'Editar')} <kbd aria-hidden="true" className={KBD}>E</kbd>
+										</Button>
+										{typeof transport.suspendFlashcard === 'function' && (
+											<Button
+												type="button"
+												variant="ghost"
+												size="sm"
+												disabled={suspendSessionCard.isPending}
+												onClick={() => suspendSessionCard.mutate(current.cardId)}
+											>
+												{tr('Suspend', 'Suspender')}
+											</Button>
+										)}
+										<DropdownMenu>
+											<DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={tr('More card actions', 'Mais ações do cartão')} />}><MoreHorizontal className="size-4" aria-hidden="true" /></DropdownMenuTrigger>
+											<DropdownMenuContent align="end">
+												{typeof transport.resetFlashcard === 'function' && (
+													<DropdownMenuItem disabled={resetCard.isPending} onClick={() => resetCard.mutate(current.cardId)}>
+														<RotateCcw className="size-4" aria-hidden="true" />{tr('Reset', 'Zerar')}
+													</DropdownMenuItem>
+												)}
+												<DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => setDeleting(current)}>
+													<Trash2 className="size-4" aria-hidden="true" />{tr('Delete', 'Excluir')}
+												</DropdownMenuItem>
+											</DropdownMenuContent>
+										</DropdownMenu>
+									</div>
 								</div>
 								<article className="flex min-h-[max(18rem,48dvh)] flex-1 flex-col rounded-[14px] border border-border bg-card p-5 shadow-[0_1px_0_var(--border),0_18px_36px_-28px_rgba(25,29,26,.35)] sm:px-14 sm:py-12" aria-live="polite">
 									{sessionEditing && sessionEditing.cardId === current.cardId ? (

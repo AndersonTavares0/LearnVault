@@ -256,7 +256,7 @@ function CardEditor({ card, location, now, onGone }: { card: Flashcard; location
 				)}
 				{typeof transport.resetFlashcard === 'function' && (card.intervalDays > 0 || (card.lapses ?? 0) > 0) && (
 					<Button type="button" variant="outline" size="sm" disabled={resetSchedule.isPending} onClick={() => resetSchedule.mutate()}>
-						{tr('Reset SRS', 'Resetar SRS')}
+						{tr('Reset', 'Zerar')}
 					</Button>
 				)}
 				<Button type="button" className="ml-auto" disabled={!dirty || !front.trim() || save.isPending} onClick={() => save.mutate()}>{tr('Save', 'Salvar')}</Button>

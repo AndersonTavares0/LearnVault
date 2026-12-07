@@ -172,6 +172,34 @@ export function cardsToMarkdown(cards: (CardText & { deckName?: string; lessonTi
 	return `${lines.join('\n').trimEnd()}\n`;
 }
 
+export type CsvCard = CardText & {
+	deckName?: string;
+	lessonTitle?: string;
+	state?: string;
+	nextDue?: string;
+	suspended?: boolean;
+};
+
+function csvCell(value: string): string {
+	const safe = value.replace(/\r\n/g, '\n');
+	return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/** RFC 4180 CSV export for spreadsheets, including state and next review date. */
+export function cardsToCsv(cards: CsvCard[]): string {
+	const header = 'front,back,deck,lesson,state,next_due,suspended';
+	const rows = cards.map((card) => [
+		card.front.trim(),
+		card.back.trim(),
+		card.deckName ?? '',
+		card.lessonTitle ?? '',
+		card.state ?? '',
+		card.nextDue ?? '',
+		card.suspended ? 'true' : 'false'
+	].map(csvCell).join(','));
+	return `${[header, ...rows].join('\n')}\n`;
+}
+
 function wrapInlineLines(inner: string, marker: string): string {
 	if (!inner.trim()) return inner;
 	if (!inner.includes('\n')) {
