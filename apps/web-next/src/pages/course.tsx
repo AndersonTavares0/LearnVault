@@ -5,11 +5,12 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { CourseCategoryDialog } from '@/components/course-category-dialog';
 import { CourseManagement } from '@/components/course-management';
 import { CourseCover } from '@/components/course-cover';
-import { Curriculum, lessonMediaId } from '@/components/curriculum';
+import { Curriculum, lessonKindLabel, lessonLabels, lessonMediaId } from '@/components/curriculum';
 import type { SegmentState } from '@/components/lesson-segments';
 import { Markdown } from '@/components/markdown';
 import { Panel } from '@/components/panel';
 import { Materials } from '@/components/materials';
+import { STAGE_CHIP } from '@/components/card-table';
 import { QueryFailure } from '@/components/query-failure';
 import { summarizeMaterials } from '@/lib/materials';
 import { NoteEditor } from '@/components/note-editor';
@@ -24,12 +25,13 @@ import { courseCategoriesStore, resolveCourseCategory } from '@/lib/course-categ
 import { tr } from '@/lib/i18n';
 import { buildLibrary } from '@/lib/library';
 import { plainTextMarkdown } from '@/lib/markdown';
+import { cardStage } from '@/lib/cards';
 import { formatNotePosition } from '@/lib/notes-export';
 import { findLessonPdf, isPdf } from '@/lib/pdf';
 import { formatDuration, studySyncSupported } from '@/lib/player';
 import { findCourse, findLessonLocation, href } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
-import { transport, type CatalogNode, type FileEntry } from '@/lib/transport';
+import { transport, type Catalog, type CatalogNode, type FileEntry, type Flashcard } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { LessonPage } from './lesson';
 import { useQuery } from '@tanstack/react-query';
@@ -60,7 +62,7 @@ export function CourseRoute() {
 	const catalog = useCatalog();
 	if (catalog.isPending && !catalog.data) return <p role="status" className="text-muted-foreground">{tr('Loading course…', 'Carregando curso…')}</p>;
 	const course = findCourse(catalog.data ?? null, courseId);
-	if (catalog.isError && !course) return <QueryFailure message={tr('Could not load the course.', 'Não foi possível carregar o curso.')} retry={() => void catalog.refetch()} />;
+	if (catalog.isError && !course) return <QueryFailure page message={tr('Could not load the course.', 'Não foi possível carregar o curso.')} retry={() => void catalog.refetch()} />;
 	if (!course) return <NotFound />;
 	if (lessonPath) return <LessonPage course={course} courseId={courseId} lessonPath={lessonPath} />;
 	return <CourseOverview course={course} courseId={courseId} />;
@@ -177,15 +179,18 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const folderName = course.sourceFolder === 'library' ? tr('Main library', 'Biblioteca principal') : course.sourceFolder;
 	const shownCategory = customCategory ?? (category && category.toLowerCase() !== 'library' ? category : null);
 	const sameAsFolder = !!shownCategory && (shownCategory === folderName || shownCategory === course.sourceFolder);
-	const numberLabel = nextLessonIndex >= 0 ? String(nextLessonIndex + 1) : '';
+	const numberLabel = (nextLesson && lessonLabels(course.children).get(nextLesson.path)) || '';
+	const at = numberLabel ? ` ${numberLabel}` : '';
 	const primaryLabel = resumeLesson && resumeAt
 		? findLessonPdf(resumeLesson)
-			? tr(`Resume ${numberLabel} on page ${resumeAt}`, `Continuar ${numberLabel} na página ${resumeAt}`)
-			: tr(`Resume ${numberLabel} at ${formatDuration(resumeAt)}`, `Continuar ${numberLabel} de ${formatDuration(resumeAt)}`)
+			? tr(`Resume${at} on page ${resumeAt}`, `Continuar${at} na página ${resumeAt}`)
+: tr(`Resume${at} at ${formatDuration(resumeAt)}`, `Continuar${at} de ${formatDuration(resumeAt)}`)
 		: isCourseComplete
 			? tr('Review course from start', 'Rever curso do início')
 			: lastStudied ? tr('Continue studying', 'Continuar estudando') : tr('Start course', 'Começar curso');
 	const missingLessons = counts.missingLessons;
+	// "Vídeo, PDF": the kinds of lesson this course holds, for the meta line.
+	const kinds = [...new Set([...lessons.map(lessonKindLabel), ...(documents.length > 0 ? ['PDF'] : [])])].join(', ');
 	const cards = useQuery({ queryKey: ['flashcards', 'all'], enabled: studySyncSupported, queryFn: () => transport.listFlashcards() });
 	const courseMediaIds = useMemo(() => new Set(lessons.map((node) => lessonMediaId(node))), [lessons]);
 	const courseCards = (cards.data ?? []).filter((card) => courseMediaIds.has(card.mediaId));
@@ -197,7 +202,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 		<div className="mx-auto w-full max-w-[1080px] space-y-6 pb-8">
 			{catalog.isError && <QueryFailure message={tr('Could not refresh the course.', 'Não foi possível atualizar o curso.')} retry={() => void catalog.refetch()} />}
 			<header data-course-hero className="flex flex-col gap-6 pt-2 sm:flex-row sm:gap-8">
-				<CourseCover course={course} profile={user?.userId ?? ''} eager done={doneLessons} total={lessons.length} className="book-cover w-[156px] shrink-0 self-start shadow-[inset_5px_0_0_rgba(0,0,0,.22),0_10px_24px_-14px_rgba(0,0,0,.45)] ring-0" />
+				<CourseCover course={course} profile={user?.userId ?? ''} eager ribbon={doneLessons > 0 && doneLessons < lessons.length} total={lessons.length} className="book-cover w-[156px] shrink-0 self-start shadow-[inset_5px_0_0_rgba(0,0,0,.22),0_10px_24px_-14px_rgba(0,0,0,.45)] ring-0" />
 				<div className="flex min-w-0 flex-1 flex-col gap-2.5">
 					<div className="flex items-start gap-3">
 						<h1 className="font-heading text-[24px] leading-[1.15] font-medium tracking-[-0.015em] wrap-anywhere text-balance min-[400px]:text-[28px] sm:text-4xl">{course.title}</h1>
@@ -214,6 +219,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 						{counts.modules > 0 && <span><b className="font-mono font-normal text-foreground tabular-nums">{counts.modules}</b> {counts.modules === 1 ? tr('module', 'módulo') : tr('modules', 'módulos')}</span>}
 						{lessons.length > 0 && <span><b className="font-mono font-normal text-foreground tabular-nums">{lessons.length}</b> {lessons.length === 1 ? tr('lesson', 'aula') : tr('lessons', 'aulas')}</span>}
 						{materials.length > 0 && <span><b className="font-mono font-normal text-foreground tabular-nums">{materials.length}</b> {materials.length === 1 ? tr('material', 'material') : tr('materials', 'materiais')}</span>}
+{kinds && <span>{kinds}</span>}
 						<button type="button" onClick={() => setCategorizing(true)} aria-label={sameAsFolder ? tr('Change category', 'Alterar categoria') : undefined} className="-my-3 inline-flex min-h-11 items-center gap-1 rounded-md hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
 							<Tag className="size-3.5 shrink-0" aria-hidden="true" />
 							{!sameAsFolder && (shownCategory ?? tr('Add category', 'Adicionar categoria'))}
@@ -237,7 +243,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 							)}
 						</p>
 					)}
-					<div className="mt-auto flex flex-wrap items-center gap-3 pt-2">
+					<div className="flex flex-wrap items-center gap-3 pt-3">
 						{continuePath ? (
 							<Link to={path(href('course', courseId, continuePath, resumeLesson ? resumeAt : null))} className={cn(buttonVariants(), 'h-auto min-h-10 px-[18px] py-2 whitespace-normal wrap-anywhere max-sm:min-h-12 max-sm:w-full max-sm:text-[15px]')}>
 								{!isCourseComplete && <Play className="fill-current" aria-hidden="true" />}{primaryLabel}{nextLesson && !isCourseComplete && <span className="sr-only"> {displayLessonTitle(nextLesson.title, nextLessonLocation?.moduleTitle)}</span>}
@@ -267,8 +273,9 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 				<TabsList variant="line" aria-label={tr('Course sections', 'Seções do curso')} className="h-11 w-full max-w-full justify-start gap-5 overflow-x-auto border-b border-border p-0">
 					<TabsTrigger value="content" className={tabClass}>{tr('Content', 'Conteúdo')}</TabsTrigger>
 					<TabsTrigger value="overview" className={tabClass}>{tr('Overview', 'Visão geral')}</TabsTrigger>
-					<TabsTrigger value="materials" className={tabClass}>{tr('Materials', 'Materiais')}{materials.length > 0 && <span className="font-mono text-xs tabular-nums">{materials.length}</span>}</TabsTrigger>
-					{studySyncSupported && <TabsTrigger value="notes" className={tabClass}>{tr('Notes', 'Notas')}{courseNotes.length > 0 && <span className="font-mono text-xs tabular-nums">{courseNotes.length}</span>}</TabsTrigger>}
+					<TabsTrigger value="materials" className={tabClass}>{tr('Materials', 'Materiais')}<span className="font-mono text-xs tabular-nums">{materials.length}</span></TabsTrigger>
+{studySyncSupported && <TabsTrigger value="notes" className={tabClass}>{tr('Notes', 'Notas')}<span className="font-mono text-xs tabular-nums">{courseNotes.length}</span></TabsTrigger>}
+{studySyncSupported && <TabsTrigger value="cards" className={tabClass}>{tr('Cards', 'Cartões')}<span className="font-mono text-xs tabular-nums">{courseCards.length}</span></TabsTrigger>}
 				</TabsList>
 				<div className="grid items-start gap-8 pt-6 lg:grid-cols-[minmax(0,1fr)_300px]">
 					<div className="min-w-0">
@@ -358,8 +365,13 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 				{studySyncSupported && (
 					<TabsContent value="notes" className="pt-0">
 						<CourseNotes course={course} courseId={courseId} />
-					</TabsContent>
-				)}
+</TabsContent>
+)}
+{studySyncSupported && (
+<TabsContent value="cards" className="pt-0">
+<CourseCards cards={courseCards} now={now} due={dueCards} catalog={catalog.data} courseId={courseId} loading={cards.isPending} />
+</TabsContent>
+)}
 					</div>
 					<aside aria-label={tr('About this course', 'Sobre este curso')} data-course-rail className="space-y-4 lg:sticky lg:top-4">
 						<CourseIncludes lessons={lessons.length} documents={documents.length} materials={materials} notes={courseNotes} onOpenMaterials={() => setTab('materials')} />
@@ -392,6 +404,34 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					</AlertDialogFooter>
 				</AlertDialogContent>
 			</AlertDialog>
+		</div>
+	);
+}
+
+/** Cards tab: this course's flashcards with their stage and the lesson moment they came from. */
+function CourseCards({ cards, now, due, catalog, courseId, loading }: { cards: Flashcard[]; now: number; due: number; catalog: Catalog | undefined; courseId: string; loading: boolean }) {
+	if (loading) return <p role="status" className="text-muted-foreground">{tr('Loading cards…', 'Carregando cartões…')}</p>;
+	if (cards.length === 0) return <p className="text-muted-foreground">{tr('No cards in this course yet. Cards you make in a lesson appear here.', 'Ainda não há cartões neste curso. Os cartões que você criar numa aula aparecem aqui.')}</p>;
+	const stage = (card: Flashcard) => ({ new: tr('New', 'Novo'), learning: tr('Learning', 'Aprendendo'), due: tr('Due', 'Revisão'), mastered: tr('Mastered', 'Dominado') })[cardStage(card, now)];
+	return (
+		<div className="space-y-3">
+			{due > 0 && <Link to="/review" className={buttonVariants({ variant: 'outline' })}>{due === 1 ? tr('Review 1 card', 'Revisar 1 cartão') : tr(`Review ${due} cards`, `Revisar ${due} cartões`)}</Link>}
+			<ul className="divide-y divide-[var(--study-rule)] overflow-hidden rounded-xl border border-border bg-card">
+				{cards.map((card) => {
+					const location = findLessonLocation(catalog ?? null, card.mediaId);
+					return (
+						<li key={card.cardId}>
+							<Link to={location ? path(href('course', courseId, location.lesson.path, card.positionSeconds)) : '/review'} className="flex min-h-[52px] items-center gap-3 px-4 py-2 hover:bg-[var(--sheet-soft)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+								<span className="min-w-0 flex-1">
+									<span className="line-clamp-2 text-sm wrap-anywhere">{plainTextMarkdown(card.front)}</span>
+									{location && <span className="block truncate text-xs text-muted-foreground">{location.lesson.title}{card.positionSeconds ? <> · <span className="font-mono">{formatDuration(card.positionSeconds)}</span></> : null}</span>}
+								</span>
+								<span className={cn('shrink-0 rounded-[5px] px-[7px] py-0.5 text-[11px] font-medium', STAGE_CHIP[cardStage(card, now)])}>{stage(card)}</span>
+							</Link>
+						</li>
+					);
+				})}
+			</ul>
 		</div>
 	);
 }

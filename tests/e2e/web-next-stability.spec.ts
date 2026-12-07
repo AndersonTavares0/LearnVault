@@ -161,7 +161,7 @@ test('progress links to watch history, player shortcuts respect focus scope, and
 	// Review session: failed save shows inline alert + Try again without jumping card position, then recovers.
 	await page.goto(`${origin}/#/review`);
 	await expect(page.getByRole('heading', { level: 1, name: 'Review' })).toBeVisible();
-	await page.getByRole('link', { name: 'Start review' }).click();
+	await page.getByRole('link', { name: /^Review all \d+/ }).click();
 	await page.getByRole('button', { name: 'Show answer' }).click();
 
 	const cardSurface = page.locator('[aria-live="polite"]').filter({ has: page.getByRole('heading', { level: 1 }) });
@@ -198,8 +198,10 @@ test('anki cloze, paste import with duplicate skip, inline session edit, and tsv
 	await page.getByRole('button', { name: 'Done' }).click();
 
 	// Deck overview appears with course link and Anki export.
-	await expect(page.getByRole('link', { name: /Export for Anki/i })).toBeVisible();
-	await page.getByRole('link', { name: 'Start review' }).click();
+	await page.getByRole('button', { name: 'Export', exact: true }).click();
+	await expect(page.getByRole('menuitem', { name: /Export for Anki/i })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await page.getByRole('link', { name: /^Review all \d+/ }).click();
 
 	// Question face masks Cloze as [rust], then reveals inline on Show answer, and inline E edit updates live.
 	await expect(page.getByText('[rust]')).toBeVisible();
@@ -242,10 +244,13 @@ test('anki import retries only the unsaved cards after a partial failure, even w
 	await expect(retry).toBeFocused();
 	await retry.press('Enter');
 	await page.getByRole('button', { name: 'Done' }).click();
-	await expect(page.getByRole('link', { name: 'Export for Anki' })).toBeVisible();
+	await page.getByRole('button', { name: 'Export', exact: true }).click();
+	await expect(page.getByRole('menuitem', { name: 'Export for Anki' })).toBeVisible();
+	await page.keyboard.press('Escape');
 
 	await page.reload();
-	await expect(page.getByRole('link', { name: 'Export for Anki' })).toBeVisible();
+	await page.getByRole('button', { name: 'Export', exact: true }).click();
+	await expect(page.getByRole('menuitem', { name: 'Export for Anki' })).toBeVisible();
 	const response = await page.request.get(`${origin}/api/study/flashcards`);
 	await expect(response).toBeOK();
 	const items: { front: string }[] = (await response.json()).items;

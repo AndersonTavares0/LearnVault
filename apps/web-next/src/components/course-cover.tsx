@@ -16,8 +16,9 @@ type Props = {
 	profile: string;
 	className?: string;
 	eager?: boolean;
-	/** Lessons finished (a started course gets the blue ribbon) and total, shown under the generated title. */
-	done?: number;
+	/** The blue ribbon says "you stopped here": only the one course under way gets it, never every started cover. */
+	ribbon?: boolean;
+	/** Lessons total, shown under the generated title. */
 	total?: number;
 	/** Small thumbnails draw the gradient only. */
 	compact?: boolean;
@@ -44,7 +45,7 @@ function hasImageDetail(image: HTMLImageElement): boolean {
 }
 
 /** Decorative course art: a detailed source image or a generated cover. */
-export function CourseCover({ course, profile, className, eager = false, done = 0, total = 0, compact = false }: Props) {
+export function CourseCover({ course, profile, className, eager = false, ribbon = false, total = 0, compact = false }: Props) {
 	const element = useRef<HTMLSpanElement>(null);
 	const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
 	const manualCoverUrl = transport.coverUrl(courseIdOf(course), course.coverVersion ?? null);
@@ -77,8 +78,8 @@ export function CourseCover({ course, profile, className, eager = false, done = 
 			{image && <img key={image} src={image} alt="" width={600} height={400} loading={eager ? 'eager' : 'lazy'} decoding="async" className="absolute inset-0 size-full object-cover opacity-0 data-[ready]:opacity-100 dark:brightness-[1.02] dark:saturate-[1.04]" onLoad={({ currentTarget }) => {
 				if (hasImageDetail(currentTarget)) currentTarget.dataset.ready = '';
 			}} />}
-			{/* The ribbon is blue ink: "you stopped here". One per cover, only while the course is under way. */}
-			{!compact && done > 0 && done < total && <span className="absolute top-0 right-[10%] h-[17%] max-h-8 w-[11%] max-w-4 bg-ink-blue [clip-path:polygon(0_0,100%_0,100%_100%,50%_75%,0_100%)]" />}
+			{/* The ribbon is blue ink: "you stopped here". */}
+			{!compact && ribbon && <span className="absolute top-0 right-[10%] h-[17%] max-h-8 w-[11%] max-w-4 bg-ink-blue [clip-path:polygon(0_0,100%_0,100%_100%,50%_75%,0_100%)]" />}
 		</span>
 	);
 }

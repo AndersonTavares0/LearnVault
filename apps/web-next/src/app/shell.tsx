@@ -1,6 +1,6 @@
 import { ChevronsUpDown, createLucideIcon, History, Keyboard, KeyRound, LogOut, Moon, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { routerPath } from '@/components/course-card';
 import { DesktopTitlebar } from '@/components/desktop-titlebar';
@@ -23,6 +23,7 @@ import { coverIndex } from '@/lib/cover';
 import { findCourse, href } from '@/lib/router';
 import { focusSaved, setFocusOutboxScope } from '@/lib/pomodoro-store';
 import { playerPreferencesScope } from '@/lib/player-preferences';
+import { reviewSessionActive } from '@/lib/review-session';
 import { setProgressOutboxScope } from '@/lib/progress-outbox';
 import { SESSION_EXPIRED_EVENT } from '@/lib/session-guard';
 import { studySyncSupported } from '@/lib/player';
@@ -102,7 +103,7 @@ function DocumentLock() {
 /** The shelves (home and the library) remember where the learner stopped. */
 const restoresScroll = (pathname: string) => pathname === '/' || pathname === '/library';
 
-function MainContent({ pathname, search }: { pathname: string; search: string }) {
+function MainContent({ pathname, search, bare = false }: { pathname: string; search: string; bare?: boolean }) {
 	const main = useRef<HTMLElement>(null);
 	const previousPath = useRef(pathname);
 	const libraryPositions = useRef(new Map<string, number>());
@@ -147,7 +148,7 @@ function MainContent({ pathname, search }: { pathname: string; search: string })
 			if (positions.size > 20) positions.delete(positions.keys().next().value!);
 		} : undefined} className="app-scroll relative min-h-0 flex-1 overflow-y-auto scroll-pb-[calc(4.5rem+env(safe-area-inset-bottom))] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring lg:scroll-pb-4 print:overflow-visible [&_h1:focus]:outline-none">
 			{/* The phone tab bar floats over the bottom edge, hence the extra clearance. */}
-			<div data-app-main-inner className="mx-auto w-full max-w-[var(--container-max,72.5rem)] px-5 pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-4 lg:pt-8 sm:pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-10">
+			<div data-app-main-inner className={bare ? 'h-full' : "mx-auto w-full max-w-[var(--container-max,72.5rem)] px-5 pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-4 lg:pt-8 sm:pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-10"}>
 				<Outlet context={libraryBatchSizes} />
 			</div>
 		</main>
@@ -162,6 +163,7 @@ export function AppShell() {
 	const client = useQueryClient();
 	const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
 	const due = useDueCount();
+	const sessionOn = useSyncExternalStore(reviewSessionActive.subscribe, reviewSessionActive.get);
 	const wide = useWide();
 	const toggleCollapsed = () => setCollapsed((current) => {
 		const next = !current;
@@ -202,6 +204,8 @@ export function AppShell() {
 	// A temporary password only unlocks the account page: every other route would answer 403.
 	const locked = transportKind === 'http' && user.mustChangeCredentials;
 	// A lesson is a workspace of its own: its header replaces the rail and the top bar from lg.
+	// A review session is a full-screen focus layout with its own bar (Review board).
+	const focusSession = sessionOn && !locked;
 	const lessonRoute = !locked && /^\/course\/[^/]+\/.+/.test(location.pathname);
 	if (locked && location.pathname !== '/settings') return <Navigate to="/settings#profile" replace />;
 	return (
@@ -217,6 +221,7 @@ export function AppShell() {
 					data-sidebar-collapsed={collapsed ? 'true' : undefined}
 					className={cn(
 						'shrink-0 bg-background lg:border-r lg:border-[var(--study-rule)] lg:bg-sidebar lg:transition-[width] lg:duration-200 lg:ease-[var(--ease-out)] print:hidden',
+							focusSession && 'hidden',
 						lessonRoute && 'max-sm:hidden lg:hidden',
 						collapsed ? 'lg:w-[68px]' : 'lg:w-[232px]'
 					)}
@@ -293,7 +298,7 @@ export function AppShell() {
 					</div>
 				</header>
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-					{wide && !lessonRoute && <TopBar locked={locked} />}
+					{wide && !lessonRoute && !focusSession && <TopBar locked={locked} />}
 					{locked ? <CredentialsBanner /> : (
 						<>
 							<UpdateNotice isAdmin={Boolean(user.isAdmin)} />
@@ -301,9 +306,9 @@ export function AppShell() {
 							<OfflineBanner />
 						</>
 					)}
-					<MainContent key={user.userId} pathname={location.pathname} search={location.search} />
+					<MainContent key={user.userId} pathname={location.pathname} search={location.search} bare={focusSession} />
 				</div>
-				{!locked && <MobileTabs due={due} hidden={lessonRoute} />}
+				{!locked && !focusSession && <MobileTabs due={due} hidden={lessonRoute} />}
 			</div>
 		</div>
 	);

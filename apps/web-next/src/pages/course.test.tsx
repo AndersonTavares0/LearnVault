@@ -28,7 +28,7 @@ describe('course page', () => {
 		const bar = screen.getByRole('progressbar', { name: '1 of 2 lessons done' });
 		expect(bar.getAttribute('aria-valuenow')).toBe('1');
 		// Ownership is done, so the resume point is Borrowing, the lesson with a saved position.
-		expect(screen.getByRole('link', { name: /^Resume 2 at 1:10/ }).getAttribute('href')).toBe('/course/rust/rust%2FBorrowing?t=70');
+		expect(screen.getByRole('link', { name: /^Resume 1\.2 at 1:10/ }).getAttribute('href')).toBe('/course/rust/rust%2FBorrowing?t=70');
 		expect(screen.getByText('You stopped at 1:10')).toBeTruthy();
 		expect(screen.getByText('1 of 2 done')).toBeTruthy();
 		expect(screen.getByRole('group', { name: 'Course at a glance' }).textContent).toContain('2 lessons');
@@ -53,6 +53,15 @@ describe('course page', () => {
 		const glance = within(hero).getByRole('group', { name: 'Course at a glance' }).textContent!;
 		expect(glance).not.toMatch(/—|duration|studied/i);
 		expect(hero.textContent).not.toContain('—');
+	});
+
+	it('counts notes and cards on their tabs and lists the course cards', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([{ cardId: 'c1', mediaId: 'own.mp4', positionSeconds: 12, front: 'What is **ownership**?', back: 'Rules', intervalDays: 0, nextDue: 0, createdAt: 1, updatedAt: 1 }]);
+		renderApp('/course/rust', { catalog });
+		const tab = await screen.findByRole('tab', { name: /^Cards/ });
+		await waitFor(() => expect(tab.textContent).toContain('1'));
+		fireEvent.click(tab);
+		expect(await screen.findByRole('link', { name: /What is ownership\?/ })).toBeTruthy();
 	});
 
 	it('shows the first lesson and opens its module before any study activity', async () => {

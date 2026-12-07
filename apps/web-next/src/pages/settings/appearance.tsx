@@ -12,7 +12,7 @@ import { persistLibraryView } from '@/lib/library-view';
 import { cn } from '@/lib/utils';
 import { safeStorage } from '@/app/preferences';
 
-const accentNames = (): Record<(typeof ACCENT_PRESETS)[number]['id'], string> => ({ cobalt: tr('Cobalt', 'Cobalto'), petrol: tr('Petrol', 'Petróleo'), ink: tr('Ink', 'Tinta'), terracotta: tr('Terracotta', 'Terracota'), plum: tr('Plum', 'Ameixa') });
+const accentNames = (): Record<(typeof ACCENT_PRESETS)[number]['id'], string> => ({ cobalt: tr('Cobalt', 'Cobalto'), ink: tr('Ink', 'Tinta'), terracotta: tr('Terracotta', 'Terracota'), plum: tr('Plum', 'Ameixa') });
 
 const surfaceNames = (): Record<(typeof SURFACES)[number], string> => ({
 	paper: tr('Reading room', 'Sala de leitura'),

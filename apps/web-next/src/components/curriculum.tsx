@@ -54,6 +54,9 @@ function lessonKind(node: CatalogNode): 'audio' | 'video' | 'document' {
 	return AUDIO.test(media.name) ? 'audio' : 'video';
 }
 
+/** "Vídeo", "Áudio" or "PDF": the word the home queue and the hero use for a lesson's kind. */
+export const lessonKindLabel = (node: CatalogNode) => ({ audio: tr('Audio', 'Áudio'), video: tr('Video', 'Vídeo'), document: 'PDF' })[lessonKind(node)];
+
 export const lessonMediaId = (node: CatalogNode) => [...node.files, ...node.looseFiles].find((file) => file.kind === 'media' && file.mediaId)?.mediaId ?? lessonPdfId(node);
 const moduleMediaIds = (node: CatalogNode): string[] => {
 	if (node.role === 'lesson') {
@@ -271,7 +274,7 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 			: current ? <Bookmark className="size-4 fill-ink-blue text-ink-blue" aria-hidden="true" />
 			: <Circle className="size-4 text-border-strong" aria-hidden="true" />;
 		return (
-			<li ref={row} className={cn('relative flex min-h-[46px] items-center gap-3 py-1.5 pr-4 pl-10 transition-colors duration-150', current && 'bg-ink-blue-soft/60', missing && 'opacity-75')}>
+			<li ref={row} className={cn('relative flex min-h-[58px] items-center gap-3 py-1.5 pr-4 pl-10 max-sm:pl-4 transition-colors duration-150', current && 'bg-ink-blue-soft/60', missing && 'opacity-75')}>
 				{studySyncSupported && mediaId && !missing ? (
 					<Button variant="ghost" size="icon" className="size-8 shrink-0" aria-pressed={isDone} disabled={setCompleted.isPending} onClick={() => setCompleted.mutate({ mediaId, completed: !isDone })}
 						aria-label={isDone ? tr(`Mark “${node.title}” as not completed`, `Marcar “${node.title}” como não concluída`) : tr(`Mark “${node.title}” as completed`, `Marcar “${node.title}” como concluída`)}>
@@ -283,13 +286,13 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 				<span className="w-[30px] shrink-0 font-mono text-[13px] tabular-nums text-muted-foreground" aria-hidden="true">{labels.get(node.path)}</span>
 				{missing ? (
 					<span className="flex min-w-0 flex-col">
-						<span className="truncate">{label}</span>
+						<span className="line-clamp-2 wrap-anywhere">{label}</span>
 						<span className="text-xs text-due-text">{sub}</span>
 					</span>
 				) : (
 					<Link to={href('course', courseId, node.path).replace(/^#/, '')} className={cn('flex min-h-9 min-w-0 flex-col justify-center rounded-md hover:underline', current && 'font-semibold')}>
 						{singleInModule && <span className="sr-only">{tr('Open lesson ', 'Abrir aula ')}</span>}
-						<span className="truncate">{label}</span>
+						<span className="line-clamp-2 wrap-anywhere">{label}</span>
 						{sub && <span className="text-xs font-normal text-ink-blue-text">{sub}</span>}
 					</Link>
 				)}

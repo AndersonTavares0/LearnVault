@@ -23,10 +23,10 @@ const entry = (patch: Partial<CourseEntry> = {}): CourseEntry => ({
 	...patch
 });
 
-function show(variant: 'grid' | 'shelf' | 'list' | 'compact', patch?: Partial<CourseEntry>, canManage = false) {
+function show(variant: 'grid' | 'shelf' | 'list' | 'compact', patch?: Partial<CourseEntry>, canManage = false, active = false) {
 	render(
 		<QueryClientProvider client={new QueryClient()}>
-			<MemoryRouter><ul><CourseCard entry={entry(patch)} profile="" variant={variant} canManage={canManage} /></ul></MemoryRouter>
+			<MemoryRouter><ul><CourseCard entry={entry(patch)} profile="" variant={variant} canManage={canManage} active={active} /></ul></MemoryRouter>
 		</QueryClientProvider>
 	);
 }
@@ -142,13 +142,25 @@ describe('CourseCard variants', () => {
 		expect(screen.getByRole('button', { name: 'Manage Rust from Zero' })).toBeTruthy();
 	});
 
-	it('puts the course link before its separate favorite and management controls', () => {
+	it('grid wears the blue ribbon only on the active course and says where it stands in a chip', () => {
+		show('grid');
+		expect(document.querySelector('[class*="clip-path"]')).toBeNull();
+		expect(screen.getByText('25%')).toBeTruthy();
+		cleanup();
+		show('grid', undefined, false, true);
+		expect(document.querySelector('[class*="clip-path"]')).toBeTruthy();
+		cleanup();
+		show('grid', { status: 'completed', done: 4 });
+		expect(screen.getByText('Completed')).toBeTruthy();
+	});
+
+	it('keeps the favorite on the cover, then the course link, then management', () => {
 		show('grid', undefined, true);
 		const course = screen.getByRole('link', { name: 'Rust from Zero' });
 		const favorite = screen.getByRole('button', { name: 'Add Rust from Zero to favorites' });
 		const manage = screen.getByRole('button', { name: 'Manage Rust from Zero' });
-		expect(course.compareDocumentPosition(favorite)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-		expect(favorite.compareDocumentPosition(manage)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(favorite.compareDocumentPosition(course)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(course.compareDocumentPosition(manage)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
 
 	it.each(['grid', 'shelf', 'list', 'compact'] as const)('%s card shows a focus-visible ring when a child link receives keyboard focus', (variant) => {

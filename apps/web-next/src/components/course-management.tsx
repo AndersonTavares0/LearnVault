@@ -65,7 +65,7 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 				}>
 					{compact ? <MoreHorizontal aria-hidden="true" /> : tr('Manage course', 'Gerenciar curso')}
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end">
+				<DropdownMenuContent align="end" className="min-w-60">
 					<DropdownMenuItem onClick={() => setCategorizing(true)}>
 						{tr('Set category', 'Definir categoria')}
 					</DropdownMenuItem>

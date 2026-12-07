@@ -107,7 +107,7 @@ test('continuous mode scrolls through the document and reports the page as progr
 	await expect(pageField(page)).toHaveValue('3');
 	await expect(reader(page)).toBeVisible();
 	await page.goto(`${origin}/#/`);
-	const resume = page.getByRole('link', { name: 'Resume on page 3' });
+	const resume = page.getByRole('link', { name: /^Resume.* on page 3$/ });
 	await expect(resume).toBeVisible();
 	await resume.click();
 	await expect(pageField(page)).toHaveValue('3');

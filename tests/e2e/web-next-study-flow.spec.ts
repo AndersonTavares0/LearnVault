@@ -71,7 +71,7 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await page.getByRole('main').getByRole('link', { name: pt ? 'Histórico de aulas' : 'Watch history' }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Histórico' : 'History' })).toBeVisible();
 		await nav.getByRole('link', { name: pt ? 'Revisão' : 'Review' }).tap();
-		await page.getByRole('link', { name: pt ? 'Começar revisão' : 'Start review' }).tap();
+		await page.getByRole('link', { name: pt ? /^Revisar os \d+/ : /^Review all \d+/ }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: 'Synthetic QA question' })).toBeVisible();
 		await page.getByRole('button', { name: pt ? 'Mostrar resposta' : 'Show answer' }).tap();
 		await expect(page.getByText('Synthetic QA note', { exact: true })).toBeVisible();

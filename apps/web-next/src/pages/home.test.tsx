@@ -64,11 +64,12 @@ describe('My learning', () => {
 		const resume = await screen.findByRole('region', { name: 'Continue learning' });
 		expect(within(resume).getByRole('heading', { name: 'Continue · Rust from zero' })).toBeTruthy();
 		expect(within(resume).getByText('Borrowing')).toBeTruthy();
-		expect(within(resume).getByText('Lesson 2 of 2')).toBeTruthy();
+		expect(within(resume).getByText('Video')).toBeTruthy();
+		expect(within(resume).getByText('stopped at')).toBeTruthy();
 		expect(within(resume).getByText('1:35')).toBeTruthy();
 		expect(within(resume).getByRole('progressbar', { name: '1 of 2 lessons' })).toBeTruthy();
 		expect(within(resume).queryByRole('link', { name: /^Next:/ })).toBeNull();
-		expect(within(resume).getByRole('link', { name: 'Resume at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
+		expect(within(resume).getByRole('link', { name: 'Resume 2 at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
 		expect(within(resume).getByRole('link', { name: 'Open course' }).getAttribute('href')).toBe('/course/rust');
 		const today = screen.getByRole('region', { name: 'Today' });
 		expect(today.textContent).toMatch(/2 days/);
@@ -82,7 +83,7 @@ describe('My learning', () => {
 		expect(within(resume).getByRole('heading', { name: 'Continue · Rust from zero' })).toBeTruthy();
 		expect(within(resume).getByText('Borrowing')).toBeTruthy();
 		expect(within(resume).getByText('Lesson 2 of 2')).toBeTruthy();
-		expect(within(resume).queryByRole('link', { name: /^Resume at/ })).toBeNull();
+		expect(within(resume).queryByRole('link', { name: /^Resume/ })).toBeNull();
 		expect(within(resume).getByRole('link', { name: 'Start lesson' }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
 		cleanup();
 
@@ -97,7 +98,7 @@ describe('My learning', () => {
 			{ mediaId: 'r2', positionSeconds: 95, completed: false, updatedAt: 1, recorded: true }
 		] });
 		const resume = within(await screen.findByRole('region', { name: 'Continue learning' }));
-		expect(resume.getByRole('link', { name: 'Resume at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
+		expect(resume.getByRole('link', { name: 'Resume 2 at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
 	});
 
 	it('filters by progress and offers to clear when nothing matches', async () => {
@@ -196,7 +197,7 @@ describe('My learning', () => {
 		expect(within(filters).getByRole('button', { name: /Concluídos/ })).toBeTruthy();
 		expect(within(filters).getByRole('button', { name: /^Todos/ })).toBeTruthy();
 		const sort = screen.getByRole('combobox', { name: 'Ordenar' });
-		expect(sort.textContent).toContain('Recentes');
+		expect(sort.textContent).toContain('Visto recentemente');
 	});
 });
 
@@ -212,21 +213,26 @@ describe('Sign in', () => {
 		expect(password.getAttribute('type')).toBe('text');
 	});
 
-	it('lists starred lessons as favorite lessons and hides the section when empty', async () => {
+	it('lists notes with their place, then starred lessons, under Your bookmarks', async () => {
+		vi.spyOn(transport, 'listNotes').mockResolvedValue([{ noteId: 'n1', mediaId: 'r1', positionSeconds: 874, content: 'Borrow checker **proves** no alias', createdAt: 1, updatedAt: 5 }]);
 		renderApp('/', { catalog, rewards, favorites: { courseIds: [], mediaIds: ['r2'] } });
-		const bookmarks = await screen.findByRole('region', { name: 'Favorite lessons' });
+		const bookmarks = await screen.findByRole('region', { name: 'Your bookmarks' });
+		const note = await within(bookmarks).findByRole('link', { name: /Borrow checker proves no alias/ });
+		expect(note.getAttribute('href')).toBe('/course/rust/m%2Fr1?t=874');
+		expect(note.textContent).toContain('14:34');
 		expect(within(bookmarks).getByRole('link', { name: /Borrowing/ }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
-		cleanup();
-		renderApp('/', { catalog, rewards });
-		await screen.findByRole('region', { name: 'Today' });
 		expect(screen.queryByRole('region', { name: 'Favorite lessons' })).toBeNull();
+		cleanup();
+		vi.restoreAllMocks();
+		renderApp('/', { catalog, rewards });
+		expect(await screen.findByText('Notes and starred lessons show up here.')).toBeTruthy();
 	});
 
-	it('puts Today and favorite lessons above the library and leaves nothing after the grid', async () => {
+	it('puts Today and the bookmarks above the library and leaves nothing after the grid', async () => {
 		renderApp('/', { catalog, rewards, favorites: { courseIds: [], mediaIds: ['r2'] } });
 		const library = await screen.findByRole('region', { name: 'On the shelf' });
 		const today = screen.getByRole('region', { name: 'Today' });
-		const bookmarks = screen.getByRole('region', { name: 'Favorite lessons' });
+		const bookmarks = screen.getByRole('region', { name: 'Your bookmarks' });
 		expect(today.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(bookmarks.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(screen.queryByRole('complementary', { name: 'Your habit and bookmarks' })).toBeNull();
@@ -244,7 +250,7 @@ describe('Sign in', () => {
 		renderApp('/', { catalog: { ...catalog, nodes: [course('rust', 'Rust from zero', [lesson('r1', 'Ownership'), lesson('r2', 'Borrowing'), lesson('r3', 'Lifetimes')])] }, rewards, recent: [{ mediaId: 'r1', positionSeconds: 23, completed: false, updatedAt: 2, recorded: true }] });
 		const resume = await screen.findByRole('region', { name: 'Continue learning' });
 		expect(within(resume).getByRole('heading', { name: 'Continue · Rust from zero' })).toBeTruthy();
-		expect(within(resume).getByRole('link', { name: 'Resume at 0:23' })).toBeTruthy();
+		expect(within(resume).getByRole('link', { name: 'Resume 1 at 0:23' })).toBeTruthy();
 		expect(within(resume).getByRole('link', { name: 'Open course' })).toBeTruthy();
 		expect(within(resume).getByRole('link', { name: /Borrowing/ }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
 		expect(within(resume).getByRole('progressbar', { name: '0 of 3 lessons' })).toBeTruthy();
@@ -316,7 +322,7 @@ describe('Sign in', () => {
 		expect(within(views).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Grid', 'List', 'Compact', 'Shelf']);
 		expect(screen.getByRole('combobox', { name: 'Category' })).toBeTruthy();
 		fireEvent.click(screen.getByRole('combobox', { name: 'Sort' }));
-		expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Recent', 'Title', 'Progress']);
+		expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Recently studied', 'Title', 'Progress']);
 	});
 
 	it('keeps the admin actions as buttons with the same labels on the library page', async () => {

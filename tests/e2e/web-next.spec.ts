@@ -206,11 +206,11 @@ test('Space activates the focused Close button during flashcard review', async (
 	await expect(showAnswer).toBeFocused();
 	await page.keyboard.press('Space');
 	await expect(page.getByText('Test answer')).toBeVisible();
-	await page.getByRole('button', { name: 'Close' }).click();
+	await page.getByRole('button', { name: 'Leave review' }).click();
 
 	const startReview = page.getByRole('button', { name: 'Start review' });
 	await startReview.click();
-	const close = page.getByRole('button', { name: 'Close' });
+	const close = page.getByRole('button', { name: 'Leave review' });
 	await close.focus();
 	await page.keyboard.press('Space');
 	await expect(startReview).toBeVisible();
@@ -229,7 +229,7 @@ test('customizing the look passes axe for every accent and breaks no CSP rule', 
 	for (const theme of ['Light', 'Dark']) {
 		await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: theme }).click();
 		await expect(page.locator('html')).toHaveAttribute('data-theme', theme.toLowerCase());
-		for (const accent of ['Ink', 'Cobalt', 'Petrol', 'Terracotta', 'Plum']) {
+		for (const accent of ['Ink', 'Cobalt', 'Terracotta', 'Plum']) {
 			await page.getByRole('group', { name: 'Accent color' }).getByRole('button', { name: accent }).click();
 			brand.add(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()));
 			await expectNoAxeViolations(page, `settings/${theme}/${accent}`);
