@@ -76,14 +76,14 @@ export function LoginPage() {
 	const expired = location.state?.sessionExpired === true;
 	const fieldLabel = 'text-sm font-medium text-foreground';
 	// Ledger-style field: underline only, 48px tall, keeps the Input's focus ring.
-	const fieldLine = 'h-12 rounded-lg border border-border-strong bg-background px-3.5 text-base shadow-none focus-visible:border-foreground focus-visible:ring-3 focus-visible:ring-ring/25 dark:bg-background';
+	const fieldLine = 'h-11 rounded-lg border border-border-strong bg-card px-3.5 text-base shadow-none focus-visible:border-foreground focus-visible:ring-3 focus-visible:ring-ring/25 dark:bg-background';
 	const footerButton = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
 	return (
 		<div className="flex min-h-dvh flex-col gap-6 px-4 py-6 sm:px-6">
-			<main id="main" className="mx-auto flex w-full max-w-[25rem] min-w-0 flex-1 flex-col justify-center gap-6">
+			<main id="main" className="mx-auto flex w-full max-w-[20rem] min-w-0 flex-1 flex-col justify-center gap-6">
 				<p className="text-center font-reading text-[1.75rem] font-semibold tracking-[-0.02em]">LearnVault</p>
-				<form onSubmit={submit} className="space-y-5 sm:rounded-xl sm:border sm:border-border sm:bg-card sm:p-8">
-					<div className="space-y-2">
+				<form onSubmit={submit} className="space-y-5">
+					<div className="space-y-2 text-center">
 						<h1 className="font-heading text-[1.625rem] leading-8 font-semibold tracking-[-0.02em]">{tr('Sign in', 'Entrar')}</h1>
 						<p className="text-[15px] leading-[22px] text-muted-foreground">{tr("Use the account created by this server's administrator.", 'Use a conta criada pelo administrador deste servidor.')}</p>
 					</div>
@@ -95,7 +95,7 @@ export function LoginPage() {
 					)}
 					<div aria-live="polite">
 						{error && (
-							<p id="login-error" role="alert" className="flex items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+							<p id="login-error" role="alert" className="flex items-start gap-3 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
 								<CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
 								<span>{error}</span>
 							</p>
@@ -118,7 +118,7 @@ export function LoginPage() {
 					</Button>
 				</form>
 			</main>
-			<footer className="mx-auto flex w-full max-w-[25rem] flex-wrap items-center justify-between gap-x-4 text-[13px] text-muted-foreground">
+			<footer className="mx-auto flex w-full max-w-[20rem] flex-wrap items-center justify-between gap-x-4 text-[13px] text-muted-foreground">
 				<span className="min-w-0 truncate">{window.location.host}</span>
 				<div className="flex flex-wrap items-center">
 					<div role="group" aria-label={tr('Language', 'Idioma')} className="flex items-center">
