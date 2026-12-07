@@ -35,6 +35,9 @@ export function SettingsPage() {
 	// Until the temporary password is replaced every other request answers 403, so only the sign-in details stay open.
 	const locked = server && Boolean(user?.mustChangeCredentials);
 	const catalog = useCatalog(!locked);
+	// The account and source forms stay folded until their header button opens them.
+	const [newUser, setNewUser] = useState(false);
+	const [newSource, setNewSource] = useState(false);
 
 	const allSections = [
 		{ id: 'appearance', label: tr('Appearance', 'Aparência') },
@@ -83,7 +86,7 @@ export function SettingsPage() {
 			<nav aria-label={tr('Settings sections', 'Seções dos ajustes')} className="mb-6 lg:sticky lg:top-6 lg:mb-0 lg:self-start">
 				<div className="space-y-2 lg:hidden">
 					<label htmlFor="settings-section" className="block text-sm font-medium">{tr('Settings section', 'Seção dos ajustes')}</label>
-					<select id="settings-section" value={active} onChange={(event) => goTo(event.target.value)} className="h-11 w-full rounded-[var(--radius)] border border-input bg-background px-3 pr-8 text-sm">
+					<select id="settings-section" value={active} onChange={(event) => goTo(event.target.value)} className="h-11 w-full rounded-lg border border-[var(--study-rule)] bg-card px-3 pr-8 text-sm hover:border-[var(--border-strong)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 						{sections.map((section) => <option key={section.id} value={section.id}>{section.label}</option>)}
 					</select>
 				</div>
@@ -104,7 +107,7 @@ export function SettingsPage() {
 			</nav>
 			<div className="min-w-0 max-w-[720px] space-y-7">
 			<Section id="appearance" title={tr('Appearance', 'Aparência')} description={tr('Language, colour and what My learning shows. Kept in this browser only.', 'Idioma, cor e o que o Início mostra. Guardado só neste navegador.')}>
-				<AppearanceSettings />
+				<AppearanceSettings userId={user?.userId} />
 			</Section>
 			{server && user && (
 				<Section id="profile" title={tr('Profile', 'Perfil')} description={tr(`Signed in as ${user.username}${admin ? ' (administrator)' : ''}.`, `Conectado como ${user.username}${admin ? ' (administrador)' : ''}.`)}>
@@ -136,11 +139,11 @@ export function SettingsPage() {
 			)}
 			{server && admin && (
 				<>
-					<Section id="users" title={tr('Accounts and course access', 'Contas e acesso a cursos')} actions={<Button onClick={() => focusField('new-user-name')}>{tr('Invite person', 'Convidar pessoa')}</Button>} description={tr('Each account has its own progress, notes, flashcards and favourites.', 'Cada conta tem seu próprio progresso, notas, flashcards e favoritos.')}>
-						<UserSettings courses={catalog.data?.nodes ?? []} />
+					<Section id="users" title={tr('Accounts and course access', 'Contas e acesso a cursos')} actions={<Button aria-expanded={newUser} onClick={() => setNewUser(true)}>{tr('Invite person', 'Convidar pessoa')}</Button>} description={tr('Each account has its own progress, notes, flashcards and favourites.', 'Cada conta tem seu próprio progresso, notas, flashcards e favoritos.')}>
+						<UserSettings courses={catalog.data?.nodes ?? []} creating={newUser} onCreatingChange={setNewUser} />
 					</Section>
-					<Section id="sources" title={tr('Remote sources', 'Fontes remotas')} actions={<Button variant="outline" onClick={() => focusField('source-name')}>{tr('Add source', 'Adicionar fonte')}</Button>} description={tr('Read-only WebDAV or SMB folders outside this machine.', 'Pastas WebDAV ou SMB somente leitura fora desta máquina.')}>
-						<SourceSettings />
+					<Section id="sources" title={tr('Remote sources', 'Fontes remotas')} actions={<Button variant="outline" aria-expanded={newSource} onClick={() => setNewSource(true)}>{tr('Add source', 'Adicionar fonte')}</Button>} description={tr('Read-only WebDAV or SMB folders outside this machine.', 'Pastas WebDAV ou SMB somente leitura fora desta máquina.')}>
+						<SourceSettings adding={newSource} onAddingChange={setNewSource} />
 					</Section>
 					<Section id="backup" title={tr('Backup', 'Backup')} description={tr('Download a consistent copy of the database (progress, notes, accounts), optionally encrypted, or restore one. Course files are not included.', 'Baixe uma cópia consistente do banco (progresso, notas, contas), com criptografia opcional, ou restaure uma. Os arquivos dos cursos não entram.')}>
 						<BackupSettings />
@@ -155,13 +158,6 @@ export function SettingsPage() {
 		</div>
 		</div>
 	);
-}
-
-/** The forms stay on the page under their lists; the header buttons take the reader to them. */
-function focusField(id: string) {
-	const field = document.getElementById(id);
-	field?.scrollIntoView?.({ block: 'center' });
-	field?.focus();
 }
 
 const GOAL_DAYS = Array.from({ length: MAX_WEEKLY_GOAL - MIN_WEEKLY_GOAL + 1 }, (_, index) => String(index + MIN_WEEKLY_GOAL));

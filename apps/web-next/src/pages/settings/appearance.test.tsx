@@ -26,9 +26,6 @@ describe('AppearanceSettings', () => {
 		['Page width', 'Wide', 'pageWidth', 'wide'],
 		['Text size', 'Large', 'textSize', 'large'],
 		['Text size', 'Small', 'textSize', 'small'],
-		['Font', 'All sans-serif', 'font', 'modern'],
-		['Font', 'System font', 'font', 'system'],
-		['Font', 'Reading serif', 'font', 'serif'],
 		['Default My learning view', 'List', 'homeLayout', 'list'],
 		['Course content in a lesson', 'On the left', 'sidebar', 'left']
 	] as const)('%s → %s applies and saves %s=%s', (legend, option, key, expected) => {
@@ -37,6 +34,28 @@ describe('AppearanceSettings', () => {
 		expect(root.dataset[key]).toBe(expected);
 		expect(saved()[key]).toBe(expected);
 		expect(group(legend).getByRole('button', { name: option }).getAttribute('aria-pressed')).toBe('true');
+	});
+
+	it.each([['All sans-serif', 'modern'], ['System font', 'system'], ['Reading serif', 'serif']])('Font → %s saves font=%s', async (option, expected) => {
+		render(<AppearanceSettings />);
+		const trigger = screen.getByRole('combobox', { name: 'Font' });
+		fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+		const item = await screen.findByRole('option', { name: option });
+		fireEvent.pointerDown(item);
+		fireEvent.mouseDown(item);
+		fireEvent.pointerUp(item);
+		fireEvent.mouseUp(item);
+		fireEvent.click(item);
+		expect(root.dataset.font).toBe(expected);
+		expect(saved().font).toBe(expected);
+	});
+
+	it('saves the reading background as the reader theme of the signed-in person', () => {
+		render(<AppearanceSettings userId="u1" />);
+		press('Reading background', 'Night');
+		const stored = Object.entries(localStorage).find(([key]) => key.includes('u1'));
+		expect(JSON.parse(stored![1]).pdfTheme).toBe('night');
+		expect(group('Reading background').getByRole('button', { name: 'Night' }).getAttribute('aria-pressed')).toBe('true');
 	});
 
 	it('marks only the current option of a group as pressed', () => {

@@ -79,7 +79,8 @@ export function LoginPage() {
 	const footerButton = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
 	return (
 		<div className="flex min-h-dvh flex-col gap-6 px-4 py-6 sm:px-6">
-			<main id="main" className="mx-auto flex w-full max-w-[20rem] min-w-0 flex-1 flex-col justify-center gap-3.5">
+			<div className="flex flex-1 items-center justify-center">
+			<main id="main" className="flex w-full max-w-[25rem] min-w-0 flex-col gap-3.5 rounded-[14px] border border-border bg-card px-6 py-8 sm:px-8">
 				<h1 className="sr-only">{tr('Sign in', 'Entrar')}</h1>
 				<p className="text-center font-reading text-xl font-medium">LearnVault</p>
 				<p className="-mt-1 mb-1.5 text-center text-[13px] text-muted-foreground">{tr('Home server', 'Servidor de casa')} · {window.location.host}</p>
@@ -108,8 +109,8 @@ export function LoginPage() {
 					{error && <p className="text-center text-xs text-muted-foreground">{tr('Forgot it? Ask the administrator to reset it.', 'Esqueceu? Peça ao administrador para redefinir.')}</p>}
 				</form>
 			</main>
-			<footer className="mx-auto flex w-full max-w-[20rem] flex-wrap items-center justify-between gap-x-4 text-[13px] text-muted-foreground">
-				<span className="min-w-0 truncate">{window.location.host}</span>
+			</div>
+			<footer className="mx-auto flex w-full max-w-[25rem] flex-wrap items-center justify-center gap-x-4 text-[13px] text-muted-foreground">
 				<div className="flex flex-wrap items-center">
 					<div role="group" aria-label={tr('Language', 'Idioma')} className="flex items-center">
 						{LOCALES.map((value) => (

@@ -23,7 +23,8 @@ test('Portuguese study screens reflow in light and dark themes', async ({ page, 
 	await page.goto(new URL(courseLink!, origin).href);
 	const lessonLink = await page.getByRole('link', { name: 'Start course' }).getAttribute('href');
 	await page.goto(`${origin}/#/settings`);
-	await page.getByRole('button', { name: 'Português (Brasil)' }).click();
+	await page.getByRole('combobox', { name: 'Language' }).click();
+	await page.getByRole('option', { name: 'Português (Brasil)' }).click();
 	await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
 
 	for (const theme of ['dark', 'light']) {

@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 
 /** A titled run of rows: a small sans subheading, then hairline-separated rows (no boxes). */
@@ -40,5 +41,21 @@ export function Segmented<T extends string>({ label, help, options, value, text,
 				))}
 			</div>
 		</SettingsRow>
+	);
+}
+
+/** The app's Select inside a settings row; `label` is its accessible name. */
+export function SettingsSelect<T extends string>({ label, options, value, onChange, className }: { label: string; options: readonly { value: T; label: string }[]; value: T; onChange: (value: T) => void; className?: string }) {
+	return (
+		<Select items={options as { value: T; label: string }[]} value={value} onValueChange={(next) => { if (next) onChange(next as T); }}>
+			<SelectTrigger aria-label={label} className={cn('min-w-44', className)}>
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent align="end">
+				<SelectGroup>
+					{options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+				</SelectGroup>
+			</SelectContent>
+		</Select>
 	);
 }

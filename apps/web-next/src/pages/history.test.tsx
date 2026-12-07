@@ -48,6 +48,11 @@ describe('Watch history', () => {
 		expect(rows[1].textContent).toContain('Completed');
 		expect(rows[1].querySelector('a')?.getAttribute('href')).toBe('/course/rust/m%2Fr1');
 		expect(screen.getAllByRole('progressbar', { name: /Course progress/ })[0].getAttribute('aria-valuenow')).toBe('1');
+		// A completed lesson always shows a full bar, whatever the rest of its course.
+		const done = within(rows[1]).getByRole('progressbar', { name: 'Lesson completed' });
+		expect(done.getAttribute('aria-valuenow')).toBe('1');
+		expect((done.firstElementChild as HTMLElement).className).toContain('w-full');
+		expect(screen.getByText('All history')).toBeTruthy();
 	});
 
 	it('shows a per-day lesson total and clears the list after confirming, keeping progress', async () => {
@@ -55,6 +60,7 @@ describe('Watch history', () => {
 		renderApp('/history', { catalog, recent: [progress('r2', 95, false, now), progress('r1', 0, true, now - 5)] });
 		
 		expect(await screen.findByText('2 lessons')).toBeTruthy();
+		expect(screen.getByText('Last 30 days')).toBeTruthy();
 		fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
 		const dialog = await screen.findByRole('alertdialog');
 		fireEvent.click(within(dialog).getByRole('button', { name: 'Clear history' }));

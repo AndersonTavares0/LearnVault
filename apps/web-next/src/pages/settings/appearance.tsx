@@ -1,6 +1,6 @@
 import { Check } from 'lucide-react';
 import { useState } from 'react';
-import { Segmented, SettingsGroup, SettingsRow } from './rows';
+import { Segmented, SettingsGroup, SettingsRow, SettingsSelect } from './rows';
 import { SwitchCard } from './switch-card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,6 +9,9 @@ import { useStore } from '@/hooks/use-store';
 import { ACCENT_PRESETS, appearanceStore, CARD_STYLES, darkAccent, DENSITIES, FONTS, HOME_LAYOUTS, PAGE_WIDTHS, RADII, readableAccent, resetAppearance, resolveTheme, REWARD_COLORS, SIDEBARS, SURFACE_SWATCHES, SURFACES, TEXT_SIZES, THEMES, updateAppearance, type Appearance } from '@/lib/appearance';
 import { LOCALE_LABELS, LOCALES, setLocale, tr } from '@/lib/i18n';
 import { persistLibraryView } from '@/lib/library-view';
+import { playerPreferencesScope, readPlayerPreferences, writePlayerPreferences } from '@/lib/player-preferences';
+import type { PdfTheme } from '@/lib/pdf';
+import { transportKind } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { safeStorage } from '@/app/preferences';
 
@@ -37,8 +40,12 @@ function Swatch({ name, selected, color, edge, square = false, onClick }: { name
  * Customize: the colour, shape, size and layout of the app, and which parts of the habit tools show.
  * Every change applies at once and is kept in this browser only.
  */
-export function AppearanceSettings() {
+export function AppearanceSettings({ userId }: { userId?: string | null }) {
 	const locale = useLocale();
+	// The reading background is the PDF reader's saved theme (per user, this browser).
+	const readerScope = playerPreferencesScope(transportKind, userId);
+	const [readerTheme, setReaderTheme] = useState<PdfTheme>(() => readPlayerPreferences(safeStorage(), readerScope).pdfTheme);
+	const changeReaderTheme = (pdfTheme: PdfTheme) => { setReaderTheme(pdfTheme); writePlayerPreferences(safeStorage(), readerScope, { ...readPlayerPreferences(safeStorage(), readerScope), pdfTheme }); };
 	const value = useStore(appearanceStore);
 	const [custom, setCustom] = useState(value.accent);
 	const change = (patch: Partial<Appearance>) => updateAppearance(patch, safeStorage());
@@ -50,16 +57,6 @@ export function AppearanceSettings() {
 	const surfaces = surfaceNames();
 	return (
 		<div className="space-y-10">
-			<SettingsGroup title={tr('General', 'Geral')}>
-				<SettingsRow label={tr('Language', 'Idioma')} help={tr('Menus, study dates, and exports follow your choice.', 'Menus, datas de estudo e exportações seguem este idioma.')} group>
-					<div className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
-						{LOCALES.map((option) => (
-							<button key={option} type="button" aria-pressed={option === locale} onClick={() => setLocale(option)} className={cn('min-h-11 rounded-md px-3 text-sm transition-colors focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none', option === locale ? 'bg-card font-semibold text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{LOCALE_LABELS[option]}</button>
-						))}
-					</div>
-				</SettingsRow>
-			</SettingsGroup>
-
 			<SettingsGroup title={tr('Color', 'Cor')}>
 				<SettingsRow label={tr('Theme', 'Tema')} group className="sm:items-start">
 					<div className="grid w-full grid-cols-3 gap-3 sm:w-[28rem]">
@@ -92,6 +89,24 @@ export function AppearanceSettings() {
 					<input aria-label={tr('Pick a color', 'Escolher uma cor')} type="color" value={custom} onChange={(event) => { const hex = event.target.value.toUpperCase(); setCustom(hex); change({ accent: hex }); }} className="size-11 cursor-pointer rounded-lg border border-input bg-card p-1 ring-1 ring-border" />
 					<Input id="accent-custom" value={custom} onChange={(event) => setCustom(event.target.value.toUpperCase())} spellCheck={false} maxLength={7} className="w-28 font-mono" />
 					<Button variant="outline" disabled={!validCustom} onClick={() => change({ accent: custom })}>{tr('Use this color', 'Usar esta cor')}</Button>
+				</SettingsRow>
+				{readerScope && (
+					<Segmented label={tr('Reading background', 'Fundo da leitura')} help={tr('Applies to PDFs and text lessons.', 'Vale para PDF e aulas em texto.')} options={['paper', 'sepia', 'night'] as const} value={readerTheme} text={(option) => ({ paper: tr('Paper', 'Papel'), sepia: tr('Sepia', 'Sépia'), night: tr('Night', 'Noite') })[option]} onChange={changeReaderTheme} />
+				)}
+			</SettingsGroup>
+
+			<SettingsGroup title={tr('Text and spacing', 'Texto e espaço')}>
+				<Segmented label={tr('Text size', 'Tamanho do texto')} help={tr('Affects the whole interface.', 'Afeta toda a interface.')} options={TEXT_SIZES} value={value.textSize} text={(option) => ({ small: tr('Small', 'Pequeno'), medium: tr('Medium', 'Médio'), large: tr('Large', 'Grande') })[option]} onChange={(textSize) => change({ textSize })} />
+				<Segmented label={tr('Density', 'Densidade')} help={tr('Compact shows more lessons per screen.', 'Compacta mostra mais aulas por tela.')} options={DENSITIES} value={value.density} text={(option) => (option === 'comfortable' ? tr('Comfortable', 'Confortável') : tr('Compact', 'Compacta'))} onChange={(density) => change({ density })} />
+				<SettingsRow label={tr('Font', 'Fonte')} help={tr('Used in titles, notes and long texts.', 'Usada em títulos, notas e textos longos.')}>
+					<SettingsSelect label={tr('Font', 'Fonte')} options={FONTS.map((option) => ({ value: option, label: ({ sans: tr('Serif titles', 'Títulos com serifa'), modern: tr('All sans-serif', 'Tudo sem serifa'), system: tr('System font', 'Fonte do sistema'), serif: tr('Reading serif', 'Serifada de leitura') })[option] }))} value={value.font} onChange={(font) => change({ font })} />
+				</SettingsRow>
+				<SwitchCard label={tr('Reduce motion & animations', 'Reduzir animações e movimento')} checked={value.reduceMotion} onChange={(reduceMotion) => change({ reduceMotion })} />
+			</SettingsGroup>
+
+			<SettingsGroup title={tr('Region', 'Região')}>
+				<SettingsRow label={tr('Language', 'Idioma')} help={tr('Menus, study dates, and exports follow your choice.', 'Menus, datas de estudo e exportações seguem este idioma.')}>
+					<SettingsSelect label={tr('Language', 'Idioma')} options={LOCALES.map((option) => ({ value: option, label: LOCALE_LABELS[option] }))} value={locale} onChange={setLocale} />
 				</SettingsRow>
 			</SettingsGroup>
 
@@ -130,12 +145,8 @@ export function AppearanceSettings() {
 					<SettingsGroup>
 						<Segmented label={tr('Corners', 'Cantos')} options={RADII} value={value.radius} text={(option) => ({ square: tr('Square', 'Retos'), soft: tr('Soft', 'Suaves'), round: tr('Round', 'Arredondados') })[option]} onChange={(radius) => change({ radius })} />
 						<Segmented label={tr('Card style', 'Estilo dos cartões')} options={CARD_STYLES} value={value.cardStyle} text={(option) => ({ bordered: tr('Bordered', 'Com borda'), elevated: tr('Elevated', 'Elevado'), soft: tr('Soft fill', 'Fundo suave') })[option]} onChange={(cardStyle) => change({ cardStyle })} />
-						<Segmented label={tr('Density', 'Densidade')} options={DENSITIES} value={value.density} text={(option) => (option === 'comfortable' ? tr('Comfortable', 'Confortável') : tr('Compact', 'Compacta'))} onChange={(density) => change({ density })} />
-						<Segmented label={tr('Text size', 'Tamanho do texto')} options={TEXT_SIZES} value={value.textSize} text={(option) => ({ small: tr('Small', 'Pequeno'), medium: tr('Medium', 'Médio'), large: tr('Large', 'Grande') })[option]} onChange={(textSize) => change({ textSize })} />
 						<Segmented label={tr('Page width', 'Largura da página')} options={PAGE_WIDTHS} value={value.pageWidth} text={(option) => ({ focused: tr('Focused', 'Focada'), standard: tr('Standard', 'Padrão'), wide: tr('Wide', 'Ampla') })[option]} onChange={(pageWidth) => change({ pageWidth })} />
-						<Segmented label={tr('Font', 'Fonte')} options={FONTS} value={value.font} text={(option) => ({ sans: tr('Serif titles', 'Títulos com serifa'), modern: tr('All sans-serif', 'Tudo sem serifa'), system: tr('System font', 'Fonte do sistema'), serif: tr('Reading serif', 'Serifada de leitura') })[option]} onChange={(font) => change({ font })} />
 						<Segmented label={tr('Rewards (streak, XP, badges)', 'Recompensas (sequência, XP, emblemas)')} options={REWARD_COLORS} value={value.reward} text={(option) => (option === 'amber' ? tr('Amber', 'Âmbar') : tr('Same as accent', 'Igual ao destaque'))} onChange={(reward) => change({ reward })} />
-						<SwitchCard label={tr('Reduce motion & animations', 'Reduzir animações e movimento')} checked={value.reduceMotion} onChange={(reduceMotion) => change({ reduceMotion })} />
 					</SettingsGroup>
 				</div>
 			</details>

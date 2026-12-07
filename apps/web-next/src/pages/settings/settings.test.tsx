@@ -104,6 +104,8 @@ describe('settings', () => {
 	it('creates accounts with no course access by default', async () => {
 		const create = vi.spyOn(transport, 'createUser').mockResolvedValue({ userId: 'u3', username: 'bia', isAdmin: false, createdAt: 2, allowedCourseIds: [] });
 		renderApp('/settings#users', { catalog, user: admin });
+		expect(screen.queryByRole('heading', { name: 'New account' })).toBeNull();
+		fireEvent.click(await screen.findByRole('button', { name: 'Invite person' }));
 		const form = (await screen.findByRole('heading', { name: 'New account' })).closest('form')!;
 		expect((within(form).getByRole('checkbox', { name: /All courses/ }) as HTMLInputElement).checked).toBe(false);
 		fireEvent.change(within(form).getByLabelText('Username'), { target: { value: 'bia' } });

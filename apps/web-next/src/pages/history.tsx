@@ -72,6 +72,10 @@ export function HistoryPage() {
 	const kindOf = (lesson: (typeof rows)[number]['location']['lesson']) => (findLessonPdf(lesson) ? 'pdf' : lesson.media[0] ? mediaPlaybackKind(lesson.media[0]) : 'video');
 	const shown = rows.filter((row) => (kind === 'all' || kindOf(row.location.lesson) === kind) && (!text.trim() || normalizeForSearch(`${row.location.lesson.title} ${row.location.courseTitle}`).includes(normalizeForSearch(text))));
 
+	// The list is the whole study state, so the label only claims 30 days when that is true.
+	const oldest = rows.reduce((min, row) => Math.min(min, row.item.updatedAt ?? Number.POSITIVE_INFINITY), Number.POSITIVE_INFINITY);
+	const windowLabel = oldest >= new Date().getTime() / 1000 - 30 * 86400 ? tr('Last 30 days', 'Últimos 30 dias') : tr('All history', 'Todo o histórico');
+
 	const days = (() => {
 		const groups = new Map<string, { label: string; rows: typeof rows }>();
 		const today = new Date().toDateString();
@@ -103,6 +107,7 @@ export function HistoryPage() {
 							<button key={id} type="button" aria-pressed={kind === id} onClick={() => setKind(id)} className={cn('min-h-9 rounded-md border px-3 text-sm transition-colors', kind === id ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-foreground hover:bg-muted')}>{label}</button>
 						))}
 					</div>
+					<span className="ms-auto text-[13px] text-muted-foreground">{windowLabel}</span>
 				</div>
 			)}
 			{rows.length === 0 ? (
@@ -124,7 +129,7 @@ export function HistoryPage() {
 									const status = item.completed ? tr('Completed', 'Concluída') : item.positionSeconds > 0 ? tr(`Stopped at ${formatDuration(item.positionSeconds)}`, `Parou em ${formatDuration(item.positionSeconds)}`) : tr('Opened, not started', 'Aberta, não iniciada');
 									return (
 										<li key={`${location.courseId}/${location.lesson.path}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5">
-											{watchedAt && <time dateTime={watchedAt.toISOString()} className="w-11 shrink-0 font-mono text-xs text-muted-foreground">{watchedAt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' })}</time>}
+											{watchedAt && <time dateTime={watchedAt.toISOString()} className="min-w-11 shrink-0 font-mono text-xs whitespace-nowrap text-muted-foreground">{watchedAt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' })}</time>}
 											<span aria-hidden="true" className="h-8 w-1 shrink-0 rounded-sm bg-[#45505C]" />
 											<div className="min-w-0 flex-1">
 												<h3 className="truncate text-[13px] font-medium">
@@ -134,9 +139,13 @@ export function HistoryPage() {
 											</div>
 											<div className="w-full sm:w-40 sm:shrink-0">
 												<p className={cn('text-xs', item.completed ? 'text-muted-foreground' : 'text-ink-blue-text')}>{status}</p>
-												{progress.total > 0 && (
+												{item.completed ? (
+													<div role="progressbar" aria-label={tr('Lesson completed', 'Aula concluída')} aria-valuemin={0} aria-valuemax={1} aria-valuenow={1} className="mt-1 h-0.5 overflow-hidden rounded-full bg-border">
+														<div className="h-full w-full rounded-full bg-foreground" />
+													</div>
+												) : progress.total > 0 && (
 													<div role="progressbar" aria-label={tr(`Course progress: ${progress.done} of ${progress.total} lessons`, `Progresso do curso: ${progress.done} de ${progress.total} aulas`)} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done} className="mt-1 h-0.5 overflow-hidden rounded-full bg-border">
-														<div className={cn('h-full rounded-full', item.completed ? 'bg-foreground' : 'bg-ink-blue')} style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+														<div className="h-full rounded-full bg-ink-blue" style={{ width: `${(progress.done / progress.total) * 100}%` }} />
 													</div>
 												)}
 											</div>

@@ -51,7 +51,7 @@ export function UpdateSettings() {
 	return (
 		<div className="space-y-6">
 			<SettingsGroup>
-				<SettingsRow label={tr('Version', 'Versão')} help={data ? tr(`Installed version: ${data.current}`, `Versão instalada: ${data.current}`) : undefined}>
+				<SettingsRow label={tr('Installed version', 'Versão instalada')} help={data ? <><span className="font-mono">{data.current}</span>{outcome === 'error' && <> · {updateMessage(data)}</>}</> : undefined}>
 					{outcome !== 'disabled' && (
 						<Button variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>{check.isPending ? tr('Checking…', 'Verificando…') : tr('Check for updates', 'Verificar atualização')}</Button>
 					)}
@@ -60,7 +60,7 @@ export function UpdateSettings() {
 					)}
 				</SettingsRow>
 			</SettingsGroup>
-			{data && (
+			{data && outcome !== 'error' && (
 				<p role="status" className="text-sm">
 					{outcome === 'disabled' && transportKind === 'desktop' ? (
 						<>{tr('This installation is updated manually. Download and install the latest Flatpak bundle from ', 'Esta instalação é atualizada manualmente. Baixe e instale o pacote Flatpak mais recente em ')}<a href="https://github.com/AndersonTavares0/LearnVault/releases/latest" target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4">GitHub Releases</a>.</>

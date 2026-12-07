@@ -1,6 +1,6 @@
 import { PageSkeleton } from '@/components/skeleton';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowUpRight, Download, NotebookPen, Search } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, ChevronDown, Download, NotebookPen, Play, Search } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { GONE } from '@/components/course-picker';
@@ -10,6 +10,7 @@ import { Markdown } from '@/components/markdown';
 import { NoteEditor } from '@/components/note-editor';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useLocale } from '@/hooks/use-locale';
 import { displayLessonTitle } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
@@ -31,6 +32,17 @@ const noteCourse = (location: LessonLocation | null) => location?.courseId ?? GO
 const noteTitle = ({ location, note }: Entry) => location
 	? displayLessonTitle(location.lesson.title, location.moduleTitle)
 	: note.relativePath ?? tr('Unknown lesson', 'Aula desconhecida');
+/** "today", "yesterday", then a short date; the full date stays in the tooltip. */
+function relativeDay(seconds: number): string {
+	const date = new Date(seconds * 1000);
+	const now = new Date();
+	const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86400000);
+	if (days === 0 || days === 1) return new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto' }).format(-days, 'day');
+	return date.toLocaleDateString(getLocale(), date.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+type NoteSort = 'recent' | 'oldest' | 'title';
+
 const isPdfNote = (location: LessonLocation | null) => Boolean(location && findLessonPdf(location.lesson));
 
 /** Notes start from the notes: every note, newest lesson first, filtered by course on demand. */
@@ -60,6 +72,8 @@ function Notebook({ courseId }: { courseId: string | null }) {
 	const client = useQueryClient();
 	const [query, setQuery] = useState('');
 	const [view, setView] = useState<'lesson' | 'date'>('lesson');
+	const [sort, setSort] = useState<NoteSort>('recent');
+	const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
 	const [editing, setEditing] = useState<{ id: string; content: string } | null>(null);
 	const [deleting, setDeleting] = useState<StudyNote | null>(null);
 	const editForm = useRef<HTMLFormElement>(null);
@@ -93,10 +107,10 @@ function Notebook({ courseId }: { courseId: string | null }) {
 			group.updatedAt = Math.max(group.updatedAt, entry.note.updatedAt);
 			byLesson.set(entry.note.mediaId, group);
 		}
-		const groups = [...byLesson.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+		const groups = [...byLesson.values()].sort((a, b) => sort === 'title' ? a.lesson.localeCompare(b.lesson, getLocale(), { numeric: true }) : sort === 'oldest' ? a.updatedAt - b.updatedAt : b.updatedAt - a.updatedAt);
 		for (const group of groups) group.items.sort((a, b) => a.note.positionSeconds - b.note.positionSeconds);
 		return { groups, matches, courseTitle, courses, inScope, totalNotes: entries.length };
-	}, [notes.data, catalog.data, query, courseId]);
+	}, [notes.data, catalog.data, query, courseId, sort]);
 
 	const courseSections = useMemo(() => {
 		const sections = new Map<string, { id: string; title: string; count: number; groups: typeof groups }>();
@@ -144,18 +158,23 @@ function Notebook({ courseId }: { courseId: string | null }) {
 		URL.revokeObjectURL(url);
 	};
 
+	const sortItems = [
+		{ value: 'recent', label: tr('Newest first', 'Mais recentes') },
+		{ value: 'oldest', label: tr('Oldest first', 'Mais antigas') },
+		{ value: 'title', label: tr('Lesson title', 'Título da aula') }
+	];
 	const renderItem = ({ note, location }: Entry) => {
 		const pdf = isPdfNote(location);
 		const positionLabel = formatNotePosition(note.positionSeconds, pdf);
 		const position = pdf && note.positionSeconds === 0 ? null : note.positionSeconds;
 		return <li key={note.noteId} className="group grid grid-cols-[4.75rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 py-4 xl:grid-cols-[4.75rem_minmax(0,1fr)_auto] xl:gap-x-4">
-			<div className="shrink-0 pt-0.5">
+			<div className="shrink-0 pt-px">
 					{location ? (
-						<Link to={href('course', location.courseId, location.lesson.path, position).replace(/^#/, '')} aria-label={pdf ? `${location.lesson.title} · ${positionLabel}` : tr(`Open ${location.lesson.title} at ${positionLabel}`, `Abrir ${location.lesson.title} em ${positionLabel}`)} className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-md after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"><span className="rounded-md bg-ink-blue-soft px-2 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-ink-blue-text">
-							{positionLabel}</span>
+						<Link to={href('course', location.courseId, location.lesson.path, position).replace(/^#/, '')} aria-label={pdf ? `${location.lesson.title} · ${positionLabel}` : tr(`Open ${location.lesson.title} at ${positionLabel}`, `Abrir ${location.lesson.title} em ${positionLabel}`)} className="relative inline-flex items-center gap-1 rounded-md bg-ink-blue-soft px-2 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-ink-blue-text after:absolute after:-inset-x-1 after:-inset-y-3 after:content-[''] hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+							{!pdf && <Play className="size-2.5" aria-hidden="true" />}{positionLabel}
 						</Link>
 					) : (
-						<span className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-border px-2 py-0.5 text-[11.5px] font-semibold tabular-nums text-muted-foreground">{positionLabel}</span>
+						<span className="inline-flex items-center rounded-md border border-border px-2 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-muted-foreground">{positionLabel}</span>
 					)}
 			</div>
 			<div className="min-w-0 space-y-1">
@@ -173,12 +192,15 @@ function Notebook({ courseId }: { courseId: string | null }) {
 				)}
 			</div>
 			<div className="col-start-2 flex flex-wrap items-center gap-x-2 text-[12.5px] text-muted-foreground xl:col-start-auto">
-				<time dateTime={new Date(note.updatedAt * 1000).toISOString()} className="whitespace-nowrap tabular-nums">{new Date(note.updatedAt * 1000).toLocaleDateString(getLocale(), { dateStyle: 'medium' })}</time>
-				<Button variant="ghost" size="xs" className="min-w-11 px-1.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground" onClick={(event) => {
-					editTrigger.current = event.currentTarget;
-					setEditing({ id: note.noteId, content: note.content });
-				}} aria-label={tr('Edit note', 'Editar nota')}>{tr('Edit', 'Editar')}</Button>
-				<Button variant="ghost" size="xs" className="min-w-11 px-1.5 text-[12.5px] font-medium text-muted-foreground hover:text-destructive" disabled={remove.isPending} onClick={() => setDeleting(note)} aria-label={tr('Delete note', 'Excluir nota')}>{tr('Delete', 'Excluir')}</Button>
+				<time dateTime={new Date(note.updatedAt * 1000).toISOString()} title={new Date(note.updatedAt * 1000).toLocaleDateString(getLocale(), { dateStyle: 'long' })} className="whitespace-nowrap tabular-nums">{relativeDay(note.updatedAt)}</time>
+				{/* Hidden until the row is hovered or focused; still in the tab order, and always shown on touch. */}
+				<span className="inline-flex items-center gap-x-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+					<Button variant="ghost" size="xs" className="min-w-11 px-1.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground" onClick={(event) => {
+						editTrigger.current = event.currentTarget;
+						setEditing({ id: note.noteId, content: note.content });
+					}} aria-label={tr('Edit note', 'Editar nota')}>{tr('Edit', 'Editar')}</Button>
+					<Button variant="ghost" size="xs" className="min-w-11 px-1.5 text-[12.5px] font-medium text-muted-foreground hover:text-destructive" disabled={remove.isPending} onClick={() => setDeleting(note)} aria-label={tr('Delete note', 'Excluir nota')}>{tr('Delete', 'Excluir')}</Button>
+				</span>
 			</div>
 		</li>;
 	};
@@ -229,6 +251,16 @@ function Notebook({ courseId }: { courseId: string | null }) {
 								<button type="button" aria-pressed={view === 'lesson'} onClick={() => setView('lesson')} className={cn('inline-flex min-h-11 items-center gap-1.5 rounded-[calc(var(--radius)-2px)] px-3 text-sm transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', view === 'lesson' ? 'bg-card font-semibold text-foreground shadow-2xs' : 'font-medium text-muted-foreground hover:text-foreground')}>{tr('By lesson', 'Por aula')}</button>
 								<button type="button" aria-pressed={view === 'date'} onClick={() => setView('date')} className={cn('inline-flex min-h-11 items-center gap-1.5 rounded-[calc(var(--radius)-2px)] px-3 text-sm transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', view === 'date' ? 'bg-card font-semibold text-foreground shadow-2xs' : 'font-medium text-muted-foreground hover:text-foreground')}>{tr('By date', 'Por data')}</button>
 							</div>
+							{view === 'lesson' && (
+								<Select items={sortItems} value={sort} onValueChange={(value) => { if (value) setSort(value as NoteSort); }}>
+									<SelectTrigger aria-label={tr('Sort notes', 'Ordenar notas')} className="ms-auto min-w-0 max-w-full">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent align="end">
+										<SelectGroup>{sortItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectGroup>
+									</SelectContent>
+								</Select>
+							)}
 						</div>
 					)}
 					{(update.error || remove.error) && <p role="alert" className="text-sm text-destructive">{(update.error ?? remove.error)?.message}</p>}
@@ -280,10 +312,17 @@ function Notebook({ courseId }: { courseId: string | null }) {
 									<ul className="divide-y divide-[var(--study-rule)]">{group.items.map((entry) => renderItem(entry))}</ul>
 								</section>
 							));
+							// A search shows every match, so folding only applies while browsing.
+							const open = query.trim() !== '' || !folded.has(section.id);
 							return courseId === null ? (
-								<section key={section.id} aria-label={section.title} className="overflow-hidden rounded-[14px] border border-border bg-card px-5 pb-4">
-									<h2 className="-mx-5 flex items-center border-b border-border px-5 py-3.5 font-heading text-lg font-medium text-balance">{section.title}<span className="ml-3 text-sm font-normal text-muted-foreground tabular-nums">{tr(`${section.count} ${section.count === 1 ? 'note' : 'notes'}`, `${section.count} ${section.count === 1 ? 'nota' : 'notas'}`)}</span></h2>
-									{lessons}
+								<section key={section.id} aria-label={section.title} className={cn('overflow-hidden rounded-[14px] border border-border bg-card px-5', open && 'pb-4')}>
+									<div className={cn('-mx-5 flex items-center gap-3 px-5 py-3.5', open && 'border-b border-border')}>
+										<h2 className="min-w-0 font-heading text-lg font-medium text-balance">{section.title}<span className="ml-3 text-sm font-normal text-muted-foreground tabular-nums">{tr(`${section.count} ${section.count === 1 ? 'note' : 'notes'}`, `${section.count} ${section.count === 1 ? 'nota' : 'notas'}`)}</span></h2>
+										<Button type="button" variant="ghost" size="sm" className="ms-auto text-muted-foreground aria-expanded:bg-transparent" aria-expanded={open} disabled={query.trim() !== ''} onClick={() => setFolded((current) => { const next = new Set(current); if (!next.delete(section.id)) next.add(section.id); return next; })}>
+											{open ? tr('Hide', 'Ocultar') : tr('Show', 'Mostrar')}<span className="sr-only"> {section.title}</span><ChevronDown aria-hidden="true" className={cn('transition-transform', open && 'rotate-180')} />
+										</Button>
+									</div>
+									{open && lessons}
 								</section>
 							) : <div key={section.id}>{lessons}</div>;
 						})

@@ -45,7 +45,8 @@ test('shows the installed version and text-only branding in About', async ({ pag
 	}
 
 	await page.getByLabel('Settings section', { exact: true }).selectOption('appearance');
-	await page.getByRole('button', { name: /Português/ }).click();
+	await page.getByRole('combobox', { name: 'Language' }).click();
+	await page.getByRole('option', { name: 'Português (Brasil)' }).click();
 	await page.getByLabel('Seção dos ajustes', { exact: true }).selectOption('about');
 	const sobre = page.getByRole('region', { name: 'Sobre', exact: true });
 	await expect(sobre.getByText(`Versão ${version}`, { exact: true })).toBeVisible();
