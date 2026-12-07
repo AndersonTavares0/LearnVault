@@ -1,3 +1,4 @@
+import { cn } from '@/lib/utils';
 import { ChevronRight } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -33,9 +34,15 @@ export function CoursePicker({ stats, to }: { stats: Map<string, DeckStats>; to:
 
 	return (
 		<>
-			<section aria-labelledby="decks-heading" className="space-y-2">
-				<h2 id="decks-heading" className="font-heading text-base font-medium">{tr('Decks', 'Baralhos')}</h2>
-				<ul className="divide-y divide-[var(--study-rule)] overflow-hidden rounded-xl border border-border bg-card">
+			<section aria-labelledby="decks-heading" className="overflow-hidden rounded-xl border border-border bg-card">
+				<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-3.5">
+					<h2 id="decks-heading" className="font-sans text-[15px] font-semibold">{tr('Decks', 'Baralhos')}</h2>
+					<p className="text-xs text-muted-foreground">{tr('one per course, created with its first card', 'um por curso, criado sozinho com o primeiro cartão')}</p>
+					<p aria-hidden="true" className="ml-auto flex gap-3 text-xs text-muted-foreground">
+						{([['new', tr('New', 'Novo')], ['due', tr('Due', 'A vencer')], ['learning', tr('Learning', 'Aprendendo')], ['mastered', tr('Mastered', 'Dominado')]] as const).map(([key, label]) => <span key={key} className="inline-flex items-center gap-1.5"><span className={cn('size-2 rounded-sm', STAGE_BAR[key])} />{label}</span>)}
+					</p>
+				</div>
+				<ul className="divide-y divide-[var(--study-rule)] border-t border-[var(--study-rule)]">
 					{decks.map((deck) => (
 						<li key={deck.id}>
 							<Link to={to(deck.id)} className="group flex min-h-14 items-center gap-4 px-5 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
