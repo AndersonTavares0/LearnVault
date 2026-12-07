@@ -108,10 +108,10 @@ test('the player settings menu opens inside the fullscreen player', async ({ pag
 test('every lesson tool fits without horizontal scrolling at narrow widths', async ({ page, origin }) => {
 	await openVideoLesson(page, origin, 'light');
 	const tools = page.getByRole('tablist', { name: 'Lesson tools' });
-	// Desktop keeps the outline in its own column, so only Notes, Cards, Timestamps and Transcript are tabs; phones add Contents.
-	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/, 'Transcript']);
+	// Desktop keeps Course contents / Transcript in the sticky right sidebar and 4 clean tabs below the video; phones add Contents & Transcript.
+	await expect(tools.getByRole('tab')).toHaveText(['Overview', /^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/]);
 	await page.setViewportSize({ width: 390, height: 844 });
-	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/, 'Transcript', 'Contents']);
+	await expect(tools.getByRole('tab')).toHaveText(['Overview', /^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/, 'Contents', 'Transcript']);
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
 	for (const theme of ['light', 'dark'] as const) {
 		if (theme === 'dark') {

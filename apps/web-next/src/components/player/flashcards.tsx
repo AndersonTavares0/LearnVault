@@ -26,7 +26,7 @@ function dueLabel(nextDue: number, now: number): string {
 /** The small status tag of a card in the lesson's list: amber when it is due, grey with the wait otherwise. */
 function statusTag(nextDue: number, now: number): { text: string; due: boolean } {
 	const diff = nextDue - now;
-	if (diff <= 0) return { text: tr('Due', 'Devido'), due: true };
+	if (diff <= 60) return { text: tr('Due', 'Devido'), due: true };
 	const hours = Math.round(diff / 3600);
 	if (hours < 24) return { text: tr(`In ${Math.max(1, hours)} h`, `Em ${Math.max(1, hours)} h`), due: false };
 	const days = Math.round(diff / 86400);

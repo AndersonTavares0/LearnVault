@@ -239,7 +239,7 @@ test('customizing the look passes axe for every accent and breaks no CSP rule', 
 	await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light' }).click();
 	await page.getByText('Advanced', { exact: true }).click();
 	for (const choice of [['Corners', 'Round'], ['Density', 'Compact'], ['Text size', 'Large']]) {
-		await page.getByRole('group', { name: choice[0] }).getByRole('button', { name: choice[1] }).click();
+		await page.getByRole('group', { name: choice[0] }).getByRole('button', { name: choice[1], exact: true }).click();
 	}
 	await page.getByRole('combobox', { name: 'Font' }).click();
 	await page.getByRole('option', { name: 'System font' }).click();

@@ -816,7 +816,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 											<div className="mt-auto flex flex-col gap-4 pt-8">
 												{!revealed && (
 													/* eslint-disable-next-line jsx-a11y/no-autofocus -- the session is keyboard-first; focus starts on its one action */
-													<Button size="lg" className="h-11 w-full" autoFocus onClick={() => setRevealed(true)} aria-keyshortcuts="Space Enter">{tr('Show answer', 'Mostrar resposta')} <kbd aria-hidden="true" className="inline-flex h-5 items-center rounded-[5px] border border-white/50 px-1.5 font-mono text-[11px] font-medium">{tr('Space', 'Espaço')}</kbd></Button>
+													<Button size="lg" className="h-11 w-full" autoFocus onClick={() => setRevealed(true)} aria-keyshortcuts="Space Enter">{tr('Show answer', 'Mostrar resposta')} <kbd aria-hidden="true" className="inline-flex h-5 items-center rounded-[5px] border border-current/35 px-1.5 font-mono text-[11px] font-medium">{tr('Space', 'Espaço')}</kbd></Button>
 												)}
 												{!practice && <SeenFooter cardId={current.cardId} nextDue={current.nextDue} now={now} />}
 											</div>

@@ -74,7 +74,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
 	font: 'sans',
 	pageWidth: 'standard',
 	reduceMotion: false,
-	sidebar: 'left',
+	sidebar: 'right',
 	homeLayout: 'grid',
 	showContinue: true,
 	showGoal: true,

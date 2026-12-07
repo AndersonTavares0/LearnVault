@@ -423,16 +423,17 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			</div>
 		);
 	}
+	const phoneSheet = phone && !audioLesson;
 	return (
-		<div ref={observeLessonWidth} className={cn('@container/lesson space-y-3.5 lg:space-y-0', phone && 'pb-[calc(min(32dvh,17rem)+env(safe-area-inset-bottom))]')}>
+		<div ref={observeLessonWidth} className={cn('@container/lesson space-y-3.5 lg:space-y-0', phoneSheet && 'pb-[calc(min(28dvh,13rem)+env(safe-area-inset-bottom))]')}>
 			{!pdf && !text && <ShortcutsDialog />}
 			{header}
 
 			{progress.isError && <QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />}
 
-			<div className={cn('grid gap-x-0 gap-y-6 lg:gap-y-0 lg:items-start', sidebarVisible ? 'lg:grid-cols-[minmax(0,1fr)_340px]' : 'lg:grid-cols-[minmax(0,1fr)]')}>
+			<div className={cn('grid gap-x-0 gap-y-6 lg:gap-y-0 lg:items-start', sidebarVisible ? 'lg:grid-cols-[minmax(0,1fr)_340px] [:root[data-sidebar=left]_&]:lg:grid-cols-[340px_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)]')}>
 				{/* Udemy-inspired main stage: player on top, clean study tabs directly below it. */}
-				<div className={cn('min-w-0 space-y-4 lg:col-start-1 lg:row-start-1 lg:px-6 lg:py-5', phone && 'flex flex-col gap-3 space-y-0')}>
+				<div className={cn('min-w-0 space-y-4 lg:col-start-1 lg:row-start-1 lg:px-6 lg:py-5', sidebarVisible && '[:root[data-sidebar=left]_&]:lg:col-start-2', phone && 'flex flex-col gap-3 space-y-0')}>
 					<div ref={playerArea} className={cn('relative', !pdf && !text && 'max-sm:order-first max-sm:-mx-5', !pdf && !text && playableMedia && !audioLesson && 'max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:bg-background', cinemaActive && 'lg:rounded-[var(--radius-lg)] lg:bg-[#141210] lg:p-5')}>
 						{/* While the break screen is up, the player under it takes no focus or keys. */}
 						<div inert={Boolean(breakPhase)}>
@@ -522,19 +523,19 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						{next && <Button variant="ghost" onClick={() => goTo(next.path)} className="h-auto min-h-11 max-w-full min-w-0 justify-start px-2.5 py-2 text-left whitespace-normal lg:hidden"><span className="shrink-0 text-muted-foreground">{tr('Up next', 'A seguir')}:</span><span className="min-w-0 font-medium [overflow-wrap:anywhere]">{next.title}</span><ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /></Button>}
 					</div>}
 
-					{/* Below-the-video workspace: 4 clean tabs on desktop (Overview · Notes · Cards · Timestamps); bottom sheet with Contents & Transcript on phones/tablets. */}
+					{/* Below-the-video workspace: 4 clean tabs on desktop (Overview · Notes · Cards · Timestamps); bottom sheet with Contents & Transcript on phones (in-flow for audio lessons). */}
 					<div className={cn(
-						phone
-							? ['fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-[18px] border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-16px_40px_-20px_rgba(0,0,0,.4)]', sheetOpen ? 'h-[min(64dvh,calc(100dvh-17rem))]' : 'h-[min(32dvh,17rem)]']
+						phoneSheet
+							? ['fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-[18px] border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-16px_40px_-20px_rgba(0,0,0,.4)]', sheetOpen ? 'h-[min(54dvh,calc(100dvh-23rem))]' : 'h-[min(28dvh,13rem)]']
 							: 'pt-1'
 					)}>
-						{phone && (
+						{phoneSheet && (
 							<button type="button" aria-expanded={sheetOpen} aria-label={sheetOpen ? tr('Close study panel', 'Fechar painel de estudo') : tr('Open study panel', 'Abrir painel de estudo')} onClick={() => setSheetOpen(!sheetOpen)} className="mx-auto flex h-6 w-full shrink-0 items-center justify-center focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 								<i aria-hidden="true" className="h-1 w-9 rounded-full bg-border-strong" />
 							</button>
 						)}
-						<Tabs value={activeTab} onValueChange={(value) => { setTab(String(value)); setSheetOpen(true); }} className={cn('gap-0', phone && 'min-h-0 flex-1')}>
-							<TabsList variant="line" aria-label={tr('Lesson tools', 'Ferramentas da aula')} onClickCapture={() => setSheetOpen(true)} onKeyDownCapture={(event) => { if (event.key === 'Enter' || event.key === ' ') setSheetOpen(true); }} className={cn("w-full justify-start gap-5 overflow-x-auto border-b border-border px-0 group-data-horizontal/tabs:h-11 [&>[role=tab]]:h-11 [&>[role=tab]]:flex-none [&>[role=tab]]:rounded-none [&>[role=tab]]:px-0 [&>[role=tab]]:text-[13.5px] [&>[role=tab]]:after:inset-x-0 [&>[role=tab]]:after:-bottom-px [&>[role=tab]]:after:rounded-none", phone && 'gap-x-3.5 px-4 [&>[role=tab]]:text-[12.5px]')}>
+						<Tabs value={activeTab} onValueChange={(value) => { setTab(String(value)); setSheetOpen(true); }} className={cn('gap-0', phoneSheet && 'min-h-0 flex-1')}>
+							<TabsList variant="line" aria-label={tr('Lesson tools', 'Ferramentas da aula')} onClickCapture={() => setSheetOpen(true)} onKeyDownCapture={(event) => { if (event.key === 'Enter' || event.key === ' ') setSheetOpen(true); }} className={cn("w-full justify-start gap-5 overflow-x-auto border-b border-border px-0 group-data-horizontal/tabs:h-11 [&>[role=tab]]:h-11 [&>[role=tab]]:flex-none [&>[role=tab]]:rounded-none [&>[role=tab]]:px-0 [&>[role=tab]]:text-[13.5px] [&>[role=tab]]:after:inset-x-0 [&>[role=tab]]:after:-bottom-px [&>[role=tab]]:after:rounded-none", phone && 'gap-x-3 px-3 group-data-horizontal/tabs:h-auto flex-wrap [&>[role=tab]]:text-[12.5px]')}>
 								<TabsTrigger value="overview">{tr('Overview', 'Visão geral')}</TabsTrigger>
 								{hasNotes && <TabsTrigger value="notes" className={PHONE_COUNTS}>{tr('Notes', 'Notas')}{' '}<span className="font-mono text-[11px] tabular-nums text-muted-foreground">{noteCount}</span></TabsTrigger>}
 								{hasCards && <TabsTrigger value="cards" className={PHONE_COUNTS}>{tr('Cards', 'Cartões')}{' '}<span className="font-mono text-[11px] tabular-nums text-muted-foreground">{cardCount}</span></TabsTrigger>}
@@ -542,7 +543,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 								<TabsTrigger value="contents" className="lg:hidden">{tr('Contents', 'Conteúdo')}</TabsTrigger>
 								{hasNotes && playableMedia && <TabsTrigger value="transcript" className="lg:hidden">{tr('Transcript', 'Transcrição')}</TabsTrigger>}
 							</TabsList>
-							<div onClickCapture={phone && !sheetOpen ? () => setSheetOpen(true) : undefined} className={cn(phone && 'min-h-0 flex-1 overflow-y-auto px-5', phone && !sheetOpen && 'overflow-hidden')}>
+							<div onClickCapture={phoneSheet && !sheetOpen ? () => setSheetOpen(true) : undefined} className={cn(phoneSheet && 'min-h-0 flex-1 overflow-y-auto px-5', phoneSheet && !sheetOpen && 'overflow-hidden')}>
 								<TabsContent value="overview" className="space-y-5 py-5">
 									{((bookmarks.data?.length ?? 0) > 0 || materialCount > 0 || next) ? (
 										<section aria-label={tr('In this lesson', 'Nesta aula')} className={cn('grid gap-6', (bookmarks.data?.length ?? 0) > 0 && (materialCount > 0 || next) ? 'sm:grid-cols-2' : 'grid-cols-1')}>
@@ -603,7 +604,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 																	{labels.get(next.path) && <span className="mr-1.5 font-mono text-muted-foreground">{labels.get(next.path)}</span>}
 																	{next.title}
 																	{(() => {
-																		const nextNode = position >= 0 ? sequence[position + 1] : undefined;
+																		const nextNode = findNodeByPath(course.children, next.path);
 																		const nextMedia = nextNode ? [...nextNode.files, ...nextNode.looseFiles].find((file) => file.durationSeconds || file.pageCount) : undefined;
 																		if (nextMedia?.durationSeconds) return <span className="ml-2 font-mono text-xs font-normal text-muted-foreground tabular-nums">{formatDuration(nextMedia.durationSeconds)}</span>;
 																		if (nextMedia?.pageCount) return <span className="ml-2 font-mono text-xs font-normal text-muted-foreground tabular-nums">{nextMedia.pageCount} p.</span>;
@@ -658,12 +659,12 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 					</div>
 				</div>
 
-				{/* Sticky right sidebar (Udemy-style): dedicated to Course Contents, or Live Transcript when toggled from the player. */}
+				{/* Sticky right sidebar (Udemy-style, respects data-sidebar=left): dedicated to Course Contents, or Live Transcript when toggled from the player. */}
 				<aside
 					aria-label={sideMode === 'transcript' ? tr('Transcript', 'Transcrição') : tr('Course outline', 'Estrutura do curso')}
 					data-outline-scroll
 					className={cn(
-						'lesson-rail hidden min-w-0 lg:col-start-2 lg:row-start-1 lg:sticky lg:top-[52px] lg:h-[calc(100dvh-52px)] lg:self-start lg:flex-col lg:border-l lg:border-border lg:bg-card',
+						'lesson-rail hidden min-w-0 lg:col-start-2 lg:row-start-1 lg:sticky lg:top-[52px] lg:h-[calc(100dvh-52px)] lg:self-start lg:flex-col lg:border-l lg:border-border lg:bg-card [:root[data-sidebar=left]_&]:lg:col-start-1 [:root[data-sidebar=left]_&]:lg:border-r [:root[data-sidebar=left]_&]:lg:border-l-0',
 						sidebarVisible && 'lg:flex'
 					)}
 				>
@@ -701,6 +702,16 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			</div>
 		</div>
 	);
+}
+
+/** Finds a lesson node anywhere in a course tree by its exact path (including PDF/text lessons). */
+function findNodeByPath(nodes: CatalogNode[], targetPath: string): CatalogNode | null {
+	for (const node of nodes) {
+		if (node.path === targetPath) return node;
+		const hit = findNodeByPath(node.children, targetPath);
+		if (hit) return hit;
+	}
+	return null;
 }
 
 /** The modules and lessons whose titles contain the text; a module is kept when one of its lessons matches. */

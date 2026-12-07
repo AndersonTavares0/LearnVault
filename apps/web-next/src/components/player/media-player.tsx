@@ -417,7 +417,10 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			{loop && loop.b !== null && span > 0 && (
 				<span
 					aria-hidden="true"
-					className="pointer-events-none absolute top-1/2 h-5 -translate-y-1/2 rounded border border-dashed border-ink-blue bg-ink-blue/15"
+					className={cn(
+						'pointer-events-none absolute top-1/2 h-5 -translate-y-1/2 rounded border border-dashed',
+						onVideo ? 'border-sky-300/80 bg-sky-400/25' : 'border-ink-blue bg-ink-blue/15'
+					)}
 					style={{
 						left: `${Math.min(100, (Math.min(loop.a, loop.b) / span) * 100)}%`,
 						width: `${Math.max(1, (Math.abs(loop.b - loop.a) / span) * 100)}%`
@@ -570,7 +573,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 					{captions.src && <Button variant="ghost" size="icon" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
 					{onTranscript && <Button variant="ghost" size="icon" className={look} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
 					{loopText && (
-						<Button variant="ghost" size="sm" className={cn(look, 'h-11 w-auto px-3 text-xs')} aria-pressed onClick={cycleLoop}><Repeat />{loopText}</Button>
+						<Button variant="ghost" size="sm" className={cn(look, 'h-11 w-auto px-3 text-xs lg:h-9 lg:w-auto')} aria-pressed onClick={cycleLoop}><Repeat />{loopText}</Button>
 					)}
 					<Label htmlFor="player-speed" className="sr-only">{tr('Speed', 'Velocidade')}</Label>
 					<select id="player-speed" value={speed} onChange={(event) => changeSpeed(Number(event.target.value) as PlaybackSpeed)} className={cn('h-11 w-14 cursor-pointer appearance-none rounded-full bg-transparent px-1 text-center text-sm font-medium sm:w-16 sm:px-2', onVideo ? 'text-white hover:bg-white/20 [&>option]:bg-card [&>option]:text-foreground' : 'hover:bg-muted')} aria-keyshortcuts="[ ]">

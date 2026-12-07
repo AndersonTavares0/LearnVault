@@ -109,11 +109,11 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 				describedBy="note-draft-hint"
 				chip={onSeek ? <span className="mr-1.5 inline-flex h-6 items-center rounded-md bg-ink-blue-soft px-2 font-mono text-xs font-medium tabular-nums text-ink-blue-text">{when}</span> : undefined}
 				footer={<>
-					<span className="text-xs text-muted-foreground">Markdown<span id="note-draft-hint" className="sr-only">. {tr('Ctrl+Enter saves the note.', 'Ctrl+Enter salva a nota.')}</span></span>
+					<span className="text-xs text-muted-foreground">Markdown · <span aria-hidden="true" className="font-mono text-[11px]">Ctrl ↵</span><span id="note-draft-hint" className="sr-only">. {tr('Ctrl+Enter saves the note.', 'Ctrl+Enter salva a nota.')}</span></span>
 					<div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
 						{onMakeCard && <Button type="button" variant="outline" size="sm" disabled={!draft.content.trim()} onClick={() => onMakeCard({ content: draft.content.trim(), positionSeconds: draftPosition })}>{tr('Make card', 'Virar cartão')}</Button>}
-						<Button type="button" size="sm" aria-label={tr('Save note', 'Salvar nota')} onClick={save} disabled={create.isPending || !draft.content.trim()}>
-							{create.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')} <span aria-hidden="true" className="font-mono text-[11px] opacity-80">Ctrl ↵</span>
+						<Button type="button" size="sm" aria-label={create.isPending ? tr('Saving note…', 'Salvando nota…') : tr('Save note', 'Salvar nota')} onClick={save} disabled={create.isPending || !draft.content.trim()}>
+							{create.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}
 						</Button>
 					</div>
 				</>}
@@ -154,7 +154,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 										<div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
 											<span>{new Date(note.createdAt * 1000).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' })}</span>
 											<button ref={(button) => restoreFocus(button, note.noteId)} type="button" className="inline-flex min-h-7 items-center hover:text-foreground hover:underline" onClick={() => setEditing({ id: note.noteId, content: note.content })} aria-label={tr(`Edit note at ${formatDuration(note.positionSeconds)}`, `Editar nota em ${formatDuration(note.positionSeconds)}`)}>{tr('Edit', 'Editar')}</button>
-											{onMakeCard && <button type="button" className="inline-flex min-h-7 items-center hover:text-foreground hover:underline" onClick={() => onMakeCard(note)} title={tr('Create a review card from this note', 'Criar um cartão de revisão desta nota')} aria-label={tr(`Make card from note at ${formatDuration(note.positionSeconds)}`, `Criar cartão da nota em ${formatDuration(note.positionSeconds)}`)}>{tr('Make card', 'Virar cartão')}</button>}
+											{onMakeCard && <button type="button" className="inline-flex min-h-7 items-center hover:text-foreground hover:underline" onClick={() => onMakeCard(note)} title={tr('Create a review card from this note', 'Criar um cartão de revisão desta nota')} aria-label={tr(`Make card from note at ${formatDuration(note.positionSeconds)}`, `Virar cartão da nota em ${formatDuration(note.positionSeconds)}`)}>{tr('Make card', 'Virar cartão')}</button>}
 											<button type="button" className="inline-flex min-h-7 items-center hover:text-foreground hover:underline" onClick={() => setDeleting(note)} disabled={remove.isPending} aria-label={tr(`Delete note at ${formatDuration(note.positionSeconds)}`, `Excluir nota em ${formatDuration(note.positionSeconds)}`)}>{tr('Delete', 'Excluir')}</button>
 										</div>
 									</>

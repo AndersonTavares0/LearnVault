@@ -195,9 +195,10 @@ test('anki cloze, paste import with duplicate skip, inline session edit, and tsv
 	await page.getByRole('button', { name: /Import 2 card/i }).click();
 	await page.getByRole('button', { name: 'Done' }).click();
 
-	// Deck overview appears with course link and Anki export.
+	// Deck overview appears with course link and Anki export dialog.
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
-	await expect(page.getByRole('menuitem', { name: /Export for Anki/i })).toBeVisible();
+	await expect(page.getByRole('dialog', { name: /Export cards/i })).toBeVisible();
+	await expect(page.getByRole('radio', { name: /Anki/i })).toBeVisible();
 	await page.keyboard.press('Escape');
 	await page.getByRole('link', { name: /^Review all \d+/ }).click();
 
@@ -243,12 +244,13 @@ test('anki import retries only the unsaved cards after a partial failure, even w
 	await retry.press('Enter');
 	await page.getByRole('button', { name: 'Done' }).click();
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
-	await expect(page.getByRole('menuitem', { name: 'Export for Anki' })).toBeVisible();
+	await expect(page.getByRole('dialog', { name: /Export cards/i })).toBeVisible();
+	await expect(page.getByRole('radio', { name: /Anki/i })).toBeVisible();
 	await page.keyboard.press('Escape');
 
 	await page.reload();
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
-	await expect(page.getByRole('menuitem', { name: 'Export for Anki' })).toBeVisible();
+	await expect(page.getByRole('dialog', { name: /Export cards/i })).toBeVisible();
 	const response = await page.request.get(`${origin}/api/study/flashcards`);
 	await expect(response).toBeOK();
 	const items: { front: string }[] = (await response.json()).items;

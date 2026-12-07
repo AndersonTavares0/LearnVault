@@ -17,7 +17,7 @@ import { COVER_ACCEPT, MAX_COVER_BYTES, isCredentialsChange, transportKind, type
 import { cn } from '@/lib/utils';
 import { useCourseCover, useRemoveCourse, useResetCourseOrder } from '@/app/data';
 
-const COVER_SWATCHES = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+const COVER_SWATCHES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 type Props = {
 	course: CatalogNode;
@@ -149,7 +149,7 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 										aria-pressed={activeSwatch === slot}
 										onClick={() => setCourseCoverColor(courseId, slot)}
 										className={cn(
-											`cover-plate cover-g${slot} size-7 rounded-md shadow-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`,
+											`cover-plate cover-g${slot} size-7 pointer-coarse:size-11 rounded-md shadow-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`,
 											activeSwatch === slot && 'ring-2 ring-foreground ring-offset-2 ring-offset-background'
 										)}
 									/>

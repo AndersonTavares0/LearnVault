@@ -124,7 +124,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 	const [zoom, setZoom] = useState<number | 'fit'>('fit');
 	const [markColor, setMarkColor] = useState<PdfAnnotationColor>('yellow');
 	const wide = useWide();
-	const [leftLocal, setLeftLocal] = useState(true);
+	const [leftLocal, setLeftLocal] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= 1024));
 	const [rightLocal, setRightLocal] = useState(true);
 	const left = leftOpen ?? leftLocal;
 	const right = rightOpen ?? rightLocal;
@@ -539,7 +539,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 				<aside aria-label={tr('Contents panel', 'Painel de sumário')} className={cn('flex min-h-0 flex-col border-border bg-[var(--sheet-soft)] px-2 max-lg:order-2 max-lg:max-h-96 max-lg:border-t lg:border-r', !left && 'hidden')}>
 					{load.state === 'ready' && <PdfContents doc={load.doc} page={current} pages={pages} outline={outline?.docKey === docKey ? outline.items : null} onGo={go} course={course} />}
 				</aside>
-				<div role="toolbar" aria-label={tr('Mobile reader actions', 'Ações rápidas do leitor')} className="flex items-center justify-around border-t border-border bg-card px-2 py-1.5 text-xs sm:hidden max-lg:order-3">
+				<div role="toolbar" aria-label={tr('Mobile reader actions', 'Ações rápidas do leitor')} className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-border bg-card px-2 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] text-xs shadow-sm sm:hidden">
 					<button type="button" onClick={() => setLeft(!left)} aria-pressed={left} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-medium text-secondary-foreground hover:text-foreground aria-pressed:bg-[var(--segment)] aria-pressed:text-foreground">{tr('Contents', 'Sumário')}</button>
 					{canMark && <button type="button" onClick={() => mark('highlight')} disabled={create.isPending} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-medium text-secondary-foreground hover:text-foreground disabled:opacity-50">{tr('Highlight', 'Marcar')}</button>}
 					<button type="button" onClick={() => setRight(!right)} aria-pressed={right} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-medium text-secondary-foreground hover:text-foreground aria-pressed:bg-[var(--segment)] aria-pressed:text-foreground">{tr('Marks', 'Marcas')}</button>

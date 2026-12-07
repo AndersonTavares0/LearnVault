@@ -590,7 +590,8 @@ const labels = lessonLabels(course.children);
 // "módulo 3 · 3 de 7": where this lesson sits in its module, when the course has modules.
 const [moduleNo, inModule] = (labels.get(lesson.path) ?? '').split('.');
 const moduleNode = inModule ? course.children[Number(moduleNo) - 1] : undefined;
-const place = moduleNode ? tr(`module ${moduleNo} · ${inModule} of ${playableLessons(moduleNode).length}`, `módulo ${moduleNo} · ${inModule} de ${playableLessons(moduleNode).length}`) : tr(`${index + 1} of ${lessons.length}`, `${index + 1} de ${lessons.length}`);
+const moduleTotal = moduleNode ? Math.max(Number(inModule) || 0, [...labels.keys()].filter((p) => (labels.get(p) ?? '').startsWith(`${moduleNo}.`)).length) : 0;
+const place = moduleNode ? tr(`module ${moduleNo} · ${inModule} of ${moduleTotal}`, `módulo ${moduleNo} · ${inModule} de ${moduleTotal}`) : tr(`${index + 1} of ${lessons.length}`, `${index + 1} de ${lessons.length}`);
 	return (
 		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="grid min-w-0 grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card">
 			<div className="flex min-w-0 gap-6 border-r border-[var(--study-rule)] p-6">
