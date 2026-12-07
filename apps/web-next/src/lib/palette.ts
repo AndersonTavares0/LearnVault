@@ -6,6 +6,22 @@ const fold = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 
 const stamp = /(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->/;
 
+/** Removes `<...>` cue markup in a single pass so nested or unclosed `<` cannot survive. */
+function stripTags(input: string): string {
+	let out = '';
+	let depth = 0;
+	for (const ch of input) {
+		if (ch === '<') {
+			depth += 1;
+		} else if (ch === '>') {
+			if (depth > 0) depth -= 1;
+		} else if (depth === 0) {
+			out += ch;
+		}
+	}
+	return out;
+}
+
 /** Reads WebVTT or SRT text into cues; tags and numbering lines are dropped. */
 export function parseCues(raw: string): Cue[] {
 	const cues: Cue[] = [];
@@ -15,7 +31,7 @@ export function parseCues(raw: string): Cue[] {
 		if (at < 0) continue;
 		const match = stamp.exec(lines[at])!;
 		const start = Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3]);
-		const text = lines.slice(at + 1).join(' ').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+		const text = stripTags(lines.slice(at + 1).join(' ')).replace(/\s+/g, ' ').trim();
 		if (text) cues.push({ start, text });
 	}
 	return cues;

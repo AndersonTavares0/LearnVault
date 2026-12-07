@@ -89,6 +89,8 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	const [active, setActive] = useState(-1);
 	// The control that opened the palette, so dismissal can hand focus back to it.
 	const opener = useRef<HTMLElement | null>(null);
+	// Suppresses immediate overlay re-open when Escape returns focus to the desktop topbar field.
+	const suppressFocusOpen = useRef(false);
 	const actionsOnly = query.trimStart().startsWith('>');
 	const ready = query.trim().length >= 2 || actionsOnly;
 	const search = useSearch(actionsOnly ? '' : query, open);
@@ -161,6 +163,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 
 	useEffect(() => {
 		const onKey = (event: globalThis.KeyboardEvent) => {
+			if (box.current?.parentElement?.checkVisibility?.() === false) return;
 			const target = event.target;
 			const typing = target instanceof Element && Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
 			const isShortcut = (event.key === 'k' || event.key === 'K') && (event.ctrlKey || event.metaKey);
@@ -188,8 +191,12 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 
 	// The bottom tab bar asks for the palette; it is the only search entry on a phone.
 	useEffect(() => {
-		window.addEventListener('learnvault:search', openOverlay);
-		return () => window.removeEventListener('learnvault:search', openOverlay);
+		const onSearch = () => {
+			if (box.current?.parentElement?.checkVisibility?.() === false) return;
+			openOverlay();
+		};
+		window.addEventListener('learnvault:search', onSearch);
+		return () => window.removeEventListener('learnvault:search', onSearch);
 	}, [openOverlay]);
 
 	const close = (restoreFocus = false) => {
@@ -228,11 +235,19 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	const dismiss = (event: KeyboardEvent<HTMLElement>) => {
 		if (event.key !== 'Escape') return false;
 		event.preventDefault();
+		const wasOverlay = mobile;
+		const back = opener.current;
 		close(true);
-		// The phone sheet is gone, so focus goes back to its opener. On desktop the field stays
-		// visible: keep focus there instead of dropping it on the document.
-		if (mobile) input.current?.blur();
-		else if (document.activeElement === document.body) input.current?.focus();
+		// The phone sheet is gone, so focus goes back to its opener. On desktop, if no specific
+		// opener was focused before, keep focus in the topbar field instead of dropping to body.
+		if (wasOverlay && (!back || back === document.body) && !isNarrow() && !collapsed && input.current?.checkVisibility?.() !== false) {
+			suppressFocusOpen.current = true;
+			input.current?.focus();
+		} else if (wasOverlay) {
+			input.current?.blur();
+		} else if (document.activeElement === document.body) {
+			input.current?.focus();
+		}
 		return true;
 	};
 
@@ -297,8 +312,21 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 						aria-label={tr('Search notes, courses and lessons', 'Buscar notas, cursos e aulas')}
 						aria-keyshortcuts="/ Control+K Meta+K"
 						placeholder={overlay ? tr('Search courses, lessons and notes', 'Buscar cursos, aulas e notas') : tr('Search all', 'Buscar em tudo')}
-						onFocus={() => { if (!overlay && !collapsed) openOverlay(); else setOpen(true); }}
-						onChange={(event) => { setQuery(event.target.value); setOpen(true); setActive(-1); }}
+						onFocus={() => {
+							if (suppressFocusOpen.current) {
+								suppressFocusOpen.current = false;
+								return;
+							}
+							if (!overlay && !collapsed) openOverlay();
+							else setOpen(true);
+						}}
+						onClick={() => { if (!overlay && !collapsed) openOverlay(); }}
+						onChange={(event) => {
+							setQuery(event.target.value);
+							if (!overlay && !collapsed) openOverlay();
+							else setOpen(true);
+							setActive(-1);
+						}}
 						onKeyDown={onKeyDown}
 						className={cn('pl-9 [&::-webkit-search-cancel-button]:hidden', overlay ? 'h-12 border-0 bg-transparent pr-12 text-base shadow-none focus-visible:ring-0' : query ? 'pr-10' : 'pr-14')}
 					/>

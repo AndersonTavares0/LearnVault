@@ -84,7 +84,7 @@ export function PdfMarks({ title, items, page, onGo, onChange, onDelete, onResto
 								<div className="flex flex-wrap items-center gap-2">
 									<span aria-hidden="true" className="size-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: PDF_MARK_COLORS[item.color] }} />
 									<span className="text-xs text-muted-foreground">{kindName(item.kind)}</span>
-									<button type="button" aria-label={tr(`Page ${item.page}`, `Página ${item.page}`)} onClick={() => onGo(item.page, item.annotationId)} className="ml-auto min-h-6 rounded-sm px-1 font-mono text-xs text-foreground underline underline-offset-2 focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none">{tr(`p. ${item.page}`, `p. ${item.page}`)}</button>
+									<button type="button" onClick={() => onGo(item.page, item.annotationId)} className="ml-auto min-h-6 rounded-sm px-1 font-mono text-xs text-foreground underline underline-offset-2 focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none">{tr(`Page ${item.page}`, `Página ${item.page}`)}</button>
 									<div className="flex basis-full items-center justify-end">
 										<ColorSwatches size="sm" label={tr(`Color of the mark on page ${item.page}`, `Cor da marcação da página ${item.page}`)} value={item.color} onChange={(color) => onChange(item.annotationId, { color })} />
 										<Button variant="ghost" size="icon" className="size-8" aria-label={tr(`Send mark on page ${item.page} to notes`, `Enviar marcação da página ${item.page} para as notas`)} onClick={() => onSendToNotes(item)}><NotebookPen /></Button>

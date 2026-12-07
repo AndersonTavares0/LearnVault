@@ -8,6 +8,14 @@ describe('palette helpers', () => {
 		expect(parseCues('1\n00:00:10,000 --> 00:00:12,000\nolá mundo\n')).toEqual([{ start: 10, text: 'olá mundo' }]);
 	});
 
+	it('strips nested, VTT-typed, and unclosed angle-bracket tags completely', () => {
+		const nested = '00:00:01.000 --> 00:00:02.000\n<scr<script>ipt>Hello</script> <c.cyan><00:00:01.500>world</c>\n\n00:00:03.000 --> 00:00:04.000\nSafe <script';
+		expect(parseCues(nested)).toEqual([
+			{ start: 1, text: 'Hello world' },
+			{ start: 3, text: 'Safe' }
+		]);
+	});
+
 	it('finds cues ignoring accents and case, and caps the hits', () => {
 		const cues = [{ start: 1, text: 'Referências mutáveis' }, { start: 2, text: 'nada' }, { start: 3, text: 'referencias de novo' }];
 		expect(searchCues(cues, 'REFERENCIAS').map((cue) => cue.start)).toEqual([1, 3]);

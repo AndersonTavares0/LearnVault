@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { flushSync } from 'react-dom';
 import { useWide } from '@/hooks/use-wide';
-import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { CourseCard, routerPath } from '@/components/course-card';
 import { lessonMediaId } from '@/components/curriculum';
 import { QueryFailure } from '@/components/query-failure';
@@ -483,9 +483,10 @@ function ResumeCard({ next, profile }: { next: UpNext; profile: string }) {
 	const pdf = Boolean(lessonPdfId(lesson));
 	return (
 		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="min-w-0 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--study-rule)] bg-card">
-			<Link to={routerPath(href('course', courseId))} aria-label={tr('Open course', 'Abrir curso')} className="block focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset">
+			<div className="relative">
 				<CourseCover course={course} profile={profile} eager done={Math.max(done, 1)} total={Math.max(lessons.length, done + 1)} className="h-[150px] aspect-auto w-full rounded-none ring-0" />
-			</Link>
+				<Link to={routerPath(href('course', courseId))} aria-label={tr('Open course', 'Abrir curso')} className="absolute inset-0 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset" />
+			</div>
 			<div className="flex flex-col gap-2.5 px-4 py-3.5">
 				<h2 className="font-reading text-lg leading-snug font-normal wrap-anywhere">{displayLessonTitle(title)}</h2>
 				<p className="text-[13px] text-[var(--ink-blue-text)]">
@@ -838,6 +839,7 @@ export function LibraryActions({ onMessage, onDiscovered, empty = false }: { onM
 	const rescan = useRescan();
 	const importCourse = useImportCourse();
 	const navigate = useNavigate();
+	const location = useLocation();
 	const [importOpen, setImportOpen] = useState(false);
 	const [importPath, setImportPath] = useState('');
 	const [importError, setImportError] = useState('');
@@ -855,7 +857,7 @@ export function LibraryActions({ onMessage, onDiscovered, empty = false }: { onM
 				onMessage(tr('Course imported. Existing files are read in place; unsupported files are skipped without changing your folder.', 'Curso importado. Os arquivos são lidos no lugar; arquivos não suportados são ignorados sem alterar sua pasta.'));
 				setImportOpen(false);
 				setImportPath('');
-				navigate('/');
+				if (location.pathname !== '/library') navigate('/');
 			},
 			onError: (error) => { if (transportKind === 'http') setImportError(failure(error)); else onMessage(failure(error)); }
 		});
