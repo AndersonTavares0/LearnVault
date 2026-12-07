@@ -108,10 +108,10 @@ test('the player settings menu opens inside the fullscreen player', async ({ pag
 test('every lesson tool fits without horizontal scrolling at narrow widths', async ({ page, origin }) => {
 	await openVideoLesson(page, origin, 'light');
 	const tools = page.getByRole('tablist', { name: 'Lesson tools' });
-	// Desktop keeps the outline in its own column, so only Notes, Cards and Timestamps are tabs; phones add Contents.
-	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/]);
+	// Desktop keeps the outline in its own column, so only Notes, Cards, Timestamps and Transcript are tabs; phones add Contents.
+	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/, 'Transcript']);
 	await page.setViewportSize({ width: 390, height: 844 });
-	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/, 'Contents']);
+	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/, 'Transcript', 'Contents']);
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
 	for (const theme of ['light', 'dark'] as const) {
 		if (theme === 'dark') {
@@ -137,9 +137,9 @@ test('notes take formatting, show it, and are found from the course card', async
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await openVideoLesson(page, origin);
 	await page.getByRole('tab', { name: /^Notes/ }).click();
-	await page.getByRole('button', { name: /Write a note at/ }).click();
 	const field = page.getByLabel(/Note at/);
-	// The editor opens focused, so typing goes straight in.
+	// The note editor is open from the start; clicking puts the cursor in it.
+	await field.click();
 	await expect(field).toBeFocused();
 	await page.keyboard.type('remember this');
 	await field.press('Control+A');
@@ -242,7 +242,8 @@ test('the Portuguese library keeps its active navigation in both Lamplight theme
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.goto(`${origin}/#/settings`);
-	await page.getByRole('button', { name: 'Português (Brasil)' }).click();
+	await page.getByRole('combobox', { name: 'Language' }).click();
+	await page.getByRole('option', { name: 'Português (Brasil)' }).click();
 	await page.goto(`${origin}/#/library`);
 	for (const theme of ['dark', 'light']) {
 		await page.emulateMedia({ colorScheme: theme === 'dark' ? 'dark' : 'light' });
@@ -264,7 +265,8 @@ test('mobile settings stay usable in Portuguese and the dark theme', async ({ pa
 	await signIn(page, origin);
 	await setTheme(page, 'dark');
 	await page.goto(`${origin}/#/settings`);
-	await page.getByRole('button', { name: 'Português (Brasil)' }).click();
+	await page.getByRole('combobox', { name: 'Language' }).click();
+	await page.getByRole('option', { name: 'Português (Brasil)' }).click();
 	for (const width of [320, 390]) {
 		await page.setViewportSize({ width, height: 900 });
 		await page.getByLabel('Seção dos ajustes', { exact: true }).selectOption('users');
@@ -387,7 +389,6 @@ test('a note with HTML, a script and a javascript link renders as text and runs 
 	page.on('dialog', (dialog) => { dialogs.push(dialog.message()); void dialog.dismiss(); });
 	await openVideoLesson(page, origin);
 	await page.getByRole('tab', { name: /^Notes/ }).click();
-	await page.getByRole('button', { name: /Write a note at/ }).click();
 	const hostile = '<img src=x onerror="window.pwned=1"> <script>window.pwned=2</script> [click](javascript:window.pwned=3) **bold** and snake__case__name';
 	await page.getByLabel(/Note at/).fill(hostile);
 	await page.getByRole('button', { name: 'Save note' }).click();
@@ -457,7 +458,6 @@ test('the player shortcuts mute, change the volume and the speed, and play and p
 
 	// A shortcut typed into a field is text, not a command.
 	await page.getByRole('tab', { name: /^Notes/ }).click();
-	await page.getByRole('button', { name: /Write a note at/ }).click();
 	await page.getByLabel(/Note at/).fill('m] k');
 	expect((await state()).muted).toBe(false);
 	expect((await state()).rate).toBe(1);

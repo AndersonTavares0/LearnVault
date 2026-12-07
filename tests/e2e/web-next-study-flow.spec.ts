@@ -32,7 +32,8 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		}
 		if (pt) {
 			await page.goto(`${origin}/#/settings`);
-			await page.getByRole('button', { name: 'Português (Brasil)' }).tap();
+			await page.getByRole('combobox', { name: 'Language' }).tap();
+			await page.getByRole('option', { name: 'Português (Brasil)' }).tap();
 			await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
 			await page.goto(`${origin}/#/library`);
 		}
@@ -44,9 +45,7 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await page.getByRole('button', { name: pt ? 'Marcar como concluída' : 'Mark as completed' }).tap();
 		await expect(page.getByRole('button', { name: pt ? 'Concluída' : 'Completed', exact: true })).toHaveAttribute('aria-pressed', 'true');
 		await page.getByRole('tab', { name: pt ? /^Notas/ : /^Notes/ }).tap();
-		await page.getByRole('button', { name: pt ? /Escrever uma nota em/ : /Write a note at/ }).tap();
 		const field = page.getByRole('textbox', { name: pt ? /Nota em/ : /Note at/ });
-		await expect(field).toBeFocused();
 		await field.fill('Synthetic QA note');
 		await page.getByRole('button', { name: pt ? 'Salvar nota' : 'Save note' }).tap();
 		await expect(page.getByText('Synthetic QA note')).toBeVisible();
@@ -58,7 +57,7 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 
 		await page.getByRole('button', { name: pt ? /^Criar cartão da nota/ : /^Make card from note/ }).tap();
 		await page.getByLabel(pt ? 'Frente: pergunta ou conceito' : 'Front: question or concept').fill('Synthetic QA question');
-		await page.getByRole('button', { name: pt ? 'Salvar cartão' : 'Save card' }).tap();
+		await page.getByRole('button', { name: pt ? 'Criar cartão' : 'Create card' }).tap();
 		await expect(page.getByText('Synthetic QA question', { exact: true })).toBeVisible();
 
 		await page.getByRole('navigation', { name: pt ? 'Caminho' : 'Breadcrumb' }).getByRole('link', { name: 'Course' }).tap();
@@ -96,15 +95,12 @@ test('saving and cancelling a lesson note returns keyboard focus to the opener',
 	await page.getByRole('link', { name: 'Start course' }).press('Enter');
 	await expect(page.getByRole('heading', { level: 1, name: 'Capture' })).toBeVisible();
 	await page.getByRole('tablist', { name: 'Lesson tools' }).getByRole('tab', { name: /^Notes/ }).press('Enter');
-	const write = page.getByRole('button', { name: /Write a note at/ });
-	await write.press('Enter');
-	await page.getByRole('button', { name: 'Cancel' }).press('Enter');
-	await expect(write).toBeFocused();
-	await write.press('Enter');
+	const draft = page.getByRole('textbox', { name: /Note at/ });
+	await draft.click();
 	await page.keyboard.type('Synthetic QA note');
 	await page.keyboard.press('Control+Enter');
 	await expect(page.getByText('Synthetic QA note')).toBeVisible();
-	await expect(write).toBeFocused();
+	await expect(draft).toBeFocused();
 	const edit = page.getByRole('button', { name: /Edit note at/ });
 	await edit.press('Enter');
 	await page.getByRole('button', { name: 'Cancel' }).press('Enter');

@@ -1,0 +1,135 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { lessonNotesKey } from '@/components/player/study-notes';
+import { QueryFailure } from '@/components/query-failure';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { tr } from '@/lib/i18n';
+import { parseCues, type Cue } from '@/lib/palette';
+import { formatDuration } from '@/lib/player';
+import { normalizeForSearch } from '@/lib/search';
+import { decodeText } from '@/lib/text-lesson';
+import { transport, type FileEntry } from '@/lib/transport';
+import { cn } from '@/lib/utils';
+
+const TRANSCRIPT_BYTES = 1_000_000;
+
+/** The cues of a subtitle file, read the way the search palette reads them (.vtt and .srt only). */
+export function useTranscript(file: FileEntry | null, courseId: string) {
+	return useQuery({
+		queryKey: ['transcript', courseId, file?.mediaId ?? file?.path],
+		enabled: Boolean(file),
+		staleTime: Infinity,
+		queryFn: async (): Promise<Cue[]> => {
+			const { bytes } = await transport.readMediaSlice(file!, courseId, TRANSCRIPT_BYTES);
+			return parseCues(decodeText(bytes));
+		}
+	});
+}
+
+/** Splits a cue around the words that match the search so they can be marked. */
+function highlight(text: string, needle: string) {
+	if (!needle) return text;
+	const folded = normalizeForSearch(text);
+	// Folding keeps the length of Latin text, so offsets in the folded string are valid in the original.
+	if (folded.length !== text.length) return text;
+	const parts: (string | { match: string })[] = [];
+	let from = 0;
+	for (let at = folded.indexOf(needle); at >= 0; at = folded.indexOf(needle, from)) {
+		parts.push(text.slice(from, at), { match: text.slice(at, at + needle.length) });
+		from = at + needle.length;
+	}
+	parts.push(text.slice(from));
+	return parts.map((part, index) => typeof part === 'string' ? part : <mark key={index} className="rounded-[2px] bg-[#F6E7A8] px-px text-inherit">{part.match}</mark>);
+}
+
+/**
+ * The lesson's subtitles as a transcript: click a line to jump there, the line being played is marked
+ * and followed, and a selection can become a note or a card. Nothing is generated: it is the course's own file.
+ */
+export function Transcript({ file, courseId, mediaId, time, onSeek, onMakeCard }: { file: FileEntry | null; courseId: string; mediaId: string; time: number; onSeek: (seconds: number) => void; onMakeCard?: (text: string, at: number) => void }) {
+	const client = useQueryClient();
+	const transcript = useTranscript(file, courseId);
+	const cues = useMemo(() => transcript.data ?? [], [transcript.data]);
+	const [query, setQuery] = useState('');
+	const [follow, setFollow] = useState(true);
+	const [current, setCurrent] = useState(0);
+	const [picked, setPicked] = useState<{ text: string; at: number } | null>(null);
+	const [message, setMessage] = useState('');
+	const list = useRef<HTMLOListElement>(null);
+	const needle = normalizeForSearch(query.trim());
+	const matches = useMemo(() => (needle ? cues.flatMap((cue, index) => (normalizeForSearch(cue.text).includes(needle) ? [index] : [])) : []), [cues, needle]);
+	const playing = useMemo(() => {
+		let found = -1;
+		for (let index = 0; index < cues.length && cues[index].start <= time; index += 1) found = index;
+		return found;
+	}, [cues, time]);
+	const shown = needle ? matches[Math.min(current, matches.length - 1)] ?? -1 : -1;
+	const target = shown >= 0 ? shown : follow ? playing : -1;
+
+	useEffect(() => {
+		if (target < 0) return;
+		list.current?.children[target]?.scrollIntoView?.({ block: 'nearest' }); // not in jsdom
+	}, [target]);
+
+	const saveNote = useMutation({
+		mutationFn: (note: { text: string; at: number }) => transport.createNote(mediaId, note.at, note.text),
+		onSuccess: () => {
+			setMessage(tr('Note saved', 'Nota salva'));
+			setPicked(null);
+			return Promise.all([client.invalidateQueries({ queryKey: lessonNotesKey(mediaId) }), client.invalidateQueries({ queryKey: ['notes'], exact: true })]);
+		}
+	});
+	// A selection inside the list offers its three actions; the cue it starts in gives the time.
+	const pick = () => {
+		const selection = window.getSelection();
+		const text = selection?.toString().trim() ?? '';
+		const row = selection?.anchorNode instanceof Node ? (selection.anchorNode instanceof Element ? selection.anchorNode : selection.anchorNode.parentElement)?.closest('li[data-start]') : null;
+		setPicked(text && row && list.current?.contains(row) ? { text, at: Number((row as HTMLElement).dataset.start) } : null);
+	};
+	const copy = () => {
+		if (!picked) return;
+		void navigator.clipboard?.writeText(picked.text).then(() => setMessage(tr('Copied', 'Copiado')), () => undefined);
+	};
+
+	if (!file) {
+		return <p className="text-sm text-muted-foreground">{tr('This lesson has no subtitle file (.vtt or .srt), so there is no transcript to show here.', 'Esta aula não tem legenda (.vtt ou .srt), então não há transcrição para mostrar aqui.')}</p>;
+	}
+	if (transcript.isPending) return <p role="status" className="text-sm text-muted-foreground">{tr('Loading transcript…', 'Carregando a transcrição…')}</p>;
+	if (transcript.isError) return <QueryFailure message={transcript.error.message} retry={() => void transcript.refetch()} />;
+	if (cues.length === 0) return <p className="text-sm text-muted-foreground">{tr('The subtitle file has no readable lines.', 'O arquivo de legenda não tem linhas legíveis.')}</p>;
+
+	return (
+		<div className="space-y-2.5">
+			<div role="search" className="relative">
+				<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+				<Input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setCurrent(0); }} onKeyDown={(event) => { if (event.key === 'Enter' && matches.length > 0) { event.preventDefault(); setCurrent((value) => (value + 1) % matches.length); } }} placeholder={tr('Search the transcript', 'Buscar na transcrição')} aria-label={tr('Search the transcript', 'Buscar na transcrição')} className="px-9" />
+				{needle && <span role="status" className="absolute top-1/2 right-3 -translate-y-1/2 font-mono text-[11px] text-muted-foreground tabular-nums">{matches.length === 0 ? tr('No match', 'Nada') : tr(`${Math.min(current, matches.length - 1) + 1} of ${matches.length}`, `${Math.min(current, matches.length - 1) + 1} de ${matches.length}`)}</span>}
+			</div>
+			<label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+				<input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} className="size-4 accent-primary" />
+				{tr('Follow the video', 'Seguir o vídeo')}
+			</label>
+			{/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- only reads the text selection; every line has its own button */}
+			<ol ref={list} aria-label={tr('Transcript', 'Transcrição')} onMouseUp={pick} onKeyUp={pick} className="m-0 flex list-none flex-col gap-0.5 p-0">
+				{cues.map((cue, index) => (
+					<li key={`${cue.start}-${index}`} data-start={cue.start} aria-current={index === playing ? 'true' : undefined} className={cn('-mx-2 grid grid-cols-[48px_1fr] gap-2 rounded-[7px] px-2 py-1.5 [contain-intrinsic-size:auto_44px] [content-visibility:auto]', index === playing && 'bg-ink-blue-soft/60', index === shown && 'bg-ink-blue-soft', playing > index && !needle && 'text-muted-foreground')}>
+						<button type="button" onClick={() => onSeek(cue.start)} aria-label={tr(`Play from ${formatDuration(cue.start)}`, `Reproduzir de ${formatDuration(cue.start)}`)} className="inline-flex h-5 min-h-5 items-center justify-center self-start rounded-[5px] bg-ink-blue-soft px-1.5 font-mono text-[11px] font-medium text-ink-blue-text tabular-nums hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-lg:mt-1.5">{formatDuration(cue.start)}</button>
+						<p className="m-0 font-reading text-sm leading-[1.55]">{highlight(cue.text, needle)}</p>
+					</li>
+				))}
+			</ol>
+			{picked && (
+				<div role="toolbar" aria-label={tr('Selection actions', 'Ações da seleção')} className="sticky bottom-2 flex w-fit gap-0.5 rounded-lg bg-[#1B1C1D] p-1 shadow-lg">
+					<Button size="sm" className="bg-[#2A2B2E] text-white hover:bg-[#2A2B2E]/80" disabled={saveNote.isPending} onClick={() => saveNote.mutate(picked)}>{tr('Save note', 'Salvar nota')}</Button>
+					{onMakeCard && <Button size="sm" variant="ghost" className="text-[#F4F4F5] hover:bg-white/10 hover:text-white" onClick={() => { onMakeCard(picked.text, picked.at); setPicked(null); }}>{tr('Create card', 'Criar cartão')}</Button>}
+					<Button size="sm" variant="ghost" className="text-[#F4F4F5] hover:bg-white/10 hover:text-white" onClick={copy}>{tr('Copy', 'Copiar')}</Button>
+				</div>
+			)}
+			<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:hidden">{message}</p>
+			{saveNote.isError && <p role="alert" className="text-sm text-destructive">{saveNote.error.message}</p>}
+			<p className="text-xs text-muted-foreground">{tr('Source: subtitle', 'Fonte: legenda')} <span className="font-mono">{file.name}</span> {tr('from the course folder. Nothing is generated.', 'da pasta do curso. Nada é gerado.')}</p>
+		</div>
+	);
+}

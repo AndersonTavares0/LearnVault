@@ -23,7 +23,6 @@ test('plain sqlite backup downloads and restores without requiring a password, a
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
 	await page.getByRole('link', { name: 'Start course' }).click();
 	await page.getByRole('tab', { name: /^Notes/ }).click();
-	await page.getByRole('button', { name: /Write a note at/ }).click();
 	await page.getByLabel(/Note at/).fill('Backup persistence note');
 	await page.getByRole('button', { name: 'Save note' }).click();
 	await expect(page.getByText('Backup persistence note', { exact: true })).toBeVisible();
@@ -152,10 +151,9 @@ test('progress links to watch history, player shortcuts respect focus scope, and
 
 	// Add a flashcard in Cards tab.
 	await page.getByRole('tab', { name: /^Cards/ }).click();
-	await page.getByRole('button', { name: 'New card' }).click();
 	await page.getByLabel('Front: question or concept').fill('Stability card front');
 	await page.getByLabel('Back: answer or explanation').fill('Stability card back');
-	await page.getByRole('button', { name: 'Save card' }).click();
+	await page.getByRole('button', { name: 'Create card' }).click();
 	await expect(page.getByText('Stability card front', { exact: true })).toBeVisible();
 
 	// Review session: failed save shows inline alert + Try again without jumping card position, then recovers.
@@ -265,15 +263,12 @@ test('saving and cancelling a lesson note returns keyboard focus to the opener',
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
 	await page.getByRole('link', { name: 'Start course' }).press('Enter');
 	await page.getByRole('tab', { name: /^Notes/ }).press('Enter');
-	const write = page.getByRole('button', { name: /Write a note at/ });
-	await write.press('Enter');
-	await page.getByRole('button', { name: 'Cancel' }).press('Enter');
-	await expect(write).toBeFocused();
-	await write.press('Enter');
+	const draft = page.getByRole('textbox', { name: /Note at/ });
+	await draft.click();
 	await page.keyboard.type('Synthetic QA note');
 	await page.keyboard.press('Control+Enter');
 	await expect(page.getByText('Synthetic QA note')).toBeVisible();
-	await expect(write).toBeFocused();
+	await expect(draft).toBeFocused();
 	const edit = page.getByRole('button', { name: /Edit note at/ });
 	await edit.press('Enter');
 	await page.getByRole('button', { name: 'Cancel' }).press('Enter');

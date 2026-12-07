@@ -103,7 +103,6 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 	await expect(page.getByRole('alert').filter({ hasText: /media/i })).toBeVisible();
 	await expect(page.getByRole('complementary', { name: 'Course outline' })).toBeVisible();
 	await page.getByRole('tab', { name: /^Notes/ }).click();
-	await page.getByRole('button', { name: /Write a note at/ }).click();
 	await page.getByLabel(/Note at/).fill('Ownership moves values.');
 	await page.getByRole('button', { name: 'Save note' }).click();
 	await expect(page.getByText('Ownership moves values.')).toBeVisible();

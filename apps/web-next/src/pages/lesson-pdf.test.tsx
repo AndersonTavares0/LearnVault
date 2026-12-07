@@ -44,10 +44,9 @@ describe('PDF lesson', () => {
 		expect(screen.getByRole('tab', { name: /^Cards/ })).toBeTruthy();
 		expect(screen.getByRole('tab', { name: /^Notes/ })).toBeTruthy();
 		fireEvent.click(screen.getByRole('tab', { name: /^Notes/ }));
-		expect(await screen.findByRole('button', { name: 'Write a note' })).toBeTruthy();
+		expect(await screen.findByLabelText('Note text')).toBeTruthy();
 		expect(screen.queryByRole('region', { name: 'Timestamps' })).toBeNull();
 		fireEvent.click(screen.getByRole('tab', { name: /^Cards/ }));
-		fireEvent.click(screen.getByRole('button', { name: 'New card' }));
 		expect(await screen.findByRole('form', { name: 'New card' })).toBeTruthy();
 	});
 

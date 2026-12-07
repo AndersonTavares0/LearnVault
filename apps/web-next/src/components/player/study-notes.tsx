@@ -1,6 +1,5 @@
 import { QueryFailure } from '@/components/query-failure';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { PenLine } from 'lucide-react';
 import { Link } from 'react-router';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { ConfirmDelete } from '@/components/confirm-delete';
@@ -32,15 +31,17 @@ function NoteBody({ text }: { text: string }) {
 }
 
 /** Timestamped notes for one lesson; a note's time button seeks the player when playback time exists. */
-export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCard, allNotesTo }: { mediaId: string; currentTime: number; onSeek?: (seconds: number) => void; addRequest: number; onMakeCard?: (note: StudyNote) => void; allNotesTo?: string }) {
+export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCard, allNotesTo }: { mediaId: string; currentTime: number; onSeek?: (seconds: number) => void; addRequest: number; onMakeCard?: (note: Pick<StudyNote, 'content' | 'positionSeconds'>) => void; allNotesTo?: string }) {
 	const client = useQueryClient();
 	const notes = useLessonNotes(mediaId);
-	const [draft, setDraft] = useState<{ position: number; content: string } | null>(null);
+	// The note editor is always open, as on the board. Its time follows the player until the first keystroke pins it.
+	const [draft, setDraft] = useState<{ locked: number | null; content: string }>({ locked: null, content: '' });
+	const [focusDraft, setFocusDraft] = useState(0);
 	const [editing, setEditing] = useState<{ id: string; content: string } | null>(null);
 	const [deleting, setDeleting] = useState<StudyNote | null>(null);
 	const [lastRequest, setLastRequest] = useState(addRequest);
 	const [saved, setSaved] = useState(false);
-	const draftEditor = useRef<HTMLDivElement>(null);
+	const draftPosition = draft.locked ?? (onSeek ? Math.floor(currentTime) : 0);
 	const editEditor = useRef<HTMLFormElement>(null);
 	const focusAfterClose = useRef<{ noteId?: string } | null>(null);
 	const rememberFocus = (editor: HTMLElement | null, noteId?: string) => {
@@ -52,28 +53,25 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 		focusAfterClose.current = null;
 		button.focus();
 	};
-	const closeDraft = () => {
-		rememberFocus(draftEditor.current);
-		setDraft(null);
-	};
 	const closeEdit = (noteId: string) => {
 		rememberFocus(editEditor.current, noteId);
 		setEditing(null);
 	};
 	const refresh = () => Promise.all([client.invalidateQueries({ queryKey: lessonNotesKey(mediaId) }), client.invalidateQueries({ queryKey: ['notes'], exact: true })]);
-	const create = useMutation({ mutationFn: (note: { position: number; content: string }) => transport.createNote(mediaId, note.position, note.content), onSuccess: () => { closeDraft(); setSaved(true); return refresh(); } });
+	const create = useMutation({ mutationFn: (note: { position: number; content: string }) => transport.createNote(mediaId, note.position, note.content), onSuccess: () => { setDraft({ locked: null, content: '' }); setSaved(true); return refresh(); } });
 	// The lesson's timestamp is not part of an edit: updateNote changes only the text.
 	const update = useMutation({ mutationFn: ({ id, content }: { id: string; content: string }) => transport.updateNote(id, content), onSuccess: (_, note) => { closeEdit(note.id); setSaved(true); return refresh(); } });
 	const remove = useMutation({ mutationFn: (noteId: string) => transport.deleteNote(noteId), onSuccess: () => { setDeleting(null); setSaved(false); return refresh(); } });
 
-	// The `n` shortcut asks the panel to open a draft at the current time.
+	// The `n` shortcut (or the player's note button) pins the editor to the current time and puts the cursor in it.
 	if (addRequest !== lastRequest) {
 		setLastRequest(addRequest);
-		if (!draft) setDraft({ position: Math.floor(currentTime), content: '' });
+		setDraft((value) => ({ ...value, locked: onSeek ? Math.floor(currentTime) : 0 }));
+		setFocusDraft((value) => value + 1);
 	}
 
 	const save = () => {
-		if (draft?.content.trim() && !create.isPending) create.mutate({ position: draft.position, content: draft.content.trim() });
+		if (draft.content.trim() && !create.isPending) create.mutate({ position: draftPosition, content: draft.content.trim() });
 	};
 	const saveEdit = () => {
 		if (editing?.content.trim() && !update.isPending) update.mutate({ id: editing.id, content: editing.content.trim() });
@@ -92,35 +90,39 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 	};
 	const items: StudyNote[] = [...(notes.data ?? [])].sort((a, b) => a.positionSeconds - b.positionSeconds);
 	const error = create.error?.message || update.error?.message || remove.error?.message;
+	const when = formatDuration(draftPosition);
 
 	return (
 		<div className="space-y-3">
 			{notes.isRefetchError && <QueryFailure message={notes.error.message} retry={() => void notes.refetch()} />}
 			{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-			{draft ? (
-				<div ref={draftEditor} className="space-y-2">
-					<p className="text-xs text-muted-foreground">{onSeek ? tr(`New note at ${formatDuration(draft.position)}`, `Nova nota em ${formatDuration(draft.position)}`) : tr('New note', 'Nova nota')}</p>
-					<NoteEditor id="note-draft" label={onSeek ? tr(`Note at ${formatDuration(draft.position)}`, `Nota em ${formatDuration(draft.position)}`) : tr('Note text', 'Texto da nota')} focusOnOpen rows={6} value={draft.content} onChange={(content) => setDraft({ ...draft, content })} onKeyDown={onKeyDown} describedBy="note-draft-hint" />
-					<div className="flex flex-wrap items-center justify-between gap-x-3">
-						<p id="note-draft-hint" className="text-xs text-muted-foreground max-lg:sr-only">{tr('Ctrl+Enter saves the note.', 'Ctrl+Enter salva a nota.')}</p>
-						<div className="ml-auto flex gap-2">
-							<Button variant="ghost" onClick={closeDraft} disabled={create.isPending}>{tr('Cancel', 'Cancelar')}</Button>
-							<Button onClick={save} disabled={create.isPending || !draft.content.trim()}>{create.isPending ? tr('Saving…', 'Salvando…') : tr('Save note', 'Salvar nota')}</Button>
-						</div>
-					</div>
-				</div>
-			) : !notes.isPending && (!notes.isError || notes.data) ? (
-				<Button ref={(button) => restoreFocus(button)} variant="outline" onClick={() => setDraft({ position: onSeek ? Math.floor(currentTime) : 0, content: '' })}>
-					<PenLine aria-hidden="true" />{onSeek ? tr(`Write a note at ${formatDuration(currentTime)}`, `Escrever uma nota em ${formatDuration(currentTime)}`) : tr('Write a note', 'Escrever uma nota')}
-				</Button>
-			) : null}
+			<NoteEditor
+				key={focusDraft}
+				id="note-draft"
+				label={onSeek ? tr(`Note at ${when}`, `Nota em ${when}`) : tr('Note text', 'Texto da nota')}
+				focusOnOpen={focusDraft > 0}
+				rows={4}
+				compact
+				value={draft.content}
+				onChange={(content) => setDraft((value) => ({ locked: content ? value.locked ?? draftPosition : null, content }))}
+				onKeyDown={onKeyDown}
+				describedBy="note-draft-hint"
+				chip={onSeek ? <span className="mr-1.5 inline-flex h-6 items-center rounded-md bg-ink-blue-soft px-2 font-mono text-xs font-medium tabular-nums text-ink-blue-text">{when}</span> : undefined}
+				footer={<>
+					<span className="text-xs text-muted-foreground">Markdown<span id="note-draft-hint" className="sr-only">. {tr('Ctrl+Enter saves the note.', 'Ctrl+Enter salva a nota.')}</span></span>
+					{onMakeCard && <Button type="button" variant="outline" className="ml-auto" disabled={!draft.content.trim()} onClick={() => onMakeCard({ content: draft.content.trim(), positionSeconds: draftPosition })}>{tr('Make card', 'Virar cartão')}</Button>}
+					<Button type="button" className={cn(!onMakeCard && 'ml-auto')} onClick={save} disabled={create.isPending || !draft.content.trim()} aria-label={create.isPending ? tr('Saving…', 'Salvando…') : tr('Save note', 'Salvar nota')}>
+						{tr('Save', 'Salvar')} <span aria-hidden="true" className="font-mono text-[11px] opacity-80">Ctrl ↵</span>
+					</Button>
+				</>}
+			/>
 			<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:hidden">{saved ? tr('Note saved', 'Nota salva') : ''}</p>
 			{notes.isPending ? (
 				<p role="status" className="text-sm text-muted-foreground">{tr('Loading notes…', 'Carregando notas…')}</p>
 			) : notes.isError && !notes.data ? (
 				<QueryFailure message={notes.error.message} retry={() => void notes.refetch()} />
 			) : items.length === 0 ? (
-				!draft && <p className="text-sm text-muted-foreground">{tr('No notes in this lesson yet.', 'Ainda não há notas nesta aula.')}</p>
+				<p className="text-sm text-muted-foreground">{tr('No notes in this lesson yet.', 'Ainda não há notas nesta aula.')}</p>
 			) : (
 				<ol className="flex flex-col">
 					{items.map((note) => (

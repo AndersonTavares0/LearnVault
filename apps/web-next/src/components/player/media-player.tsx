@@ -33,6 +33,8 @@ type Props = {
 	onPosition: (mediaId: string, seconds: number) => void;
 	onEnded: (mediaId: string) => void;
 	onTime: (seconds: number) => void;
+	/** The media's length once the browser knows it, for the lesson's meta line. */
+	onDuration?: (seconds: number) => void;
 	onOpenNotes: () => void;
 	/** Timestamp bookmarks drawn on the seek bar. */
 	bookmarks?: { id: string; positionSeconds: number; label: string }[];
@@ -78,7 +80,7 @@ function useCaptions(subtitle: FileEntry | null, courseId: string) {
 	return { src: null, message, download: url };
 }
 
-export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onTime, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, handle, audioHeading }: Props) {
+export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onTime, onDuration, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, handle, audioHeading }: Props) {
 	const lessonPreference = preferences.lessons[lessonPreferenceKey(courseId, lesson.path)] ?? {};
 	const available = (files: FileEntry[]) => files.filter((file) => file.availability?.trim().toLowerCase() !== 'missing');
 	const playable = selectPlayableMedia(lesson.media, preferredMediaId ?? lessonPreference.mediaId);
@@ -120,6 +122,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const [loading, setLoading] = useState(false);
 	const [now, setNow] = useState(0);
 	const [total, setTotal] = useState(0);
+	useEffect(() => { if (total > 0) onDuration?.(total); }, [total]); // eslint-disable-line react-hooks/exhaustive-deps -- reports the length once it changes; the callback identity does not matter
 	const [volume, setVolume] = useState(1);
 	const [muted, setMuted] = useState(false);
 	const [captionsOn, setCaptionsOn] = useState(true);
@@ -468,12 +471,14 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 				<Button variant="ghost" size="icon" className={audioButton} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><RotateCcw /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
 				<Button size="icon" className="size-12 rounded-full" onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} aria-keyshortcuts="k Space">{playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}</Button>
 				<Button variant="ghost" size="icon" className={audioButton} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><RotateCw /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
-				<div role="radiogroup" aria-label={tr('Speed', 'Velocidade')} className="ml-2 flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
-					{PLAYBACK_SPEEDS.map((value) => (
-						<button key={value} type="button" role="radio" aria-checked={speed === value} onClick={() => changeSpeed(value)} className={cn('h-7 rounded-md px-2 font-mono text-xs focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', speed === value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{String(value).replace('.', getLocale().startsWith('pt') ? ',' : '.')}×</button>
-					))}
+				<div className="ml-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+					<div role="radiogroup" aria-label={tr('Speed', 'Velocidade')} className="flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
+						{PLAYBACK_SPEEDS.map((value) => (
+							<button key={value} type="button" role="radio" aria-checked={speed === value} onClick={() => changeSpeed(value)} className={cn('h-7 rounded-md px-2 font-mono text-xs focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', speed === value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{String(value).replace('.', getLocale().startsWith('pt') ? ',' : '.')}×</button>
+						))}
+					</div>
+					<span className="text-xs whitespace-nowrap text-muted-foreground">{tr('remembered for this course', 'lembrada para este curso')}</span>
 				</div>
-				<span className="hidden max-w-32 text-xs leading-tight text-muted-foreground xl:inline">{tr('remembered for this course', 'lembrada para este curso')}</span>
 				<div className="ml-auto flex flex-wrap items-center gap-1">
 					<Button variant="outline" size="sm" aria-pressed={Boolean(loop)} onClick={cycleLoop}>{loop ? tr('Clear A–B', 'Limpar A–B') : tr('Loop A–B', 'Repetir A–B')}</Button>
 					{mediaId && <Button variant="ghost" size="icon" className={audioButton} disabled={addBookmark.isPending} onClick={() => addBookmark.mutate({ positionSeconds: Math.floor(now), label: tr(`Marker at ${formatDuration(now)}`, `Marcador em ${formatDuration(now)}`) })} aria-label={tr('Add timestamp here', 'Marcar este ponto')}><Bookmark /></Button>}
@@ -548,7 +553,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 					</div>
 				</PlayerPanel>
 			) : (
-				kind === 'audio' ? <AudioStage courseId={courseId} title={audioHeading?.title ?? lesson.title} context={audioHeading?.context} action={audioHeading?.action}>{playerGroup}</AudioStage> : playerGroup
+				kind === 'audio' ? <AudioStage courseId={courseId} title={audioHeading?.title ?? lesson.title} context={audioHeading?.context} action={audioHeading?.action} chapters={bookmarks} now={now} onSeek={seek}>{playerGroup}</AudioStage> : playerGroup
 			)}
 
 			{hasChoices && (
