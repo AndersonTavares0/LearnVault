@@ -25,16 +25,17 @@ afterEach(() => {
 describe('progress', () => {
 	it('shows the week, a finished course with its badge and the level', async () => {
 		renderApp('/progress', { catalog, rewards, recent: [done('a'), done('b')] });
-		const week = within(await screen.findByRole('region', { name: 'This week' }));
-		expect(week.getByText('1 of 3 days')).toBeTruthy();
-		expect(week.getByText(/2 more days to reach your weekly goal\. Streak: 1 day\./)).toBeTruthy();
-		expect(screen.getByText('Lessons completed').nextElementSibling?.textContent).toBe('2');
-		expect(within(week.getByRole('list', { name: 'Study days this week' })).getAllByRole('listitem')).toHaveLength(7);
-		expect((await screen.findByText('50m')).parentElement?.textContent).toContain('of focus this week.');
+		const summary = within(await screen.findByRole('region', { name: 'Summary' }));
+		expect(summary.getByText(/weekly goal 1 of 3 days · 2 to go/)).toBeTruthy();
+		expect(summary.getByText('Lessons finished').nextElementSibling?.textContent).toBe('2');
+		expect(summary.getByText('Cards reviewed')).toBeTruthy();
+		expect(screen.getByText('Week of Nov 9 to Nov 15')).toBeTruthy();
+		expect(within(await screen.findByRole('list', { name: 'Study days this week' })).getAllByRole('listitem')).toHaveLength(7);
+		expect(await screen.findAllByText(/^50m$/)).toHaveLength(2);
 		expect(within(await screen.findByRole('table', { name: 'Focus minutes by day', hidden: true })).getAllByRole('row')).toHaveLength(8);
 		const earnedBadge = screen.getByText('First course finished').closest('li')!;
 		expect(earnedBadge.textContent?.match(/earned/gi)).toHaveLength(1);
-		expect(earnedBadge.className).toContain('bg-card');
+		expect(earnedBadge.className).toContain('bg-brand-tint');
 		expect(earnedBadge.querySelector('svg')).toBeTruthy();
 		const lockedBadge = screen.getByText('Three courses finished').closest('li')!;
 		expect(lockedBadge.className).toContain('border-dashed');
@@ -45,19 +46,18 @@ describe('progress', () => {
 		expect(screen.getByRole('heading', { name: /^Badges, \d+ of \d+$/ })).toBeTruthy();
 	});
 
-	it('lists the courses under way with their progress, resume target, watch history link, focus ring, and study days heatmap', async () => {
+	it('lists the courses under way in a compact table with the watch history link, and the study days heatmap', async () => {
 		renderApp('/progress', { catalog, rewards, recent: [done('a')] });
 		const courses = within(await screen.findByRole('region', { name: 'Courses' }));
 		const courseLink = courses.getByRole('link', { name: 'Rust' });
 		expect(courseLink.getAttribute('href')).toBe('/course/rust');
 		expect(courseLink.className).toContain('focus-visible:ring-');
 		expect(courses.getByRole('link', { name: 'Watch history' }).getAttribute('href')).toBe('/history');
-		expect(courses.getByRole('link', { name: 'Resume' }).getAttribute('href')).toBe('/course/rust/c%2Fa');
-		expect(courses.getByText('50% complete · 1 lesson left')).toBeTruthy();
-		expect(courses.getByText('Courses in progress').nextElementSibling?.textContent).toBe('1');
-		expect(courses.getByText('Courses completed').nextElementSibling?.textContent).toBe('0');
-		const heatmapPanel = screen.getByRole('heading', { name: 'Study days' }).closest('section')?.parentElement;
-		expect(heatmapPanel?.className).toContain("[&_[data-level='0']]:border-[var(--border-strong)]/60");
+		const row = courses.getByRole('row', { name: /Rust/ });
+		expect(row.textContent).toContain('50%');
+		expect(courses.getByRole('columnheader', { name: /Course/ })).toBeTruthy();
+		expect(courses.getByText('1 in progress · 0 completed')).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'Study days' })).toBeTruthy();
 		expect(await screen.findByText('No focus time yet')).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'Start a focus session' })).toBeTruthy();
 	});
@@ -76,16 +76,17 @@ describe('progress', () => {
 		await waitFor(() => expect(claim).toHaveBeenCalledWith('lesson'));
 	});
 
-	it('labels the all-time total separately and updates the chart from session history', async () => {
+	it('shows the all-time total beside the period and switches the chart to months', async () => {
 		vi.spyOn(transport, 'focusSummary').mockResolvedValue({ todayMinutes: 25, weekMinutes: 50, weekSessions: 2, totalMinutes: 200, totalSessions: 8, completionRate: 1, bestDay: null, days: [] });
 		vi.spyOn(transport, 'listFocusSessions').mockResolvedValue([
 			{ id: 's1', kind: 'focus', plannedSeconds: 1500, actualSeconds: 1500, completed: true, startedAt: 1_794_000_000, endedAt: 1_794_001_500 }
 		]);
 		renderApp('/progress', { catalog, rewards });
 		expect(await screen.findByText('Recent sessions')).toBeTruthy();
-		fireEvent.click(screen.getByRole('button', { name: 'All time' }));
-		expect(screen.getByText('3h 20m', { exact: true })).toBeTruthy();
-		expect(screen.getByText('All-time focus')).toBeTruthy();
+		expect(await screen.findByText('3h 20m', { exact: true })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Year' }));
+		expect(screen.getByText('Last 12 months')).toBeTruthy();
+		expect(screen.getByRole('table', { name: 'Focus minutes by month', hidden: true })).toBeTruthy();
 	});
 
 	it('reports a focus summary failure instead of showing zero activity and can retry', async () => {
@@ -94,9 +95,8 @@ describe('progress', () => {
 			.mockResolvedValue({ todayMinutes: 25, weekMinutes: 50, weekSessions: 2, totalMinutes: 50, totalSessions: 2, completionRate: 1, bestDay: null, days: [] });
 		renderApp('/progress', { catalog, rewards });
 		expect((await screen.findByRole('alert')).textContent).toContain('Focus statistics could not be loaded.');
-		expect(screen.queryByText('0m of focus this week. Only the Pomodoro timer counts here.')).toBeNull();
-		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+				fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 		await waitFor(() => expect(focus).toHaveBeenCalledTimes(2));
-		expect(await screen.findByText('50m')).toBeTruthy();
+		expect(await screen.findAllByText(/^50m$/)).toHaveLength(2);
 	});
 });

@@ -21,9 +21,10 @@ describe('ActivityHeatmap', () => {
 	it('offers a keyboard-accessible table of daily study details', async () => {
 		render(<ActivityHeatmap today="2026-11-01" activeDays={['2026-11-01']} activity={{ '2026-11-01': { score: 3, lessons: 2, focusMinutes: 25 } }} />);
 
-		const disclosure = screen.getByText('View daily study activity');
+		const disclosure = screen.getByRole('button', { name: 'View as table' });
 		disclosure.focus();
 		expect(document.activeElement).toBe(disclosure);
+		expect(disclosure.getAttribute('aria-expanded')).toBe('false');
 		expect(screen.queryByRole('table')).toBeNull();
 		fireEvent.click(disclosure);
 		expect(await screen.findByRole('table', { name: 'Daily study activity' })).toBeTruthy();
