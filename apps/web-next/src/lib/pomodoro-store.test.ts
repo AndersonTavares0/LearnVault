@@ -14,12 +14,15 @@ vi.mock('./transport', async (importOriginal) => ({
 }));
 
 import {
+	extendBreak,
 	focusSync,
 	pomodoro,
 	pauseTimer,
 	resetTimer,
 	retryFocusSessions,
 	setFocusOutboxScope,
+	setMode,
+	skipTimer,
 	startTimer
 } from './pomodoro-store';
 import { FocusSessionConflict } from './transport';
@@ -152,5 +155,19 @@ describe('Pomodoro timer controls', () => {
 		vi.advanceTimersByTime(1);
 		expect(pomodoro.get().remainingSeconds).toBe(initial.remainingSeconds - 2);
 		expect(pomodoro.get().status).toBe('running');
+	});
+
+	it('raises the break screen when a focus block is skipped, and extends a break', () => {
+		setMode('focus');
+		skipTimer();
+		expect(pomodoro.get()).toMatchObject({ mode: 'short', lastCompleted: { mode: 'focus', at: Date.now() } });
+		const before = pomodoro.get().remainingSeconds;
+		startTimer();
+		const endAt = pomodoro.get().endAt!;
+		extendBreak(5);
+		expect(pomodoro.get()).toMatchObject({ remainingSeconds: before + 300, totalSeconds: before + 300, endAt: endAt + 300_000 });
+		const lastCompleted = pomodoro.get().lastCompleted;
+		skipTimer();
+		expect(pomodoro.get().lastCompleted).toBe(lastCompleted);
 	});
 });

@@ -468,6 +468,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 								remainingSeconds={timer.remainingSeconds}
 								running={timer.status === 'running'}
 								notes={noteCount}
+								resumeAt={!pdf && !text && (time > 0 || (resumeAt !== null && resumeAt > 0)) ? Math.floor(time > 0 ? time : resumeAt!) : undefined}
 								onStart={startTimer}
 								onOpenNotes={() => { openNotes(); closeBreak(); }}
 								onSkip={() => { skipTimer(); closeBreak(); player.current?.play(); }}

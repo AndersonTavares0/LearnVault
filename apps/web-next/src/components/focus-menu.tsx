@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useCatalog, useFocusSummary } from '@/app/data';
 import { Button } from '@/components/ui/button';
+import { BreakOverlay } from '@/components/player/break-overlay';
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
 import { tr } from '@/lib/i18n';
@@ -35,8 +36,24 @@ export function FocusMenu({ collapsed = false }: { collapsed?: boolean }) {
 	useLocale();
 	const state = useStore(pomodoro);
 	const sync = useStore(focusSync);
+	const { pathname } = useLocation();
+	const inLesson = /^\/course\/[^/]+\/.+$/.test(pathname);
 	const [open, setOpen] = useState(false);
 	const [confirmAbandon, setConfirmAbandon] = useState(false);
+	const [seenRound, setSeenRound] = useState(state.lastCompleted?.at ?? 0);
+	const [breakPhase, setBreakPhase] = useState<'break' | 'over' | null>(null);
+	if (state.lastCompleted && state.lastCompleted.at !== seenRound) {
+		setSeenRound(state.lastCompleted.at);
+		if (!inLesson) {
+			if (state.lastCompleted.mode === 'focus') {
+				setBreakPhase('break');
+				setOpen(false);
+			} else if (breakPhase === 'break') {
+				setBreakPhase('over');
+			}
+		}
+	}
+	if (breakPhase && (inLesson || (state.mode === 'focus' && state.status !== 'idle'))) setBreakPhase(null);
 	const { settings } = state;
 	const [free, setFree] = useState(() => !PRESETS.some(([focus, short]) => focus === settings.focusMinutes && short === settings.shortMinutes));
 	const summary = useFocusSummary(open);
@@ -70,6 +87,7 @@ export function FocusMenu({ collapsed = false }: { collapsed?: boolean }) {
 	];
 
 	return (
+		<>
 		<PopoverPrimitive.Root open={open} onOpenChange={(next) => { setOpen(next); setConfirmAbandon(false); }}>
 			<PopoverPrimitive.Trigger render={<Button variant="ghost" size={showClock ? 'sm' : 'icon'} title={collapsed ? tr('Pomodoro timer', 'Cronômetro Pomodoro') : undefined} aria-label={showClock ? undefined : `Pomodoro: ${status}, ${mode}, ${clock}`} className={cn(showClock && 'bg-[var(--segment)] hover:bg-[var(--segment)]')} />}>
 				<Timer />{showClock && <><span className="sr-only">Pomodoro: </span><span className="font-mono tabular-nums">{clock}</span> <span className="text-xs font-normal text-secondary-foreground">{mode.toLowerCase()}</span><span className="sr-only">, {status}</span></>}
@@ -149,5 +167,20 @@ export function FocusMenu({ collapsed = false }: { collapsed?: boolean }) {
 				</PopoverPrimitive.Positioner>
 			</PopoverPrimitive.Portal>
 		</PopoverPrimitive.Root>
+		{!inLesson && breakPhase && (
+			<BreakOverlay
+				phase={breakPhase}
+				mode={state.mode}
+				remainingSeconds={state.remainingSeconds}
+				running={running}
+				notes={0}
+				onStart={startTimer}
+				onOpenNotes={() => setBreakPhase(null)}
+				onSkip={() => { skipTimer(); setBreakPhase(null); }}
+				onEnd={() => { resetTimer(); setBreakPhase(null); }}
+				onResume={() => setBreakPhase(null)}
+			/>
+		)}
+		</>
 	);
 }
