@@ -1,5 +1,5 @@
 import { History } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { EmptyState } from '@/components/empty-state';
 import { QueryFailure } from '@/components/query-failure';
@@ -11,7 +11,10 @@ import { useCatalog, useRecent } from '@/app/data';
 import { courseProgress, displayLessonTitle, formatLocationContext } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import { useLocale } from '@/hooks/use-locale';
-import { formatDuration } from '@/lib/player';
+import { formatDuration, mediaPlaybackKind } from '@/lib/player';
+import { findLessonPdf } from '@/lib/pdf';
+import { normalizeForSearch } from '@/lib/search';
+import { Input } from '@/components/ui/input';
 import { findCourse, findLessonLocation, href } from '@/lib/router';
 
 /**
@@ -39,11 +42,16 @@ export function HistoryPage() {
 		});
 	}, [catalog.data, recent.data, completed]);
 
+	const [text, setText] = useState('');
+	const [kind, setKind] = useState<'all' | 'video' | 'audio' | 'pdf'>('all');
+	const kindOf = (lesson: (typeof rows)[number]['location']['lesson']) => (findLessonPdf(lesson) ? 'pdf' : lesson.media[0] ? mediaPlaybackKind(lesson.media[0]) : 'video');
+	const shown = rows.filter((row) => (kind === 'all' || kindOf(row.location.lesson) === kind) && (!text.trim() || normalizeForSearch(`${row.location.lesson.title} ${row.location.courseTitle}`).includes(normalizeForSearch(text))));
+
 	const days = (() => {
 		const groups = new Map<string, { label: string; rows: typeof rows }>();
 		const today = new Date().toDateString();
 		const yesterday = new Date(new Date().setDate(new Date().getDate() - 1)).toDateString();
-		for (const row of rows) {
+		for (const row of shown) {
 			const date = row.item.updatedAt ? new Date(row.item.updatedAt * 1000) : null;
 			const key = date?.toDateString() ?? '';
 			const label = !date ? tr('Earlier', 'Antes') : key === today ? tr('Today', 'Hoje') : key === yesterday ? tr('Yesterday', 'Ontem') : date.toLocaleDateString(getLocale(), { weekday: 'long', day: 'numeric', month: 'short' });
@@ -62,10 +70,22 @@ export function HistoryPage() {
 	return (
 		<div className="space-y-8">
 			<PageHeader icon={History} title={tr('History', 'Histórico')} description={tr('The lessons you opened, most recent first. Each link resumes where you stopped.', 'As aulas que você abriu, da mais recente para a mais antiga. Cada link retoma de onde você parou.')} />
+			{rows.length > 0 && (
+				<div className="flex flex-wrap items-center gap-2">
+					<Input type="search" value={text} onChange={(event) => setText(event.target.value)} aria-label={tr('Search lesson or course', 'Buscar aula ou curso')} placeholder={tr('Search lesson or course', 'Buscar aula ou curso')} className="h-9 w-72 bg-card" />
+					<div role="group" aria-label={tr('Type', 'Tipo')} className="flex gap-1">
+						{([['all', tr('All', 'Tudo')], ['video', tr('Video', 'Vídeo')], ['pdf', 'PDF'], ['audio', tr('Audio', 'Áudio')]] as const).map(([id, label]) => (
+							<button key={id} type="button" aria-pressed={kind === id} onClick={() => setKind(id)} className={cn('min-h-9 rounded-md border px-3 text-sm transition-colors', kind === id ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-foreground hover:bg-muted')}>{label}</button>
+						))}
+					</div>
+				</div>
+			)}
 			{rows.length === 0 ? (
 				<EmptyState icon={History} title={tr('No lessons watched yet', 'Nenhuma aula assistida ainda')} actions={<Link to="/" className={buttonVariants()}>{tr('Browse your library', 'Ver sua biblioteca')}</Link>}>
 					{tr('Open a course and the lessons you study will appear here.', 'Abra um curso e as aulas que você estudar aparecerão aqui.')}
 				</EmptyState>
+			) : days.length === 0 ? (
+				<p role="status" className="text-sm text-muted-foreground">{tr('No lessons match.', 'Nenhuma aula encontrada.')}</p>
 			) : (
 				<div className="space-y-4">
 					{days.map(({ label, rows: dayRows }) => (
@@ -78,7 +98,7 @@ export function HistoryPage() {
 									const target = routerPath(href('course', location.courseId, location.lesson.path, resumeAt));
 									const status = item.completed ? tr('Completed', 'Concluída') : item.positionSeconds > 0 ? tr(`Stopped at ${formatDuration(item.positionSeconds)}`, `Parou em ${formatDuration(item.positionSeconds)}`) : tr('Opened, not started', 'Aberta, não iniciada');
 									return (
-										<li key={`${location.courseId}/${location.lesson.path}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
+										<li key={`${location.courseId}/${location.lesson.path}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5">
 											{watchedAt && <time dateTime={watchedAt.toISOString()} className="w-11 shrink-0 font-mono text-xs text-muted-foreground">{watchedAt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' })}</time>}
 											<span aria-hidden="true" className="h-8 w-1 shrink-0 rounded-sm bg-[#45505C]" />
 											<div className="min-w-0 flex-1">
@@ -87,7 +107,7 @@ export function HistoryPage() {
 												</h3>
 												<p className="truncate text-xs text-muted-foreground">{formatLocationContext(location.courseTitle, location.moduleTitle)}</p>
 											</div>
-											<div className="w-full sm:w-40">
+											<div className="w-full sm:w-40 sm:shrink-0">
 												<p className={cn('text-xs', item.completed ? 'text-muted-foreground' : 'text-ink-blue-text')}>{status}</p>
 												{progress.total > 0 && (
 													<div role="progressbar" aria-label={tr(`Course progress: ${progress.done} of ${progress.total} lessons`, `Progresso do curso: ${progress.done} de ${progress.total} aulas`)} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done} className="mt-1 h-0.5 overflow-hidden rounded-full bg-border">
@@ -95,7 +115,7 @@ export function HistoryPage() {
 													</div>
 												)}
 											</div>
-											<Link to={target} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'min-h-8 px-4')}>{item.completed ? tr('Review', 'Revisar') : tr('Resume', 'Retomar')}</Link>
+											<Link to={target} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'min-h-8 w-24 justify-center px-4')}>{item.completed ? tr('Review', 'Revisar') : tr('Resume', 'Retomar')}</Link>
 										</li>
 									);
 								})}
