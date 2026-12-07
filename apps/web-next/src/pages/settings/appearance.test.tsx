@@ -25,6 +25,7 @@ describe('AppearanceSettings', () => {
 		['Density', 'Compact', 'density', 'compact'],
 		['Page width', 'Wide', 'pageWidth', 'wide'],
 		['Text size', 'Large', 'textSize', 'large'],
+		['Text size', 'Extra large', 'textSize', 'xlarge'],
 		['Text size', 'Small', 'textSize', 'small'],
 		['Default My learning view', 'List', 'homeLayout', 'list'],
 		['Course content in a lesson', 'On the left', 'sidebar', 'left']

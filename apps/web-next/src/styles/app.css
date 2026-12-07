@@ -296,6 +296,7 @@
 :root[data-radius="round"] [data-card] { border-radius: 1.5rem; }
 :root[data-text-size="small"] { font-size: 15px; }
 :root[data-text-size="large"] { font-size: 18px; }
+:root[data-text-size="xlarge"] { font-size: 20px; }
 :root[data-font="modern"] { --heading-font: var(--ui-font); }
 :root[data-font="system"] { --ui-font: ui-sans-serif, system-ui, "Segoe UI", sans-serif; --heading-font: var(--ui-font); }
 :root[data-font="serif"] { --ui-font: "Literata Variable", ui-serif, Georgia, serif; }

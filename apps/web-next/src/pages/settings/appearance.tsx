@@ -96,7 +96,7 @@ export function AppearanceSettings({ userId }: { userId?: string | null }) {
 			</SettingsGroup>
 
 			<SettingsGroup title={tr('Text and spacing', 'Texto e espaço')}>
-				<Segmented label={tr('Text size', 'Tamanho do texto')} help={tr('Affects the whole interface.', 'Afeta toda a interface.')} options={TEXT_SIZES} value={value.textSize} text={(option) => ({ small: tr('Small', 'Pequeno'), medium: tr('Medium', 'Médio'), large: tr('Large', 'Grande') })[option]} onChange={(textSize) => change({ textSize })} />
+				<Segmented label={tr('Text size', 'Tamanho do texto')} help={tr('Affects the whole interface.', 'Afeta toda a interface.')} options={TEXT_SIZES} value={value.textSize} text={(option) => ({ small: tr('Small', 'Pequeno'), medium: tr('Medium', 'Médio'), large: tr('Large', 'Grande'), xlarge: tr('Extra large', 'Extra grande') })[option]} onChange={(textSize) => change({ textSize })} />
 				<Segmented label={tr('Density', 'Densidade')} help={tr('Compact shows more lessons per screen.', 'Compacta mostra mais aulas por tela.')} options={DENSITIES} value={value.density} text={(option) => (option === 'comfortable' ? tr('Comfortable', 'Confortável') : tr('Compact', 'Compacta'))} onChange={(density) => change({ density })} />
 				<SettingsRow label={tr('Font', 'Fonte')} help={tr('Used in titles, notes and long texts.', 'Usada em títulos, notas e textos longos.')}>
 					<SettingsSelect label={tr('Font', 'Fonte')} options={FONTS.map((option) => ({ value: option, label: ({ sans: tr('Serif titles', 'Títulos com serifa'), modern: tr('All sans-serif', 'Tudo sem serifa'), system: tr('System font', 'Fonte do sistema'), serif: tr('Reading serif', 'Serifada de leitura') })[option] }))} value={value.font} onChange={(font) => change({ font })} />
