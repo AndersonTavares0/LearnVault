@@ -1,6 +1,6 @@
 import { QueryFailure } from '@/components/query-failure';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { PenLine, Pencil, SquarePlus, Trash2 } from 'lucide-react';
+import { PenLine } from 'lucide-react';
 import { Link } from 'react-router';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { ConfirmDelete } from '@/components/confirm-delete';
@@ -18,8 +18,6 @@ export function useLessonNotes(mediaId: string | null) {
 	return useQuery({ queryKey: lessonNotesKey(mediaId ?? ''), enabled: Boolean(mediaId), queryFn: () => transport.listNotes(mediaId!) });
 }
 
-/** The amber timestamp chip: a note's time, and the draft's time while it is being written. */
-const chip = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-md bg-ink-blue-soft px-2 font-mono text-xs font-medium tabular-nums text-ink-blue-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring';
 
 /** A note's text, collapsed past a few lines so one long note cannot take over the page. */
 function NoteBody({ text }: { text: string }) {
@@ -96,7 +94,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 	const error = create.error?.message || update.error?.message || remove.error?.message;
 
 	return (
-		<div className="max-w-[70ch] space-y-3">
+		<div className="space-y-3">
 			{notes.isRefetchError && <QueryFailure message={notes.error.message} retry={() => void notes.refetch()} />}
 			{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 			{draft ? (
@@ -124,47 +122,38 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 			) : items.length === 0 ? (
 				!draft && <p className="text-sm text-muted-foreground">{tr('No notes in this lesson yet.', 'Ainda não há notas nesta aula.')}</p>
 			) : (
-				<ul className="divide-y divide-[var(--study-rule)]">
+				<ol className="flex flex-col">
 					{items.map((note) => (
-						<li key={note.noteId} className="group/note py-2">
-							<div className="flex items-center gap-2">
-								{onSeek && (
-									<button type="button" onClick={() => onSeek(note.positionSeconds)} aria-label={tr(`Play from ${formatDuration(note.positionSeconds)}`, `Reproduzir de ${formatDuration(note.positionSeconds)}`)} className={chip}>
-										{formatDuration(note.positionSeconds)}
-									</button>
-								)}
-								<p className="text-xs text-muted-foreground">{new Date(note.createdAt * 1000).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' })}</p>
-								{editing?.id !== note.noteId && (
-									// Quiet on desktop until the note is hovered or focused; always shown on touch.
-									<div className="-mr-2 ml-auto flex items-center lg:opacity-0 lg:transition-opacity lg:group-focus-within/note:opacity-100 lg:group-hover/note:opacity-100">
-										{onMakeCard && (
-											<Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => onMakeCard(note)} title={tr('Create a review card from this note', 'Criar um cartão de revisão desta nota')} aria-label={tr(`Make card from note at ${formatDuration(note.positionSeconds)}`, `Criar cartão da nota em ${formatDuration(note.positionSeconds)}`)}>
-												<SquarePlus />{tr('Card', 'Cartão')}
-											</Button>
-										)}
-										<Button ref={(button) => restoreFocus(button, note.noteId)} variant="ghost" size="icon" className="text-muted-foreground" onClick={() => setEditing({ id: note.noteId, content: note.content })} aria-label={tr(`Edit note at ${formatDuration(note.positionSeconds)}`, `Editar nota em ${formatDuration(note.positionSeconds)}`)}>
-											<Pencil />
-										</Button>
-										<Button variant="ghost" size="icon" className="text-muted-foreground" onClick={() => setDeleting(note)} disabled={remove.isPending} aria-label={tr(`Delete note at ${formatDuration(note.positionSeconds)}`, `Excluir nota em ${formatDuration(note.positionSeconds)}`)}>
-											<Trash2 />
-										</Button>
-									</div>
+						<li key={note.noteId} className="grid grid-cols-[52px_1fr] gap-2.5 border-t border-[var(--study-rule)] py-3 first:border-t-0">
+							{onSeek ? (
+								<button type="button" onClick={() => onSeek(note.positionSeconds)} aria-label={tr(`Play from ${formatDuration(note.positionSeconds)}`, `Reproduzir de ${formatDuration(note.positionSeconds)}`)} className="inline-flex h-[22px] items-center justify-center self-start rounded-md bg-ink-blue-soft font-mono text-xs font-medium tabular-nums text-ink-blue-text hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+									{formatDuration(note.positionSeconds)}
+								</button>
+							) : <span />}
+							<div className="flex min-w-0 flex-col gap-1.5">
+								{editing?.id === note.noteId ? (
+									<form ref={editEditor} className="space-y-2" onSubmit={(event) => { event.preventDefault(); saveEdit(); }}>
+										<NoteEditor id={`edit-${note.noteId}`} label={tr('Note text', 'Texto da nota')} focusOnOpen rows={4} value={editing.content} onChange={(content) => setEditing({ ...editing, content })} onKeyDown={onEditKeyDown} />
+										<div className="flex justify-end gap-2">
+											<Button type="button" variant="ghost" onClick={() => closeEdit(note.noteId)} disabled={update.isPending}>{tr('Cancel', 'Cancelar')}</Button>
+											<Button type="submit" disabled={update.isPending || !editing.content.trim()}>{update.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}</Button>
+										</div>
+									</form>
+								) : (
+									<>
+										<div className="font-reading text-sm leading-[1.55] text-secondary-foreground"><NoteBody text={note.content} /></div>
+										<div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+											<span>{new Date(note.createdAt * 1000).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' })}</span>
+											<button ref={(button) => restoreFocus(button, note.noteId)} type="button" className="inline-flex min-h-7 items-center hover:text-foreground hover:underline" onClick={() => setEditing({ id: note.noteId, content: note.content })} aria-label={tr(`Edit note at ${formatDuration(note.positionSeconds)}`, `Editar nota em ${formatDuration(note.positionSeconds)}`)}>{tr('Edit', 'Editar')}</button>
+											{onMakeCard && <button type="button" className="inline-flex min-h-7 items-center hover:text-foreground hover:underline" onClick={() => onMakeCard(note)} title={tr('Create a review card from this note', 'Criar um cartão de revisão desta nota')} aria-label={tr(`Make card from note at ${formatDuration(note.positionSeconds)}`, `Criar cartão da nota em ${formatDuration(note.positionSeconds)}`)}>{tr('Make card', 'Virar cartão')}</button>}
+											<button type="button" className="inline-flex min-h-7 items-center hover:text-foreground hover:underline" onClick={() => setDeleting(note)} disabled={remove.isPending} aria-label={tr(`Delete note at ${formatDuration(note.positionSeconds)}`, `Excluir nota em ${formatDuration(note.positionSeconds)}`)}>{tr('Delete', 'Excluir')}</button>
+										</div>
+									</>
 								)}
 							</div>
-							{editing?.id === note.noteId ? (
-								<form ref={editEditor} className="mt-1 space-y-2" onSubmit={(event) => { event.preventDefault(); saveEdit(); }}>
-									<NoteEditor id={`edit-${note.noteId}`} label={tr('Note text', 'Texto da nota')} focusOnOpen rows={4} value={editing.content} onChange={(content) => setEditing({ ...editing, content })} onKeyDown={onEditKeyDown} />
-									<div className="flex justify-end gap-2">
-										<Button type="button" variant="ghost" onClick={() => closeEdit(note.noteId)} disabled={update.isPending}>{tr('Cancel', 'Cancelar')}</Button>
-										<Button type="submit" disabled={update.isPending || !editing.content.trim()}>{update.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}</Button>
-									</div>
-								</form>
-							) : (
-								<div className="text-ink-blue-text"><NoteBody text={note.content} /></div>
-							)}
 						</li>
 					))}
-				</ul>
+				</ol>
 			)}
 			{allNotesTo && items.length > 0 && <Link to={allNotesTo} className="inline-flex min-h-11 items-center text-sm font-medium text-muted-foreground hover:text-foreground">{tr('All notes for this course', 'Todas as notas deste curso')}</Link>}
 			<ConfirmDelete

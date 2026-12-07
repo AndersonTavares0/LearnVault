@@ -182,6 +182,8 @@ export function AppShell() {
 	const user = session.data.user;
 	// A temporary password only unlocks the account page: every other route would answer 403.
 	const locked = transportKind === 'http' && user.mustChangeCredentials;
+	// A lesson is a workspace of its own: its header replaces the rail and the top bar from lg.
+	const lessonRoute = !locked && /^\/course\/[^/]+\/.+/.test(location.pathname);
 	if (locked && location.pathname !== '/settings') return <Navigate to="/settings#profile" replace />;
 	return (
 		// The bar and the banners stay put and the content region owns the scroll, so the page
@@ -196,6 +198,7 @@ export function AppShell() {
 					data-sidebar-collapsed={collapsed ? 'true' : undefined}
 					className={cn(
 						'shrink-0 border-b border-[var(--study-rule)] bg-background/95 lg:border-r lg:border-b-0 lg:bg-sidebar lg:transition-[width] lg:duration-200 lg:ease-[var(--ease-out)] print:hidden',
+						lessonRoute && 'lg:hidden',
 						collapsed ? 'lg:w-[68px]' : 'lg:w-[232px]'
 					)}
 				>
@@ -262,7 +265,7 @@ export function AppShell() {
 					</div>
 				</header>
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-					{wide && <TopBar locked={locked} />}
+					{wide && !lessonRoute && <TopBar locked={locked} />}
 					{locked ? <CredentialsBanner /> : (
 						<>
 							<UpdateNotice isAdmin={Boolean(user.isAdmin)} />

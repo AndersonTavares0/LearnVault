@@ -1,4 +1,4 @@
-import { Play, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { QueryFailure } from '@/components/query-failure';
@@ -54,10 +54,8 @@ export function Bookmarks({ mediaId, currentTime, onSeek }: { mediaId: string; c
 			) : (
 				<ul className="divide-y divide-[var(--study-rule)]">
 					{items.map((bookmark) => (
-						<li key={bookmark.bookmarkId} className="flex items-center gap-1">
-							<Button variant="ghost" size="sm" onClick={() => onSeek(bookmark.positionSeconds)} aria-label={tr(`Play from ${formatDuration(bookmark.positionSeconds)}`, `Reproduzir de ${formatDuration(bookmark.positionSeconds)}`)} className="-ml-3 font-mono tabular-nums text-primary">
-								<Play />{formatDuration(bookmark.positionSeconds)}
-							</Button>
+						<li key={bookmark.bookmarkId} className="flex h-11 items-center gap-2.5">
+							<button type="button" onClick={() => onSeek(bookmark.positionSeconds)} aria-label={tr(`Play from ${formatDuration(bookmark.positionSeconds)}`, `Reproduzir de ${formatDuration(bookmark.positionSeconds)}`)} className="inline-flex h-5 min-w-[46px] items-center justify-center rounded-[5px] bg-ink-blue-soft px-1.5 font-mono text-[11px] font-medium tabular-nums text-ink-blue-text hover:underline focus-visible:outline-2 focus-visible:outline-ring">{formatDuration(bookmark.positionSeconds)}</button>
 							<span className="min-w-0 flex-1 py-2 text-sm [overflow-wrap:anywhere]">{bookmark.label}</span>
 							<Button variant="ghost" size="icon" className="-mr-2 text-muted-foreground" onClick={() => setDeleting(bookmark)} disabled={remove.isPending} aria-label={tr(`Delete timestamp: ${bookmark.label}`, `Excluir marcador: ${bookmark.label}`)}>
 								<Trash2 />

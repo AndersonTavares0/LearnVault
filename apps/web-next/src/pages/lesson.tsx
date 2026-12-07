@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, CircleCheck, Circle, FileText, PanelLeft, Search } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, CircleCheck, Circle, FileText, PanelLeft, PanelRight, Search, Star } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { safeStorage } from '@/app/preferences';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { QueryFailure } from '@/components/query-failure';
-import { Curriculum } from '@/components/curriculum';
+import { Curriculum, lessonLabels } from '@/components/curriculum';
+import { FocusMenu } from '@/components/focus-menu';
+import { GlobalSearch } from '@/components/global-search';
 import { Materials } from '@/components/materials';
 import { BreakOverlay } from '@/components/player/break-overlay';
 import { Bookmarks } from '@/components/player/bookmarks';
@@ -35,7 +37,7 @@ import { clearPosition, nextAttemptAt, progressOutbox, queuePosition } from '@/l
 import { createPositionSaver } from '@/lib/study';
 import { transport, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
 import { cn } from '@/lib/utils';
-import { keys, useCatalog, useFavorites, useRecent, useSession, useSetLessonCompleted, useBookmarks } from '@/app/data';
+import { keys, useCatalog, useFavorites, useRecent, useSession, useSetLessonCompleted, useToggleLessonFavorite, useBookmarks } from '@/app/data';
 
 const path = (hash: string) => hash.replace(/^#/, '');
 const AUTO_NEXT_SECONDS = 5;
@@ -57,6 +59,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const [params] = useSearchParams();
 	const [preferences, savePreferences] = usePlayerPreferences(session.data?.user?.userId);
 	const setCompleted = useSetLessonCompleted();
+	const toggleFavorite = useToggleLessonFavorite();
 	const player = useRef<PlayerHandle | null>(null);
 	const playerArea = useRef<HTMLDivElement>(null);
 	// From lg the lesson uses the full content width (app.css, html[data-lesson]).
@@ -69,6 +72,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	// Cinema gives the picture the whole width; the course content can also be hidden. Both are remembered.
 	const [cinema, setCinema] = useStoredFlag('learnvault-cinema', false);
 	const [contentOpen, setContentOpen] = useStoredFlag('learnvault-lesson-content', true);
+	const [panelOpen, setPanelOpen] = useStoredFlag('learnvault-lesson-panel', true);
 	const [find, setFind] = useState('');
 	const needle = normalizeForSearch(find.trim());
 	const found = useMemo(() => (needle ? filterLessons(course.children, needle) : course.children), [course.children, needle]);
@@ -90,6 +94,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const location = useMemo(() => {
 		const media = lesson?.media.find((file) => file.mediaId) ?? pdf;
 		return media?.mediaId ? findLessonLocation(catalog.data ?? null, media.mediaId) : null;
+	// eslint-disable-next-line react-hooks/preserve-manual-memoization -- the compiler cannot prove catalog.data stays untouched once the header reads lesson labels
 	}, [catalog.data, lesson, pdf]);
 	const { next } = neighboringLessons([course], lessonPath);
 	const playableMedia = lesson ? mediaAvailability(lesson.media) === 'playable' : false;
@@ -245,6 +250,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	usePageTitle(lesson ? `${displayTitle} · ${course.title}` : missingTitle);
 
 	const sequence = useMemo(() => playableLessons(course), [course]);
+	const labels = useMemo(() => lessonLabels(course.children), [course.children]);
 	if (!lesson) {
 		return (
 			<div className="space-y-4">
@@ -258,7 +264,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 
 	const position = sequence.findIndex((item) => item.path === lessonPath);
 	const hasCards = hasNotes;
-	const activeTab = (tab === 'notes' && !hasNotes) || (tab === 'cards' && !hasCards) ? 'contents' : tab;
+	const activeTab = (tab === 'notes' && !hasNotes) || (tab === 'cards' && !hasCards) || (tab === 'marks' && !(hasNotes && playableMedia)) ? 'contents' : tab;
 	const openNotes = () => {
 		if (hasNotes) {
 			setTab('notes');
@@ -272,7 +278,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	// Shared by the desktop column and the phone Contents tab; only one of them is on screen.
 	const outline = (
 		<div className="space-y-3">
-		<div className="space-y-1">
+		<div className="sr-only">
 			<h2 className="text-base font-semibold">{tr('Course contents', 'Conteúdo do curso')}</h2>
 			<p className="text-xs text-muted-foreground tabular-nums">{tr(`${overall.done} of ${overall.total} video lessons done`, `${overall.done} de ${overall.total} videoaulas concluídas`)}</p>
 		</div>
@@ -293,7 +299,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		</div>
 	);
 	return (
-		<div ref={observeLessonWidth} className="@container/lesson space-y-3.5 lg:space-y-5">
+		<div ref={observeLessonWidth} className="@container/lesson space-y-3.5 lg:space-y-0">
 			{!pdf && !text && <ShortcutsDialog />}
 			<header className="flex items-center justify-between gap-3 lg:sticky lg:top-0 lg:z-30 lg:h-[52px] lg:flex-nowrap lg:gap-2 lg:border-b lg:border-border lg:bg-card lg:px-3">
 				<Link to={path(href('course', courseId))} aria-label={tr('Back to course', 'Voltar ao curso')} className="hidden size-9 shrink-0 items-center justify-center rounded-lg text-secondary-foreground hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:inline-flex"><ChevronLeft className="size-[18px]" strokeWidth={1.75} aria-hidden="true" /></Link>
@@ -305,27 +311,36 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 					{moduleTitle && <span aria-hidden="true" className="hidden text-muted-foreground lg:inline">/</span>}
 					{moduleTitle && <span className="hidden min-w-0 truncate text-muted-foreground lg:inline">{moduleTitle}</span>}
 					<span aria-hidden="true" className="hidden text-muted-foreground lg:inline">/</span>
-					<span aria-current="page" className="hidden min-w-0 truncate font-medium lg:inline">{displayTitle}</span>
+					<span aria-current="page" className="hidden min-w-0 truncate font-medium lg:inline">{labels.get(lessonPath) && `${labels.get(lessonPath)} `}{displayTitle}</span>
 				</nav>
-				<div className="flex shrink-0 items-center gap-2">
+				<div className="flex shrink-0 items-center gap-1.5">
 					{cinemaActive && <Button variant="secondary" className="hidden lg:inline-flex" onClick={exitCinema}>{tr('Exit cinema', 'Sair do cinema')}</Button>}
+					<span className="hidden items-center gap-0.5 lg:flex"><FocusMenu /><GlobalSearch collapsed shortcut={/Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K'} /></span>
 					{studySyncSupported && mediaId && (
 						<Button variant="outline" aria-pressed={isDone} disabled={setCompleted.isPending} title={tr('Mark or unmark this lesson completed regardless of playback position', 'Marcar ou desmarcar esta aula como concluída, independente da posição do vídeo')} onClick={() => setCompleted.mutate({ mediaId, completed: !isDone }, { onSuccess: (updated) => client.setQueryData(['progress', mediaId], updated) })}>
 							{isDone ? <CircleCheck className="text-primary" /> : <Circle />}{isDone ? tr('Completed', 'Concluída') : tr('Mark as completed', 'Marcar como concluída')}
 						</Button>
 					)}
-					{next && <Button className="hidden lg:inline-flex" onClick={() => goTo(next.path)}>{tr('Next', 'Próxima')}<ChevronRight aria-hidden="true" /></Button>}
+					{next && <Button className="hidden lg:inline-flex" onClick={() => goTo(next.path)}>{tr('Next', 'Próxima')}{labels.get(next.path) ? `: ${labels.get(next.path)}` : ''}<ArrowRight aria-hidden="true" /></Button>}
+					{!cinemaActive && <Button variant="ghost" size="icon" className="hidden shrink-0 lg:inline-flex" aria-pressed={panelOpen} onClick={() => setPanelOpen(!panelOpen)} aria-label={panelOpen ? tr('Hide panel', 'Ocultar painel') : tr('Show panel', 'Mostrar painel')}><PanelRight strokeWidth={1.75} /></Button>}
 				</div>
 			</header>
 
 			{progress.isError && <QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />}
 
-			<div className={cn('grid gap-x-6 gap-y-6 lg:gap-y-0 lg:items-start', wide ? 'lg:grid-cols-[minmax(0,1fr)_368px]' : 'lg:grid-cols-[272px_minmax(0,1fr)_368px]')}>
+			<div className={cn('grid gap-x-6 gap-y-6 lg:gap-y-0 lg:items-start', wide ? (panelOpen ? 'lg:grid-cols-[minmax(0,1fr)_368px]' : 'lg:grid-cols-[minmax(0,1fr)]') : (panelOpen ? 'lg:grid-cols-[272px_minmax(0,1fr)_368px]' : 'lg:grid-cols-[272px_minmax(0,1fr)]'))}>
 				{/* The lamp sits behind the player: the one thing to study now. Phones get the video edge to edge and docked while scrolling notes/cards. */}
-				<div className={cn('min-w-0 space-y-5 lg:row-start-1 lg:px-6 lg:py-5', wide ? 'lg:col-start-1' : 'lg:col-start-2 [:root[data-sidebar=right]_&]:lg:col-start-1')}>
-					<div className="space-y-1">
-						<h1 className="text-balance text-2xl leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{displayTitle}</h1>
-						{(moduleTitle || position >= 0) && <p className="text-sm text-muted-foreground">{moduleTitle}{moduleTitle && position >= 0 && <span aria-hidden="true"> · </span>}{position >= 0 && <span className="tabular-nums">{tr(`Lesson ${position + 1} of ${sequence.length}`, `Aula ${position + 1} de ${sequence.length}`)}</span>}</p>}
+				<div className={cn('min-w-0 space-y-5 lg:row-start-1 lg:px-6 lg:py-5', wide ? 'lg:col-start-1' : 'lg:col-start-2')}>
+					<div className="flex items-start gap-3">
+						<div className="min-w-0 flex-1 space-y-1">
+							<h1 className="font-heading text-2xl leading-tight font-medium tracking-[-0.015em] text-balance [overflow-wrap:anywhere] lg:text-2xl">{displayTitle}</h1>
+							{(moduleTitle || position >= 0) && <p className="text-[13px] text-muted-foreground">{moduleTitle}{moduleTitle && position >= 0 && <span aria-hidden="true"> · </span>}{position >= 0 && <span className="tabular-nums">{tr(`Lesson ${position + 1} of ${sequence.length}`, `Aula ${position + 1} de ${sequence.length}`)}</span>}{materialCount > 0 && <> · <span className="tabular-nums">{materialCount === 1 ? tr('1 material', '1 material') : tr(`${materialCount} materials`, `${materialCount} materiais`)}</span></>}</p>}
+						</div>
+						{studySyncSupported && mediaId && (
+							<Button variant="ghost" size="icon" aria-pressed={favoriteMedia.has(mediaId)} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ mediaId, favorite: !favoriteMedia.has(mediaId) })} aria-label={favoriteMedia.has(mediaId) ? tr('Remove lesson from favorites', 'Remover aula dos favoritos') : tr('Favorite lesson', 'Favoritar aula')} className={favoriteMedia.has(mediaId) ? 'text-due' : 'text-muted-foreground'}>
+								<Star className={cn(favoriteMedia.has(mediaId) && 'fill-current')} aria-hidden="true" />
+							</Button>
+						)}
 					</div>
 					<div ref={playerArea} className={cn('relative', !pdf && !text && 'max-sm:-mx-5', !pdf && !text && playableMedia && 'max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:bg-background', cinemaActive && 'lg:rounded-[var(--radius-lg)] lg:bg-[#141210] lg:p-5')}>
 						{/* While the break screen is up, the player under it takes no focus or keys. */}
@@ -401,13 +416,21 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						</label>}
 					</div>
 
+					{!pdf && !text && playableMedia && (
+						<p className="hidden flex-wrap gap-x-3.5 gap-y-1 text-xs text-muted-foreground lg:flex" aria-hidden="true">
+							{[['K', tr('play/pause', 'pausar')], ['J L', '10 s'], ['[ ]', tr('speed', 'velocidade')], ['N', tr('new note', 'nova nota')], ['B', tr('timestamp', 'marcador')], ['?', tr('all shortcuts', 'todos os atalhos')]].map(([keys, label]) => (
+								<span key={keys}>{keys.split(' ').map((key) => <kbd key={key} className="mr-1 rounded border border-b-2 border-border-strong bg-card px-[5px] py-px font-mono text-[11px] text-muted-foreground">{key}</kbd>)}{label}</span>
+							))}
+						</p>
+					)}
 				</div>
 
-				<div className={cn('min-w-0 lg:row-start-1 lg:sticky lg:top-[52px] lg:max-h-[calc(100dvh-52px)] lg:self-start lg:overflow-y-auto lg:border-l lg:border-border lg:bg-card lg:px-5', wide ? 'lg:col-start-2' : 'lg:col-start-3 [:root[data-sidebar=right]_&]:lg:col-start-2')}>
+				<div className={cn('min-w-0 lg:row-start-1 lg:sticky lg:top-[52px] lg:h-[calc(100dvh-52px)] lg:self-start lg:overflow-y-auto lg:border-l lg:border-border lg:bg-card lg:px-5', wide ? 'lg:col-start-2' : 'lg:col-start-3', !panelOpen && 'lg:hidden')}>
 					<Tabs value={activeTab} onValueChange={(value) => setTab(String(value))} className={cn('gap-0', !hasCards && '@min-[56rem]/lesson:hidden')}>
-						<TabsList variant="line" aria-label={tr('Lesson tools', 'Ferramentas da aula')} className="w-full justify-start gap-1 border-b border-[var(--study-rule)] px-0 group-data-horizontal/tabs:h-auto [&>[role=tab]]:min-h-11 [&>[role=tab]]:flex-none [&>[role=tab]]:px-3">
-							{hasNotes && <TabsTrigger value="notes">{tr('Notes', 'Notas')}{' '}<span className="tabular-nums text-muted-foreground">{noteCount}</span></TabsTrigger>}
-							{hasCards && <TabsTrigger value="cards">{tr('Cards', 'Cartões')}{' '}<span className="tabular-nums text-muted-foreground">{cardCount}</span></TabsTrigger>}
+						<TabsList variant="line" aria-label={tr('Lesson tools', 'Ferramentas da aula')} className="w-full justify-start gap-4 border-b border-border p-0 group-data-horizontal/tabs:h-[42px] [&>[role=tab]]:h-[42px] [&>[role=tab]]:flex-none [&>[role=tab]]:rounded-none [&>[role=tab]]:px-0.5 [&>[role=tab]]:text-[13px] [&>[role=tab]]:after:inset-x-0 [&>[role=tab]]:after:-bottom-px [&>[role=tab]]:after:rounded-none">
+							{hasNotes && <TabsTrigger value="notes">{tr('Notes', 'Notas')}{' '}<span className="font-mono text-[11px] tabular-nums text-muted-foreground">{noteCount}</span></TabsTrigger>}
+							{hasCards && <TabsTrigger value="cards">{tr('Cards', 'Cartões')}{' '}<span className="font-mono text-[11px] tabular-nums text-muted-foreground">{cardCount}</span></TabsTrigger>}
+							{hasNotes && playableMedia && <TabsTrigger value="marks">{tr('Timestamps', 'Marcadores')}{' '}<span className="font-mono text-[11px] tabular-nums text-muted-foreground">{bookmarks.data?.length ?? 0}</span></TabsTrigger>}
 							<TabsTrigger value="contents" className="@min-[56rem]/lesson:hidden">{tr('Contents', 'Conteúdo')}</TabsTrigger>
 						</TabsList>
 						{hasNotes && mediaId && (
@@ -425,12 +448,14 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 									} : undefined}
 									allNotesTo={`/notes?course=${encodeURIComponent(courseId)}`}
 								/>
-								{playableMedia && (
-									<section aria-label={tr('Timestamps', 'Marcadores')} className="max-w-[70ch] space-y-3 border-t border-[var(--study-rule)] pt-5">
-										<h2 className="text-sm font-semibold">{tr('Timestamps', 'Marcadores')}</h2>
-										<Bookmarks key={mediaId} mediaId={mediaId} currentTime={time} onSeek={(seconds) => player.current?.seek(seconds)} />
-									</section>
-								)}
+							</TabsContent>
+						)}
+						{hasNotes && mediaId && playableMedia && (
+							<TabsContent value="marks" className="py-4">
+								<section aria-label={tr('Timestamps', 'Marcadores')} className="max-w-[70ch] space-y-3">
+									<h2 className="sr-only">{tr('Timestamps', 'Marcadores')}</h2>
+									<Bookmarks key={mediaId} mediaId={mediaId} currentTime={time} onSeek={(seconds) => player.current?.seek(seconds)} />
+								</section>
 							</TabsContent>
 						)}
 						{hasCards && mediaId && (
@@ -442,7 +467,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 					</Tabs>
 				</div>
 
-				<aside aria-label={tr('Course outline', 'Estrutura do curso')} data-outline-scroll className={cn('lesson-rail hidden min-w-0 lg:sticky lg:top-[52px] lg:max-h-[calc(100dvh-52px)] lg:self-start lg:overflow-y-auto lg:border-r lg:border-border lg:bg-[var(--sidebar-lesson,var(--background))] lg:px-2 lg:py-3 lg:row-start-1 lg:col-start-1 [:root[data-sidebar=right]_&]:lg:col-start-3 [:root[data-sidebar=right]_&]:lg:border-r-0 [:root[data-sidebar=right]_&]:lg:border-l', !wide && '@min-[56rem]/lesson:block')}>
+				<aside aria-label={tr('Course outline', 'Estrutura do curso')} data-outline-scroll className={cn('lesson-rail hidden min-w-0 lg:sticky lg:top-[52px] lg:h-[calc(100dvh-52px)] lg:self-start lg:overflow-y-auto lg:border-r lg:border-border lg:bg-[var(--sidebar-lesson,var(--background))] lg:px-2 lg:py-3 lg:row-start-1 lg:col-start-1 [:root[data-sidebar=right]_&]:lg:col-start-3 [:root[data-sidebar=right]_&]:lg:border-r-0 [:root[data-sidebar=right]_&]:lg:border-l', !wide && '@min-[56rem]/lesson:block')}>
 					{outline}
 				</aside>
 			</div>
