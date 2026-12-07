@@ -788,3 +788,165 @@ async fn disabled_accounts_cannot_log_in_and_lose_their_open_sessions() {
     let (status, _) = login(&app, "admin", password).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn profile_display_name_sessions_and_admin_disable_controls_work() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = AppState::initialize(config(&temp, true)).await.unwrap();
+    let app = build_router(state);
+    let password = "uma senha local muito segura";
+
+    let (status, admin_cookie) = login(&app, "admin", password).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Admin updates their own display_name via PUT /api/account/profile
+    let profile = app
+        .clone()
+        .oneshot(
+            Request::put("/api/account/profile")
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"display_name":"Prof. Admin"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(profile.status(), StatusCode::OK);
+    assert_eq!(body(profile).await["display_name"], "Prof. Admin");
+
+    // Admin cannot disable their own account
+    let list_users = app
+        .clone()
+        .oneshot(
+            Request::get("/api/admin/users")
+                .header("cookie", &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_users.status(), StatusCode::OK);
+    let users_json = body(list_users).await;
+    let admin_id = users_json["items"][0]["user_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(users_json["items"][0]["display_name"], "Prof. Admin");
+
+    let self_disable = app
+        .clone()
+        .oneshot(
+            Request::patch(format!("/api/admin/users/{admin_id}"))
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"disabled":true}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(self_disable.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Admin creates a student, student logs in twice, lists sessions and revokes the older one
+    let create_student = app
+        .clone()
+        .oneshot(
+            Request::post("/api/admin/users")
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"username":"carla","password":"senha-da-carla-muito-segura"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(create_student.status(), StatusCode::CREATED);
+    let carla_id = body(create_student).await["user_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let (s1, cookie_1) = login(&app, "carla", "senha-da-carla-muito-segura").await;
+    let (s2, cookie_2) = login(&app, "carla", "senha-da-carla-muito-segura").await;
+    assert_eq!((s1, s2), (StatusCode::OK, StatusCode::OK));
+
+    let sessions_res = app
+        .clone()
+        .oneshot(
+            Request::get("/api/account/sessions")
+                .header("cookie", &cookie_2)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sessions_res.status(), StatusCode::OK);
+    let sessions_json = body(sessions_res).await;
+    let items = sessions_json["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    let other_id = items
+        .iter()
+        .find(|item| item["is_current"] == false)
+        .unwrap()["session_id"]
+        .as_i64()
+        .unwrap();
+
+    let revoke = app
+        .clone()
+        .oneshot(
+            Request::delete(format!("/api/account/sessions/{other_id}"))
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie_2)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(revoke.status(), StatusCode::OK);
+
+    let me_1 = app
+        .clone()
+        .oneshot(
+            Request::get("/api/me")
+                .header("cookie", &cookie_1)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(me_1.status(), StatusCode::UNAUTHORIZED);
+
+    // Admin updates Carla's display name and disables her account -> revokes cookie_2 too
+    let disable_carla = app
+        .clone()
+        .oneshot(
+            Request::patch(format!("/api/admin/users/{carla_id}"))
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"display_name":"Carla Silva","disabled":true}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(disable_carla.status(), StatusCode::OK);
+    let carla_updated = body(disable_carla).await;
+    assert_eq!(carla_updated["display_name"], "Carla Silva");
+    assert_eq!(carla_updated["disabled"], true);
+
+    let me_2 = app
+        .oneshot(
+            Request::get("/api/me")
+                .header("cookie", &cookie_2)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(me_2.status(), StatusCode::UNAUTHORIZED);
+}

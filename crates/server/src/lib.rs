@@ -92,6 +92,15 @@ pub fn build_router(state: AppState) -> Router {
             axum::routing::post(auth::credentials),
         )
         .route(
+            "/api/account/profile",
+            axum::routing::put(auth::update_profile),
+        )
+        .route("/api/account/sessions", get(auth::list_sessions))
+        .route(
+            "/api/account/sessions/{id}",
+            axum::routing::delete(auth::revoke_session),
+        )
+        .route(
             "/api/admin/users",
             get(auth::list_users).post(auth::create_user),
         )
@@ -101,7 +110,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/admin/users/{id}",
-            axum::routing::delete(auth::delete_user),
+            axum::routing::patch(auth::update_user).delete(auth::delete_user),
         )
         .route("/api/catalog", get(catalog::catalog))
         .route("/api/search", get(search::search))
@@ -116,6 +125,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/admin/courses/{id}/cover",
             axum::routing::put(covers::put_cover).delete(covers::delete_cover),
+        )
+        .route(
+            "/api/admin/courses/{id}/description",
+            axum::routing::put(courses::set_description),
         )
         .route(
             "/api/admin/courses/{id}/order",
@@ -216,8 +229,21 @@ pub fn build_router(state: AppState) -> Router {
             "/api/study/flashcards/{id}/review",
             post(study::review_flashcard).layer(DefaultBodyLimit::max(16 * 1024)),
         )
+        .route(
+            "/api/study/flashcards/{id}/suspend",
+            post(study::suspend_flashcard),
+        )
+        .route(
+            "/api/study/flashcards/{id}/reset",
+            post(study::reset_flashcard),
+        )
+        .route(
+            "/api/study/flashcards/{id}/undo",
+            post(study::undo_flashcard_review),
+        )
         .route("/api/study/flashcards/{id}/reviews", get(reviews::history))
         .route("/api/study/flashcards/due", get(reviews::due_count))
+        .route("/api/study/flashcards/stats", get(reviews::review_stats))
         .route(
             "/api/focus/sessions",
             get(study::list_focus_sessions).post(study::record_focus_session),
@@ -231,6 +257,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/rewards/weekly-goal",
             get(study::weekly_goal).put(study::set_weekly_goal),
+        )
+        .route(
+            "/api/rewards/daily-focus-goal",
+            get(study::daily_focus_goal).put(study::set_daily_focus_goal),
         )
         .route(
             "/api/user/avatar",

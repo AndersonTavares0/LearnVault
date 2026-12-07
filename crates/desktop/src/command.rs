@@ -18,8 +18,8 @@ use tauri::State;
 use crate::config::DesktopConfigDto;
 use crate::courses::CourseEntry;
 use crate::dto::{
-    CatalogDto, CatalogNodeDto, CoverDto, CoverRemovalDto, FlashcardDto, FlashcardReviewsDto,
-    FocusSessionDto, FocusSummaryDto, MediaBookmarkDto, MediaRemovalImpactDto,
+    CatalogDto, CatalogNodeDto, CoverDto, CoverRemovalDto, FlashcardDto, FlashcardReviewStatsDto,
+    FlashcardReviewsDto, FocusSessionDto, FocusSummaryDto, MediaBookmarkDto, MediaRemovalImpactDto,
     MediaRemovalOutcomeDto, NewPdfAnnotationDto, PdfAnnotationDto, PlaybackPreferencesDto,
     RecentStudyDto, RescanSummaryDto, RewardSummaryDto, SearchResultsDto, StudyFavoritesDto,
     StudyNoteDto, StudyProgressDto, StudyStateDto, StudySummaryDto, SyncResultDto, SyncStateDto,
@@ -67,6 +67,8 @@ pub fn catalog_with_orders(
     covers_dir: &Path,
 ) -> Result<CatalogDto, IpcError> {
     let empty = learnvault_core::CatalogOrder::new();
+    let descriptions = learnvault_core::list_course_descriptions(database)
+        .map_err(|_| IpcError::catalog_unavailable())?;
     let mut complete = true;
     let mut nodes = Vec::with_capacity(courses.len());
     let mut courses: Vec<_> = courses.iter().collect();
@@ -98,13 +100,15 @@ pub fn catalog_with_orders(
         };
         complete = complete && shaped.complete;
         let source_folder = learnvault_core::course_source_folder(course.root.as_path());
-        nodes.push(CatalogNodeDto::course(
+        let mut dto = CatalogNodeDto::course(
             &course.id,
             &course.title(),
             shaped,
             crate::covers::cover_version(covers_dir, &course.id),
             source_folder,
-        ));
+        );
+        dto.description = descriptions.get(&course.id).cloned();
+        nodes.push(dto);
     }
     Ok(CatalogDto {
         complete,
@@ -613,6 +617,54 @@ pub async fn desktop_review_flashcard(
         .map_err(|_| IpcError::study_unavailable())?
 }
 
+/// IPC command: suspends or unsuspends a local memorization card.
+#[tauri::command]
+pub async fn desktop_suspend_flashcard(
+    state: State<'_, DesktopState>,
+    card_id: String,
+    suspended: bool,
+) -> Result<FlashcardDto, IpcError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.suspend_flashcard(&card_id, suspended))
+        .await
+        .map_err(|_| IpcError::study_unavailable())?
+}
+
+/// IPC command: resets a local memorization card's schedule.
+#[tauri::command]
+pub async fn desktop_reset_flashcard(
+    state: State<'_, DesktopState>,
+    card_id: String,
+) -> Result<FlashcardDto, IpcError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.reset_flashcard(&card_id))
+        .await
+        .map_err(|_| IpcError::study_unavailable())?
+}
+
+/// IPC command: undoes the latest review on a local memorization card.
+#[tauri::command]
+pub async fn desktop_undo_flashcard_review(
+    state: State<'_, DesktopState>,
+    card_id: String,
+) -> Result<FlashcardDto, IpcError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.undo_flashcard_review(&card_id))
+        .await
+        .map_err(|_| IpcError::study_unavailable())?
+}
+
+/// IPC command: counts reviews recorded across time periods for the local owner.
+#[tauri::command]
+pub async fn desktop_flashcard_stats(
+    state: State<'_, DesktopState>,
+) -> Result<FlashcardReviewStatsDto, IpcError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.flashcard_review_stats())
+        .await
+        .map_err(|_| IpcError::study_unavailable())?
+}
+
 /// IPC command: lists the courses and lessons favourited by the local owner.
 #[tauri::command]
 pub async fn desktop_list_favorites(
@@ -740,6 +792,27 @@ pub async fn desktop_set_weekly_goal(
 ) -> Result<i64, IpcError> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || state.set_weekly_goal(weekly_goal))
+        .await
+        .map_err(|_| IpcError::study_unavailable())?
+}
+
+/// Reads the local profile's daily focus goal in minutes.
+#[tauri::command]
+pub async fn desktop_daily_focus_goal(state: State<'_, DesktopState>) -> Result<i64, IpcError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.daily_focus_goal())
+        .await
+        .map_err(|_| IpcError::study_unavailable())?
+}
+
+/// Updates the local profile's daily focus goal in minutes.
+#[tauri::command]
+pub async fn desktop_set_daily_focus_goal(
+    state: State<'_, DesktopState>,
+    daily_focus_minutes: i64,
+) -> Result<i64, IpcError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.set_daily_focus_goal(daily_focus_minutes))
         .await
         .map_err(|_| IpcError::study_unavailable())?
 }

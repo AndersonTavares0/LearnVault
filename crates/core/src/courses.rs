@@ -139,6 +139,65 @@ pub fn course_source_folder(root: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Maximum number of Unicode scalar values permitted in a course description.
+pub const MAX_COURSE_DESCRIPTION_CHARS: usize = 2000;
+
+/// Reads all non-empty course descriptions stored in `course_metadata`.
+pub fn list_course_descriptions(
+    db: &crate::Database,
+) -> crate::Result<std::collections::HashMap<String, String>> {
+    let mut stmt = db.connection().prepare(
+        "SELECT course_id, description FROM course_metadata WHERE description IS NOT NULL",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut map = std::collections::HashMap::new();
+    for row in rows {
+        let (id, desc) = row?;
+        if !desc.trim().is_empty() {
+            map.insert(id, desc);
+        }
+    }
+    Ok(map)
+}
+
+/// Sets or clears a course's admin-written description in `course_metadata`.
+///
+/// Validates `course_id` (1..=256 non-whitespace chars) and `description` (`<= 2000` chars).
+/// Empty or `None` descriptions remove the stored description and return `Ok(None)`.
+pub fn set_course_description(
+    db: &crate::Database,
+    course_id: &str,
+    description: Option<&str>,
+) -> crate::Result<Option<String>> {
+    let id = course_id.trim();
+    if id.is_empty() || course_id.len() > 256 {
+        return Err(crate::Error::InvalidCourseDescription);
+    }
+    let normalized = description.map(str::trim).filter(|s| !s.is_empty());
+    let Some(text) = normalized else {
+        db.connection().execute(
+            "DELETE FROM course_metadata WHERE course_id = ?1",
+            [course_id],
+        )?;
+        return Ok(None);
+    };
+    if text.chars().count() > MAX_COURSE_DESCRIPTION_CHARS {
+        return Err(crate::Error::InvalidCourseDescription);
+    }
+    let now = crate::db::now_unix_seconds();
+    db.connection().execute(
+        "INSERT INTO course_metadata (course_id, description, updated_at)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT (course_id) DO UPDATE SET
+             description = excluded.description,
+             updated_at = excluded.updated_at",
+        rusqlite::params![course_id, text, now],
+    )?;
+    Ok(Some(text.to_owned()))
+}
+
 /// True when the metadata marks a reparse point (junction or symlink) on Windows.
 #[cfg(windows)]
 fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {

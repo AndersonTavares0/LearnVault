@@ -57,6 +57,8 @@ fn file(
         kind,
         availability,
         unverified,
+        duration_seconds: None,
+        page_count: None,
     }
 }
 

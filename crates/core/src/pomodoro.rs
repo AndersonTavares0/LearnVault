@@ -4,6 +4,13 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::{Database, Error, Result, study::study_summary_on};
 
+/// Minimum customizable daily focus goal in minutes.
+pub const MIN_DAILY_FOCUS_MINUTES: i64 = 5;
+/// Maximum customizable daily focus goal in minutes.
+pub const MAX_DAILY_FOCUS_MINUTES: i64 = 600;
+/// Default daily focus goal in minutes when no custom goal is saved.
+pub const DEFAULT_DAILY_FOCUS_MINUTES: i64 = 50;
+
 /// Kind of interval recorded by the Pomodoro.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusKind {
@@ -82,6 +89,8 @@ pub struct FocusSummary {
     pub best_day: Option<String>,
     /// Activity from Monday to Sunday.
     pub days: Vec<FocusDay>,
+    /// Daily focus aggregates over the last 365 days ending today.
+    pub year_days: Vec<FocusDay>,
 }
 
 /// Focus minutes and sessions on a day of the week.
@@ -117,6 +126,8 @@ pub struct RewardSummary {
     pub completed_lessons: i64,
     /// Configured weekly goal, between 1 and 7 days.
     pub weekly_goal: i64,
+    /// Configured daily focus goal in minutes, between 5 and 600.
+    pub daily_focus_minutes: i64,
     /// Missions of the local day.
     pub missions: Vec<DailyMission>,
     /// Streak summary using the same explicit day.
@@ -263,6 +274,28 @@ pub fn focus_summary_on(db: &Database, owner_id: &str, today: &str) -> Result<Fo
         [owner_id],
         |row| row.get(0),
     )?;
+    let year_start: String =
+        conn.query_row("SELECT date(?1, '-364 days')", [today], |row| row.get(0))?;
+    let mut year_stmt = conn.prepare(
+        "SELECT date(ended_at, 'unixepoch', 'localtime') AS day,
+                COALESCE(SUM(actual_seconds), 0) / 60 AS minutes,
+                COUNT(*) AS sessions
+         FROM focus_session
+         WHERE owner_id = ?1 AND kind = 'focus' AND completed = 1
+           AND date(ended_at, 'unixepoch', 'localtime') BETWEEN ?2 AND ?3
+         GROUP BY day
+         HAVING minutes > 0 OR sessions > 0
+         ORDER BY day ASC",
+    )?;
+    let year_days = year_stmt
+        .query_map(params![owner_id, year_start, today], |row| {
+            Ok(FocusDay {
+                day: row.get(0)?,
+                minutes: row.get(1)?,
+                sessions: row.get(2)?,
+            })
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
 
     Ok(FocusSummary {
         today_minutes,
@@ -277,6 +310,7 @@ pub fn focus_summary_on(db: &Database, owner_id: &str, today: &str) -> Result<Fo
         },
         best_day,
         days,
+        year_days,
     })
 }
 
@@ -312,6 +346,7 @@ pub fn reward_summary_on(db: &Database, owner_id: &str, today: &str) -> Result<R
         |row| row.get(0),
     )?;
     let weekly_goal = weekly_goal_for_owner(conn, owner_id)?;
+    let daily_focus_minutes = daily_focus_goal_for_owner(conn, owner_id)?;
     let focus_today: i64 = conn.query_row(
         "SELECT COUNT(*) FROM focus_session
          WHERE owner_id = ?1 AND kind = 'focus' AND completed = 1 AND actual_seconds >= 300
@@ -335,7 +370,7 @@ pub fn reward_summary_on(db: &Database, owner_id: &str, today: &str) -> Result<R
     let missions = [
         ("lesson", lesson_today, 1),
         ("focus-two", focus_today, 2),
-        ("focus-fifty", focus_minutes, 50),
+        ("focus-fifty", focus_minutes, daily_focus_minutes),
     ]
     .into_iter()
     .map(|(id, progress, target)| {
@@ -361,6 +396,7 @@ pub fn reward_summary_on(db: &Database, owner_id: &str, today: &str) -> Result<R
         xp,
         completed_lessons,
         weekly_goal,
+        daily_focus_minutes,
         missions,
         study: study_summary_on(db, owner_id, today)?,
     })
@@ -397,10 +433,11 @@ pub fn claim_daily_mission(
             });
         }
     };
+    let daily_focus_target = daily_focus_goal_for_owner(conn, owner_id)?;
     let target = match mission_id {
         "lesson" => 1,
         "focus-two" => 2,
-        _ => 50,
+        _ => daily_focus_target,
     };
     let sql = format!(
         "INSERT INTO daily_mission_claim (owner_id, day, mission_id, claimed_at)
@@ -451,6 +488,28 @@ pub fn set_weekly_goal(db: &Database, owner_id: &str, goal: i64) -> Result<i64> 
         params![owner_id, goal],
     )?;
     Ok(goal)
+}
+
+/// Reads the configured daily focus goal in minutes or the default (50 minutes).
+pub fn daily_focus_goal(db: &Database, owner_id: &str) -> Result<i64> {
+    validate_owner(owner_id)?;
+    daily_focus_goal_for_owner(db.connection(), owner_id)
+}
+
+/// Persists the daily focus goal between 5 and 600 minutes.
+pub fn set_daily_focus_goal(db: &Database, owner_id: &str, minutes: i64) -> Result<i64> {
+    validate_owner(owner_id)?;
+    if !(MIN_DAILY_FOCUS_MINUTES..=MAX_DAILY_FOCUS_MINUTES).contains(&minutes) {
+        return Err(Error::InvalidDailyFocusGoal {
+            daily_focus_minutes: minutes,
+        });
+    }
+    db.connection().execute(
+        "INSERT INTO gamification_settings (owner_id, daily_focus_minutes) VALUES (?1, ?2)
+         ON CONFLICT (owner_id) DO UPDATE SET daily_focus_minutes = excluded.daily_focus_minutes",
+        params![owner_id, minutes],
+    )?;
+    Ok(minutes)
 }
 
 fn validate_owner(owner_id: &str) -> Result<()> {
@@ -520,6 +579,17 @@ fn weekly_goal_for_owner(conn: &rusqlite::Connection, owner_id: &str) -> Result<
     )
     .optional()
     .map(|goal| goal.unwrap_or(3))
+    .map_err(Error::from)
+}
+
+fn daily_focus_goal_for_owner(conn: &rusqlite::Connection, owner_id: &str) -> Result<i64> {
+    conn.query_row(
+        "SELECT daily_focus_minutes FROM gamification_settings WHERE owner_id = ?1",
+        [owner_id],
+        |row| row.get(0),
+    )
+    .optional()
+    .map(|goal: Option<Option<i64>>| goal.flatten().unwrap_or(DEFAULT_DAILY_FOCUS_MINUTES))
     .map_err(Error::from)
 }
 

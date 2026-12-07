@@ -151,6 +151,7 @@ pub(crate) struct LoginRequest {
 struct UserResponse {
     user_id: String,
     username: String,
+    display_name: Option<String>,
     is_admin: bool,
     must_change_credentials: bool,
 }
@@ -259,6 +260,7 @@ pub(crate) async fn credentials(
     let mut response = Json(UserResponse {
         user_id: user.user_id,
         username: request.username,
+        display_name: user.display_name,
         is_admin: user.is_admin,
         must_change_credentials: false,
     })
@@ -362,6 +364,7 @@ pub(crate) async fn login(
     let mut response = Json(UserResponse {
         user_id: user.user_id,
         username: user.username,
+        display_name: user.display_name,
         is_admin: user.is_admin,
         must_change_credentials: user.must_change_credentials,
     })
@@ -544,6 +547,7 @@ pub(crate) async fn me(State(state): State<AppState>, headers: HeaderMap) -> Res
     let response = Json(UserResponse {
         user_id: user.user_id,
         username: user.username,
+        display_name: user.display_name,
         is_admin: user.is_admin,
         must_change_credentials: user.must_change_credentials,
     })
@@ -575,8 +579,11 @@ pub(crate) async fn logout(State(state): State<AppState>, headers: HeaderMap) ->
 pub(crate) struct LocalUserResponse {
     user_id: String,
     username: String,
+    display_name: Option<String>,
     is_admin: bool,
     created_at: i64,
+    last_seen_at: Option<i64>,
+    disabled: bool,
     allowed_course_ids: Option<Vec<String>>,
 }
 
@@ -585,11 +592,66 @@ impl From<learnvault_core::LocalUserSummary> for LocalUserResponse {
         Self {
             user_id: summary.user_id,
             username: summary.username,
+            display_name: summary.display_name,
             is_admin: summary.is_admin,
             created_at: summary.created_at,
+            last_seen_at: summary.last_seen_at,
+            disabled: summary.disabled,
             allowed_course_ids: summary.allowed_course_ids,
         }
     }
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct UpdateProfileRequest {
+    display_name: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct SessionResponse {
+    session_id: i64,
+    created_at: Option<i64>,
+    last_seen_at: Option<i64>,
+    expires_at: i64,
+    user_agent: Option<String>,
+    is_current: bool,
+}
+
+impl From<learnvault_core::SessionSummary> for SessionResponse {
+    fn from(session: learnvault_core::SessionSummary) -> Self {
+        Self {
+            session_id: session.session_id,
+            created_at: session.created_at,
+            last_seen_at: session.last_seen_at,
+            expires_at: session.expires_at,
+            user_agent: session.user_agent,
+            is_current: session.is_current,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct SessionsResponse {
+    items: Vec<SessionResponse>,
+}
+
+#[derive(Debug, Serialize)]
+struct RevokeSessionResponse {
+    revoked: bool,
+}
+
+fn deserialize_double_option<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    serde::Deserialize::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct UpdateUserAdminRequest {
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    display_name: Option<Option<String>>,
+    disabled: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -627,21 +689,37 @@ fn generate_user_id() -> Result<String, AuthError> {
     Ok(format!("usr-{}", hex_encode(&bytes)))
 }
 
-async fn require_admin(state: &AppState, headers: &HeaderMap) -> Option<Response> {
+async fn require_admin_session(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<learnvault_core::AuthSession, Box<Response>> {
     let user = match authenticated_user(state, headers).await {
         Ok(Some(user)) => user,
-        Err(StateError::Capacity) => return Some(private_no_store(service_unavailable())),
+        Err(StateError::Capacity) => {
+            return Err(Box::new(private_no_store(service_unavailable())));
+        }
         Ok(None) | Err(_) => {
-            return Some(private_no_store(StatusCode::UNAUTHORIZED.into_response()));
+            return Err(Box::new(private_no_store(
+                StatusCode::UNAUTHORIZED.into_response(),
+            )));
         }
     };
     if !user.is_admin {
-        return Some(private_no_store(StatusCode::FORBIDDEN.into_response()));
+        return Err(Box::new(private_no_store(
+            StatusCode::FORBIDDEN.into_response(),
+        )));
     }
     if user.must_change_credentials {
-        return Some(credentials_required());
+        return Err(Box::new(credentials_required()));
     }
-    None
+    Ok(user)
+}
+
+async fn require_admin(state: &AppState, headers: &HeaderMap) -> Option<Response> {
+    require_admin_session(state, headers)
+        .await
+        .err()
+        .map(|response| *response)
 }
 
 pub(crate) async fn list_users(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -830,6 +908,204 @@ pub(crate) async fn delete_user(
             private_no_store(StatusCode::FORBIDDEN.into_response())
         }
         Ok(Err(_)) | Err(_) => internal_error("user_delete_failed"),
+    }
+}
+
+pub(crate) async fn update_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<UpdateProfileRequest>,
+) -> Response {
+    if !same_origin(&headers) {
+        return csrf_failed();
+    }
+    let user = match authenticated_user(&state, &headers).await {
+        Ok(Some(user)) => user,
+        Err(StateError::Capacity) => return private_no_store(service_unavailable()),
+        Ok(None) | Err(_) => return private_no_store(StatusCode::UNAUTHORIZED.into_response()),
+    };
+    if user.must_change_credentials {
+        return credentials_required();
+    }
+    if !state.has_blocking_capacity() {
+        return private_no_store(service_unavailable());
+    }
+    let database = state.database.clone().lock_owned().await;
+    let Some(blocking_task) = state.try_acquire_blocking_task() else {
+        return private_no_store(service_unavailable());
+    };
+    let user_id = user.user_id.clone();
+    let display_name = request.display_name;
+    match tokio::task::spawn_blocking(move || {
+        let _blocking_task = blocking_task;
+        learnvault_core::update_user_display_name(&database, &user_id, display_name.as_deref())
+    })
+    .await
+    {
+        Ok(Ok(saved_name)) => private_no_store(
+            Json(UserResponse {
+                user_id: user.user_id,
+                username: user.username,
+                display_name: saved_name,
+                is_admin: user.is_admin,
+                must_change_credentials: user.must_change_credentials,
+            })
+            .into_response(),
+        ),
+        Ok(Err(learnvault_core::Error::InvalidDisplayName)) => private_no_store(
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ErrorResponse {
+                    error: "invalid_display_name",
+                }),
+            )
+                .into_response(),
+        ),
+        Ok(Err(learnvault_core::Error::UserNotFound)) => {
+            private_no_store(StatusCode::UNAUTHORIZED.into_response())
+        }
+        Ok(Err(_)) | Err(_) => internal_error("profile_update_failed"),
+    }
+}
+
+pub(crate) async fn list_sessions(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some(token) = request_token(&headers) else {
+        return private_no_store(StatusCode::UNAUTHORIZED.into_response());
+    };
+    let current_token_hash = hash_session_token(&token);
+    let user = match state.session_user(current_token_hash.clone()).await {
+        Ok(Some(user)) => user,
+        Err(StateError::Capacity) => return private_no_store(service_unavailable()),
+        Ok(None) | Err(_) => return private_no_store(StatusCode::UNAUTHORIZED.into_response()),
+    };
+    if user.must_change_credentials {
+        return credentials_required();
+    }
+    if !state.has_blocking_capacity() {
+        return private_no_store(service_unavailable());
+    }
+    let database = state.database.clone().lock_owned().await;
+    let Some(blocking_task) = state.try_acquire_blocking_task() else {
+        return private_no_store(service_unavailable());
+    };
+    let user_id = user.user_id;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    match tokio::task::spawn_blocking(move || {
+        let _blocking_task = blocking_task;
+        learnvault_core::list_user_sessions(&database, &user_id, &current_token_hash, now)
+    })
+    .await
+    {
+        Ok(Ok(items)) => private_no_store(
+            Json(SessionsResponse {
+                items: items.into_iter().map(Into::into).collect(),
+            })
+            .into_response(),
+        ),
+        Ok(Err(_)) | Err(_) => internal_error("sessions_unavailable"),
+    }
+}
+
+pub(crate) async fn revoke_session(
+    State(state): State<AppState>,
+    AxumPath(session_id): AxumPath<i64>,
+    headers: HeaderMap,
+) -> Response {
+    if !same_origin(&headers) {
+        return csrf_failed();
+    }
+    let user = match authenticated_user(&state, &headers).await {
+        Ok(Some(user)) => user,
+        Err(StateError::Capacity) => return private_no_store(service_unavailable()),
+        Ok(None) | Err(_) => return private_no_store(StatusCode::UNAUTHORIZED.into_response()),
+    };
+    if user.must_change_credentials {
+        return credentials_required();
+    }
+    if !state.has_blocking_capacity() {
+        return private_no_store(service_unavailable());
+    }
+    let database = state.database.clone().lock_owned().await;
+    let Some(blocking_task) = state.try_acquire_blocking_task() else {
+        return private_no_store(service_unavailable());
+    };
+    let user_id = user.user_id;
+    match tokio::task::spawn_blocking(move || {
+        let _blocking_task = blocking_task;
+        learnvault_core::revoke_user_session(&database, &user_id, session_id)
+    })
+    .await
+    {
+        Ok(Ok(true)) => {
+            private_no_store(Json(RevokeSessionResponse { revoked: true }).into_response())
+        }
+        Ok(Ok(false)) => private_no_store(StatusCode::NOT_FOUND.into_response()),
+        Ok(Err(_)) | Err(_) => internal_error("session_revoke_failed"),
+    }
+}
+
+pub(crate) async fn update_user(
+    State(state): State<AppState>,
+    AxumPath(target_user_id): AxumPath<String>,
+    headers: HeaderMap,
+    Json(request): Json<UpdateUserAdminRequest>,
+) -> Response {
+    if !same_origin(&headers) {
+        return csrf_failed();
+    }
+    let admin = match require_admin_session(&state, &headers).await {
+        Ok(admin) => admin,
+        Err(response) => return *response,
+    };
+    if !state.has_blocking_capacity() {
+        return private_no_store(service_unavailable());
+    }
+    let mut database = state.database.clone().lock_owned().await;
+    let Some(blocking_task) = state.try_acquire_blocking_task() else {
+        return private_no_store(service_unavailable());
+    };
+    let acting_admin_id = admin.user_id;
+    let display_name = request.display_name;
+    let disabled = request.disabled;
+    match tokio::task::spawn_blocking(move || {
+        let _blocking_task = blocking_task;
+        let name_ref = display_name.as_ref().map(|opt| opt.as_deref());
+        learnvault_core::update_user_admin(
+            &mut database,
+            &acting_admin_id,
+            &target_user_id,
+            name_ref,
+            disabled,
+        )
+    })
+    .await
+    {
+        Ok(Ok(updated)) => private_no_store(Json(LocalUserResponse::from(updated)).into_response()),
+        Ok(Err(learnvault_core::Error::UserNotFound)) => {
+            private_no_store(StatusCode::NOT_FOUND.into_response())
+        }
+        Ok(Err(learnvault_core::Error::CannotDisableSelf)) => private_no_store(
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ErrorResponse {
+                    error: "cannot_disable_self",
+                }),
+            )
+                .into_response(),
+        ),
+        Ok(Err(learnvault_core::Error::InvalidDisplayName)) => private_no_store(
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ErrorResponse {
+                    error: "invalid_display_name",
+                }),
+            )
+                .into_response(),
+        ),
+        Ok(Err(_)) | Err(_) => internal_error("user_update_failed"),
     }
 }
 

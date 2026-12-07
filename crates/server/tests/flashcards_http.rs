@@ -360,6 +360,16 @@ async fn max_size_multibyte_cards_fit_and_oversized_bodies_get_a_json_413() {
     let temp = TempDir::new().unwrap();
     let config = test_config(&temp);
     seed_database(&temp);
+    {
+        let db = Database::open(temp.path().join("flashcards.sqlite")).unwrap();
+        db.connection()
+            .execute_batch(
+                "INSERT OR IGNORE INTO library (library_id, available) VALUES ('library-1', 1);
+                 INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability)
+                 VALUES ('media-reg', 'library-1', 'curso/aula-reg.mp4', 'curso/aula-reg.mp4', 1024, 1760000000, 'available');",
+            )
+            .unwrap();
+    }
     let app = build_router(AppState::initialize(config).await.unwrap());
     let cookie = login(&app, ADMIN, ADMIN_PASSWORD).await;
     let post = |body: String| {
@@ -397,4 +407,199 @@ async fn max_size_multibyte_cards_fit_and_oversized_bodies_get_a_json_413() {
         serde_json::from_slice::<serde_json::Value>(&body).unwrap()["error"],
         "payload_too_large"
     );
+}
+
+#[tokio::test]
+async fn flashcard_suspend_reset_undo_and_period_stats_work_end_to_end() {
+    let temp = TempDir::new().unwrap();
+    let config = test_config(&temp);
+    seed_database(&temp);
+    {
+        let db = Database::open(temp.path().join("flashcards.sqlite")).unwrap();
+        db.connection()
+            .execute_batch(
+                "INSERT OR IGNORE INTO library (library_id, available) VALUES ('library-1', 1);
+                 INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability)
+                 VALUES ('media-reg', 'library-1', 'curso/aula-reg.mp4', 'curso/aula-reg.mp4', 1024, 1760000000, 'available');",
+            )
+            .unwrap();
+    }
+    let app = build_router(AppState::initialize(config).await.unwrap());
+    let admin_cookie = login(&app, ADMIN, ADMIN_PASSWORD).await;
+    let student_cookie = login(&app, STUDENT, STUDENT_PASSWORD).await;
+
+    let created = app
+        .clone()
+        .oneshot(
+            Request::post("/api/study/flashcards")
+                .header("origin", "http://localhost")
+                .header("content-type", "application/json")
+                .header("cookie", &admin_cookie)
+                .body(Body::from(
+                    r#"{"media_id":"media-reg","front":"Q","back":"A"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created_json: serde_json::Value =
+        serde_json::from_slice(&created.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let card_id = created_json["card_id"].as_str().unwrap().to_owned();
+    assert_eq!(created_json["suspended"], false);
+    assert_eq!(created_json["lapses"], 0);
+
+    // Review "good" once, then "again" once -> lapses increments and interval becomes 1
+    let review_good = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/study/flashcards/{card_id}/review"))
+                .header("origin", "http://localhost")
+                .header("content-type", "application/json")
+                .header("cookie", &admin_cookie)
+                .body(Body::from(r#"{"rating":"good"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(review_good.status(), StatusCode::OK);
+    let good_json: serde_json::Value =
+        serde_json::from_slice(&review_good.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    let good_due = good_json["next_due"].as_i64().unwrap();
+    let good_interval = good_json["interval_days"].as_i64().unwrap();
+    assert!(good_interval >= 1);
+
+    let review_again = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/study/flashcards/{card_id}/review"))
+                .header("origin", "http://localhost")
+                .header("content-type", "application/json")
+                .header("cookie", &admin_cookie)
+                .body(Body::from(r#"{"rating":"again"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(review_again.status(), StatusCode::OK);
+    let again_json: serde_json::Value =
+        serde_json::from_slice(&review_again.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    assert_eq!(again_json["lapses"], 1);
+
+    // Stats report 2 reviews across today/week/month/year/total
+    let stats_resp = app
+        .clone()
+        .oneshot(
+            Request::get("/api/study/flashcards/stats")
+                .header("cookie", &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stats_resp.status(), StatusCode::OK);
+    let stats_json: serde_json::Value =
+        serde_json::from_slice(&stats_resp.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    assert_eq!(stats_json["today"], 2);
+    assert_eq!(stats_json["total"], 2);
+
+    // Owner undo restores prior state (interval, next_due, lapses=0); other users get 404
+    let other_undo = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/study/flashcards/{card_id}/undo"))
+                .header("origin", "http://localhost")
+                .header("cookie", &student_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(other_undo.status(), StatusCode::NOT_FOUND);
+
+    let undo_resp = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/study/flashcards/{card_id}/undo"))
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(undo_resp.status(), StatusCode::OK);
+    let undone: serde_json::Value =
+        serde_json::from_slice(&undo_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(undone["lapses"], 0);
+    assert_eq!(undone["interval_days"], good_interval);
+    assert_eq!(undone["next_due"], good_due);
+
+    // Suspend removes card from due count even after reset makes it due now
+    let reset_resp = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/study/flashcards/{card_id}/reset"))
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reset_resp.status(), StatusCode::OK);
+    let reset_json: serde_json::Value =
+        serde_json::from_slice(&reset_resp.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    assert_eq!(reset_json["interval_days"], 0);
+    assert_eq!(reset_json["lapses"], 0);
+
+    let due_before = app
+        .clone()
+        .oneshot(
+            Request::get("/api/study/flashcards/due")
+                .header("cookie", &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let due_before_json: serde_json::Value =
+        serde_json::from_slice(&due_before.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    assert_eq!(due_before_json["due"], 1);
+
+    let suspend_resp = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/study/flashcards/{card_id}/suspend"))
+                .header("origin", "http://localhost")
+                .header("content-type", "application/json")
+                .header("cookie", &admin_cookie)
+                .body(Body::from(r#"{"suspended":true}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(suspend_resp.status(), StatusCode::OK);
+    let susp_json: serde_json::Value =
+        serde_json::from_slice(&suspend_resp.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    assert_eq!(susp_json["suspended"], true);
+
+    let due_after = app
+        .oneshot(
+            Request::get("/api/study/flashcards/due")
+                .header("cookie", &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let due_after_json: serde_json::Value =
+        serde_json::from_slice(&due_after.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(due_after_json["due"], 0);
 }

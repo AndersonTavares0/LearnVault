@@ -68,6 +68,15 @@ struct DueResponse {
 }
 
 #[derive(Serialize)]
+struct ReviewStatsResponse {
+    today: i64,
+    week: i64,
+    month: i64,
+    year: i64,
+    total: i64,
+}
+
+#[derive(Serialize)]
 struct ErrorResponse {
     error: &'static str,
 }
@@ -133,7 +142,8 @@ pub(crate) async fn due_count(State(state): State<AppState>, headers: HeaderMap)
         let due = cards
             .into_iter()
             .filter(|card| {
-                card.next_due <= now
+                !card.suspended
+                    && card.next_due <= now
                     && learnvault_core::find_media_library_id(db, &card.media_id)
                         .ok()
                         .flatten()
@@ -148,6 +158,45 @@ pub(crate) async fn due_count(State(state): State<AppState>, headers: HeaderMap)
     .await
     {
         Ok(due) => private_no_store(Json(due).into_response()),
+        Err(failure) => study_failure_response(failure),
+    }
+}
+
+/// Counts reviews recorded by the session user across today, week, month, year and total.
+pub(crate) async fn review_stats(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let user = match user_or_response(&state, &headers).await {
+        Ok(user) => user,
+        Err(failure) => return failure.into_response(),
+    };
+    let owner = user.user_id;
+    let admin = user.is_admin;
+    let registry = state.clone();
+
+    match run_study(&state, move |db| {
+        let registered = registered_library_ids(db, &registry)?;
+        let allowed: Vec<String> = if admin {
+            registered.into_iter().collect()
+        } else {
+            match learnvault_core::list_user_course_access(db, &owner)? {
+                None => registered.into_iter().collect(),
+                Some(user_allowed) => user_allowed
+                    .into_iter()
+                    .filter(|id| registered.contains(id))
+                    .collect(),
+            }
+        };
+        let stats = learnvault_core::flashcard_review_stats(db, &owner, Some(&allowed))?;
+        Ok(ReviewStatsResponse {
+            today: stats.today,
+            week: stats.week,
+            month: stats.month,
+            year: stats.year,
+            total: stats.total,
+        })
+    })
+    .await
+    {
+        Ok(stats) => private_no_store(Json(stats).into_response()),
         Err(failure) => study_failure_response(failure),
     }
 }

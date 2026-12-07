@@ -409,6 +409,29 @@ pub enum Error {
     #[error("não é permitido remover ou restringir uma conta de administrador")]
     CannotModifyAdminUser,
 
+    /// An administrator tried to disable their own account.
+    #[error("não é permitido desativar a própria conta de administrador")]
+    CannotDisableSelf,
+
+    /// The display name exceeds the length limit or contains invalid control characters.
+    #[error("nome de exibição inválido")]
+    InvalidDisplayName,
+
+    /// The course description exceeds the length limit.
+    #[error("descrição do curso excede o limite de caracteres")]
+    InvalidCourseDescription,
+
+    /// There is no recorded review to undo for this flashcard.
+    #[error("não há revisão para desfazer neste cartão")]
+    NoReviewToUndo,
+
+    /// Daily focus goal outside the supported range.
+    #[error("meta diária de foco inválida: {daily_focus_minutes}")]
+    InvalidDailyFocusGoal {
+        /// Refused value.
+        daily_focus_minutes: i64,
+    },
+
     /// The mission has not yet met the requirement needed for redemption.
     #[error("a missão diária ainda não foi concluída")]
     MissionNotComplete,

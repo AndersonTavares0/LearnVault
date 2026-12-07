@@ -78,6 +78,11 @@ pub(crate) struct WeeklyGoalRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub(crate) struct DailyFocusGoalRequest {
+    daily_focus_minutes: i64,
+}
+
+#[derive(Debug, Deserialize)]
 pub(crate) struct NotesQuery {
     pub(crate) media_id: Option<String>,
 }
@@ -280,6 +285,11 @@ pub(crate) struct ReviewFlashcardRequest {
     rating: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub(crate) struct SuspendFlashcardRequest {
+    suspended: bool,
+}
+
 #[derive(Serialize)]
 pub(crate) struct FlashcardResponse {
     card_id: String,
@@ -291,6 +301,8 @@ pub(crate) struct FlashcardResponse {
     next_due: i64,
     created_at: i64,
     updated_at: i64,
+    suspended: bool,
+    lapses: i64,
 }
 
 impl From<learnvault_core::Flashcard> for FlashcardResponse {
@@ -305,6 +317,8 @@ impl From<learnvault_core::Flashcard> for FlashcardResponse {
             next_due: c.next_due,
             created_at: c.created_at,
             updated_at: c.updated_at,
+            suspended: c.suspended,
+            lapses: c.lapses,
         }
     }
 }
@@ -424,6 +438,7 @@ struct FocusSummaryResponse {
     completion_rate: i64,
     best_day: Option<String>,
     days: Vec<FocusDayResponse>,
+    year_days: Vec<FocusDayResponse>,
 }
 
 #[derive(Serialize)]
@@ -446,6 +461,7 @@ struct RewardSummaryResponse {
     xp: i64,
     completed_lessons: i64,
     weekly_goal: i64,
+    daily_focus_minutes: i64,
     missions: Vec<MissionResponse>,
     study: SummaryResponse,
 }
@@ -453,6 +469,11 @@ struct RewardSummaryResponse {
 #[derive(Serialize)]
 struct WeeklyGoalResponse {
     weekly_goal: i64,
+}
+
+#[derive(Serialize)]
+struct DailyFocusGoalResponse {
+    daily_focus_minutes: i64,
 }
 
 /// Study capabilities document, the explicit contract for feature detection.
@@ -643,6 +664,15 @@ impl From<learnvault_core::FocusSummary> for FocusSummaryResponse {
                     sessions: day.sessions,
                 })
                 .collect(),
+            year_days: summary
+                .year_days
+                .into_iter()
+                .map(|day| FocusDayResponse {
+                    day: day.day,
+                    minutes: day.minutes,
+                    sessions: day.sessions,
+                })
+                .collect(),
         }
     }
 }
@@ -653,6 +683,7 @@ impl From<learnvault_core::RewardSummary> for RewardSummaryResponse {
             xp: summary.xp,
             completed_lessons: summary.completed_lessons,
             weekly_goal: summary.weekly_goal,
+            daily_focus_minutes: summary.daily_focus_minutes,
             missions: summary
                 .missions
                 .into_iter()
@@ -847,6 +878,60 @@ pub(crate) async fn set_weekly_goal(
         Ok(weekly_goal) => {
             private_no_store(Json(WeeklyGoalResponse { weekly_goal }).into_response())
         }
+        Err(failure) => focus_failure_response(failure),
+    }
+}
+
+/// Reads the authenticated owner's daily focus goal in minutes.
+pub(crate) async fn daily_focus_goal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let user = match user_or_response(&state, &headers).await {
+        Ok(user) => user,
+        Err(failure) => return failure.into_response(),
+    };
+    let owner = user.user_id;
+    match run_study(&state, move |db| {
+        learnvault_core::daily_focus_goal(db, &owner)
+    })
+    .await
+    {
+        Ok(daily_focus_minutes) => private_no_store(
+            Json(DailyFocusGoalResponse {
+                daily_focus_minutes,
+            })
+            .into_response(),
+        ),
+        Err(failure) => focus_failure_response(failure),
+    }
+}
+
+/// Updates the daily focus goal in minutes, validated by the core and by the authenticated owner.
+pub(crate) async fn set_daily_focus_goal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<DailyFocusGoalRequest>,
+) -> Response {
+    if !same_origin(&headers) {
+        return csrf_failed();
+    }
+    let user = match user_or_response(&state, &headers).await {
+        Ok(user) => user,
+        Err(failure) => return failure.into_response(),
+    };
+    let owner = user.user_id;
+    match run_study(&state, move |db| {
+        learnvault_core::set_daily_focus_goal(db, &owner, request.daily_focus_minutes)
+    })
+    .await
+    {
+        Ok(daily_focus_minutes) => private_no_store(
+            Json(DailyFocusGoalResponse {
+                daily_focus_minutes,
+            })
+            .into_response(),
+        ),
         Err(failure) => focus_failure_response(failure),
     }
 }
@@ -1664,6 +1749,92 @@ pub(crate) async fn review_flashcard(
     }
 }
 
+/// Suspends or unsuspends an owner's card (server-only, excluded from due queues).
+pub(crate) async fn suspend_flashcard(
+    State(state): State<AppState>,
+    Path(card_id): Path<String>,
+    headers: HeaderMap,
+    Json(request): Json<SuspendFlashcardRequest>,
+) -> Response {
+    if !same_origin(&headers) {
+        return csrf_failed();
+    }
+    let user = match user_or_response(&state, &headers).await {
+        Ok(user) => user,
+        Err(failure) => return failure.into_response(),
+    };
+    let owner = user.user_id;
+    let admin = user.is_admin;
+    let suspended = request.suspended;
+    match run_study(&state, move |db| {
+        if let Some(media_id) = learnvault_core::flashcard_media_id(db, &card_id)? {
+            require_media_access(db, &owner, admin, &media_id)?;
+        }
+        learnvault_core::set_flashcard_suspended(db, &owner, &card_id, suspended)
+    })
+    .await
+    {
+        Ok(card) => private_no_store(Json(FlashcardResponse::from(card)).into_response()),
+        Err(failure) => study_failure_response(failure),
+    }
+}
+
+/// Resets an owner's card schedule back to a new card.
+pub(crate) async fn reset_flashcard(
+    State(state): State<AppState>,
+    Path(card_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if !same_origin(&headers) {
+        return csrf_failed();
+    }
+    let user = match user_or_response(&state, &headers).await {
+        Ok(user) => user,
+        Err(failure) => return failure.into_response(),
+    };
+    let owner = user.user_id;
+    let admin = user.is_admin;
+    match run_study(&state, move |db| {
+        if let Some(media_id) = learnvault_core::flashcard_media_id(db, &card_id)? {
+            require_media_access(db, &owner, admin, &media_id)?;
+        }
+        learnvault_core::reset_flashcard(db, &owner, &card_id)
+    })
+    .await
+    {
+        Ok(card) => private_no_store(Json(FlashcardResponse::from(card)).into_response()),
+        Err(failure) => study_failure_response(failure),
+    }
+}
+
+/// Undoes the latest recorded review on an owner's card, restoring its previous state.
+pub(crate) async fn undo_flashcard_review(
+    State(state): State<AppState>,
+    Path(card_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if !same_origin(&headers) {
+        return csrf_failed();
+    }
+    let user = match user_or_response(&state, &headers).await {
+        Ok(user) => user,
+        Err(failure) => return failure.into_response(),
+    };
+    let owner = user.user_id;
+    let admin = user.is_admin;
+    match run_study(&state, move |db| {
+        if let Some(media_id) = learnvault_core::flashcard_media_id(db, &card_id)? {
+            require_media_access(db, &owner, admin, &media_id)?;
+        }
+        learnvault_core::undo_flashcard_review(db, &owner, &card_id)
+    })
+    .await
+    {
+        Ok(card) => private_no_store(Json(FlashcardResponse::from(card)).into_response()),
+        Err(failure) => study_failure_response(failure),
+    }
+}
+
 /// Lists all courses and lessons favourited by the authenticated user.
 pub(crate) async fn list_favorites(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let user = match user_or_response(&state, &headers).await {
@@ -1906,6 +2077,9 @@ pub(crate) fn study_failure_response(failure: StudyFailure) -> Response {
         StudyFailure::Core(Error::FlashcardNotFound { .. }) => {
             error_response(StatusCode::NOT_FOUND, "flashcard_not_found")
         }
+        StudyFailure::Core(Error::NoReviewToUndo) => {
+            error_response(StatusCode::CONFLICT, "no_review_to_undo")
+        }
         StudyFailure::Core(Error::InvalidFavoriteTarget) => {
             error_response(StatusCode::UNPROCESSABLE_ENTITY, "invalid_favorite_target")
         }
@@ -1946,6 +2120,9 @@ fn focus_failure_response(failure: StudyFailure) -> Response {
         }
         StudyFailure::Core(Error::InvalidWeeklyGoal { .. }) => {
             error_response(StatusCode::UNPROCESSABLE_ENTITY, "invalid_weekly_goal")
+        }
+        StudyFailure::Core(Error::InvalidDailyFocusGoal { .. }) => {
+            error_response(StatusCode::UNPROCESSABLE_ENTITY, "invalid_daily_focus_goal")
         }
         StudyFailure::Core(_) => internal_error("focus unavailable"),
     }

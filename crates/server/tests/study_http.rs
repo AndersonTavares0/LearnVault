@@ -1642,3 +1642,79 @@ async fn state_pages_past_the_recent_ceiling_and_rejects_a_bad_cursor() {
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{uri}");
     }
 }
+
+#[tokio::test]
+async fn daily_focus_goal_and_focus_year_days_validate_and_aggregate() {
+    let temp = tempfile::tempdir().unwrap();
+    seed(&temp, &[], &[]);
+    let app = build_router(AppState::initialize(config(&temp)).await.unwrap());
+    let cookie = login(&app, ADMIN, ADMIN_PASSWORD).await;
+
+    // Default daily focus goal is 50 minutes
+    let initial = app
+        .clone()
+        .oneshot(get_with_cookie("/api/rewards/daily-focus-goal", &cookie))
+        .await
+        .unwrap();
+    assert_eq!(initial.status(), StatusCode::OK);
+    assert_eq!(json_body(initial).await["daily_focus_minutes"], 50);
+
+    // Out-of-bounds daily focus goal (4 or 601) fails with 422
+    for invalid in [4, 601] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::put("/api/rewards/daily-focus-goal")
+                    .header("origin", "http://localhost")
+                    .header("cookie", &cookie)
+                    .header("content-type", "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"daily_focus_minutes":{invalid}}}"#
+                    )))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    // Valid daily focus goal (90) persists and propagates into /api/rewards/summary
+    let saved = app
+        .clone()
+        .oneshot(
+            Request::put("/api/rewards/daily-focus-goal")
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"daily_focus_minutes":90}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+    assert_eq!(json_body(saved).await["daily_focus_minutes"], 90);
+
+    let rewards = app
+        .clone()
+        .oneshot(get_with_cookie("/api/rewards/summary", &cookie))
+        .await
+        .unwrap();
+    let rewards_json = json_body(rewards).await;
+    assert_eq!(rewards_json["daily_focus_minutes"], 90);
+    let focus_mission = rewards_json["missions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == "focus-fifty")
+        .unwrap();
+    assert_eq!(focus_mission["target"], 90);
+
+    // /api/focus/summary includes year_days array
+    let focus = app
+        .oneshot(get_with_cookie("/api/focus/summary", &cookie))
+        .await
+        .unwrap();
+    assert_eq!(focus.status(), StatusCode::OK);
+    let focus_json = json_body(focus).await;
+    assert!(focus_json["year_days"].is_array());
+}
