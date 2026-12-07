@@ -20,7 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLocale } from '@/hooks/use-locale';
 import { usePageTitle } from '@/hooks/use-page-title';
 import { useStore } from '@/hooks/use-store';
-import { collectMaterials, countCatalogNode, displayLessonTitle, formatTotalDuration, nodeDurationSeconds, playableLessons } from '@/lib/catalog';
+import { collectMaterials, countCatalogNode, displayLessonTitle, formatCount, formatTotalDuration, nodeDurationSeconds, playableLessons } from '@/lib/catalog';
 import { courseCategoriesStore, resolveCourseCategory } from '@/lib/course-categories';
 import { tr } from '@/lib/i18n';
 import { buildLibrary } from '@/lib/library';
@@ -99,7 +99,11 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const [lessonQuery, setLessonQuery] = useState('');
 	const [status, setStatus] = useState<LessonStatus>('all');
 	const [reorderMode, setReorderMode] = useState(false);
+	const client = useQueryClient();
 	const [confirmReset, setConfirmReset] = useState(false);
+	const [resetNotes, setResetNotes] = useState(false);
+	const [resetCards, setResetCards] = useState(false);
+	const [resettingExtra, setResettingExtra] = useState(false);
 	const [tab, setTab] = useState('content');
 	const customCategories = useStore(courseCategoriesStore);
 	const category = resolveCourseCategory(course, customCategories);
@@ -413,21 +417,56 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					</aside>
 				</div>
 			</Tabs>
-			<AlertDialog open={confirmReset} onOpenChange={setConfirmReset}>
+			<AlertDialog open={confirmReset} onOpenChange={(open) => { setConfirmReset(open); if (!open) { setResetNotes(false); setResetCards(false); } }}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>{tr(`Reset progress in “${course.title}”?`, `Reiniciar o progresso em “${course.title}”?`)}</AlertDialogTitle>
+						<AlertDialogTitle>{tr(`Reset progress in “${course.title}”?`, `Zerar o progresso em “${course.title}”?`)}</AlertDialogTitle>
 						<AlertDialogDescription>
 							{tr(
-								`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'completed lesson' : 'completed lessons'} will be unmarked as done. Your notes and flashcards are kept.`,
-								`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'aula concluída será desmarcada' : 'aulas concluídas serão desmarcadas'}. Suas notas e cartões serão mantidos.`
+								`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'completed lesson' : 'completed lessons'} will return to not started and positions will be cleared.`,
+								`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'aula concluída volta' : 'aulas concluídas voltam'} a “não iniciada” e as posições são apagadas.`
 							)}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
+					{(courseNotes.length > 0 || courseCards.length > 0) && (
+						<div className="space-y-2 text-sm">
+							<p className="font-medium text-foreground">{tr('Also delete', 'Também apagar')}</p>
+							{courseNotes.length > 0 && (
+								<label className="flex min-h-9 cursor-pointer items-center gap-2.5">
+									<input type="checkbox" checked={resetNotes} onChange={(event) => setResetNotes(event.target.checked)} className="size-4 shrink-0 accent-destructive" />
+									<span>{formatCount(courseNotes.length, tr('note', 'nota'), tr('notes', 'notas'))}</span>
+								</label>
+							)}
+							{courseCards.length > 0 && (
+								<label className="flex min-h-9 cursor-pointer items-center gap-2.5">
+									<input type="checkbox" checked={resetCards} onChange={(event) => setResetCards(event.target.checked)} className="size-4 shrink-0 accent-destructive" />
+									<span>{tr(`${formatCount(courseCards.length, 'card', 'cards')} and review history`, `${formatCount(courseCards.length, 'cartão', 'cartões')} e o histórico de revisão`)}</span>
+								</label>
+							)}
+						</div>
+					)}
 					<AlertDialogFooter>
 						<AlertDialogCancel>{tr('Cancel', 'Cancelar')}</AlertDialogCancel>
-						<AlertDialogAction variant="destructive" disabled={batchComplete.isPending} onClick={() => batchComplete.mutate({ mediaIds: doneMediaIds, completed: false }, { onSettled: () => setConfirmReset(false) })}>
-							{tr('Reset progress', 'Reiniciar progresso')}
+						<AlertDialogAction variant="destructive" disabled={batchComplete.isPending || resettingExtra} onClick={async () => {
+							setResettingExtra(true);
+							try {
+								await batchComplete.mutateAsync({ mediaIds: doneMediaIds, completed: false });
+								if (resetNotes && courseNotes.length > 0) {
+									await Promise.all(courseNotes.map((note) => transport.deleteNote(note.noteId)));
+									void client.invalidateQueries({ queryKey: ['notes'] });
+								}
+								if (resetCards && courseCards.length > 0) {
+									await Promise.all(courseCards.map((card) => transport.deleteFlashcard(card.cardId)));
+									void client.invalidateQueries({ queryKey: ['flashcards'] });
+								}
+							} finally {
+								setResettingExtra(false);
+								setConfirmReset(false);
+								setResetNotes(false);
+								setResetCards(false);
+							}
+						}}>
+							{tr('Reset progress', 'Zerar progresso')}
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>

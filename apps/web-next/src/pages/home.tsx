@@ -22,7 +22,7 @@ import { coverIndex } from '@/lib/cover';
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
 import { appearanceStore } from '@/lib/appearance';
-import { courseCategoriesStore } from '@/lib/course-categories';
+import { categoryDisplayName, courseCategoriesStore, setCourseCategory } from '@/lib/course-categories';
 import { buildGamification } from '@/lib/gamification';
 import { getLocale, tr } from '@/lib/i18n';
 import { plainTextMarkdown } from '@/lib/markdown';
@@ -805,7 +805,7 @@ function Filters(props: { categories: string[]; category: string | null; onCateg
 	const views = libraryViews();
 	const categoryItems = [
 		{ value: null as string | null, label: tr('All categories', 'Todas as categorias') },
-		...props.categories.map((name) => ({ value: name, label: name }))
+		...props.categories.map((name) => ({ value: name, label: categoryDisplayName(name) }))
 	];
 	const sortItems = librarySortItems(props.view);
 	return (
@@ -900,7 +900,9 @@ export function LibraryActions({ onMessage, onDiscovered, empty = false, admin =
 	const location = useLocation();
 	const [importOpen, setImportOpen] = useState(false);
 	const [importPath, setImportPath] = useState('');
+	const [importCategory, setImportCategory] = useState('');
 	const [importError, setImportError] = useState('');
+	const derivedFolderName = importPath.trim().replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() ?? '';
 	const importLabel = transportKind === 'desktop' ? tr('Choose course folder', 'Escolher pasta do curso') : tr('Import course', 'Importar curso');
 	const failure = (error: unknown) => {
 		if (isCredentialsChange(error)) return tr('Change your password on the server before managing courses.', 'Troque sua senha no servidor antes de gerenciar cursos.');
@@ -912,9 +914,13 @@ export function LibraryActions({ onMessage, onDiscovered, empty = false, admin =
 	const runImport = (folder?: string) =>
 		importCourse.mutate(folder, {
 			onSuccess: () => {
+				if (importCategory.trim() && derivedFolderName) {
+					setCourseCategory(derivedFolderName, importCategory.trim(), safeStorage());
+				}
 				onMessage(tr('Course imported. Existing files are read in place; unsupported files are skipped without changing your folder.', 'Curso importado. Os arquivos são lidos no lugar; arquivos não suportados são ignorados sem alterar sua pasta.'));
 				setImportOpen(false);
 				setImportPath('');
+				setImportCategory('');
 				if (location.pathname !== '/library') navigate('/');
 			},
 			onError: (error) => { if (transportKind === 'http') setImportError(failure(error)); else onMessage(failure(error)); }
@@ -972,6 +978,16 @@ export function LibraryActions({ onMessage, onDiscovered, empty = false, admin =
 							<Input id="import-path" value={importPath} onChange={(event) => { setImportPath(event.target.value); setImportError(''); }} placeholder="/courses/rust-from-zero" required autoComplete="off" spellCheck={false} aria-describedby="import-help import-error" aria-invalid={importError ? true : undefined} />
 							<p id="import-help" className="text-sm text-muted-foreground">{tr('Type a path the server can read. The course name is taken from the folder name.', 'Digite um caminho que o servidor consiga ler. O nome do curso vem do nome da pasta.')}</p>
 							<p id="import-error" role="alert" className="text-sm font-medium text-destructive empty:hidden">{importError}</p>
+						</div>
+						{derivedFolderName && (
+							<div className="rounded-lg border border-border bg-[var(--sheet-soft)] px-3.5 py-2.5 text-sm">
+								<p className="font-medium text-foreground">{derivedFolderName}</p>
+								<p className="mt-0.5 text-xs text-muted-foreground">{tr('Read in place; files are never copied or renamed.', 'Lido no lugar; os arquivos nunca são copiados nem renomeados.')}</p>
+							</div>
+						)}
+						<div className="space-y-1.5">
+							<Label htmlFor="import-category">{tr('Category (optional)', 'Categoria (opcional)')}</Label>
+							<Input id="import-category" value={importCategory} onChange={(event) => setImportCategory(event.target.value)} placeholder={tr('e.g. Technology, Design, Data', 'ex.: Tecnologia, Design, Dados')} maxLength={40} />
 						</div>
 						<DialogFooter>
 							<DialogClose render={<Button type="button" variant="outline" />}>{tr('Cancel', 'Cancelar')}</DialogClose>
