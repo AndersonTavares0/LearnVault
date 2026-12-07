@@ -20,7 +20,7 @@ import { useStore } from '@/hooks/use-store';
 import { appearanceStore, resolveTheme, updateAppearance } from '@/lib/appearance';
 import { tr } from '@/lib/i18n';
 import { buildLibrary } from '@/lib/library';
-import { href } from '@/lib/router';
+import { findCourse, href } from '@/lib/router';
 import { focusSaved, focusSync, retryFocusSessions, setFocusOutboxScope } from '@/lib/pomodoro-store';
 import { playerPreferencesScope } from '@/lib/player-preferences';
 import { progressOutbox, setProgressOutboxScope } from '@/lib/progress-outbox';
@@ -282,6 +282,7 @@ function TopBar({ locked }: { locked: boolean }) {
 	useLocale();
 	return (
 		<div data-app-topbar className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border bg-background px-6 print:hidden">
+			<Crumb />
 			<div className="ml-auto flex min-w-0 flex-[0_1_26rem] items-center">
 				{!locked && <GlobalSearch shortcut={searchShortcut()} />}
 			</div>
@@ -289,6 +290,23 @@ function TopBar({ locked }: { locked: boolean }) {
 			<ThemeToggle />
 			<ShortcutsButton />
 		</div>
+	);
+}
+
+/** "Biblioteca / Curso" above a course page; the library link returns to the filter the learner left. */
+function Crumb() {
+	const { pathname } = useLocation();
+	const catalog = useCatalog();
+	const match = /^\/course\/([^/]+)/.exec(pathname);
+	if (!match) return null;
+	const course = findCourse(catalog.data ?? null, decodeURIComponent(match[1]));
+	let saved = '';
+	try { saved = safeStorage()?.getItem('learnvault-library-return') ?? ''; } catch { /* storage is optional */ }
+	return (
+		<nav aria-label={tr('Breadcrumb', 'Trilha')} className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+			<Link to={saved ? `/library?${saved}` : '/library'} className="rounded-md hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('Library', 'Biblioteca')}</Link>
+			{course && <><span aria-hidden="true">/</span><span className="truncate" aria-current="page">{course.title}</span></>}
+		</nav>
 	);
 }
 

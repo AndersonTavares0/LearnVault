@@ -1,13 +1,12 @@
-import { ArrowUpDown, ChevronLeft, CircleCheck, Download, FileText, MoreHorizontal, Paperclip, Pencil, RotateCcw, Search, Star, Tag, Video } from 'lucide-react';
+import { CircleCheck, Download, FileText, Paperclip, Pencil, Play, RotateCcw, Search, Star, Tag, TriangleAlert, Video } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { safeStorage } from '@/app/preferences';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { CourseCategoryDialog } from '@/components/course-category-dialog';
 import { CourseManagement } from '@/components/course-management';
 import { CourseCover } from '@/components/course-cover';
 import { Curriculum, lessonMediaId } from '@/components/curriculum';
-import { LessonSegments, type SegmentState } from '@/components/lesson-segments';
+import type { SegmentState } from '@/components/lesson-segments';
 import { Markdown } from '@/components/markdown';
 import { Panel } from '@/components/panel';
 import { Materials } from '@/components/materials';
@@ -15,7 +14,6 @@ import { QueryFailure } from '@/components/query-failure';
 import { summarizeMaterials } from '@/lib/materials';
 import { NoteEditor } from '@/components/note-editor';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLocale } from '@/hooks/use-locale';
@@ -34,6 +32,7 @@ import { normalizeForSearch } from '@/lib/search';
 import { transport, type CatalogNode, type FileEntry } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { LessonPage } from './lesson';
+import { useQuery } from '@tanstack/react-query';
 import { useCatalog, useFavorites, useNotes, useRecent, useSession, useSetCourseOrder, useSetLessonsCompleted, useToggleCourseFavorite } from '@/app/data';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
@@ -137,13 +136,17 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 		[lessons, completed]
 	);
 	const needle = normalizeForSearch(lessonQuery);
-	const noteMedia = useMemo(() => new Set((notes.data ?? []).map((note) => note.mediaId)), [notes.data]);
+	const noteMedia = useMemo(() => {
+		const counts = new Map<string, number>();
+		for (const note of notes.data ?? []) counts.set(note.mediaId, (counts.get(note.mediaId) ?? 0) + 1);
+		return counts;
+	}, [notes.data]);
 	const filtering = Boolean(needle) || status !== 'all';
 	const filteredNodes = useMemo(
-		() => filtering ? filterCurriculum(course.children, needle, status, { completed, favorites: favoriteMedia, notes: noteMedia, startedPath: resumeAt ? lastStudied?.location?.lesson.path ?? null : null }) : course.children,
+		() => filtering ? filterCurriculum(course.children, needle, status, { completed, favorites: favoriteMedia, notes: new Set(noteMedia.keys()), startedPath: resumeAt ? lastStudied?.location?.lesson.path ?? null : null }) : course.children,
 		[filtering, course.children, needle, status, completed, favoriteMedia, noteMedia, resumeAt, lastStudied]
 	);
-	const statusSets: FilterSets = { completed, favorites: favoriteMedia, notes: noteMedia, startedPath: null };
+	const statusSets: FilterSets = { completed, favorites: favoriteMedia, notes: new Set(noteMedia.keys()), startedPath: null };
 	const showCurriculum = course.children.length > 0 && !readingOnly;
 	const canReorder = Boolean(user?.isAdmin && !course.remote);
 	// Untouched courses (0% done and never opened) stay calm and unhighlighted until study begins.
@@ -154,7 +157,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const countStatus = (id: LessonStatus) => lessons.filter((node) => lessonMatches(node, id, { ...statusSets, startedPath: resumeAt ? lastStudied?.location?.lesson.path ?? null : null })).length;
 	const statusChips: { id: LessonStatus; label: string; count: number }[] = [
 		{ id: 'all', label: tr('All', 'Todas'), count: lessons.length },
-		{ id: 'pending', label: tr('Incomplete', 'Pendentes'), count: countStatus('pending') },
+		{ id: 'pending', label: tr('Incomplete', 'Incompletas'), count: countStatus('pending') },
 		{ id: 'started', label: tr('In progress', 'Em andamento'), count: countStatus('started') },
 		{ id: 'done', label: tr('Completed', 'Concluídas'), count: countStatus('done') },
 		{ id: 'notes', label: tr('With notes', 'Com notas'), count: countStatus('notes') },
@@ -174,139 +177,125 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const folderName = course.sourceFolder === 'library' ? tr('Main library', 'Biblioteca principal') : course.sourceFolder;
 	const shownCategory = customCategory ?? (category && category.toLowerCase() !== 'library' ? category : null);
 	const sameAsFolder = !!shownCategory && (shownCategory === folderName || shownCategory === course.sourceFolder);
+	const numberLabel = nextLessonIndex >= 0 ? String(nextLessonIndex + 1) : '';
 	const primaryLabel = resumeLesson && resumeAt
 		? findLessonPdf(resumeLesson)
-			? tr(`Resume ${resumeLesson.title} on page ${resumeAt}`, `Retomar ${resumeLesson.title} na página ${resumeAt}`)
-			: tr(`Resume ${resumeLesson.title} at ${formatDuration(resumeAt)}`, `Retomar ${resumeLesson.title} em ${formatDuration(resumeAt)}`)
+			? tr(`Resume ${numberLabel} on page ${resumeAt}`, `Continuar ${numberLabel} na página ${resumeAt}`)
+			: tr(`Resume ${numberLabel} at ${formatDuration(resumeAt)}`, `Continuar ${numberLabel} de ${formatDuration(resumeAt)}`)
 		: isCourseComplete
 			? tr('Review course from start', 'Rever curso do início')
 			: lastStudied ? tr('Continue studying', 'Continuar estudando') : tr('Start course', 'Começar curso');
-
+	const missingLessons = counts.missingLessons;
+	const cards = useQuery({ queryKey: ['flashcards', 'all'], enabled: studySyncSupported, queryFn: () => transport.listFlashcards() });
+	const courseMediaIds = useMemo(() => new Set(lessons.map((node) => lessonMediaId(node))), [lessons]);
+	const courseCards = (cards.data ?? []).filter((card) => courseMediaIds.has(card.mediaId));
+	const [now] = useState(() => Math.floor(Date.now() / 1000));
+	const dueCards = courseCards.filter((card) => card.nextDue <= now).length;
+	const progressPercent = lessons.length > 0 ? Math.round((doneLessons / lessons.length) * 100) : 0;
+	const tabClass = 'h-11 flex-none rounded-none px-0.5 text-sm after:inset-x-0 after:-bottom-px after:rounded-none';
 	return (
-		<div className="space-y-3">
+		<div className="mx-auto w-full max-w-[1080px] space-y-6 pb-8">
 			{catalog.isError && <QueryFailure message={tr('Could not refresh the course.', 'Não foi possível atualizar o curso.')} retry={() => void catalog.refetch()} />}
-			<header data-course-hero className="space-y-3">
-				<Link to={libraryReturn()} className="inline-flex min-h-11 items-center gap-1 text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
-					<ChevronLeft className="size-4" aria-hidden="true" />{tr('My learning', 'Início')}
-				</Link>
-				<h1 className="study-editorial-title font-heading text-2xl leading-tight font-semibold tracking-tight wrap-anywhere text-balance sm:text-[2rem] sm:leading-[1.15] lg:max-w-3xl">{course.title}</h1>
-						<div role="group" aria-label={tr('Course at a glance', 'Resumo do curso')} className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-sm text-muted-foreground">
-							{counts.modules > 0 && <span><b className="font-semibold text-foreground tabular-nums">{counts.modules}</b> {counts.modules === 1 ? tr('module', 'módulo') : tr('modules', 'módulos')}</span>}
-							{lessons.length > 0 && <span><b className="font-semibold text-foreground tabular-nums">{lessons.length}</b> {lessons.length === 1 ? tr('lesson', 'aula') : tr('lessons', 'aulas')}</span>}
-							{materials.length > 0 && <span><b className="font-semibold text-foreground tabular-nums">{materials.length}</b> {materials.length === 1 ? tr('material', 'material') : tr('materials', 'materiais')}</span>}
-						</div>
-						<div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
-							<button type="button" onClick={() => setCategorizing(true)} aria-label={sameAsFolder ? tr('Change category', 'Alterar categoria') : undefined} className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border border-[var(--study-rule)] bg-card px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-[var(--border-strong)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
-								<Tag className="size-3 shrink-0" aria-hidden="true" />
-								{!sameAsFolder && (shownCategory ?? tr('Add category', 'Adicionar categoria'))}
-							</button>
-							<CourseCategoryDialog course={course} courseId={courseId} open={categorizing} onOpenChange={setCategorizing} />
-							{course.sourceFolder && (
-								<span data-source-chip className="inline-flex min-w-0 max-w-full items-center rounded-full border border-[var(--study-rule)] bg-card px-3 py-1.5">
-									<span className="truncate">{folderName}</span>
-									<span className="shrink-0">&nbsp;· {tr('Read only', 'Somente leitura')}</span>
-								</span>
-							)}
-						</div>
-			</header>
-
-			<div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-			<aside aria-label={tr('Continue studying', 'Continuar estudando')}  data-course-rail className="order-first space-y-4 rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card p-4 shadow-xs lg:sticky lg:top-4 lg:order-last">
-				<CourseCover course={course} profile={user?.userId ?? ''} eager done={doneLessons} total={lessons.length} className="aspect-video w-full rounded-[var(--radius)]" />
-				{(nextLesson || lastStudied?.location || readingOnly) && (
-							<div className="min-w-0 space-y-1">
-								{nextLesson && (
-									<>
-										<p className="text-xs font-medium text-muted-foreground tabular-nums">{tr(`Lesson ${nextLessonIndex + 1} of ${lessons.length}`, `Aula ${nextLessonIndex + 1} de ${lessons.length}`)}</p>
-										<p className="text-sm font-semibold wrap-anywhere">{displayLessonTitle(nextLesson.title, nextLessonLocation?.moduleTitle)}</p>
-									</>
-								)}
-								{readingOnly && <p className="text-sm font-semibold wrap-anywhere">{documents[0].name}</p>}
-								{lastStudied?.location && (
-									<p className="text-xs wrap-anywhere text-muted-foreground">
-										{tr('Last activity:', 'Última atividade:')} <span className="text-foreground">{displayLessonTitle(lastStudied.location.lesson.title, lastStudied.location.moduleTitle)}</span>, {lastStudied.item.completed
-											? tr('completed', 'concluída')
-											: findLessonPdf(lastStudied.location.lesson)
-												? tr(`stopped on page ${lastStudied.item.positionSeconds}`, `parou na página ${lastStudied.item.positionSeconds}`)
-												: tr(`stopped at ${formatDuration(lastStudied.item.positionSeconds)}`, `parou em ${formatDuration(lastStudied.item.positionSeconds)}`)}
-									</p>
-								)}
-							</div>
-						)}
-				{lessons.length > 0 && (
-							<div className="space-y-1.5 xl:w-44">
-								<p data-course-progress className="text-sm text-muted-foreground tabular-nums">{tr(`${doneLessons} of ${lessons.length} lessons · ${Math.round((doneLessons / lessons.length) * 100)}%`, `${doneLessons} de ${lessons.length} aulas · ${Math.round((doneLessons / lessons.length) * 100)}%`)}</p>
-								<LessonSegments done={doneLessons} total={lessons.length} states={lessonStates} />
-							</div>
-						)}
-				<div className="flex min-w-0 max-w-full flex-col gap-2">
-							{continuePath ? (
-								<Link to={path(href('course', courseId, continuePath, resumeLesson ? resumeAt : null))} className="inline-flex min-h-11 w-full items-center justify-center rounded-[var(--radius)] bg-primary px-5 py-2 text-center text-sm font-semibold wrap-anywhere text-primary-foreground hover:bg-brand-deep focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none ">
-									{primaryLabel}
-								</Link>
-							) : documents.length > 0 ? (
-								<Link to={path(href('course', courseId, documents[0].path))} className="inline-flex min-h-11 items-center justify-center rounded-[var(--radius)] bg-primary px-5 text-sm font-semibold whitespace-nowrap text-primary-foreground hover:bg-brand-deep focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-									{tr('Start reading', 'Começar a ler')}
-								</Link>
-							) : (
-								<p className="text-sm text-muted-foreground">{tr('No lessons available', 'Nenhuma aula disponível')}</p>
-							)}
+			<header data-course-hero className="flex flex-col gap-6 pt-2 sm:flex-row sm:gap-8">
+				<CourseCover course={course} profile={user?.userId ?? ''} eager done={doneLessons} total={lessons.length} className="book-cover w-[156px] shrink-0 self-start shadow-[inset_5px_0_0_rgba(0,0,0,.22),0_10px_24px_-14px_rgba(0,0,0,.45)] ring-0" />
+				<div className="flex min-w-0 flex-1 flex-col gap-2.5">
+					<div className="flex items-start gap-3">
+						<h1 className="font-heading text-[28px] leading-[1.1] font-medium tracking-[-0.015em] wrap-anywhere text-balance sm:text-4xl">{course.title}</h1>
+						<div className="ml-auto flex shrink-0 gap-1">
 							{studySyncSupported && entry && (
-								<Button variant="outline" className="w-full min-w-0 whitespace-nowrap" aria-pressed={entry.favorite} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ courseId, favorite: !entry.favorite })}>
-									<Star className={cn(entry.favorite && 'fill-current')} />
-									{entry.favorite ? tr('Favorited', 'Favoritado') : tr('Favorite course', 'Favoritar curso')}
+								<Button variant="ghost" size="icon" aria-label={tr('Favorite course', 'Favoritar curso')} aria-pressed={entry.favorite} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ courseId, favorite: !entry.favorite })} className={cn(entry.favorite ? 'text-due' : 'text-muted-foreground')}>
+									<Star className={cn(entry.favorite && 'fill-current')} aria-hidden="true" />
 								</Button>
 							)}
-							{user?.isAdmin && !course.remote && <CourseManagement course={course} courseId={courseId} lessons={counts.lessons} className="w-full min-w-0 whitespace-nowrap" onRemoved={() => navigate('/', { replace: true })} />}
-							{toggleFavorite.isError && <p role="alert" className="w-full text-sm text-destructive">{tr('Could not update favorites. Try again.', 'Não foi possível atualizar os favoritos. Tente novamente.')}</p>}
+							{user?.isAdmin && !course.remote && <CourseManagement course={course} courseId={courseId} lessons={counts.lessons} compact onRemoved={() => navigate('/', { replace: true })} />}
 						</div>
-				{isCourseComplete && <p role="status" className="text-sm font-medium text-primary">{tr('Course complete. Well done.', 'Curso concluído. Muito bem.')}</p>}
-				<CourseIncludes lessons={lessons.length} documents={documents.length} materials={materials} notes={courseNotes} onOpenMaterials={() => setTab('materials')} resetting={batchComplete.isPending} onResetProgress={studySyncSupported && doneMediaIds.length > 0 ? () => setConfirmReset(true) : undefined} />
-			</aside>
-			<div className="min-w-0">
+					</div>
+					<div role="group" aria-label={tr('Course at a glance', 'Resumo do curso')} className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[13px] text-muted-foreground">
+						{counts.modules > 0 && <span><b className="font-mono font-normal text-foreground tabular-nums">{counts.modules}</b> {counts.modules === 1 ? tr('module', 'módulo') : tr('modules', 'módulos')}</span>}
+						{lessons.length > 0 && <span><b className="font-mono font-normal text-foreground tabular-nums">{lessons.length}</b> {lessons.length === 1 ? tr('lesson', 'aula') : tr('lessons', 'aulas')}</span>}
+						{materials.length > 0 && <span><b className="font-mono font-normal text-foreground tabular-nums">{materials.length}</b> {materials.length === 1 ? tr('material', 'material') : tr('materials', 'materiais')}</span>}
+						<button type="button" onClick={() => setCategorizing(true)} aria-label={sameAsFolder ? tr('Change category', 'Alterar categoria') : undefined} className="-my-3 inline-flex min-h-11 items-center gap-1 rounded-md hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+							<Tag className="size-3.5 shrink-0" aria-hidden="true" />
+							{!sameAsFolder && (shownCategory ?? tr('Add category', 'Adicionar categoria'))}
+						</button>
+						<CourseCategoryDialog course={course} courseId={courseId} open={categorizing} onOpenChange={setCategorizing} />
+						{course.sourceFolder && (
+							<span data-source-chip className="min-w-0 max-w-full truncate">{folderName} · {tr('Read only', 'Somente leitura')}</span>
+						)}
+					</div>
+					{(lastStudied?.location || readingOnly) && (
+						<p className="text-sm text-muted-foreground">
+							{readingOnly && <span className="text-foreground">{documents[0].name}</span>}
+							{lastStudied?.location && (
+								<span className="block text-xs wrap-anywhere">
+									{tr('Last activity:', 'Última atividade:')} {displayLessonTitle(lastStudied.location.lesson.title, lastStudied.location.moduleTitle)}, {lastStudied.item.completed
+										? tr('completed', 'concluída')
+										: findLessonPdf(lastStudied.location.lesson)
+											? tr(`stopped on page ${lastStudied.item.positionSeconds}`, `parou na página ${lastStudied.item.positionSeconds}`)
+											: tr(`stopped at ${formatDuration(lastStudied.item.positionSeconds)}`, `parou em ${formatDuration(lastStudied.item.positionSeconds)}`)}
+								</span>
+							)}
+						</p>
+					)}
+					<div className="mt-auto flex flex-wrap items-center gap-3 pt-2">
+						{continuePath ? (
+							<Link to={path(href('course', courseId, continuePath, resumeLesson ? resumeAt : null))} className={cn(buttonVariants(), 'h-auto min-h-10 px-[18px] py-2 whitespace-normal wrap-anywhere')}>
+								{!isCourseComplete && <Play className="fill-current" aria-hidden="true" />}{primaryLabel}{nextLesson && !isCourseComplete && <span className="sr-only"> {displayLessonTitle(nextLesson.title, nextLessonLocation?.moduleTitle)}</span>}
+							</Link>
+						) : documents.length > 0 ? (
+							<Link to={path(href('course', courseId, documents[0].path))} className={cn(buttonVariants(), 'h-10 px-[18px]')}>
+								{tr('Start reading', 'Começar a ler')}
+							</Link>
+						) : (
+							<p className="text-sm text-muted-foreground">{tr('No lessons available', 'Nenhuma aula disponível')}</p>
+						)}
+						{lessons.length > 0 && (
+							<div className="flex min-w-[220px] max-w-[360px] flex-1 flex-col gap-1.5">
+								<div role="progressbar" aria-label={tr(`${doneLessons} of ${lessons.length} lessons done`, `${doneLessons} de ${lessons.length} aulas concluídas`)} aria-valuemin={0} aria-valuemax={lessons.length} aria-valuenow={doneLessons} className="h-1 rounded-full bg-[var(--study-rule)]">
+									<div className="h-1 rounded-full bg-primary" style={{ width: `${progressPercent}%` }} />
+								</div>
+								<span data-course-progress className="text-xs text-muted-foreground tabular-nums">{tr(`${doneLessons} of ${lessons.length} lessons · ${progressPercent}%`, `${doneLessons} de ${lessons.length} aulas · ${progressPercent}%`)}</span>
+							</div>
+						)}
+					</div>
+					{toggleFavorite.isError && <p role="alert" className="text-sm text-destructive">{tr('Could not update favorites. Try again.', 'Não foi possível atualizar os favoritos. Tente novamente.')}</p>}
+					{isCourseComplete && <p role="status" className="text-sm font-medium text-ink-blue-text">{tr('Course complete. Well done.', 'Curso concluído. Muito bem.')}</p>}
+				</div>
+			</header>
 
 			<Tabs value={tab} onValueChange={setTab}>
-				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--study-rule)] pb-2">
-					<TabsList variant="line" aria-label={tr('Course sections', 'Seções do curso')} className="h-auto min-h-12 max-w-full overflow-x-auto">
-						<TabsTrigger value="overview" className="min-h-11">{tr('Overview', 'Visão geral')}</TabsTrigger>
-						<TabsTrigger value="content" className="min-h-11">{tr('Content', 'Conteúdo')}</TabsTrigger>
-						<TabsTrigger value="materials" className="min-h-11">{tr('Materials', 'Materiais')}{materials.length > 0 && <span className="tabular-nums">{materials.length}</span>}</TabsTrigger>
-						{studySyncSupported && <TabsTrigger value="notes" className="min-h-11">{tr('Notes', 'Notas')}</TabsTrigger>}
-					</TabsList>
-					{tab === 'content' && showCurriculum && (
-						<div className="flex min-w-0 flex-wrap items-center gap-2">
-							<div role="search" className="relative min-w-0 basis-full sm:w-56 sm:basis-auto">
-								<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-								<Input type="search" value={lessonQuery} onChange={(event) => { setLessonQuery(event.target.value); if (event.target.value) setReorderMode(false); }} placeholder={tr('Find a lesson', 'Buscar aula')} aria-label={tr('Find a lesson', 'Buscar aula')} className="min-h-11 pl-9" />
-							</div>
-							<DropdownMenu>
-								<DropdownMenuTrigger render={<Button variant={reorderMode ? 'secondary' : 'outline'} />}>
-									<MoreHorizontal aria-hidden="true" />
-									{reorderMode ? tr('Reordering modules', 'Ordenando módulos') : tr('Module actions', 'Ações dos módulos')}
-								</DropdownMenuTrigger>
-								<DropdownMenuContent align="end" className="w-max">
-									{canReorder && (
-										<DropdownMenuItem onClick={() => { const next = !reorderMode; if (next) { setLessonQuery(''); setStatus('all'); } setReorderMode(next); }}>
-											<ArrowUpDown aria-hidden="true" />{reorderMode ? tr('Done reordering', 'Concluir ordenação') : tr('Reorder', 'Reordenar')}
-										</DropdownMenuItem>
-									)}
-									<DropdownMenuItem onClick={() => setSignal(({ n }) => ({ open: true, n: n + 1 }))}>{tr('Expand all', 'Expandir tudo')}</DropdownMenuItem>
-									<DropdownMenuItem onClick={() => setSignal(({ n }) => ({ open: false, n: n + 1 }))}>{tr('Collapse all', 'Recolher tudo')}</DropdownMenuItem>
-								</DropdownMenuContent>
-							</DropdownMenu>
-						</div>
-					)}
-				</div>
-				<TabsContent value="content" className="pt-2">
-					<div className="min-w-0 space-y-4">
+				<TabsList variant="line" aria-label={tr('Course sections', 'Seções do curso')} className="h-11 w-full max-w-full justify-start gap-5 overflow-x-auto border-b border-border p-0">
+					<TabsTrigger value="content" className={tabClass}>{tr('Content', 'Conteúdo')}</TabsTrigger>
+					<TabsTrigger value="overview" className={tabClass}>{tr('Overview', 'Visão geral')}</TabsTrigger>
+					<TabsTrigger value="materials" className={tabClass}>{tr('Materials', 'Materiais')}{materials.length > 0 && <span className="font-mono text-xs tabular-nums">{materials.length}</span>}</TabsTrigger>
+					{studySyncSupported && <TabsTrigger value="notes" className={tabClass}>{tr('Notes', 'Notas')}{courseNotes.length > 0 && <span className="font-mono text-xs tabular-nums">{courseNotes.length}</span>}</TabsTrigger>}
+				</TabsList>
+				<div className="grid items-start gap-8 pt-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+					<div className="min-w-0">
+				<TabsContent value="content" className="pt-0">
+					<div className="min-w-0 space-y-3">
 						{!readingOnly && concerns.length > 0 && <StructureNotice concerns={concerns} />}
-						{showCurriculum && studySyncSupported && lessons.length > 0 && (
-							<div role="group" aria-label={tr('Filter lessons', 'Filtrar aulas')} className="flex flex-wrap gap-2">
-								{statusChips.map(({ id, label, count }) => (
-									<Button key={id} type="button" size="sm" variant={status === id ? 'default' : 'outline'} className="min-h-11 rounded-full" aria-pressed={status === id} disabled={id !== 'all' && id !== status && count === 0} onClick={() => { const next = status === id ? 'all' : id; setStatus(next); if (next !== 'all') setReorderMode(false); }}>
-										{label}<span className="tabular-nums opacity-70">{count}</span>
-									</Button>
-								))}
+						{showCurriculum && (
+							<div className="flex flex-wrap items-center gap-2">
+								<div role="search" className="relative h-8 min-w-0 basis-full sm:basis-60">
+									<Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+									<Input type="search" value={lessonQuery} onChange={(event) => { setLessonQuery(event.target.value); if (event.target.value) setReorderMode(false); }} placeholder={tr('Find a lesson', 'Buscar aula')} aria-label={tr('Find a lesson', 'Buscar aula')} className="h-8 rounded-lg pl-8 text-[13px]" />
+								</div>
+								{studySyncSupported && lessons.length > 0 && (
+									<div role="group" aria-label={tr('Filter lessons', 'Filtrar aulas')} className="flex flex-wrap gap-2">
+										{statusChips.map(({ id, label, count }) => (
+											<button key={id} type="button" aria-pressed={status === id} disabled={id !== 'all' && id !== status && count === 0} onClick={() => { const next = status === id ? 'all' : id; setStatus(next); if (next !== 'all') setReorderMode(false); }}
+												className="h-7 rounded-[7px] border border-[#DADAD6] bg-card px-2.5 text-[13px] font-medium text-secondary-foreground transition-colors hover:bg-[var(--segment)] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-45 aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background">
+												{label}
+											</button>
+										))}
+									</div>
+								)}
+								<span className="ml-auto flex gap-1">
+									<Button type="button" variant="ghost" size="sm" onClick={() => setSignal(({ n }) => ({ open: true, n: n + 1 }))}>{tr('Expand all', 'Expandir tudo')}</Button>
+									<Button type="button" variant="ghost" size="sm" onClick={() => setSignal(({ n }) => ({ open: false, n: n + 1 }))}>{tr('Collapse all', 'Recolher tudo')}</Button>
+									{canReorder && <Button type="button" variant={reorderMode ? 'secondary' : 'ghost'} size="sm" aria-pressed={reorderMode} onClick={() => { const next = !reorderMode; if (next) { setLessonQuery(''); setStatus('all'); } setReorderMode(next); }}>{reorderMode ? tr('Done reordering', 'Concluir ordenação') : tr('Reorder', 'Reordenar')}</Button>}
+								</span>
 							</div>
 						)}
 						{showCurriculum ? (
@@ -360,20 +349,30 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 						)}
 					</div>
 				</TabsContent>
-				<TabsContent value="overview" className="pt-4">
+				<TabsContent value="overview" className="pt-0">
 					<CourseSummary course={course} modules={course.children.filter((node) => node.role !== 'lesson')} />
 				</TabsContent>
-				<TabsContent value="materials" className="pt-4">
+				<TabsContent value="materials" className="pt-0">
 					<Materials files={materials} courseId={courseId} />
 				</TabsContent>
 				{studySyncSupported && (
-					<TabsContent value="notes" className="pt-4">
+					<TabsContent value="notes" className="pt-0">
 						<CourseNotes course={course} courseId={courseId} />
 					</TabsContent>
 				)}
+					</div>
+					<aside aria-label={tr('About this course', 'Sobre este curso')} data-course-rail className="space-y-4 lg:sticky lg:top-4">
+						<CourseIncludes lessons={lessons.length} documents={documents.length} materials={materials} notes={courseNotes} onOpenMaterials={() => setTab('materials')} />
+						{missingLessons > 0 && (
+							<div role="note" className="flex gap-2.5 rounded-xl bg-due-soft p-4 text-[13px] leading-normal text-due-text">
+								<TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+								<span><strong className="font-semibold">{missingLessons === 1 ? tr('1 lesson without media.', '1 aula sem mídia.') : tr(`${missingLessons} lessons without media.`, `${missingLessons} aulas sem mídia.`)}</strong> {tr('Progress is kept; it returns when the file is back.', 'O progresso fica guardado; ele volta quando o arquivo voltar.')}</span>
+							</div>
+						)}
+						<CourseStudy notes={courseNotes.length} cards={courseCards.length} due={dueCards} resetting={batchComplete.isPending} onResetProgress={studySyncSupported && doneMediaIds.length > 0 ? () => setConfirmReset(true) : undefined} />
+					</aside>
+				</div>
 			</Tabs>
-			</div>
-			</div>
 			<AlertDialog open={confirmReset} onOpenChange={setConfirmReset}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
@@ -397,26 +396,41 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	);
 }
 
-/** What the course holds, as one list beside the player entry (the Udemy "this course includes" pattern). */
-function CourseIncludes({ lessons, documents, materials, notes, onOpenMaterials, resetting, onResetProgress }: { lessons: number; documents: number; materials: FileEntry[]; notes: { mediaId: string }[]; onOpenMaterials: () => void; resetting: boolean; onResetProgress?: () => void }) {
+/** What the course holds, as one list beside the curriculum (the Udemy "this course includes" pattern). */
+function CourseIncludes({ lessons, documents, materials, notes, onOpenMaterials }: { lessons: number; documents: number; materials: FileEntry[]; notes: { mediaId: string }[]; onOpenMaterials: () => void }) {
 	const items: { icon: typeof Video; text: string }[] = [];
 	if (lessons > 0) items.push({ icon: Video, text: tr(`${lessons} ${lessons === 1 ? 'lesson' : 'lessons'}`, `${lessons} ${lessons === 1 ? 'aula' : 'aulas'}`) });
 	if (documents > 0) items.push({ icon: FileText, text: tr(`${documents} ${documents === 1 ? 'document' : 'documents'}`, `${documents} ${documents === 1 ? 'documento' : 'documentos'}`) });
 	if (notes.length > 0) items.push({ icon: Pencil, text: tr(`${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`, `${notes.length} ${notes.length === 1 ? 'nota' : 'notas'}`) });
-	if (items.length === 0 && materials.length === 0 && !onResetProgress) return null;
+	if (items.length === 0 && materials.length === 0) return null;
 	return (
-		<section aria-labelledby="course-includes" className="space-y-1 border-t border-[var(--study-rule)] pt-3 text-sm">
+		<section aria-labelledby="course-includes" className="space-y-3 rounded-xl border border-border bg-card px-5 py-[18px] text-sm">
 			<h2 id="course-includes" className="text-sm font-semibold">{tr('This course includes', 'Este curso inclui')}</h2>
-			<ul>
-				{items.map(({ icon: Icon, text }) => <li key={text} className="flex min-h-9 items-center gap-3 text-foreground/85"><Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />{text}</li>)}
+			<ul className="space-y-2">
+				{items.map(({ icon: Icon, text }) => <li key={text} className="flex items-center gap-2.5 text-secondary-foreground"><Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />{text}</li>)}
 				{materials.length > 0 && (
-					<li className="flex min-h-9 items-center gap-3 text-foreground/85">
+					<li className="flex items-center gap-2.5 text-secondary-foreground">
 						<Paperclip className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 						<span className="min-w-0 flex-1">{summarizeMaterials(materials)}</span>
-						<button type="button" onClick={onOpenMaterials} className="min-h-11 shrink-0 rounded-md px-1 underline underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('Open', 'Abrir')}</button>
+						<button type="button" onClick={onOpenMaterials} className="shrink-0 rounded-md px-1 underline underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('Open', 'Abrir')}</button>
 					</li>
 				)}
 			</ul>
+		</section>
+	);
+}
+
+/** "Seu estudo aqui": what the learner has made in this course, with the way into its review. */
+function CourseStudy({ notes, cards, due, resetting, onResetProgress }: { notes: number; cards: number; due: number; resetting: boolean; onResetProgress?: () => void }) {
+	if (!studySyncSupported) return null;
+	return (
+		<section aria-labelledby="course-study" className="space-y-2.5 rounded-xl border border-border bg-card px-5 py-[18px]">
+			<h2 id="course-study" className="text-sm font-semibold">{tr('Your study here', 'Seu estudo aqui')}</h2>
+			<dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-[13px]">
+				<dt className="text-muted-foreground">{tr('Notes', 'Notas')}</dt><dd className="font-mono tabular-nums">{notes}</dd>
+				<dt className="text-muted-foreground">{due > 0 ? tr(`Cards (${due} due)`, `Cartões (${due} devidos)`) : tr('Cards', 'Cartões')}</dt><dd className="font-mono tabular-nums">{cards}</dd>
+			</dl>
+			{due > 0 && <Link to="/review" className={cn(buttonVariants({ variant: 'outline' }), 'mt-1 w-full')}>{due === 1 ? tr('Review 1 card', 'Revisar 1 cartão') : tr(`Review ${due} cards`, `Revisar ${due} cartões`)}</Link>}
 			{onResetProgress && (
 				<Button type="button" variant="ghost" size="sm" className="-ml-2" disabled={resetting} onClick={onResetProgress}>
 					<RotateCcw className="size-3.5" aria-hidden="true" />{tr('Reset course progress', 'Reiniciar progresso do curso')}
@@ -547,16 +561,6 @@ function CourseNotes({ course, courseId }: { course: CatalogNode; courseId: stri
 			)}
 		</div>
 	);
-}
-
-/** The library as the learner left it (filter and search), or its start. */
-function libraryReturn(): string {
-	try {
-		const saved = safeStorage()?.getItem('learnvault-library-return');
-		return saved ? `/?${saved}` : '/';
-	} catch {
-		return '/';
-	}
 }
 
 /** Why the course's organization may not match what the learner expects, in plain words. */
