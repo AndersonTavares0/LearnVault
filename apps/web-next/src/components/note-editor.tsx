@@ -59,7 +59,7 @@ export function NoteEditor({ id, value, onChange, onKeyDown, describedBy, rows =
 				{compact && <Button type="button" variant="ghost" size="icon" className="size-11 font-mono text-[13px] lg:size-7" aria-label={tr('Cloze', 'Lacuna')} title={tr('Wrap the selection as a blank for a card', 'Transformar a seleção em lacuna de um cartão')} onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={cloze}>[…]</Button>}
 			</div>
 			<textarea ref={field} id={id} aria-label={label} aria-describedby={describedBy} rows={rows} maxLength={10_000} value={value} onChange={(event) => onChange(event.target.value)} onKeyDown={handleKeyDown} className="block min-h-[92px] w-full resize-y bg-transparent bg-[radial-gradient(var(--border),transparent_1.2px)] bg-[length:16px_16px] bg-[position:6px_6px] px-3 py-2.5 font-reading text-[15px] leading-[1.6] text-ink-blue-text outline-none" />
-			{footer && <div className="flex items-center gap-2 border-t border-[var(--study-rule)] px-2 py-1.5">{footer}</div>}
+			{footer && <div className="flex flex-wrap items-center gap-2 border-t border-[var(--study-rule)] px-2 py-1.5">{footer}</div>}
 		</div>
 	);
 }

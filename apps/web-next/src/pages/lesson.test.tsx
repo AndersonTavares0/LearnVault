@@ -51,7 +51,7 @@ describe('lesson page', () => {
 		const outline = within(screen.getByRole('complementary', { name: 'Course outline' }));
 		expect(await outline.findByRole('link', { name: /Two/ })).toBeTruthy();
 		expect(outline.getByText('0 of 2 video lessons done')).toBeTruthy();
-		expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Notes 0', 'Cards 0', 'Timestamps 0', 'Transcript', 'Contents']);
+		expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Contents', 'Notes 0', 'Cards 0', 'Timestamps 0', 'Transcript']);
 	});
 
 	it('opens the shortcut cheat sheet with ? anywhere except while typing', async () => {
@@ -83,7 +83,7 @@ describe('lesson page', () => {
 		renderApp('/course/c/c%2FOne', { catalog });
 		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
 		const cinema = screen.getByRole('button', { name: 'Cinema mode' });
-		fireEvent.click(screen.getByRole('button', { name: 'Hide contents' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Show contents' }));
 		video.currentTime = 32;
 		fireEvent.click(cinema);
 		expect(cinema.getAttribute('aria-pressed')).toBe('true');
@@ -94,7 +94,7 @@ describe('lesson page', () => {
 		expect(document.activeElement).toBe(cinema);
 		expect(screen.getByLabelText('Lesson player: One')).toBe(video);
 		expect(video.currentTime).toBe(32);
-		expect(screen.getByRole('button', { name: 'Show contents' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Hide contents' })).toBeTruthy();
 	});
 
 	it.each([true, false, undefined])('shows the system player action only with a confirmed capability (%s)', async (systemPlayer) => {
@@ -161,7 +161,9 @@ describe('lesson page', () => {
 
 	it('keeps cinema mode and hidden course content between visits', async () => {
 		renderApp('/course/c/c%2FOne', { catalog });
-		fireEvent.click(await screen.findByRole('button', { name: 'Hide contents' }));
+		fireEvent.click(await screen.findByRole('button', { name: 'Show contents' }));
+		expect(localStorage.getItem('learnvault-lesson-content')).toBe('1');
+		fireEvent.click(screen.getByRole('button', { name: 'Hide contents' }));
 		expect(localStorage.getItem('learnvault-lesson-content')).toBe('0');
 		fireEvent.click(screen.getByRole('button', { name: 'Cinema mode' }));
 		expect(localStorage.getItem('learnvault-cinema')).toBe('1');
@@ -385,12 +387,14 @@ describe('lesson page', () => {
 			await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 		});
 
-		it('can hide and show the course outline', async () => {
+		it('can show and hide the course outline', async () => {
 			renderApp('/course/c/c%2FOne', { catalog });
-			fireEvent.click(await screen.findByRole('button', { name: 'Hide contents' }));
-			expect(screen.getByRole('button', { name: 'Show contents' }).getAttribute('aria-pressed')).toBe('false');
-			fireEvent.click(screen.getByRole('button', { name: 'Show contents' }));
+			const show = await screen.findByRole('button', { name: 'Show contents' });
+			expect(show.getAttribute('aria-pressed')).toBe('false');
+			fireEvent.click(show);
 			expect(screen.getByRole('button', { name: 'Hide contents' }).getAttribute('aria-pressed')).toBe('true');
+			fireEvent.click(screen.getByRole('button', { name: 'Hide contents' }));
+			expect(screen.getByRole('button', { name: 'Show contents' }).getAttribute('aria-pressed')).toBe('false');
 		});
 
 		it('creates a card at the current player time', async () => {
@@ -600,7 +604,7 @@ describe('lesson page', () => {
 			fireEvent.change(await screen.findByLabelText('Timestamp name'), { target: { value: 'Intro' } });
 			fireEvent.click(screen.getByRole('button', { name: /^Mark 0:00/ }));
 			await waitFor(() => expect(create).toHaveBeenCalledWith('one.mp4', 0, 'Intro'));
-			expect(await screen.findByText('Intro')).toBeTruthy();
+			expect(await within(screen.getByRole('tabpanel', { name: /Timestamps/ })).findByText('Intro')).toBeTruthy();
 			fireEvent.click(screen.getByRole('button', { name: 'Delete timestamp: Intro' }));
 			expect(remove).not.toHaveBeenCalled();
 			fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete timestamp' }));

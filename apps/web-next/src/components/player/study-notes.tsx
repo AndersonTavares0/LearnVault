@@ -110,19 +110,28 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 				chip={onSeek ? <span className="mr-1.5 inline-flex h-6 items-center rounded-md bg-ink-blue-soft px-2 font-mono text-xs font-medium tabular-nums text-ink-blue-text">{when}</span> : undefined}
 				footer={<>
 					<span className="text-xs text-muted-foreground">Markdown<span id="note-draft-hint" className="sr-only">. {tr('Ctrl+Enter saves the note.', 'Ctrl+Enter salva a nota.')}</span></span>
-					{onMakeCard && <Button type="button" variant="outline" className="ml-auto" disabled={!draft.content.trim()} onClick={() => onMakeCard({ content: draft.content.trim(), positionSeconds: draftPosition })}>{tr('Make card', 'Virar cartão')}</Button>}
-					<Button type="button" className={cn(!onMakeCard && 'ml-auto')} onClick={save} disabled={create.isPending || !draft.content.trim()}>
-						{create.isPending ? tr('Saving…', 'Salvando…') : tr('Save note', 'Salvar nota')} <span aria-hidden="true" className="font-mono text-[11px] opacity-80">Ctrl ↵</span>
-					</Button>
+					<div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+						{onMakeCard && <Button type="button" variant="outline" size="sm" disabled={!draft.content.trim()} onClick={() => onMakeCard({ content: draft.content.trim(), positionSeconds: draftPosition })}>{tr('Make card', 'Virar cartão')}</Button>}
+						<Button type="button" size="sm" aria-label={tr('Save note', 'Salvar nota')} onClick={save} disabled={create.isPending || !draft.content.trim()}>
+							{create.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')} <span aria-hidden="true" className="font-mono text-[11px] opacity-80">Ctrl ↵</span>
+						</Button>
+					</div>
 				</>}
 			/>
 			<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:hidden">{saved ? tr('Note saved', 'Nota salva') : ''}</p>
+			<div className="flex items-center justify-between gap-2 border-t border-[var(--study-rule)] pt-3 text-xs text-muted-foreground">
+				<span>{onSeek ? tr('In this lesson · by time', 'Nesta aula · por tempo') : tr('In this lesson', 'Nesta aula')}</span>
+				{allNotesTo && <Link to={allNotesTo} className="inline-flex min-h-7 items-center font-medium text-muted-foreground hover:text-foreground hover:underline">{tr('All in course →', 'Todas do curso →')}</Link>}
+			</div>
 			{notes.isPending ? (
 				<p role="status" className="text-sm text-muted-foreground">{tr('Loading notes…', 'Carregando notas…')}</p>
 			) : notes.isError && !notes.data ? (
 				<QueryFailure message={notes.error.message} retry={() => void notes.refetch()} />
 			) : items.length === 0 ? (
-				<p className="text-sm text-muted-foreground">{tr('No notes in this lesson yet.', 'Ainda não há notas nesta aula.')}</p>
+				<div className="flex flex-col items-center justify-center gap-1 py-8 text-center">
+					<p className="text-sm font-medium text-foreground">{tr('No notes in this lesson', 'Nenhuma nota nesta aula')}</p>
+					{onSeek && <p className="max-w-[26ch] text-xs text-muted-foreground">{tr('Press N to take a note at the current video time.', 'Aperte N para anotar no tempo atual do vídeo.')}</p>}
+				</div>
 			) : (
 				<ol className="flex flex-col">
 					{items.map((note) => (
@@ -155,7 +164,6 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 					))}
 				</ol>
 			)}
-			{allNotesTo && items.length > 0 && <Link to={allNotesTo} className="inline-flex min-h-11 items-center text-sm font-medium text-muted-foreground hover:text-foreground">{tr('All notes for this course', 'Todas as notas deste curso')}</Link>}
 			<ConfirmDelete
 				open={deleting !== null}
 				onOpenChange={(open) => !open && setDeleting(null)}
