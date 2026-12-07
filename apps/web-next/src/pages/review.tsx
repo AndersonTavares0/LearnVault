@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, CircleHelp, Download, Eye, Layers, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CardFace } from '@/components/card-face';
+import { CardTable } from '@/components/card-table';
+import { CardImportButton, CardImportDialog, type CourseOption } from '@/components/card-import';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { CoursePicker, GONE, type DeckStats } from '@/components/course-picker';
 import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
@@ -12,23 +14,16 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLocale } from '@/hooks/use-locale';
 import {
-	MAX_IMPORT_CARDS,
 	REVIEW_RATINGS,
 	cardStage,
 	cardsToClozeTsv,
 	cardsToMarkdown,
 	cardsToTsv,
-	countMultiClozeNotes,
-	dedupeCards,
-	expandMultiClozeCards,
 	extractClozeAnswers,
 	hasCloze,
 	insertCloze,
-	isApkgFile,
-	parseCardsDetailed,
 	previewIntervalLabel,
-	ratingLabel,
-	type ParsedCardsResult
+	ratingLabel
 } from '@/lib/cards';
 import { formatCount } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
@@ -47,7 +42,6 @@ const CARDS = ['flashcards', 'all'] as const;
 const ALL = '__all';
 
 type CardStage = ReturnType<typeof cardStage>;
-type CourseOption = { courseId: string; title: string; lessons: { mediaId: string; title: string }[] };
 
 function slugify(value: string): string {
 	return value
@@ -64,14 +58,6 @@ function stageLabel(stage: CardStage): string {
 		case 'due': return tr('Due', 'A vencer');
 		case 'learning': return tr('Learning', 'Aprendendo');
 		case 'mastered': return tr('Mastered', 'Dominado');
-	}
-}
-
-function formatLabel(format: ParsedCardsResult['format']): string {
-	switch (format) {
-		case 'anki-tsv': return tr('Anki TSV', 'Anki TSV');
-		case 'anki-cloze': return tr('Anki Cloze', 'Anki Cloze');
-		case 'delimited': return tr('CSV/Delimited', 'CSV/Delimitado');
 	}
 }
 
@@ -169,384 +155,6 @@ function StageSummaryBar({ counts, className }: { counts: Record<CardStage, numb
 }
 
 /**
- * Shared Anki import studio: drag-and-drop file picker or paste input, `.apkg` guidance,
- * optional multi-cloze expansion, duplicate detection, and live rendered `<CardFace>` preview.
- */
-function AnkiImportPanel({
-	courses,
-	fixedCourse,
-	existingCards,
-	onImported,
-	compact = false,
-	embedded = false
-}: {
-	courses?: CourseOption[];
-	fixedCourse?: { title: string; lessons: { mediaId: string; title: string }[] };
-	existingCards: Flashcard[];
-	onImported?: () => void;
-	compact?: boolean;
-	embedded?: boolean;
-}) {
-	const client = useQueryClient();
-	const [selectedCourseId, setSelectedCourseId] = useState(courses?.[0]?.courseId ?? '');
-	const selectedCourse = courses?.find((c) => c.courseId === selectedCourseId) ?? courses?.[0];
-	const activeCourse = fixedCourse ?? selectedCourse;
-	const lessons = useMemo(() => activeCourse?.lessons ?? [], [activeCourse]);
-
-	const [selectedMediaId, setSelectedMediaId] = useState('');
-	const targetMediaId = selectedMediaId && lessons.some((l) => l.mediaId === selectedMediaId) ? selectedMediaId : (lessons[0]?.mediaId ?? '');
-
-	const [pasteOpen, setPasteOpen] = useState(false);
-	const [rawText, setRawText] = useState('');
-	const [fileName, setFileName] = useState('');
-	const [apkgHint, setApkgHint] = useState(false);
-	const [dragging, setDragging] = useState(false);
-	const [skipDuplicates, setSkipDuplicates] = useState(true);
-	const [splitMultiCloze, setSplitMultiCloze] = useState(true);
-	const [statusMessage, setStatusMessage] = useState('');
-	const fileInputRef = useRef<HTMLInputElement>(null);
-
-	const parsed = useMemo(() => (rawText.trim() ? parseCardsDetailed(rawText) : null), [rawText]);
-	const multiClozeCount = useMemo(() => (parsed ? countMultiClozeNotes(parsed.cards) : 0), [parsed]);
-	const preparedCards = useMemo(() => {
-		if (!parsed) return [];
-		return splitMultiCloze && multiClozeCount > 0 ? expandMultiClozeCards(parsed.cards) : parsed.cards;
-	}, [parsed, splitMultiCloze, multiClozeCount]);
-	const deduped = useMemo(() => (parsed ? dedupeCards(preparedCards, existingCards) : null), [parsed, preparedCards, existingCards]);
-	const duplicateFrontBackKeys = useMemo(() => {
-		const seen = new Set(existingCards.map((c) => `${c.front.trim().replace(/\s+/g, ' ')}\0${c.back.trim().replace(/\s+/g, ' ')}`));
-		return seen;
-	}, [existingCards]);
-	const readyCards = useMemo(() => {
-		if (!parsed || !deduped) return [];
-		return skipDuplicates ? deduped.unique : preparedCards;
-	}, [parsed, deduped, skipDuplicates, preparedCards]);
-	const batch = useMemo(() => readyCards.slice(0, MAX_IMPORT_CARDS), [readyCards]);
-	const overLimit = readyCards.length - batch.length;
-	type ImportBatch = { items: typeof batch; mediaId: string; saved: number; overLimit: number };
-	const [interrupted, setInterrupted] = useState<ImportBatch | null>(null);
-	const retryButton = useRef<HTMLButtonElement>(null);
-	const showRetry = interrupted !== null;
-	useEffect(() => {
-		if (showRetry) retryButton.current?.focus();
-	}, [showRetry]);
-
-	const importMutation = useMutation({
-		mutationFn: async (attempt: ImportBatch) => {
-			const addedCards: Flashcard[] = [];
-			for (const item of attempt.items) {
-				try {
-					addedCards.push(await transport.createFlashcard(attempt.mediaId, item.front, item.back, null));
-				} catch {
-					break;
-				}
-			}
-			return addedCards;
-		},
-		onSuccess: (addedCards, attempt) => {
-			const saved = attempt.saved + addedCards.length;
-			const finished = addedCards.length === attempt.items.length;
-			setInterrupted(finished ? null : { ...attempt, saved, items: attempt.items.slice(addedCards.length) });
-			if (addedCards.length) {
-				const addedIds = new Set(addedCards.map((card) => card.cardId));
-				client.setQueryData<Flashcard[]>(CARDS, (list = []) => [...addedCards, ...list.filter((card) => !addedIds.has(card.cardId))]);
-				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
-			}
-			if (!finished) return;
-			onImported?.();
-			setStatusMessage(tr(
-				`${saved} ${saved === 1 ? 'card' : 'cards'} imported.${attempt.overLimit ? ` ${attempt.overLimit} more were left out.` : ''}`,
-				`${saved} ${saved === 1 ? 'cartão importado' : 'cartões importados'}.${attempt.overLimit ? ` Outros ${attempt.overLimit} ficaram de fora.` : ''}`
-			));
-			setRawText('');
-			setFileName('');
-			setApkgHint(false);
-			setPasteOpen(false);
-		}
-	});
-
-	const loadPickedFile = async (file: File) => {
-		setStatusMessage('');
-		importMutation.reset();
-		const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-		if (isApkgFile(file.name, head)) {
-			setApkgHint(true);
-			setFileName(file.name);
-			setRawText('');
-			return;
-		}
-		const content = await file.text();
-		setApkgHint(false);
-		setFileName(file.name);
-		setRawText(content);
-	};
-
-	const onPickFile = async (event: ChangeEvent<HTMLInputElement>) => {
-		const file = event.target.files?.[0];
-		event.target.value = '';
-		if (!file) return;
-		await loadPickedFile(file);
-	};
-
-	const onDropFile = (event: DragEvent<HTMLFieldSetElement>) => {
-		event.preventDefault();
-		if (importMutation.isPending) return;
-		setDragging(false);
-		const file = event.dataTransfer.files?.[0];
-		if (file) void loadPickedFile(file);
-	};
-
-	const clearInput = () => {
-		setRawText('');
-		setFileName('');
-		setApkgHint(false);
-		importMutation.reset();
-	};
-
-	if (interrupted) {
-		return (
-			<div className="space-y-3 rounded-lg border border-[var(--study-rule)] bg-panel/60 p-3.5 text-sm">
-				<p role="alert" className="text-destructive">{tr(
-					`Import stopped. Saved: ${interrupted.saved}. Still to import: ${interrupted.items.length}.`,
-					`A importação parou. Salvos: ${interrupted.saved}. Ainda por importar: ${interrupted.items.length}.`
-				)}</p>
-				<div className="flex flex-wrap gap-2">
-					<Button ref={retryButton} type="button" className="min-h-11" disabled={importMutation.isPending} onClick={() => importMutation.mutate(interrupted)}>
-						{importMutation.isPending ? tr('Importing…', 'Importando…') : tr('Retry remaining cards', 'Tentar importar os restantes')}
-					</Button>
-					<Button type="button" variant="ghost" className="min-h-11" disabled={importMutation.isPending} onClick={() => {
-						setInterrupted(null);
-						if (interrupted.saved) {
-							clearInput();
-							onImported?.();
-						}
-					}}>
-						{interrupted.saved ? tr('Discard remaining cards', 'Descartar cartões restantes') : tr('Back to preview', 'Voltar à prévia')}
-					</Button>
-				</div>
-			</div>
-		);
-	}
-
-	return (
-		<fieldset
-			disabled={importMutation.isPending}
-			onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
-			onDragLeave={() => setDragging(false)}
-			onDrop={onDropFile}
-			className={cn(
-				'space-y-4 transition-colors',
-				embedded ? 'pt-1' : 'rounded-xl border border-[var(--study-rule)] bg-card p-4',
-				compact && !embedded && 'bg-panel/35',
-				dragging && (embedded ? 'rounded-lg bg-accent/55 p-2' : 'border-primary bg-accent/55')
-			)}
-		>
-			<div className="flex flex-wrap items-center justify-between gap-3">
-				{((courses && courses.length > 0) || lessons.length > 1) ? (
-					<div className="flex flex-wrap items-end gap-3">
-						{courses && courses.length > 0 && (
-							<div className="space-y-1">
-								<Label htmlFor={compact ? 'deck-import-course' : 'empty-import-course'} className="text-xs text-muted-foreground">
-									{tr('Target course', 'Curso de destino')}
-								</Label>
-								<select
-									id={compact ? 'deck-import-course' : 'empty-import-course'}
-									aria-label={tr('Course for imported cards', 'Curso para cartões importados')}
-									value={selectedCourse?.courseId ?? ''}
-									onChange={(event) => { setSelectedCourseId(event.target.value); setSelectedMediaId(''); }}
-									className="block h-11 max-w-[15rem] truncate rounded-[var(--radius)] border border-input bg-background px-2.5 text-xs"
-								>
-									{courses.map((course) => <option key={course.courseId} value={course.courseId}>{course.title}</option>)}
-								</select>
-							</div>
-						)}
-						{lessons.length > 1 && (
-							<div className="space-y-1">
-								<Label htmlFor={compact ? 'deck-import-lesson' : 'empty-import-lesson'} className="text-xs text-muted-foreground">
-									{tr('Target lesson', 'Aula de destino')}
-								</Label>
-								<select
-									id={compact ? 'deck-import-lesson' : 'empty-import-lesson'}
-									aria-label={tr('Lesson for imported cards', 'Aula para cartões importados')}
-									value={targetMediaId}
-									onChange={(event) => setSelectedMediaId(event.target.value)}
-									className="block h-11 max-w-[15rem] truncate rounded-[var(--radius)] border border-input bg-background px-2.5 text-xs"
-								>
-									{lessons.map((lesson) => <option key={lesson.mediaId} value={lesson.mediaId}>{lesson.title}</option>)}
-								</select>
-							</div>
-						)}
-					</div>
-				) : (!pasteOpen && !parsed && !apkgHint ? (
-					<p className="min-w-0 flex-1 text-xs text-muted-foreground">
-						{tr(
-							'Drop or import Anki (.txt, .tsv), CSV/semicolon, Front :: Back, or Cloze ({{c1::…}}).',
-							'Solte ou importe Anki (.txt, .tsv), CSV/ponto e vírgula, Frente :: Verso ou Cloze ({{c1::…}}).'
-						)}
-					</p>
-				) : <span />)}
-				<div className="flex flex-wrap items-center gap-2">
-					<input
-						ref={fileInputRef}
-						type="file"
-						accept=".txt,.tsv,.csv,.apkg,.colpkg,text/plain,text/csv,text/tab-separated-values"
-						className="sr-only"
-						tabIndex={-1}
-						aria-label={tr('Card file to import', 'Arquivo de cartões para importar')}
-						onChange={(event) => { void onPickFile(event); }}
-					/>
-					<Button type="button" variant="outline" disabled={importMutation.isPending || !targetMediaId} onClick={() => fileInputRef.current?.click()}>
-						<Upload className="size-4" aria-hidden="true" />
-						{tr('Import cards', 'Importar cartões')}
-					</Button>
-					<Button type="button" variant={pasteOpen ? 'secondary' : 'outline'} aria-expanded={pasteOpen} onClick={() => setPasteOpen((v) => !v)}>
-						{tr('Paste from Anki', 'Colar do Anki')}
-					</Button>
-				</div>
-			</div>
-
-			{!pasteOpen && !parsed && !apkgHint && ((courses && courses.length > 0) || lessons.length > 1) && (
-				<p className="text-xs text-muted-foreground">
-					{tr(
-						'Drop or import Anki (.txt, .tsv), CSV/semicolon, Front :: Back, or Cloze ({{c1::…}}).',
-						'Solte ou importe Anki (.txt, .tsv), CSV/ponto e vírgula, Frente :: Verso ou Cloze ({{c1::…}}).'
-					)}
-				</p>
-			)}
-
-			{apkgHint && (
-				<div role="alert" className="space-y-2 rounded-lg border border-reward/45 bg-reward-tint/45 p-3 text-sm">
-					<div className="flex flex-wrap items-center justify-between gap-2">
-						<p className="font-medium text-foreground">
-							{tr(`“${fileName}” is a compressed Anki package (.apkg).`, `“${fileName}” é um pacote Anki compactado (.apkg).`)}
-						</p>
-						<Button type="button" variant="ghost" size="xs" onClick={clearInput}>{tr('Dismiss', 'Dispensar')}</Button>
-					</div>
-					<p className="text-xs text-muted-foreground">
-						{tr(
-							'To keep your deck offline-safe with Cloze, formatting, and tags intact: open Anki Desktop → File → Export → choose “Notes in Plain Text (.txt)” and drop that file here.',
-							'Para manter seu baralho offline com Cloze, formatação e tags intactos: abra o Anki Desktop → Arquivo → Exportar → escolha “Notas em Texto Simples (.txt)” e solte o arquivo aqui.'
-						)}
-					</p>
-				</div>
-			)}
-
-			{pasteOpen && (
-				<div className="space-y-1.5">
-					<Label htmlFor={compact ? 'deck-paste-anki' : 'empty-paste-anki'}>{tr('Paste Anki export or delimited lines', 'Cole exportação do Anki ou linhas delimitadas')}</Label>
-					<textarea
-						id={compact ? 'deck-paste-anki' : 'empty-paste-anki'}
-						rows={4}
-						value={rawText}
-						onChange={(event) => { setFileName(''); setApkgHint(false); setRawText(event.target.value); setStatusMessage(''); importMutation.reset(); }}
-						placeholder={tr('Front<tab>Back, Front :: Back, Front;Back, or {{c1::Cloze}}', 'Frente<tab>Verso, Frente :: Verso, Frente;Verso ou {{c1::Cloze}}')}
-						className="w-full rounded-lg border border-input bg-background p-2.5 font-mono text-xs leading-relaxed"
-					/>
-				</div>
-			)}
-
-			{parsed && (
-				<div className="space-y-3 rounded-lg border border-[var(--study-rule)] bg-panel/60 p-3.5 text-sm">
-					<div className="flex flex-wrap items-center gap-2 text-xs">
-						{fileName && <span className="font-medium text-foreground">{fileName}</span>}
-						<span className="inline-flex items-center rounded-full border border-[var(--study-rule)] bg-card px-2 py-0.5 font-medium text-foreground">{formatLabel(parsed.format)}</span>
-						{parsed.deckName && <span className="text-muted-foreground">{tr(`Deck: ${parsed.deckName}`, `Baralho: ${parsed.deckName}`)}</span>}
-					</div>
-					{preparedCards.length === 0 ? (
-						<p className="text-sm text-muted-foreground">
-							{tr('No cards found. Use one card per line: front, a tab (or comma/semicolon/::), then back, or Anki Cloze {{c1::…}}.', 'Nenhum cartão encontrado. Use um cartão por linha: frente, tabulação (ou vírgula/ponto e vírgula/::) e verso, ou Cloze {{c1::…}}.')}
-						</p>
-					) : (
-						<>
-							<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-								<span className="font-medium text-foreground tabular-nums">
-									{tr(`${batch.length} ${batch.length === 1 ? 'new card' : 'new cards'} ready`, `${batch.length} ${batch.length === 1 ? 'novo cartão pronto' : 'novos cartões prontos'}`)}
-								</span>
-								{deduped && deduped.duplicateCount > 0 && (
-									<span className="text-muted-foreground tabular-nums">
-										{skipDuplicates
-											? tr(`${deduped.duplicateCount} ${deduped.duplicateCount === 1 ? 'duplicate' : 'duplicates'} skipped`, `${deduped.duplicateCount} ${deduped.duplicateCount === 1 ? 'duplicado ignorado' : 'duplicados ignorados'}`)
-											: tr(`${deduped.duplicateCount} ${deduped.duplicateCount === 1 ? 'duplicate' : 'duplicates'} included`, `${deduped.duplicateCount} ${deduped.duplicateCount === 1 ? 'duplicado incluído' : 'duplicados incluídos'}`)}
-									</span>
-								)}
-								{parsed.skippedInvalid > 0 && (
-									<span className="text-muted-foreground tabular-nums">
-										{tr(`${parsed.skippedInvalid} invalid ignored`, `${parsed.skippedInvalid} inválidos ignorados`)}
-									</span>
-								)}
-							</div>
-
-							<ul aria-label={tr('Import preview', 'Prévia da importação')} className="max-h-56 divide-y divide-[var(--study-rule)] overflow-y-auto rounded-lg border border-[var(--study-rule)] bg-card">
-								{preparedCards.slice(0, 20).map((item, idx) => {
-									const normKey = `${item.front.trim().replace(/\s+/g, ' ')}\0${item.back.trim().replace(/\s+/g, ' ')}`;
-									const isDup = duplicateFrontBackKeys.has(normKey);
-									return (
-										<li key={idx} className={cn('grid gap-2 px-3 py-2.5 text-xs sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-start', isDup && skipDuplicates && 'opacity-50')}>
-											<CardFace text={item.front} revealed className="font-medium text-foreground" />
-											<CardFace text={item.back} revealed className="text-muted-foreground" />
-											<div className="flex flex-wrap items-center gap-1 sm:justify-end">
-												{item.cloze && (
-													<span className="rounded bg-warning-tint px-1.5 py-0.5 text-[11px] font-medium text-warning">
-														{tr('Cloze', 'Cloze')}
-													</span>
-												)}
-												{isDup && (
-													<span className="rounded bg-panel px-1.5 py-0.5 text-[11px] text-muted-foreground">
-														{tr('Duplicate', 'Duplicado')}
-													</span>
-												)}
-											</div>
-										</li>
-									);
-								})}
-							</ul>
-							{preparedCards.length > 20 && (
-								<p className="text-xs text-muted-foreground tabular-nums">
-									{tr(`Showing first 20 of ${preparedCards.length} parsed cards.`, `Mostrando os 20 primeiros de ${preparedCards.length} cartões lidos.`)}
-								</p>
-							)}
-							{overLimit > 0 && (
-								<p className="text-xs text-muted-foreground">
-									{tr(`Up to ${MAX_IMPORT_CARDS} cards can be imported per batch (${overLimit} will be skipped).`, `Até ${MAX_IMPORT_CARDS} cartões podem ser importados por vez (${overLimit} ficarão de fora).`)}
-								</p>
-							)}
-
-							<div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-								<div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-									<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
-										<input type="checkbox" checked={skipDuplicates} onChange={(event) => setSkipDuplicates(event.target.checked)} className="size-4 accent-primary" />
-										{tr('Skip duplicates', 'Ignorar duplicados')}
-									</label>
-									{multiClozeCount > 0 && (
-										<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
-											<input type="checkbox" checked={splitMultiCloze} onChange={(event) => setSplitMultiCloze(event.target.checked)} className="size-4 accent-primary" />
-											{tr('Split multi-cloze notes', 'Separar notas multi-cloze')}
-										</label>
-									)}
-								</div>
-								<div className="flex items-center gap-2">
-									<Button type="button" variant="ghost" size="sm" onClick={clearInput}>{tr('Cancel', 'Cancelar')}</Button>
-									<Button type="button" size="sm" disabled={batch.length === 0 || importMutation.isPending || !targetMediaId} onClick={() => {
-										setStatusMessage('');
-										importMutation.mutate({ items: batch, mediaId: targetMediaId, saved: 0, overLimit });
-									}}>
-										{importMutation.isPending
-											? tr('Importing…', 'Importando…')
-											: tr(`Import ${batch.length} ${batch.length === 1 ? 'card' : 'cards'}`, `Importar ${batch.length} ${batch.length === 1 ? 'cartão' : 'cartões'}`)}
-									</Button>
-								</div>
-							</div>
-						</>
-					)}
-				</div>
-			)}
-
-			{statusMessage && <p role="status" className="text-sm text-muted-foreground">{statusMessage}</p>}
-		</fieldset>
-	);
-}
-
-/**
  * Review: every card you made in your lessons, due when you are about to forget it. Pick a course
  * (one deck per course), then study its due cards one at a time. Cards are made in a lesson or
  * imported cleanly from Anki; this workspace handles study, browsing, editing, and exchange.
@@ -622,7 +230,7 @@ export function ReviewPage() {
 		return (
 			<div className="space-y-8">
 				<PageHeader icon={Layers} title={tr('Cards to review', 'Cartões para revisar')} actions={all.length > 0 && (
-					<Button variant="outline" aria-expanded={emptyImportOpen} onClick={() => setEmptyImportOpen((open) => !open)}>
+					<Button variant="outline" aria-haspopup="dialog" onClick={() => setEmptyImportOpen((open) => !open)}>
 						<Upload aria-hidden="true" />
 						{tr('Import from Anki', 'Importar do Anki')}
 					</Button>
@@ -635,7 +243,7 @@ export function ReviewPage() {
 							<>
 								<ResumeOrBrowse />
 								{coursesWithLessons.length > 0 && (
-									<Button variant="outline" aria-expanded={emptyImportOpen} onClick={() => setEmptyImportOpen((open) => !open)}>
+									<Button variant="outline" aria-haspopup="dialog" onClick={() => setEmptyImportOpen((open) => !open)}>
 										<Upload aria-hidden="true" />
 										{tr('Import from Anki', 'Importar do Anki')}
 									</Button>
@@ -646,9 +254,7 @@ export function ReviewPage() {
 						{tr('Create a card in any lesson’s Cards tab. When a card is due, you can review it here.', 'Crie um cartão na aba Cartões de qualquer aula. Quando chegar a hora de revisar, ele aparecerá aqui.')}
 					</EmptyState>
 				)}
-				{emptyImportOpen && coursesWithLessons.length > 0 && (
-					<AnkiImportPanel courses={coursesWithLessons} existingCards={all} onImported={() => { syncNow(); setEmptyImportOpen(false); }} />
-				)}
+				{coursesWithLessons.length > 0 && <CardImportDialog open={emptyImportOpen} onOpenChange={setEmptyImportOpen} courses={coursesWithLessons} existingCards={all} onImported={syncNow} />}
 			</div>
 		);
 	}
@@ -663,7 +269,7 @@ export function ReviewPage() {
 					actions={(
 						<div className="flex flex-wrap items-center gap-2">
 							{coursesWithLessons.length > 0 && (
-								<Button type="button" variant={hubImportOpen ? 'secondary' : 'outline'} size="lg" aria-expanded={hubImportOpen} onClick={() => setHubImportOpen((open) => !open)}>
+								<Button type="button" variant="outline" size="lg" aria-haspopup="dialog" onClick={() => setHubImportOpen((open) => !open)}>
 									<Upload className="size-4" aria-hidden="true" />
 									{tr('Import from Anki', 'Importar do Anki')}
 								</Button>
@@ -674,14 +280,9 @@ export function ReviewPage() {
 				/>
 				<StageSummaryBar counts={overviewStages} />
 			</div>
-			{hubImportOpen && coursesWithLessons.length > 0 && (
-				<AnkiImportPanel
-					courses={coursesWithLessons}
-					existingCards={all}
-					onImported={() => { syncNow(); setHubImportOpen(false); }}
-				/>
-			)}
+			{coursesWithLessons.length > 0 && <CardImportDialog open={hubImportOpen} onOpenChange={setHubImportOpen} courses={coursesWithLessons} existingCards={all} onImported={syncNow} />}
 			<CoursePicker stats={decks} to={(id) => `/review?course=${encodeURIComponent(id)}`} />
+			<CardTable cards={all} now={now} />
 			{(exportTsvUrl || exportMdUrl) && (
 				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--study-rule)] pt-4 text-sm text-muted-foreground">
 					<p className="mr-auto">{tr('Create cards in a lesson’s Cards tab, inside any deck, or import an Anki export above.', 'Crie cartões na aba Cartões de uma aula, dentro de qualquer baralho, ou importe um arquivo do Anki acima.')}</p>
@@ -1270,7 +871,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 						</form>
 					)}
 					{courseLessons.length > 0 && (
-						<AnkiImportPanel fixedCourse={{ title, lessons: courseLessons }} existingCards={cards} onImported={onSyncNow} compact />
+						<CardImportButton fixedCourse={{ title, lessons: courseLessons }} existingCards={cards} onImported={onSyncNow} />
 					)}
 					{(saveEdit.error || remove.error) && (
 						<p role="alert" className="text-sm text-destructive">{saveEdit.error?.message || remove.error?.message}</p>

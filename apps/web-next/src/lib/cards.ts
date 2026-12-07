@@ -602,7 +602,27 @@ function resolveColumns(headers: HeaderState): { frontIdx: number | null; backId
 	return { frontIdx, backIdx, tagsIdx };
 }
 
+/** Which file column becomes the front and back (0-based); `back: null` leaves the back empty. */
+export type ColumnChoice = { front: number; back: number | null };
+export type ImportRowIssue = { front: string; back: string; reason: 'front' | 'back' };
+export type CardColumns = {
+	/** Most fields any row has: how many "Column N becomes…" choices the import offers. */
+	columnCount: number;
+	/** The columns used (the detected ones unless the caller chose others). */
+	columns: ColumnChoice;
+	/** Rows left out: an empty front or an empty back. */
+	invalid: ImportRowIssue[];
+	/** Column holding Anki tags, when the file names one; it is never a front or back by default. */
+	tagsColumn: number | null;
+};
+
 export function parseCardsDetailed(text: string): ParsedCardsResult {
+	const { cards, format, deckName, skippedInvalid } = parseCardsWithColumns(text);
+	return { cards, format, deckName, skippedInvalid };
+}
+
+/** Parses like `parseCardsDetailed`, optionally with the front/back columns chosen by the reader, and reports the columns. */
+export function parseCardsWithColumns(text: string, choice?: Partial<ColumnChoice>): ParsedCardsResult & CardColumns {
 	const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 	const headers: HeaderState = {
 		separator: null,
@@ -625,7 +645,10 @@ export function parseCardsDetailed(text: string): ParsedCardsResult {
 	};
 
 	const cards: ParsedCard[] = [];
+	const invalid: ImportRowIssue[] = [];
 	let skippedInvalid = 0;
+	let columnCount = 0;
+	let usedColumns: ColumnChoice | null = null;
 
 	for (const record of records) {
 		let fields = record.fields;
@@ -644,8 +667,10 @@ export function parseCardsDetailed(text: string): ParsedCardsResult {
 			if (idx !== tagsIdx) contentIndices.push(idx);
 		}
 
-		const frontCol = explicitFrontIdx ?? contentIndices[0] ?? 0;
-		const backCol = explicitBackIdx ?? contentIndices.find((idx) => idx !== frontCol);
+		columnCount = Math.max(columnCount, fields.length);
+		const frontCol = choice?.front ?? explicitFrontIdx ?? contentIndices[0] ?? 0;
+		const backCol = choice && 'back' in choice ? (choice.back ?? undefined) : (explicitBackIdx ?? contentIndices.find((idx) => idx !== frontCol));
+		usedColumns ??= { front: frontCol, back: backCol ?? null };
 
 		const rawFront = fields[frontCol] ?? '';
 		const rawBack = backCol !== undefined ? (fields[backCol] ?? '') : '';
@@ -653,6 +678,7 @@ export function parseCardsDetailed(text: string): ParsedCardsResult {
 		const front = decodeField(rawFront);
 		if (!front) {
 			skippedInvalid += 1;
+			invalid.push({ front: '', back: decodeField(rawBack), reason: 'front' });
 			continue;
 		}
 
@@ -666,6 +692,7 @@ export function parseCardsDetailed(text: string): ParsedCardsResult {
 
 		if (!back) {
 			skippedInvalid += 1;
+			invalid.push({ front, back: '', reason: 'back' });
 			continue;
 		}
 
@@ -695,7 +722,11 @@ export function parseCardsDetailed(text: string): ParsedCardsResult {
 		cards,
 		format,
 		deckName: headers.deckName,
-		skippedInvalid
+		skippedInvalid,
+		columnCount,
+		columns: usedColumns ?? { front: choice?.front ?? explicitFrontIdx ?? 0, back: choice?.back ?? explicitBackIdx ?? null },
+		invalid,
+		tagsColumn: tagsIdx
 	};
 }
 

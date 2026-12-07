@@ -12,7 +12,8 @@ import {
 	insertCloze,
 	isApkgFile,
 	parseCards,
-	parseCardsDetailed
+	parseCardsDetailed,
+	parseCardsWithColumns
 } from './cards';
 
 describe('card exchange', () => {
@@ -264,5 +265,19 @@ describe('card exchange', () => {
 		expect(isApkgFile('deck.colpkg')).toBe(true);
 		expect(isApkgFile('notes.txt', new Uint8Array([0x50, 0x4b, 0x03, 0x04]))).toBe(true);
 		expect(isApkgFile('notes.txt', new Uint8Array([0x23, 0x73, 0x65, 0x70]))).toBe(false);
+	});
+});
+
+describe('parseCardsWithColumns', () => {
+	it('reports the columns and honours the ones the reader chose', () => {
+		const text = '#separator:tab\nA1\tB1\tC1\nA2\tB2\tC2';
+		const detected = parseCardsWithColumns(text);
+		expect(detected).toMatchObject({ columnCount: 3, columns: { front: 0, back: 1 }, invalid: [] });
+		expect(parseCardsWithColumns(text, { front: 2, back: 0 }).cards).toEqual([{ front: 'C1', back: 'A1' }, { front: 'C2', back: 'A2' }]);
+	});
+
+	it('lists the rows it leaves out and why', () => {
+		const { invalid } = parseCardsWithColumns('#separator:tab\n\tback only\nfront only\t\nok\tfine');
+		expect(invalid).toEqual([{ front: '', back: 'back only', reason: 'front' }, { front: 'front only', back: '', reason: 'back' }]);
 	});
 });

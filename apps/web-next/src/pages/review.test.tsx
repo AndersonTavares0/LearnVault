@@ -255,15 +255,18 @@ describe('review', () => {
 		}));
 		renderApp('/review', { catalog });
 		fireEvent.click(await screen.findByRole('button', { name: /Import from Anki/ }));
-		fireEvent.change(screen.getByLabelText('Course for imported cards'), { target: { value: 'rust' } });
 		fireEvent.click(screen.getByRole('button', { name: 'Paste from Anki' }));
 		fireEvent.change(screen.getByLabelText('Paste Anki export or delimited lines'), {
 			target: { value: '#separator:comma\n"Line 1\nLine 2","Back 1"\n"Question 2","Back 2"' }
 		});
-		expect(screen.getByText('Anki TSV')).toBeTruthy();
-		expect(screen.getByText('2 new cards ready')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		expect(screen.getByText(/Anki TSV/)).toBeTruthy();
+		fireEvent.change(screen.getByLabelText('Course for imported cards'), { target: { value: 'rust' } });
+		expect(screen.getByLabelText('Import preview')).toBeTruthy();
 		fireEvent.click(screen.getByRole('button', { name: 'Import 2 cards' }));
 		await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+		expect(await screen.findByText('2 cards imported.')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 		expect(await screen.findByText('2 cards are due')).toBeTruthy();
 	});
 
@@ -289,12 +292,14 @@ describe('review', () => {
 		expect(screen.getByText('What is RAII?')).toBeTruthy();
 		fireEvent.click(screen.getByRole('button', { name: 'All' }));
 
+		fireEvent.click(screen.getByRole('button', { name: 'Import cards' }));
 		fireEvent.click(screen.getByRole('button', { name: 'Paste from Anki' }));
 		fireEvent.change(screen.getByLabelText('Paste Anki export or delimited lines'), {
 			target: { value: 'What is   RAII?\tResource Acquisition\nBorrow checker\tEnforces aliasing XOR mutability' }
 		});
-		expect(screen.getByText('1 new card ready')).toBeTruthy();
-		expect(screen.getByText('1 duplicate skipped')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		expect(screen.getByText('Already exists')).toBeTruthy();
+		expect(document.body.textContent).toContain('1 already exist');
 		fireEvent.click(screen.getByRole('button', { name: 'Import 1 card' }));
 		await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
 		expect(create).toHaveBeenCalledWith('own', 'Borrow checker', 'Enforces aliasing XOR mutability', null);
@@ -387,12 +392,14 @@ describe('review', () => {
 		await waitFor(() => expect(create).toHaveBeenCalledWith('own', 'What is **Drop**?', 'Deterministic cleanup', null));
 
 		// Multi-cloze paste preview expands into two cards automatically.
+		fireEvent.click(screen.getByRole('button', { name: 'Import cards' }));
 		fireEvent.click(screen.getByRole('button', { name: 'Paste from Anki' }));
 		fireEvent.change(screen.getByLabelText('Paste Anki export or delimited lines'), {
 			target: { value: 'The {{c1::stack}} grows fast and the {{c2::heap}} is dynamic.' }
 		});
+		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 		expect(screen.getByLabelText('Import preview')).toBeTruthy();
-		expect(screen.getByText('2 new cards ready')).toBeTruthy();
+		expect(screen.getAllByLabelText('Include row')).toHaveLength(2);
 		fireEvent.click(screen.getByRole('button', { name: 'Import 2 cards' }));
 		await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
 	});
