@@ -14,6 +14,7 @@ import { Bookmarks } from '@/components/player/bookmarks';
 import { ShortcutsDialog } from '@/components/player/shortcuts-dialog';
 import { Flashcards } from '@/components/player/flashcards';
 import { PdfReader } from '@/components/player/pdf-reader';
+import { UpNextPanel } from '@/components/player/up-next-panel';
 import { MediaPlayer, type PlayerHandle } from '@/components/player/media-player';
 import { StudyNotes, useLessonNotes } from '@/components/player/study-notes';
 import { Button } from '@/components/ui/button';
@@ -372,6 +373,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						</ErrorBoundary>
 						)}
 						</div>
+						{countdown !== null && next && !breakPhase && (
+							<UpNextPanel seconds={countdown} total={AUTO_NEXT_SECONDS} done={tr(`${displayTitle} completed${location?.moduleTitle ? ` · ${location.moduleTitle}` : ''}`, `${displayTitle} concluída${location?.moduleTitle ? ` · ${location.moduleTitle}` : ''}`)} nextTitle={next.title} onPlayNow={() => goTo(next.path)} onCancel={() => setCountdown(null)} onReplay={() => { setCountdown(null); player.current?.seek(0); player.current?.play(); }} />
+						)}
 						{breakPhase && (
 							<BreakOverlay
 								phase={breakPhase}
@@ -392,14 +396,6 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						<p role="status" aria-live="polite" className="text-sm text-muted-foreground">
 							{tr('Progress is not saved yet. It will retry when the connection is back.', 'O progresso ainda não foi salvo. Vamos tentar de novo quando a conexão voltar.')}
 						</p>
-					)}
-
-					{countdown !== null && next && (
-						<div role="status" aria-live="polite" className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-4">
-							<p className="min-w-0 flex-1">{tr(`Next lesson in ${countdown} s: ${next.title}`, `Próxima aula em ${countdown} s: ${next.title}`)}</p>
-							<Button variant="outline" onClick={() => setCountdown(null)}>{tr('Cancel', 'Cancelar')}</Button>
-							<Button onClick={() => goTo(next.path)}>{tr('Play now', 'Reproduzir agora')}</Button>
-						</div>
 					)}
 
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">

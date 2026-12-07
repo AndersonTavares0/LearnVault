@@ -65,9 +65,10 @@ describe('lesson page', () => {
 		fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
 		expect(screen.queryByRole('dialog')).toBeNull();
 		fireEvent.keyDown(player, { key: '?', shiftKey: true });
-		const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
-		expect(dialog.textContent).toContain('Back / forward 10s');
-		expect(dialog.textContent).toContain('← J / → L');
+		const dialog = await screen.findByRole('dialog', { name: 'Player shortcuts' });
+		expect(dialog.textContent).toContain('Back 10 s');
+		expect(dialog.textContent).toContain('Forward 10 s');
+		expect(dialog.querySelectorAll('kbd').length).toBeGreaterThan(10);
 	});
 
 	it('has one set of controls on the player with 44px range targets and the browser\'s own are off', async () => {
@@ -222,7 +223,7 @@ describe('lesson page', () => {
 		fireEvent.click(await screen.findByRole('checkbox', { name: 'Autoplay next' }));
 		vi.useFakeTimers();
 		fireEvent.ended(screen.getByLabelText('Lesson player: One'));
-		expect(screen.getByText('Next lesson in 5 s: Two')).toBeTruthy();
+		expect(screen.getByText('Starts in 5 s')).toBeTruthy();
 		for (let second = 0; second < 5; second += 1) await act(async () => { vi.advanceTimersByTime(1000); });
 		vi.useRealTimers();
 		expect(router.state.location.pathname).toBe('/course/c/c%2FTwo');
@@ -230,7 +231,7 @@ describe('lesson page', () => {
 
 	it('explains missing media without losing the lesson', async () => {
 		renderApp('/course/c/c%2FGone', { catalog });
-		expect(await screen.findByText('Media unavailable')).toBeTruthy();
+		expect(await screen.findByText('The file for “Gone” is not in the folder')).toBeTruthy();
 		expect(screen.getByRole('heading', { level: 1, name: 'Gone' })).toBeTruthy();
 	});
 
@@ -260,7 +261,7 @@ describe('lesson page', () => {
 			{ noteId: 'n1', mediaId: 'gone.mp4', positionSeconds: 12, content: 'Saved note on missing video', createdAt: 1, updatedAt: 1 }
 		]);
 		renderApp('/course/c/c%2FGone', { catalog });
-		expect(await screen.findByText('Media unavailable')).toBeTruthy();
+		expect(await screen.findByText('The file for “Gone” is not in the folder')).toBeTruthy();
 		expect(document.querySelector('video')).toBeNull();
 		expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
 		expect(screen.queryByRole('button', { name: /^Resume from/ })).toBeNull();
@@ -610,7 +611,7 @@ describe('lesson page', () => {
 		vi.useFakeTimers();
 		act(() => { startTimer(); });
 		fireEvent.ended(screen.getByLabelText('Lesson player: One'));
-		expect(screen.getByText('Next lesson in 5 s: Two')).toBeTruthy();
+		expect(screen.getByText('Starts in 5 s')).toBeTruthy();
 		for (let step = 0; step < 20; step += 1) await act(async () => { vi.advanceTimersByTime(250); });
 		act(() => { pauseTimer(); });
 		vi.useRealTimers();

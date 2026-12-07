@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Captions, Clapperboard, ExternalLink, Keyboard, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, Settings, TriangleAlert, Volume2, VolumeX, Zap } from 'lucide-react';
+import { Captions, Clapperboard, ExternalLink, Keyboard, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, Settings, TriangleAlert, VideoOff, Volume2, VolumeX, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { Link } from 'react-router';
@@ -7,6 +7,8 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import { AudioStage } from '@/components/player/audio-stage';
+import { PanelButton, PlayerPanel, panelText, panelTitle } from '@/components/player/player-panel';
+import { useRescan, useSession } from '@/app/data';
 import { playerShortcuts } from '@/components/player/shortcuts-dialog';
 import { tr } from '@/lib/i18n';
 import {
@@ -80,6 +82,8 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const playable = selectPlayableMedia(lesson.media, preferredMediaId ?? lessonPreference.mediaId);
 	const subtitle = selectPlayableSubtitle(lesson.subtitles, lessonPreference.subtitleId, preferences.subtitleLanguage);
 	const captions = useCaptions(subtitle, courseId);
+	const rescan = useRescan();
+	const isAdmin = Boolean(useSession().data?.user?.isAdmin);
 	const capabilities = useQuery({ queryKey: ['media-capabilities'], staleTime: Infinity, queryFn: () => transport.mediaCapabilities() });
 	const mediaId = playable?.mediaId ?? null;
 	const source = playable ? transport.mediaUrl(playable, courseId) : null;
@@ -306,11 +310,15 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	if (!activeSource) {
 		const missing = mediaAvailability(lesson.media) === 'missing';
 		return (
-			<div role="status" className="rounded-xl bg-[#101112] px-6 py-14 text-center text-[#E8E8E6]">
-				<TriangleAlert aria-hidden="true" className="mx-auto mb-3 size-6 text-[#E3B341]" />
-				<p className="text-[17px] font-semibold">{missing ? tr('Media unavailable', 'Mídia indisponível') : tr('This lesson has no media to play.', 'Esta aula não tem mídia para reproduzir.')}</p>
-				{missing && <p className="mx-auto mt-2 max-w-md text-sm text-[#A9AAAD]">{tr('The media for this lesson is not on disk. The lesson and your progress are kept. Reconnect the drive or restore the file, then use Refresh courses.', 'A mídia desta aula não está no disco. A aula e o seu progresso foram preservados. Reconecte o disco ou reponha o arquivo e use Atualizar cursos.')}</p>}
-			</div>
+			<PlayerPanel role="status" className="bg-[#16171A]">
+				<TriangleAlert aria-hidden="true" className="size-7 text-[#E0AD4A]" strokeWidth={1.75} />
+				<p className={panelTitle}>{missing ? tr(`The file for “${lesson.title}” is not in the folder`, `O arquivo de “${lesson.title}” não está na pasta`) : tr('This lesson has no media to play.', 'Esta aula não tem mídia para reproduzir.')}</p>
+				{missing && <p className={panelText}>{tr('Your progress, notes and cards for this lesson are kept. Reconnect the drive or restore the file, then use Refresh courses.', 'Seu progresso, notas e cartões desta aula continuam guardados. Reconecte o disco ou devolva o arquivo e use Atualizar cursos.')}</p>}
+				{missing && lesson.media[0]?.path && <p className="font-mono text-xs break-all text-[#CACCCE]">{lesson.media[0].path}</p>}
+				<div className="flex flex-wrap justify-center gap-2 pt-1">
+					{missing && isAdmin && <PanelButton primary disabled={rescan.isPending} onClick={() => rescan.mutate(undefined)}>{tr('Search again', 'Procurar de novo')}</PanelButton>}
+				</div>
+			</PlayerPanel>
 		);
 	}
 
@@ -469,17 +477,18 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			{kind === 'audio' && <AudioStage courseId={courseId} />}
 			<p role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{notice}</p>
 			{errorCode !== null && serverBusy !== null ? (
-				<div role="alert" className="space-y-3 rounded-xl bg-[#101112] px-6 py-14 text-center text-[#E8E8E6]">
-					<p className="text-[17px] font-semibold">{errorMessage[0]}</p>
-					<p className="mx-auto max-w-md text-sm text-[#A9AAAD]">{errorMessage[1]}</p>
-					<div className="flex flex-wrap justify-center gap-2">
-						{(serverBusy || errorCode !== 4) && <Button variant="outline" className="border-white/15 bg-white/[0.06] text-[#E8E8E6] hover:bg-white/10 hover:text-white" onClick={retry}>{tr('Try again', 'Tentar de novo')}</Button>}
-						{capabilities.data?.transcoding && <Button variant="outline" className="border-white/15 bg-white/[0.06] text-[#E8E8E6] hover:bg-white/10 hover:text-white" onClick={() => startTranscode(false)}><Zap />{tr('Play with on-demand transcoding', 'Usar modo de compatibilidade')}</Button>}
-						{capabilities.data?.transcoding && showReencode && <Button variant="outline" className="border-white/15 bg-white/[0.06] text-[#E8E8E6] hover:bg-white/10 hover:text-white" onClick={() => startTranscode(true)}>{tr('Re-encode video (H.264)', 'Tentar em outro formato')}</Button>}
-						{capabilities.data?.systemPlayer && <Button variant="outline" className="border-white/15 bg-white/[0.06] text-[#E8E8E6] hover:bg-white/10 hover:text-white" onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</Button>}
-						<Link to="/" className={cn(buttonVariants({ variant: 'outline' }), 'border-white/15 bg-white/[0.06] text-[#E8E8E6] hover:bg-white/10 hover:text-white')}>{tr('Go to My learning', 'Ir para o Início')}</Link>
+				<PlayerPanel role="alert">
+					{errorCode === 4 && !serverBusy ? <VideoOff aria-hidden="true" className="size-7 text-[#CACCCE]" strokeWidth={1.75} /> : <TriangleAlert aria-hidden="true" className="size-7 text-[#E0AD4A]" strokeWidth={1.75} />}
+					<p className={panelTitle}>{errorMessage[0]}</p>
+					<p className={panelText}>{errorMessage[1]}</p>
+					<div className="flex flex-wrap justify-center gap-2 pt-1">
+						{capabilities.data?.transcoding && <PanelButton primary onClick={() => startTranscode(false)}><Zap />{tr('Play with on-demand transcoding', 'Usar modo de compatibilidade')}</PanelButton>}
+						{(serverBusy || errorCode !== 4) && <PanelButton primary={!capabilities.data?.transcoding} onClick={retry}>{tr('Try again', 'Tentar de novo')}</PanelButton>}
+						{capabilities.data?.transcoding && showReencode && <PanelButton onClick={() => startTranscode(true)}>{tr('Re-encode video (H.264)', 'Tentar em outro formato')}</PanelButton>}
+						{capabilities.data?.systemPlayer && <PanelButton onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</PanelButton>}
+						<Link to="/" className={cn(buttonVariants({ variant: 'outline' }), 'border-white/[0.18] bg-white/[0.08] text-[13px] text-[#F4F4F5] hover:bg-white/15 hover:text-white')}>{tr('Go to My learning', 'Ir para o Início')}</Link>
 					</div>
-				</div>
+				</PlayerPanel>
 			) : (
 				// The group takes focus so single-key shortcuts only act on the player (WCAG 2.1.4).
 				// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions
