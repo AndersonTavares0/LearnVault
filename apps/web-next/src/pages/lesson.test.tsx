@@ -51,7 +51,7 @@ describe('lesson page', () => {
 		const outline = within(screen.getByRole('complementary', { name: 'Course outline' }));
 		expect(await outline.findByRole('link', { name: /Two/ })).toBeTruthy();
 		expect(outline.getByText('0 of 2 video lessons done')).toBeTruthy();
-		expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Notes 0', 'Cards 0', 'Contents']);
+		expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Notes 0', 'Cards 0', 'Timestamps 0', 'Contents']);
 	});
 
 	it('opens the shortcut cheat sheet with ? only while the player has focus', async () => {
@@ -141,19 +141,21 @@ describe('lesson page', () => {
 		const modules: Catalog = { complete: true, looseFiles: [], nodes: [{ title: 'Course', path: '', role: 'course', courseId: 'c', files: [], looseFiles: [], children: [module('A', [inModule('A', 'One')]), module('B', [inModule('B', 'Two')])] }] };
 		renderApp('/course/c/Source%2FCourse%2FB%2FTwo.mp4', { catalog: modules });
 		const outline = within(await screen.findByRole('complementary', { name: 'Course outline' }));
-		const current = await outline.findByRole('link', { name: 'Two', current: 'page' });
+		// The accessible name can carry a status line ("Up next") or the outline number, so match the title only.
+		const current = await outline.findByRole('link', { name: /Two/, current: 'page' });
 		expect(current.closest('details')?.open).toBe(true);
-		expect(outline.getByRole('link', { name: 'One' }).closest('details')?.open).toBe(false);
+		expect(outline.getByRole('link', { name: /One/ }).closest('details')?.open).toBe(false);
 	});
 
 	it('finds a lesson in the course content and says when nothing matches', async () => {
 		renderApp('/course/c/c%2FOne', { catalog });
 		fireEvent.click(await screen.findByRole('tab', { name: 'Contents' }));
 		const sidebar = within(screen.getByRole('tabpanel', { name: 'Contents' }));
-		expect(sidebar.getByRole('link', { name: 'Two' })).toBeTruthy();
+		// Compact outline rows read "Open lesson <number> <title>".
+		expect(sidebar.getByRole('link', { name: /Two/ })).toBeTruthy();
 		fireEvent.change(sidebar.getByRole('searchbox', { name: 'Find a lesson' }), { target: { value: 'tw' } });
-		expect(sidebar.queryByRole('link', { name: 'One' })).toBeNull();
-		expect(sidebar.getByRole('link', { name: 'Two' })).toBeTruthy();
+		expect(sidebar.queryByRole('link', { name: /One/ })).toBeNull();
+		expect(sidebar.getByRole('link', { name: /Two/ })).toBeTruthy();
 		fireEvent.change(sidebar.getByRole('searchbox', { name: 'Find a lesson' }), { target: { value: 'zzz' } });
 		expect(sidebar.getByText('No lesson matches.')).toBeTruthy();
 	});
@@ -589,6 +591,7 @@ describe('lesson page', () => {
 			});
 			const remove = vi.spyOn(transport, 'deleteBookmark').mockResolvedValue(undefined);
 			renderApp('/course/c/c%2FOne', { catalog });
+			fireEvent.click(await screen.findByRole('tab', { name: /Timestamps/ }));
 			fireEvent.click(await screen.findByRole('button', { name: /Add timestamp at 0:00/ }));
 			fireEvent.change(screen.getByLabelText(/Label at 0:00/), { target: { value: 'Intro' } });
 			fireEvent.click(screen.getByRole('button', { name: 'Save timestamp' }));

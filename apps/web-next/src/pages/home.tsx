@@ -1,4 +1,4 @@
-import { Award, BookOpen, Bookmark, ChevronRight, FileText, Flame, FolderPlus, LayoutGrid, List, MoreHorizontal, Play, RefreshCw, Rows3, Search, Sparkles, Video, X } from 'lucide-react';
+import { Award, BookOpen, Bookmark, ChevronRight, FileText, Flame, FolderPlus, LayoutGrid, List, Play, RefreshCw, Rows3, Search, Sparkles, Video, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { flushSync } from 'react-dom';
@@ -10,7 +10,6 @@ import { LessonSegments } from '@/components/lesson-segments';
 import { QueryFailure } from '@/components/query-failure';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Hero } from '@/components/panel';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -234,7 +233,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 				</div>
 				<div className="ml-auto flex flex-wrap items-center gap-2">
 					<Link to="/history" aria-label={tr('Watch history', 'Histórico de aulas')} className={cn(buttonVariants({ variant: 'ghost' }), 'px-2 lg:hidden')}>{tr('History', 'Histórico')}</Link>
-					{user?.isAdmin && library.entries.length > 0 && <LibraryActions primaryImport onMessage={setMessage} onDiscovered={setDiscovered} />}
+					{user?.isAdmin && library.entries.length > 0 && <LibraryActions onMessage={setMessage} onDiscovered={setDiscovered} />}
 				</div>
 			</header>
 			{status_line}
@@ -698,7 +697,7 @@ function CourseList({ batchKey, entries, profile, canManage, variant, className 
 			if (batches.size > 20) batches.delete(batches.keys().next().value!);
 		}
 		flushSync(() => setLimit(nextLimit));
-		list.current?.children[limit]?.querySelector('a')?.focus();
+		list.current?.children[limit]?.querySelector<HTMLAnchorElement>('a:not([tabindex="-1"])')?.focus();
 	};
 
 	return (
@@ -922,9 +921,8 @@ function Filters(props: { categories: string[]; category: string | null; onCateg
 	);
 }
 
-/** Admin actions: inline from `md` up, and below `md` behind a ⋯ menu with the same labels (`primaryImport` keeps both visible, for the empty state). */
-export function LibraryActions({ onMessage, onDiscovered, primaryImport = false }: { onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void; primaryImport?: boolean }) {
-	const grouped = !primaryImport;
+/** Admin actions: refresh and import, always visible. */
+export function LibraryActions({ onMessage, onDiscovered }: { onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void }) {
 	const rescan = useRescan();
 	const importCourse = useImportCourse();
 	const navigate = useNavigate();
@@ -961,26 +959,15 @@ export function LibraryActions({ onMessage, onDiscovered, primaryImport = false 
 
 	return (
 		<>
-			<Button variant="ghost" aria-label={tr('Refresh courses', 'Atualizar cursos')} className={cn('min-w-11 px-3 sm:px-3.5', grouped && 'max-md:hidden')} disabled={rescan.isPending} onClick={refresh}>
+			<Button variant="ghost" aria-label={tr('Refresh courses', 'Atualizar cursos')} className="min-w-11 px-3 sm:px-3.5" disabled={rescan.isPending} onClick={refresh}>
 				<RefreshCw className={cn(rescan.isPending && 'motion-safe:animate-spin')} />
 				<span className="hidden sm:inline">{tr('Refresh courses', 'Atualizar cursos')}</span>
 				<span className="hidden min-[361px]:max-sm:inline" aria-hidden="true">{tr('Refresh', 'Atualizar')}</span>
 			</Button>
-			<Button variant={primaryImport ? 'default' : 'outline'} aria-label={importLabel} className={cn('px-3 sm:px-4', grouped && 'max-md:hidden')} disabled={importCourse.isPending} aria-haspopup={transportKind === 'http' ? 'dialog' : undefined} onClick={startImport}>
+			<Button aria-label={importLabel} className="px-3 sm:px-4" disabled={importCourse.isPending} aria-haspopup={transportKind === 'http' ? 'dialog' : undefined} onClick={startImport}>
 				<FolderPlus />
 					<span>{importLabel}</span>
 			</Button>
-			{grouped && (
-				<DropdownMenu>
-					<DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={tr('More library actions', 'Mais ações da biblioteca')} className="md:hidden" />}>
-						<MoreHorizontal aria-hidden="true" />
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end">
-						<DropdownMenuItem disabled={rescan.isPending} onClick={refresh}><RefreshCw />{tr('Refresh courses', 'Atualizar cursos')}</DropdownMenuItem>
-						<DropdownMenuItem disabled={importCourse.isPending} onClick={startImport}><FolderPlus />{importLabel}</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
-			)}
 			<Dialog open={importOpen} onOpenChange={(open) => { setImportOpen(open); if (!open) { setImportError(''); importCourse.reset(); } }}>
 				<DialogContent className="sm:max-w-lg">
 					<DialogHeader>
@@ -1016,7 +1003,7 @@ function EmptyLibrary({ isAdmin, onMessage, onDiscovered }: { isAdmin: boolean; 
 					: tr('Courses are added by an administrator. When one is added, it shows up here.', 'Os cursos são adicionados por um administrador. Quando houver um, ele aparece aqui.')}
 			</p>
 			{isAdmin && <div className="flex flex-wrap items-center gap-2">
-				<LibraryActions primaryImport onMessage={onMessage} onDiscovered={onDiscovered} />
+				<LibraryActions onMessage={onMessage} onDiscovered={onDiscovered} />
 				{transportKind === 'http' && <Link to="/settings#sources" className={buttonVariants({ variant: 'ghost' })}>{tr('Connect a remote source', 'Conectar fonte remota')}</Link>}
 			</div>}
 		</div>

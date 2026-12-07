@@ -48,15 +48,15 @@ describe('CourseCard variants', () => {
 		// The generated cover prints the title and lesson count too, so each shows twice.
 		expect(screen.getAllByText('4 lessons')).toHaveLength(2);
 		expect(screen.getAllByRole('link', { name: 'Rust from Zero' })).toHaveLength(1);
-		expect(screen.getByText('1 done')).toBeTruthy();
-		expect(screen.getByRole('progressbar', { name: '1 of 4 lessons done' })).toBeTruthy();
+		// The grid card shows the percentage as text; its segment bar is decorative.
+		expect(screen.getByText('25%')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Add Rust from Zero to favorites' })).toBeTruthy();
 		expect(screen.queryByText('Resume')).toBeNull();
 	});
 
 	it('grid says Started or Not started when no lesson is finished', () => {
 		show('grid', { done: 0, status: 'in_progress' });
-		expect(screen.getByText('Started')).toBeTruthy();
+		expect(screen.getByText('0%')).toBeTruthy();
 		cleanup();
 		show('grid', { done: 0, status: 'not_started' });
 		expect(screen.getByText('Not started')).toBeTruthy();
@@ -153,8 +153,9 @@ describe('CourseCard variants', () => {
 
 	it.each(['grid', 'shelf', 'list', 'compact'] as const)('%s card shows a focus-visible ring when a child link receives keyboard focus', (variant) => {
 		show(variant);
-		const item = screen.getByRole('listitem');
-		expect(item.className).toMatch(/has-focus-visible:ring-/);
+		// The grid card has no ring on the <li>: the title link draws its own focus ring.
+		const item = variant === 'grid' ? screen.getByRole('link', { name: 'Rust from Zero' }) : screen.getByRole('listitem');
+		expect(item.className).toMatch(variant === 'grid' ? /focus-visible:ring-/ : /has-focus-visible:ring-/);
 	});
 });
 

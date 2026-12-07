@@ -117,7 +117,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 			? <span className="inline-flex h-[22px] w-fit items-center rounded-md bg-[var(--segment)] px-2 text-xs font-medium text-foreground">{tr('Completed', 'Concluído')}</span>
 			: entry.done > 0 || entry.status === 'in_progress'
 				? <span className="flex items-center gap-2 text-xs text-muted-foreground"><span aria-hidden="true" className="h-[3px] flex-1 overflow-hidden rounded-full bg-border"><span className="block h-full bg-ink-blue" style={{ width: `${percent}%` }} /></span><span className="font-mono tabular-nums">{percent}%</span></span>
-				: <span className="text-xs text-muted-foreground">{tr('Not started', 'Não iniciado')}</span>;
+				: <span className="text-xs text-muted-foreground">{lessons > 0 ? tr('Not started', 'Não iniciado') : tr('No lessons found', 'Nenhuma aula encontrada')}</span>;
 		return (
 			<li className="group/card relative flex min-w-0 flex-col gap-2">
 				<Link to={routerPath(href('course', entry.courseId))} tabIndex={-1} aria-hidden="true" className="block transition-transform duration-150 ease-[var(--ease-out)] group-hover/card:-translate-y-0.5 motion-reduce:transition-none">
@@ -142,7 +142,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 						</div>
 					)}
 				</div>
-				<span className="text-xs text-muted-foreground tabular-nums">{formatCount(lessons, tr('lesson', 'aula'), tr('lessons', 'aulas'))}{look.showCategories && entry.category && entry.category.toLowerCase() !== 'library' ? ` · ${entry.category}` : ''}</span>
+				<span className="text-xs text-muted-foreground tabular-nums">{lessons > 0 ? formatCount(lessons, tr('lesson', 'aula'), tr('lessons', 'aulas')) : ''}{look.showCategories && entry.category && entry.category.toLowerCase() !== 'library' ? ` · ${entry.category}` : ''}</span>
 				{status}
 				{favoriteError}
 			</li>

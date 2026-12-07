@@ -122,8 +122,9 @@ describe('settings', () => {
 
 describe('course covers', () => {
 	it('offers cover actions in the course admin menu', async () => {
-		renderApp('/course/rust', { catalog: { ...catalog, nodes: [{ ...catalog.nodes[0], coverVersion: 3 }] } });
-		fireEvent.click(await screen.findByRole('button', { name: 'Manage course' }));
+		// Course management moved from the course page to its library card.
+		renderApp('/library', { catalog: { ...catalog, nodes: [{ ...catalog.nodes[0], coverVersion: 3 }] } });
+		fireEvent.click(await screen.findByRole('button', { name: 'Manage Rust' }));
 		expect(await screen.findByRole('menuitem', { name: 'Change cover' })).toBeTruthy();
 		expect(screen.getByRole('menuitem', { name: 'Remove cover' })).toBeTruthy();
 	});

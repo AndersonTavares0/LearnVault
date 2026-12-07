@@ -35,14 +35,14 @@ describe('Watch history', () => {
 	it('lists watched lessons by recency with position, completion and a resume link', async () => {
 		renderApp('/history', { catalog, recent: [progress('r2', 95, false, 2), progress('r1', 0, true, 1)] });
 
-		expect(await screen.findByRole('heading', { name: 'Watch history' })).toBeTruthy();
+		expect(await screen.findByRole('heading', { name: 'History' })).toBeTruthy();
 		const rows = within(screen.getByRole('list', { name: 'Watched lessons' })).getAllByRole('listitem');
 		expect(rows.map((row) => row.textContent)).toEqual([
 			expect.stringContaining('Borrowing'),
 			expect.stringContaining('Ownership')
 		]);
 		expect(rows[0].textContent).toContain('Stopped at 1:35');
-		expect(rows[0].textContent).toContain('1/2');
+		expect(rows[0].querySelector('[role="progressbar"]')?.getAttribute('aria-label')).toContain('1 of 2 lessons');
 		expect(rows[0].querySelector('a[href="/course/rust/m%2Fr2?t=95"]')).toBeTruthy();
 		expect(rows[1].textContent).toContain('Completed');
 		expect(rows[1].querySelector('a')?.getAttribute('href')).toBe('/course/rust/m%2Fr1');

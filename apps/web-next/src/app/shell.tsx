@@ -285,7 +285,7 @@ function TopBar({ locked }: { locked: boolean }) {
 	useLocale();
 	return (
 		<div data-app-topbar className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border bg-background px-6 print:hidden">
-			<Crumb />
+			<Crumb enabled={!locked} />
 			<div className="ml-auto flex min-w-0 flex-[0_1_26rem] items-center">
 				{!locked && <GlobalSearch shortcut={searchShortcut()} />}
 			</div>
@@ -297,9 +297,9 @@ function TopBar({ locked }: { locked: boolean }) {
 }
 
 /** "Biblioteca / Curso" above a course page; the library link returns to the filter the learner left. */
-function Crumb() {
+function Crumb({ enabled }: { enabled: boolean }) {
 	const { pathname } = useLocation();
-	const catalog = useCatalog();
+	const catalog = useCatalog(enabled);
 	const match = /^\/course\/([^/]+)/.exec(pathname);
 	if (!match) return null;
 	const course = findCourse(catalog.data ?? null, decodeURIComponent(match[1]));

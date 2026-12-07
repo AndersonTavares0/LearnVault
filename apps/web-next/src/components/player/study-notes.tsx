@@ -126,9 +126,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 					{items.map((note) => (
 						<li key={note.noteId} className="grid grid-cols-[52px_1fr] gap-2.5 border-t border-[var(--study-rule)] py-3 first:border-t-0">
 							{onSeek ? (
-								<button type="button" onClick={() => onSeek(note.positionSeconds)} aria-label={tr(`Play from ${formatDuration(note.positionSeconds)}`, `Reproduzir de ${formatDuration(note.positionSeconds)}`)} className="inline-flex h-[22px] items-center justify-center self-start rounded-md bg-ink-blue-soft font-mono text-xs font-medium tabular-nums text-ink-blue-text hover:underline focus-visible:outline-2 focus-visible:outline-ring">
-									{formatDuration(note.positionSeconds)}
-								</button>
+								<button type="button" onClick={() => onSeek(note.positionSeconds)} aria-label={tr(`Play from ${formatDuration(note.positionSeconds)}`, `Reproduzir de ${formatDuration(note.positionSeconds)}`)} className="group/chip inline-flex min-h-11 min-w-11 items-center justify-center focus-visible:outline-2 focus-visible:outline-ring"><span className="h-[22px] items-center justify-center self-start rounded-md bg-ink-blue-soft font-mono text-xs font-medium tabular-nums text-ink-blue-text group-hover/chip:underline focus-visible:outline-2 focus-visible:outline-ring inline-flex min-w-[46px] items-center justify-center">{formatDuration(note.positionSeconds)}</span></button>
 							) : <span />}
 							<div className="flex min-w-0 flex-col gap-1.5">
 								{editing?.id === note.noteId ? (

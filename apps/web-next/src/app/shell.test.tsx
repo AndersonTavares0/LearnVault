@@ -10,6 +10,10 @@ const media = (id: string): FileEntry => ({ name: `${id}.mp4`, path: `${id}.mp4`
 const lesson = (id: string, title: string): CatalogNode => ({ title, path: `m/${id}`, role: 'lesson', files: [media(id)], looseFiles: [], children: [] });
 const course = (id: string, title: string, lessons: CatalogNode[]): CatalogNode => ({ title, path: id, role: 'course', courseId: id, files: [], looseFiles: [], children: lessons });
 const catalog: Catalog = { complete: true, looseFiles: [], nodes: [course('rust', 'Rust from zero', [lesson('r1', 'Ownership'), lesson('r2', 'Borrowing')])] };
+// The home heading is a greeting with the time of day. The shell's own <header> is the top bar; home also
+// renders <header> elements, which testing-library reports as banners too, so the bar is selected by its attribute.
+const homeHeading = { level: 1, name: /^Good (morning|afternoon|evening), admin$/ };
+const bannerOf = () => document.querySelector<HTMLElement>('header[data-app-chrome]')!;
 
 afterEach(() => {
 	cleanup();
@@ -26,12 +30,12 @@ describe('app shell', () => {
 		expect(document.activeElement).toBe(document.body);
 		link.focus();
 		fireEvent.click(link);
-		const heading = await screen.findByRole('heading', { level: 1, name: 'Your progress' });
+		const heading = await screen.findByRole('heading', { level: 1, name: 'Progress' });
 		expect(document.activeElement).toBe(heading);
 		expect(heading.tabIndex).toBe(-1);
 
 		await act(() => router.navigate(-1));
-		expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'My learning' }));
+		expect(document.activeElement).toBe(screen.getByRole('heading', homeHeading));
 	});
 
 	it('keeps the current focus on search and hash changes within a page', async () => {
@@ -61,7 +65,7 @@ describe('app shell', () => {
 
 	it('scrolls the content region instead of the document', () => {
 		renderApp('/');
-		const bar = screen.getByRole('banner');
+		const bar = bannerOf();
 		const main = screen.getByRole('main');
 		const shell = bar.closest('.h-dvh')!;
 
@@ -85,7 +89,7 @@ describe('app shell', () => {
 
 	it('turns the top bar into a left rail from lg with the destinations, search and account controls', () => {
 		renderApp('/');
-		const bar = screen.getByRole('banner');
+		const bar = bannerOf();
 		expect(bar.className).toContain('lg:w-[232px]');
 		expect(bar.className).toContain('lg:bg-sidebar');
 		const rail = within(bar);
@@ -105,7 +109,7 @@ describe('app shell', () => {
 
 	it('lets the user collapse and expand the desktop left rail', () => {
 		renderApp('/');
-		const bar = screen.getByRole('banner');
+		const bar = bannerOf();
 		const toggle = within(bar).getByRole('button', { name: 'Collapse sidebar' });
 		expect(toggle.getAttribute('aria-expanded')).toBe('true');
 		expect(bar.className).toContain('lg:w-[232px]');
@@ -130,7 +134,7 @@ describe('app shell', () => {
 
 	it('lists courses in progress in the rail and hides the group when none is started', () => {
 		renderApp('/', { catalog, recent: [{ mediaId: 'r1', positionSeconds: 95, completed: false, updatedAt: 2, recorded: true }] });
-		const rail = within(screen.getByRole('banner'));
+		const rail = within(bannerOf());
 		expect(rail.getByRole('heading', { level: 2, name: 'In progress' })).toBeTruthy();
 		expect(rail.getByRole('link', { name: 'Rust from zero' }).getAttribute('href')).toContain('rust');
 	});
