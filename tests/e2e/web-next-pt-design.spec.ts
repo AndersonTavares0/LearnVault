@@ -16,6 +16,7 @@ test('Portuguese study screens reflow in light and dark themes', async ({ page, 
 	test.setTimeout(60_000);
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	const courseLink = await page.getByRole('link', { name: 'Course', exact: true }).first().getAttribute('href');
@@ -31,10 +32,10 @@ test('Portuguese study screens reflow in light and dark themes', async ({ page, 
 		for (const width of [1440, 375]) {
 			await page.setViewportSize({ width, height: 900 });
 			for (const [surface, location, heading] of [
-				['biblioteca', '#/', 'Início'], ['curso', courseLink!, 'Course'],
+				['biblioteca', '#/library', 'Biblioteca'], ['curso', courseLink!, 'Course'],
 				['aula', lessonLink!, /Captação de som/i], ['revisao', '#/review', 'Cartões para revisar'],
-				['progresso', '#/progress', 'Seu progresso'], ['notas', '#/notes', 'Notas']
-			]) {
+				['progresso', '#/progress', 'Progresso'], ['notas', '#/notes', 'Notas']
+			] as const) {
 				await page.goto(new URL(location, origin).href);
 				await expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible();
 				if (surface === 'aula') await expect(page.getByRole('slider', { name: /posição|buscar/i })).toBeVisible();

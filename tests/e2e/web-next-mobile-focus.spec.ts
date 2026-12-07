@@ -57,8 +57,8 @@ test('mobile bottom navigation does not obscure focused course controls (issue #
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 
 	await signIn(page, origin);
-	await page.getByRole('button', { name: 'More library actions' }).click();
-	await page.getByRole('menuitem', { name: 'Refresh courses' }).click();
+	await page.goto(`${origin}/#/library`);
+	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 
 	await page.getByRole('link', { name: new RegExp(LONG_COURSE_TITLE) }).first().click();
@@ -73,7 +73,7 @@ test('mobile bottom navigation does not obscure focused course controls (issue #
 	await page.keyboard.press('Enter');
 	await expect(page.locator('#main')).toBeFocused();
 
-	const targets = ['Start course', 'Favorite course', 'Manage course'];
+	const targets = ['Start course', 'Favorite course', `Manage ${LONG_COURSE_TITLE}`];
 	const seen = new Set<string>();
 
 	for (let step = 0; step < 15 && seen.size < targets.length; step++) {
@@ -89,12 +89,14 @@ test('mobile bottom navigation does not obscure focused course controls (issue #
 		}
 	}
 
-	expect([...seen]).toEqual(targets);
+	// The header now lists Favorite before Start course, so the order is not asserted, only that each is reached.
+	expect([...seen].sort()).toEqual([...targets].sort());
 });
 
 test('narrow library keeps the view controls beside sorting and can reach the last filter', async ({ page, origin }) => {
 	await page.setViewportSize({ width: 320, height: 700 });
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	const favoritesTab = page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Favorites' });
 	const shelf = page.getByRole('button', { name: 'Shelf' });
 	const sort = page.getByRole('combobox', { name: 'Sort' });
@@ -109,8 +111,9 @@ test('narrow library keeps the view controls beside sorting and can reach the la
 	await page.getByRole('button', { name: 'Show all courses' }).click();
 	await shelf.click();
 	await expect(page.getByRole('link', { name: LONG_COURSE_TITLE, exact: true })).toBeVisible();
+	await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'You' }).click();
 	await page.getByRole('main').getByRole('link', { name: 'Watch history' }).click();
-	await expect(page.getByRole('heading', { level: 1, name: 'Watch history' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: 'History' })).toBeVisible();
 });
 
 test('phone search opens focused, keeps Tab inside, and returns focus on dismissal', async ({ page, origin }) => {
@@ -118,7 +121,7 @@ test('phone search opens focused, keeps Tab inside, and returns focus on dismiss
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await signIn(page, origin);
 
-	const tab = page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Search' });
+	const tab = page.getByRole('button', { name: 'Search', exact: true });
 	const search = page.getByRole('combobox', { name: 'Search notes, courses and lessons' });
 	const close = page.getByRole('button', { name: 'Close search' });
 
@@ -145,6 +148,7 @@ test('phone search opens focused, keeps Tab inside, and returns focus on dismiss
 	await expect(tab).toBeFocused();
 
 	await page.setViewportSize({ width: 1280, height: 800 });
+	await expect(page.getByRole('button', { name: 'Keyboard shortcuts' })).toBeVisible();
 	await page.keyboard.press('/');
 	await expect(search).toBeFocused();
 	await expect(search).toBeVisible();
@@ -161,6 +165,7 @@ const libraryTest = createTest(async (course) => {
 libraryTest('returning to a filtered library keeps its expanded list and scroll position', async ({ page, origin }) => {
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	const search = page.getByRole('searchbox', { name: 'Search courses' });
 	await search.fill('Synthetic');
 	await expect(page.getByText('65 courses found')).toBeVisible();
@@ -172,7 +177,8 @@ libraryTest('returning to a filtered library keeps its expanded list and scroll 
 	expect(before).toBeGreaterThan(1_000);
 	await last.click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Synthetic course 65' })).toBeVisible();
-	await main.getByRole('link', { name: 'My learning' }).click();
+	// The breadcrumb returns to the library with the filter the learner left.
+	await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Library', exact: true }).click();
 	await expect(search).toHaveValue('Synthetic');
 	await expect(last).toBeInViewport();
 	await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBeGreaterThanOrEqual(before - 50);

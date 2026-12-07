@@ -10,12 +10,15 @@ import { dirname, join, resolve } from 'node:path';
 // The web-next build is the server web root after cutover (#340).
 export const PASSWORD = 'uma senha local muito segura';
 
+/** Home greets by time of day ("Good evening, admin", "Boa noite, admin"). */
+export const HOME_GREETING = /^(Good (morning|afternoon|evening)|Bom dia|Boa tarde|Boa noite)/;
+
 export async function signIn(page: Page, origin: string) {
 	await page.goto(`${origin}/#/login`);
 	await page.getByLabel('Username', { exact: true }).fill('admin');
 	await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
 	await page.getByRole('button', { name: 'Sign in' }).click();
-	await expect(page.getByRole('heading', { name: 'My learning' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: HOME_GREETING })).toBeVisible();
 }
 
 /** Sets the app theme regardless of the current or system theme. */

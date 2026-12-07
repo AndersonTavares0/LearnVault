@@ -16,6 +16,7 @@ const test = createTest(async (course) => {
 test('plain sqlite backup downloads and restores without requiring a password, and rejects corrupt files eagerly', async ({ page, origin }, testInfo) => {
 	const csp = collectCspViolations(page);
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 
@@ -48,7 +49,7 @@ test('plain sqlite backup downloads and restores without requiring a password, a
 	// Selecting an invalid file shows an immediate error before any destructive confirm dialog.
 	const badPath = testInfo.outputPath('bad.sqlite');
 	await writeFile(badPath, Buffer.from('not-a-sqlite-backup'));
-	const fileInput = page.locator('input[type="file"]');
+	const fileInput = page.locator('#backup-file');
 	await fileInput.setInputFiles(badPath);
 	await expect(page.getByText('This file is not a LearnVault backup.')).toBeVisible();
 	await expect(page.getByRole('alertdialog')).toHaveCount(0);
@@ -69,6 +70,7 @@ test('plain sqlite backup downloads and restores without requiring a password, a
 
 	await expect(page.getByText(/Backup restored/)).toBeVisible();
 	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
 	await page.getByLabel('Username', { exact: true }).fill('admin');
 	await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
 	await page.getByRole('button', { name: 'Sign in' }).click();
@@ -82,6 +84,7 @@ test('plain sqlite backup downloads and restores without requiring a password, a
 test('optional encrypted backup handles wrong passphrases safely and restores when unlocked', async ({ page, origin }, testInfo) => {
 	const csp = collectCspViolations(page);
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 	await page.goto(`${origin}/#/settings`);
@@ -108,7 +111,7 @@ test('optional encrypted backup handles wrong passphrases safely and restores wh
 		const data = await idx.json() as { status: string };
 		expect(data.status).not.toBe('running');
 	}).toPass({ timeout: 10_000 });
-	await page.locator('input[type="file"]').setInputFiles(lvPath);
+	await page.locator('#backup-file').setInputFiles(lvPath);
 	const restorePassword = page.getByLabel('Backup password').last();
 	await restorePassword.fill('wrong passphrase attempt');
 	await page.getByRole('button', { name: 'Restore from this backup…' }).click();
@@ -131,6 +134,7 @@ test('optional encrypted backup handles wrong passphrases safely and restores wh
 test('progress links to watch history, player shortcuts respect focus scope, and review retries failed saves inline', async ({ page, origin }) => {
 	const csp = collectCspViolations(page);
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 
@@ -139,10 +143,10 @@ test('progress links to watch history, player shortcuts respect focus scope, and
 	await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible();
 	await expectNoAxeViolations(page, 'progress with history link');
 	await page.goto(`${origin}/#/history`);
-	await expect(page.getByRole('heading', { level: 1, name: 'Watch history' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: 'History' })).toBeVisible();
 
 	// Lesson: create a flashcard, then test inline review retry on failure.
-	await page.goto(`${origin}/#/`);
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
 	await page.getByRole('link', { name: 'Start course' }).click();
 
@@ -155,12 +159,12 @@ test('progress links to watch history, player shortcuts respect focus scope, and
 	await expect(page.getByText('Stability card front', { exact: true })).toBeVisible();
 
 	// Review session: failed save shows inline alert + Try again without jumping card position, then recovers.
-	await page.getByRole('link', { name: 'Review', exact: true }).click();
+	await page.goto(`${origin}/#/review`);
 	await expect(page.getByRole('heading', { level: 1, name: 'Review' })).toBeVisible();
 	await page.getByRole('link', { name: 'Start review' }).click();
 	await page.getByRole('button', { name: 'Show answer' }).click();
 
-	const cardSurface = page.locator('.study-surface');
+	const cardSurface = page.locator('[aria-live="polite"]').filter({ has: page.getByRole('heading', { level: 1 }) });
 	const beforeBox = await cardSurface.boundingBox();
 	await page.route('**/api/study/flashcards/*/review', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"failed"}' }));
 	await page.getByRole('button', { name: /Good/ }).click();
@@ -177,6 +181,7 @@ test('progress links to watch history, player shortcuts respect focus scope, and
 test('anki cloze, paste import with duplicate skip, inline session edit, and tsv export work end-to-end', async ({ page, origin }) => {
 	const csp = collectCspViolations(page);
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 
@@ -186,9 +191,11 @@ test('anki cloze, paste import with duplicate skip, inline session edit, and tsv
 	await page.getByRole('button', { name: /Import from Anki/ }).click();
 	await page.getByRole('button', { name: /Paste from Anki/i }).click();
 	await page.getByLabel('Paste Anki export or delimited lines').fill('The {{c1::borrow checker::rust}} enforces aliasing rules.\tChecked at compile time\n"Line 1\nLine 2"\t"Multi-line answer"\n"Line 1\nLine 2"\t"Multi-line answer"');
-	await expect(page.getByText(/2 new card/i)).toBeVisible();
-	await expect(page.getByText('1 duplicate skipped', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Continue' }).click();
+	await expect(page.getByText('2 new')).toBeVisible();
+	await expect(page.getByText('1 already exist')).toBeVisible();
 	await page.getByRole('button', { name: /Import 2 card/i }).click();
+	await page.getByRole('button', { name: 'Done' }).click();
 
 	// Deck overview appears with course link and Anki export.
 	await expect(page.getByRole('link', { name: /Export for Anki/i })).toBeVisible();
@@ -215,13 +222,15 @@ test('anki cloze, paste import with duplicate skip, inline session edit, and tsv
 
 test('anki import retries only the unsaved cards after a partial failure, even with duplicate skipping off', async ({ page, origin }) => {
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 	await page.getByRole('link', { name: 'Review', exact: true }).click();
 	await page.getByRole('button', { name: /Import from Anki/ }).click();
 	await page.getByRole('button', { name: 'Paste from Anki' }).click();
 	await page.getByLabel('Paste Anki export or delimited lines').fill('First card\tFirst answer\nSecond card\tSecond answer\nThird card\tThird answer');
-	await page.getByRole('checkbox', { name: 'Skip duplicates' }).uncheck();
+	await page.getByRole('button', { name: 'Continue' }).click();
+	await page.getByRole('radio', { name: 'Import anyway' }).check();
 	let posts = 0;
 	await page.route('**/api/study/flashcards', (route) => {
 		if (route.request().method() === 'POST' && ++posts === 2) return route.fulfill({ status: 503, body: '' });
@@ -232,6 +241,7 @@ test('anki import retries only the unsaved cards after a partial failure, even w
 	const retry = page.getByRole('button', { name: 'Retry remaining cards' });
 	await expect(retry).toBeFocused();
 	await retry.press('Enter');
+	await page.getByRole('button', { name: 'Done' }).click();
 	await expect(page.getByRole('link', { name: 'Export for Anki' })).toBeVisible();
 
 	await page.reload();
@@ -244,6 +254,7 @@ test('anki import retries only the unsaved cards after a partial failure, even w
 
 test('saving and cancelling a lesson note returns keyboard focus to the opener', async ({ page, origin }) => {
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
@@ -277,7 +288,7 @@ test('saving and cancelling a lesson note returns keyboard focus to the opener',
 	await expect(page.getByRole('alertdialog')).toBeHidden();
 	await expect(remove).toBeFocused();
 
-	await page.getByRole('link', { name: 'Notes', exact: true }).press('Enter');
+	await page.goto(`${origin}/#/notes`);
 	const notebookEdit = page.getByRole('button', { name: 'Edit note', exact: true });
 	await notebookEdit.press('Enter');
 	await page.getByRole('button', { name: 'Cancel' }).press('Enter');

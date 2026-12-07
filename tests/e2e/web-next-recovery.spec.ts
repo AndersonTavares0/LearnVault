@@ -16,8 +16,8 @@ const test = createTest(async (course) => {
 });
 
 for (const [route, dependency, message, recovered] of [
-	['', '**/api/catalog', 'Could not load your library.', 'My learning'],
-	['history', '**/api/study/**', 'Could not load your history.', 'Watch history'],
+	['library', '**/api/catalog', 'Could not load your library.', 'Library'],
+	['history', '**/api/study/**', 'Could not load your history.', 'History'],
 	['notes', '**/api/catalog', 'Could not load your notebook.', 'Notes'],
 	['review', '**/api/catalog', 'Could not load your review cards.', 'Cards to review']
 ] as const) {
@@ -45,14 +45,15 @@ async function manifest(root: string) {
 	}));
 }
 
-async function refreshCourses(page: Page) {
+async function refreshCourses(page: Page, origin: string) {
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 }
 
 async function openLessonWithStudyData(page: Page, origin: string) {
 	await signIn(page, origin);
-	await refreshCourses(page);
+	await refreshCourses(page, origin);
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
 	await page.getByRole('link', { name: 'Start course' }).click();
 	await expect(page.getByRole('slider', { name: 'Seek' })).toBeVisible();
@@ -72,9 +73,10 @@ async function openLessonWithStudyData(page: Page, origin: string) {
 	return mediaId;
 }
 
-async function refreshFromLesson(page: Page) {
-	await page.getByRole('link', { name: 'My learning', exact: true }).first().click();
-	await refreshCourses(page);
+async function refreshFromLesson(page: Page, origin: string) {
+	// The lesson view has no app navigation (focus mode), so go home by address.
+	await page.goto(`${origin}/#/`);
+	await refreshCourses(page, origin);
 }
 
 async function expectSavedNoteInNotebook(page: Page, origin: string) {
@@ -91,9 +93,9 @@ test('a deleted lesson video shows recovery and plays again with saved study dat
 	expect(await manifest(libraryDir)).toEqual(before);
 
 	await unlink(videoPath);
-	await refreshFromLesson(page);
+	await refreshFromLesson(page, origin);
 	await page.goto(lessonUrl);
-	await expect(page.getByText('Media unavailable', { exact: true })).toBeVisible();
+	await expect(page.getByText('The file for “Lesson” is not in the folder', { exact: true })).toBeVisible();
 	await expect(page.locator('video')).toHaveCount(0);
 	const progress = await page.request.get(`${origin}/api/study/progress`, { params: { media_id: mediaId } });
 	await expect(progress).toBeOK();
@@ -103,7 +105,7 @@ test('a deleted lesson video shows recovery and plays again with saved study dat
 
 	await writeFile(videoPath, videoBytes);
 	const restored = await manifest(libraryDir);
-	await refreshFromLesson(page);
+	await refreshFromLesson(page, origin);
 	await page.goto(lessonUrl);
 	await expect(page.getByRole('button', { name: 'Completed', exact: true, pressed: true })).toBeVisible();
 	await page.getByRole('tab', { name: /^Notes/ }).click();
@@ -113,15 +115,15 @@ test('a deleted lesson video shows recovery and plays again with saved study dat
 	expect(await manifest(libraryDir)).toEqual(restored);
 });
 
-async function renameCourseAndRefresh(page: Page, libraryDir: string) {
+async function renameCourseAndRefresh(page: Page, origin: string, libraryDir: string) {
 	await rename(join(libraryDir, 'Course'), join(libraryDir, 'Moved course'));
-	await refreshFromLesson(page);
+	await refreshFromLesson(page, origin);
 }
 
 test('renaming a course folder preserves access to notes and leaves the renamed files untouched', async ({ page, origin, libraryDir }) => {
 	const before = await manifest(libraryDir);
 	await openLessonWithStudyData(page, origin);
-	await renameCourseAndRefresh(page, libraryDir);
+	await renameCourseAndRefresh(page, origin, libraryDir);
 	await expect(page.getByRole('link', { name: 'Course', exact: true })).toBeVisible();
 	await expectSavedNoteInNotebook(page, origin);
 	expect(await manifest(libraryDir)).toEqual(before.map((file) => ({

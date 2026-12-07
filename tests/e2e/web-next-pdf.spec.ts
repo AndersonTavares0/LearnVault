@@ -15,6 +15,7 @@ test('opens the PDF of a course that only holds materials and keeps its marks', 
 	const violations = collectCspViolations(page);
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.getByRole('link', { name: 'Course', exact: true }).first().click();
@@ -22,14 +23,15 @@ test('opens the PDF of a course that only holds materials and keeps its marks', 
 	await expectNoAxeViolations(page, 'course of documents');
 	await page.getByRole('link', { name: 'Ownership notes.pdf' }).click();
 
-	await expect(page.getByText('PDF document', { exact: true })).toBeVisible();
-	await expect(page.getByRole('note')).toContainText('the original file is never changed');
+	await page.getByRole('button', { name: 'More reader options' }).click();
+	await expect(page.getByText(/^PDF document · /)).toBeVisible();
+	await expect(page.getByText(/the original file is never changed/)).toBeVisible();
+	await page.keyboard.press('Escape');
 	// pdf.js drew the page and laid real text over it.
 	await expect(page.locator('.pdf-text-layer')).toContainText('Ownership moves values.', { timeout: 15_000 });
 	await expect(page.getByLabel('Page', { exact: true })).toHaveValue('1');
-	// Marking is a mode of the reader: turn it on, select the first line of text and highlight it. The
+	// Selecting text opens the floating mark bar; highlight the first line of text. The
 	// mark is saved, drawn over the page, and listed.
-	await page.getByRole('button', { name: 'Annotate' }).click();
 	await page.evaluate(() => {
 		const line = document.querySelector('.pdf-text-layer span');
 		const range = document.createRange();
@@ -39,7 +41,7 @@ test('opens the PDF of a course that only holds materials and keeps its marks', 
 		selection?.addRange(range);
 	});
 	const savedResponse = page.waitForResponse((response) => response.url().endsWith('/api/study/pdf-annotations') && response.request().method() === 'POST');
-	await page.getByRole('button', { name: 'Highlight' }).click();
+	await page.getByRole('button', { name: 'Highlight in yellow' }).click();
 	const saved = await (await savedResponse).json();
 	await expect(page.getByRole('list').getByText('Ownership moves values.')).toBeVisible({ timeout: 10_000 });
 	await expectNoAxeViolations(page, 'pdf lesson');

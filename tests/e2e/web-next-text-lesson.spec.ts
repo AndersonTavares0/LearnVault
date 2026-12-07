@@ -15,6 +15,7 @@ const test = createTest(async (library) => {
 test('a lesson with only a text file shows the text, as text', async ({ page, origin }) => {
 	const violations = collectCspViolations(page);
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	const library = page.getByRole('region', { name: 'Your library' });
