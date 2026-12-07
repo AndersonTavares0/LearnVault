@@ -22,6 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { usePlayerPreferences } from '@/hooks/use-player-preferences';
 import { useLocale } from '@/hooks/use-locale';
+import { usePhone } from '@/hooks/use-phone';
 import { usePageTitle } from '@/hooks/use-page-title';
 import { useStore } from '@/hooks/use-store';
 import { courseProgress, displayLessonTitle, playableLessons, lessonStudyMediaId } from '@/lib/catalog';
@@ -70,6 +71,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	}, []);
 	const [time, setTime] = useState(0);
 	const [tab, setTab] = useState('notes');
+	// Phones: the study tools sit in a bottom sheet that opens from its tab strip.
+	const phone = usePhone();
+	const [sheetOpen, setSheetOpen] = useState(false);
 	// Cinema gives the picture the whole width; the course content can also be hidden. Both are remembered.
 	const [cinema, setCinema] = useStoredFlag('learnvault-cinema', false);
 	const [contentOpen, setContentOpen] = useStoredFlag('learnvault-lesson-content', true);
@@ -269,6 +273,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const openNotes = () => {
 		if (hasNotes) {
 			setTab('notes');
+			setSheetOpen(true);
 			setNoteRequest((value) => value + 1);
 		}
 	};
@@ -299,8 +304,13 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 
 		</div>
 	);
+	const markButton = studySyncSupported && mediaId && (
+		<Button variant="outline" className="max-sm:h-11" aria-pressed={isDone} disabled={setCompleted.isPending} title={tr('Mark or unmark this lesson completed regardless of playback position', 'Marcar ou desmarcar esta aula como concluída, independente da posição do vídeo')} onClick={() => setCompleted.mutate({ mediaId, completed: !isDone }, { onSuccess: (updated) => client.setQueryData(['progress', mediaId], updated) })}>
+							{isDone ? <CircleCheck className="text-primary" /> : <Circle />}{isDone ? tr('Completed', 'Concluída') : tr('Mark as completed', 'Marcar como concluída')}
+						</Button>
+	);
 	return (
-		<div ref={observeLessonWidth} className="@container/lesson space-y-3.5 lg:space-y-0">
+		<div ref={observeLessonWidth} className={cn('@container/lesson space-y-3.5 lg:space-y-0', phone && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>
 			{!pdf && !text && <ShortcutsDialog />}
 			<header className="flex items-center justify-between gap-3 lg:sticky lg:top-0 lg:z-30 lg:h-[52px] lg:flex-nowrap lg:gap-2 lg:border-b lg:border-border lg:bg-card lg:px-3">
 				<Link to={path(href('course', courseId))} aria-label={tr('Back to course', 'Voltar ao curso')} className="hidden size-9 shrink-0 items-center justify-center rounded-lg text-secondary-foreground hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:inline-flex"><ChevronLeft className="size-[18px]" strokeWidth={1.75} aria-hidden="true" /></Link>
@@ -316,12 +326,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 				</nav>
 				<div className="flex shrink-0 items-center gap-1.5">
 					{cinemaActive && <Button variant="secondary" className="hidden lg:inline-flex" onClick={exitCinema}>{tr('Exit cinema', 'Sair do cinema')}</Button>}
-					<span className="hidden items-center gap-0.5 lg:flex"><FocusMenu /><GlobalSearch collapsed shortcut={/Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K'} /></span>
-					{studySyncSupported && mediaId && (
-						<Button variant="outline" aria-pressed={isDone} disabled={setCompleted.isPending} title={tr('Mark or unmark this lesson completed regardless of playback position', 'Marcar ou desmarcar esta aula como concluída, independente da posição do vídeo')} onClick={() => setCompleted.mutate({ mediaId, completed: !isDone }, { onSuccess: (updated) => client.setQueryData(['progress', mediaId], updated) })}>
-							{isDone ? <CircleCheck className="text-primary" /> : <Circle />}{isDone ? tr('Completed', 'Concluída') : tr('Mark as completed', 'Marcar como concluída')}
-						</Button>
-					)}
+					{phone && <Button variant="ghost" size="icon" aria-label={tr('Search', 'Buscar')} onClick={(event) => { event.currentTarget.focus(); window.dispatchEvent(new Event('learnvault:search')); }}><Search strokeWidth={1.75} aria-hidden="true" /></Button>}
+						<span className="hidden items-center gap-0.5 max-sm:flex lg:flex"><FocusMenu /><GlobalSearch collapsed shortcut={/Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K'} /></span>
+						{!phone && markButton}
 					{next && <Button className="hidden lg:inline-flex" onClick={() => goTo(next.path)}>{tr('Next', 'Próxima')}{labels.get(next.path) ? `: ${labels.get(next.path)}` : ''}<ArrowRight aria-hidden="true" /></Button>}
 					{!cinemaActive && <Button variant="ghost" size="icon" className="hidden shrink-0 lg:inline-flex" aria-pressed={panelOpen} onClick={() => setPanelOpen(!panelOpen)} aria-label={panelOpen ? tr('Hide panel', 'Ocultar painel') : tr('Show panel', 'Mostrar painel')}><PanelRight strokeWidth={1.75} /></Button>}
 				</div>
@@ -331,10 +338,10 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 
 			<div className={cn('grid gap-x-6 gap-y-6 lg:gap-y-0 lg:items-start', wide ? (panelOpen ? 'lg:grid-cols-[minmax(0,1fr)_368px]' : 'lg:grid-cols-[minmax(0,1fr)]') : (panelOpen ? 'lg:grid-cols-[272px_minmax(0,1fr)_368px]' : 'lg:grid-cols-[272px_minmax(0,1fr)]'))}>
 				{/* The lamp sits behind the player: the one thing to study now. Phones get the video edge to edge and docked while scrolling notes/cards. */}
-				<div className={cn('min-w-0 space-y-5 lg:row-start-1 lg:px-6 lg:py-5', wide ? 'lg:col-start-1' : 'lg:col-start-2')}>
+				<div className={cn('min-w-0 space-y-5 lg:row-start-1 lg:px-6 lg:py-5', phone && 'flex flex-col gap-3 space-y-0', wide ? 'lg:col-start-1' : 'lg:col-start-2')}>
 					<div className="flex items-start gap-3">
 						<div className="min-w-0 flex-1 space-y-1">
-							<h1 className="font-heading text-2xl leading-tight font-medium tracking-[-0.015em] text-balance [overflow-wrap:anywhere] lg:text-2xl">{displayTitle}</h1>
+							<h1 className="font-heading text-2xl leading-tight font-medium tracking-[-0.015em] text-balance [overflow-wrap:anywhere] max-sm:text-lg lg:text-2xl">{displayTitle}</h1>
 							{(moduleTitle || position >= 0) && <p className="text-[13px] text-muted-foreground">{moduleTitle}{moduleTitle && position >= 0 && <span aria-hidden="true"> · </span>}{position >= 0 && <span className="tabular-nums">{tr(`Lesson ${position + 1} of ${sequence.length}`, `Aula ${position + 1} de ${sequence.length}`)}</span>}{materialCount > 0 && <> · <span className="tabular-nums">{materialCount === 1 ? tr('1 material', '1 material') : tr(`${materialCount} materials`, `${materialCount} materiais`)}</span></>}</p>}
 						</div>
 						{studySyncSupported && mediaId && (
@@ -343,7 +350,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							</Button>
 						)}
 					</div>
-					<div ref={playerArea} className={cn('relative', !pdf && !text && 'max-sm:-mx-5', !pdf && !text && playableMedia && 'max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:bg-background', cinemaActive && 'lg:rounded-[var(--radius-lg)] lg:bg-[#141210] lg:p-5')}>
+					<div ref={playerArea} className={cn('relative', !pdf && !text && 'max-sm:order-first max-sm:-mx-5', !pdf && !text && playableMedia && 'max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:bg-background', cinemaActive && 'lg:rounded-[var(--radius-lg)] lg:bg-[#141210] lg:p-5')}>
 						{/* While the break screen is up, the player under it takes no focus or keys. */}
 						<div inert={Boolean(breakPhase)}>
 						{pdf ? (
@@ -399,6 +406,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 					)}
 
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+						{phone && markButton}
 						{!pdf && playableMedia && resumeAt !== null && time < resumeAt && (
 							<Button variant="secondary" onClick={() => player.current?.seek(resumeAt)}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>
 						)}
@@ -421,14 +429,20 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 					)}
 				</div>
 
-				<div className={cn('min-w-0 lg:row-start-1 lg:sticky lg:top-[52px] lg:h-[calc(100dvh-52px)] lg:self-start lg:overflow-y-auto lg:border-l lg:border-border lg:bg-card lg:px-5', wide ? 'lg:col-start-2' : 'lg:col-start-3', !panelOpen && 'lg:hidden')}>
-					<Tabs value={activeTab} onValueChange={(value) => setTab(String(value))} className={cn('gap-0', !hasCards && '@min-[56rem]/lesson:hidden')}>
-						<TabsList variant="line" aria-label={tr('Lesson tools', 'Ferramentas da aula')} className="w-full justify-start gap-4 border-b border-border p-0 group-data-horizontal/tabs:h-[42px] [&>[role=tab]]:h-[42px] [&>[role=tab]]:flex-none [&>[role=tab]]:rounded-none [&>[role=tab]]:px-0.5 [&>[role=tab]]:text-[13px] [&>[role=tab]]:after:inset-x-0 [&>[role=tab]]:after:-bottom-px [&>[role=tab]]:after:rounded-none">
+				<div className={cn(phone && ['fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-[18px] border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-16px_40px_-20px_rgba(0,0,0,.4)]', sheetOpen && 'h-[min(64dvh,calc(100dvh-17rem))]'], 'min-w-0 lg:row-start-1 lg:sticky lg:top-[52px] lg:h-[calc(100dvh-52px)] lg:self-start lg:overflow-y-auto lg:border-l lg:border-border lg:bg-card lg:px-5', wide ? 'lg:col-start-2' : 'lg:col-start-3', !panelOpen && 'lg:hidden')}>
+					{phone && (
+						<button type="button" aria-expanded={sheetOpen} aria-label={sheetOpen ? tr('Close study panel', 'Fechar painel de estudo') : tr('Open study panel', 'Abrir painel de estudo')} onClick={() => setSheetOpen(!sheetOpen)} className="mx-auto flex h-6 w-full shrink-0 items-center justify-center focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+							<i aria-hidden="true" className="h-1 w-9 rounded-full bg-border-strong" />
+						</button>
+					)}
+					<Tabs value={activeTab} onValueChange={(value) => setTab(String(value))} className={cn('gap-0', !hasCards && '@min-[56rem]/lesson:hidden', phone && 'min-h-0 flex-1')}>
+						<TabsList variant="line" aria-label={tr('Lesson tools', 'Ferramentas da aula')} onClick={() => setSheetOpen(true)} className={cn("w-full justify-start gap-4 border-b border-border p-0 group-data-horizontal/tabs:h-[42px] [&>[role=tab]]:h-[42px] [&>[role=tab]]:flex-none [&>[role=tab]]:rounded-none [&>[role=tab]]:px-0.5 [&>[role=tab]]:text-[13px] [&>[role=tab]]:after:inset-x-0 [&>[role=tab]]:after:-bottom-px [&>[role=tab]]:after:rounded-none", phone && 'px-5 overflow-x-auto [&>[role=tab]]:h-11')}>
 							{hasNotes && <TabsTrigger value="notes">{tr('Notes', 'Notas')}{' '}<span className="font-mono text-[11px] tabular-nums text-muted-foreground">{noteCount}</span></TabsTrigger>}
 							{hasCards && <TabsTrigger value="cards">{tr('Cards', 'Cartões')}{' '}<span className="font-mono text-[11px] tabular-nums text-muted-foreground">{cardCount}</span></TabsTrigger>}
 							{hasNotes && playableMedia && <TabsTrigger value="marks">{tr('Timestamps', 'Marcadores')}{' '}<span className="font-mono text-[11px] tabular-nums text-muted-foreground">{bookmarks.data?.length ?? 0}</span></TabsTrigger>}
 							<TabsTrigger value="contents" className="@min-[56rem]/lesson:hidden">{tr('Contents', 'Conteúdo')}</TabsTrigger>
 						</TabsList>
+						<div className={cn(phone && 'min-h-0 flex-1 overflow-y-auto px-5', phone && !sheetOpen && 'hidden')}>
 						{hasNotes && mediaId && (
 							<TabsContent value="notes" keepMounted className="space-y-4 py-4">
 								<StudyNotes
@@ -460,6 +474,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							</TabsContent>
 						)}
 						<TabsContent value="contents" className="py-4 @min-[56rem]/lesson:hidden">{outline}</TabsContent>
+						</div>
 					</Tabs>
 				</div>
 

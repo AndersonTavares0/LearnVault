@@ -793,6 +793,17 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
   html[data-lesson] [data-app-main-inner] { max-width: none; padding: 0; }
 }
 
+/* Phone lesson: the shell bars are gone, so the page starts at the top edge and the study sheet owns the bottom. */
+@media (max-width: 639.98px) {
+  html[data-lesson] [data-app-main-inner] { padding-top: 0; padding-bottom: 0; }
+}
+
+/* Phone course: the cover becomes a wide banner over the title, as the hero on the phone board. */
+@media (max-width: 639.98px) {
+  [data-course-hero] .book-cover { aspect-ratio: 2 / 1; width: 100%; border-radius: 10px !important; }
+  [data-course-hero] .book-cover p:last-child { font-size: 17px !important; }
+}
+
 /* Player seek bar: a thin track with a white fill and thumb, as on the lesson board. */
 .player-seek { appearance: none; background: transparent; accent-color: var(--primary); --seek-track: color-mix(in oklch, var(--foreground) 18%, transparent); --seek-fill: var(--foreground); --seek-thumb: var(--foreground); }
 .player-seek-video { --seek-track: rgba(255, 255, 255, .28); --seek-fill: #fff; --seek-thumb: #fff; }

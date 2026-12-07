@@ -213,7 +213,7 @@ export function AppShell() {
 					data-sidebar-collapsed={collapsed ? 'true' : undefined}
 					className={cn(
 						'shrink-0 bg-background lg:border-r lg:border-[var(--study-rule)] lg:bg-sidebar lg:transition-[width] lg:duration-200 lg:ease-[var(--ease-out)] print:hidden',
-						lessonRoute && 'lg:hidden',
+						lessonRoute && 'max-sm:hidden lg:hidden',
 						collapsed ? 'lg:w-[68px]' : 'lg:w-[232px]'
 					)}
 				>
@@ -299,7 +299,7 @@ export function AppShell() {
 					)}
 					<MainContent key={user.userId} pathname={location.pathname} search={location.search} />
 				</div>
-				{!locked && <MobileTabs due={due} />}
+				{!locked && <MobileTabs due={due} hidden={lessonRoute} />}
 			</div>
 		</div>
 	);
@@ -475,7 +475,7 @@ function MobileSearchButton() {
 }
 
 /** Phone tab bar (Mobile board): five destinations. Notes, history and settings sit behind "Você". */
-function MobileTabs({ due }: { due: number }) {
+function MobileTabs({ due, hidden }: { due: number; hidden?: boolean }) {
 	const { pathname } = useLocation();
 	const tabs = [
 		{ to: '/', label: tr('My learning', 'Início'), icon: HomeGlyph, end: true },
@@ -485,7 +485,7 @@ function MobileTabs({ due }: { due: number }) {
 		{ to: '/you', label: tr('You', 'Você'), icon: YouGlyph, also: ['/notes', '/history', '/settings'] }
 	];
 	return (
-		<nav data-app-chrome aria-label={tr('Sections', 'Seções')} className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden">
+		<nav data-app-chrome aria-label={tr('Sections', 'Seções')} className={cn('fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden', hidden && 'max-sm:hidden')}>
 			<ul className="grid grid-cols-5">
 				{tabs.map((item) => (
 					<li key={item.to}>

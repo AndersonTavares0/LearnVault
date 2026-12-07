@@ -200,7 +200,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 				<CourseCover course={course} profile={user?.userId ?? ''} eager done={doneLessons} total={lessons.length} className="book-cover w-[156px] shrink-0 self-start shadow-[inset_5px_0_0_rgba(0,0,0,.22),0_10px_24px_-14px_rgba(0,0,0,.45)] ring-0" />
 				<div className="flex min-w-0 flex-1 flex-col gap-2.5">
 					<div className="flex items-start gap-3">
-						<h1 className="font-heading text-[28px] leading-[1.1] font-medium tracking-[-0.015em] wrap-anywhere text-balance sm:text-4xl">{course.title}</h1>
+						<h1 className="font-heading text-[24px] leading-[1.15] font-medium tracking-[-0.015em] wrap-anywhere text-balance min-[400px]:text-[28px] sm:text-4xl">{course.title}</h1>
 						<div className="ml-auto flex shrink-0 gap-1">
 							{studySyncSupported && entry && (
 								<Button variant="ghost" size="icon" aria-label={tr('Favorite course', 'Favoritar curso')} aria-pressed={entry.favorite} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ courseId, favorite: !entry.favorite })} className={cn(entry.favorite ? 'text-due' : 'text-muted-foreground')}>
@@ -239,7 +239,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					)}
 					<div className="mt-auto flex flex-wrap items-center gap-3 pt-2">
 						{continuePath ? (
-							<Link to={path(href('course', courseId, continuePath, resumeLesson ? resumeAt : null))} className={cn(buttonVariants(), 'h-auto min-h-10 px-[18px] py-2 whitespace-normal wrap-anywhere')}>
+							<Link to={path(href('course', courseId, continuePath, resumeLesson ? resumeAt : null))} className={cn(buttonVariants(), 'h-auto min-h-10 px-[18px] py-2 whitespace-normal wrap-anywhere max-sm:min-h-12 max-sm:w-full max-sm:text-[15px]')}>
 								{!isCourseComplete && <Play className="fill-current" aria-hidden="true" />}{primaryLabel}{nextLesson && !isCourseComplete && <span className="sr-only"> {displayLessonTitle(nextLesson.title, nextLessonLocation?.moduleTitle)}</span>}
 							</Link>
 						) : documents.length > 0 ? (
@@ -250,7 +250,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 							<p className="text-sm text-muted-foreground">{tr('No lessons available', 'Nenhuma aula disponível')}</p>
 						)}
 						{lessons.length > 0 && (
-							<div className="flex min-w-[220px] max-w-[360px] flex-1 flex-col gap-1.5">
+							<div className="flex min-w-[220px] max-w-[360px] flex-1 flex-col gap-1.5 max-sm:order-first max-sm:max-w-none max-sm:basis-full">
 								<div role="progressbar" aria-label={tr(`${doneLessons} of ${lessons.length} lessons done`, `${doneLessons} de ${lessons.length} aulas concluídas`)} aria-valuemin={0} aria-valuemax={lessons.length} aria-valuenow={doneLessons} className="h-1 rounded-full bg-[var(--study-rule)]">
 									<div className="h-1 rounded-full bg-primary" style={{ width: `${progressPercent}%` }} />
 								</div>
