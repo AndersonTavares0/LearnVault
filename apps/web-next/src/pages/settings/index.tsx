@@ -23,6 +23,7 @@ import { UserSettings } from './users';
 
 
 const ActiveSection = createContext('appearance');
+const serverIds = ['users', 'sources', 'backup', 'about'];
 
 export function SettingsPage() {
 	useLocale();
@@ -55,7 +56,7 @@ export function SettingsPage() {
 
 	return (
 		<ActiveSection.Provider value={active}>
-		<div className="space-y-8">
+		<div className="space-y-6">
 		<PageHeader title={tr('Settings', 'Configurações')} />
 		<div className="lg:grid lg:grid-cols-[216px_minmax(0,1fr)] lg:gap-12">
 			{/* Buttons, not `#id` links: the hash belongs to the router. */}
@@ -66,15 +67,20 @@ export function SettingsPage() {
 						{sections.map((section) => <option key={section.id} value={section.id}>{section.label}</option>)}
 					</select>
 				</div>
-				<ul className="hidden lg:block lg:space-y-1">
-					{sections.map((section) => (
-						<li key={section.id}>
-							<button type="button" aria-current={active === section.id ? 'page' : undefined} onClick={() => setActive(section.id)} className={cn('flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm whitespace-nowrap transition-colors hover:bg-muted', active === section.id ? 'bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]' : 'text-secondary-foreground hover:text-foreground')}>
-								{section.label}
-							</button>
-						</li>
+				<div className="hidden lg:block">
+					{[{ title: tr('You', 'Você'), items: sections.filter((section) => !serverIds.includes(section.id)) }, { title: tr('Server · administrator', 'Servidor · administrador'), items: sections.filter((section) => serverIds.includes(section.id)) }].map((group, index) => group.items.length > 0 && (
+						<ul key={group.title} className={cn('space-y-0.5', index > 0 && 'mt-5')} aria-label={group.title}>
+							<li aria-hidden="true" className="px-3 pb-1 text-xs text-muted-foreground">{group.title}</li>
+							{group.items.map((section) => (
+								<li key={section.id}>
+									<button type="button" aria-current={active === section.id ? 'page' : undefined} onClick={() => setActive(section.id)} className={cn('flex min-h-9 w-full items-center rounded-lg px-3 text-left text-sm whitespace-nowrap transition-colors hover:bg-muted', active === section.id ? 'bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]' : 'text-secondary-foreground hover:text-foreground')}>
+										{section.label}
+									</button>
+								</li>
+							))}
+						</ul>
 					))}
-				</ul>
+				</div>
 			</nav>
 			<div className="min-w-0 max-w-[720px] space-y-10">
 			<Section id="appearance" title={tr('Appearance', 'Aparência')} description={tr('Language, colour and what My learning shows. Kept in this browser only.', 'Idioma, cor e o que o Início mostra. Guardado só neste navegador.')}>
@@ -166,9 +172,9 @@ function WeeklyGoal() {
 function Section({ id, title, description, children }: { id: string; title: string; description?: string; children?: ReactNode }) {
 	if (useContext(ActiveSection) !== id) return null;
 	return (
-		<section id={id} aria-labelledby={`${id}-heading`} className="space-y-6">
+		<section id={id} aria-labelledby={`${id}-heading`} className="space-y-4">
 			<div className="space-y-1">
-				<h2 id={`${id}-heading`} className="text-xl font-semibold tracking-tight">{title}</h2>
+				<h2 id={`${id}-heading`} className="text-base font-semibold">{title}</h2>
 				{description && <p className="max-w-[65ch] text-sm text-muted-foreground">{description}</p>}
 			</div>
 			{children}

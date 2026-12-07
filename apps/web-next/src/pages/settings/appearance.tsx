@@ -61,7 +61,18 @@ export function AppearanceSettings() {
 			</SettingsGroup>
 
 			<SettingsGroup title={tr('Color', 'Cor')}>
-				<Segmented label={tr('Theme', 'Tema')} options={THEMES} value={value.theme} text={(option) => themes[option]} onChange={(theme) => change({ theme })} />
+				<SettingsRow label={tr('Theme', 'Tema')} group className="sm:items-start">
+					<div className="grid w-full grid-cols-3 gap-3 sm:w-[28rem]">
+						{THEMES.map((option) => (
+							<button key={option} type="button" aria-pressed={option === value.theme} onClick={() => change({ theme: option })} className={cn('space-y-1.5 rounded-lg p-1 text-left text-sm focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none', option === value.theme ? 'ring-2 ring-foreground' : 'ring-1 ring-border hover:ring-border-strong')}>
+								<span aria-hidden="true" className="flex h-14 overflow-hidden rounded-md" style={{ background: option === 'light' ? '#F4F4F1' : option === 'dark' ? '#17181A' : 'linear-gradient(90deg,#F4F4F1 50%,#17181A 50%)' }}>
+									<span className="m-2 mt-3 block h-1.5 w-1/2 rounded-full" style={{ background: option === 'light' ? '#2A2B2E' : '#E8E8E6' }} />
+								</span>
+								<span className="block px-1 pb-0.5">{themes[option]}</span>
+							</button>
+						))}
+					</div>
+				</SettingsRow>
 				<SettingsRow label={tr('Surface palette', 'Paleta de fundo')} help={surfaces[value.surface]} group>
 					<div className="flex flex-wrap sm:justify-end">
 						{SURFACES.map((surface) => {
@@ -100,7 +111,7 @@ export function AppearanceSettings() {
 				</SettingsGroup>
 				<fieldset className="min-w-0">
 					<legend className="mb-1 text-sm font-semibold">{tr('What My learning shows', 'O que o Início mostra')}</legend>
-					<div className="grid gap-x-10 border-y border-[var(--study-rule)] sm:grid-cols-2 [&>label]:border-b [&>label]:border-[var(--study-rule)] [&>label:nth-last-child(-n+1)]:border-b-0 sm:[&>label:nth-last-child(-n+2)]:border-b-0">
+					<div className="grid gap-x-10 overflow-hidden rounded-xl border border-[var(--study-rule)] bg-card px-5 sm:grid-cols-2 [&>label]:border-b [&>label]:border-[var(--study-rule)] [&>label:nth-last-child(-n+1)]:border-b-0 sm:[&>label:nth-last-child(-n+2)]:border-b-0">
 						<SwitchCard label={tr('Continue learning row', 'Linha “Continuar estudando”')} checked={value.showContinue} onChange={(showContinue) => change({ showContinue })} />
 						<SwitchCard label={tr('Weekly goal', 'Meta semanal')} checked={value.showGoal} onChange={(showGoal) => change({ showGoal })} />
 						<SwitchCard label={tr('Streak', 'Sequência')} checked={value.showStreak} onChange={(showStreak) => change({ showStreak })} />
