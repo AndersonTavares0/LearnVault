@@ -119,7 +119,7 @@ export function ProgressPage() {
 			<div className="grid gap-4 lg:grid-cols-12">
 			<Panel className="rounded-xl border border-border bg-card p-5 sm:p-6 lg:col-span-7"><section aria-labelledby="focus-heading" className="space-y-4">
 				<div className="flex flex-wrap items-center justify-between gap-2">
-					<h2 id="focus-heading" className="font-heading text-base font-medium">{range === 'week' ? tr('Weekly breakdown', 'Detalhamento semanal') : tr('All-time focus', 'Foco em todo o tempo')}</h2>
+					<h2 id="focus-heading" className="font-sans text-[15px] font-semibold">{range === 'week' ? tr('Weekly breakdown', 'Detalhamento semanal') : tr('All-time focus', 'Foco em todo o tempo')}</h2>
 					<div role="group" aria-label={tr('Focus time period', 'Período do tempo de foco')} className="inline-flex rounded-[var(--radius)] border border-[var(--study-rule)] bg-panel p-0.5">
 						{([['week', tr('This week', 'Esta semana')], ['all', tr('All time', 'Todo o tempo')]] as const).map(([value, text]) => (
 							<button key={value} type="button" aria-pressed={range === value} onClick={() => setRange(value)} className={cn('min-h-11 rounded-[calc(var(--radius)-2px)] px-3 text-xs font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none sm:text-sm', range === value ? 'bg-card font-semibold text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground')}>{text}</button>
@@ -140,7 +140,7 @@ export function ProgressPage() {
 			</section></Panel>
 
 			<Panel className="rounded-xl border border-border bg-card p-5 sm:p-6 lg:col-span-5"><section aria-labelledby="sessions-heading" className="space-y-2">
-				<h2 id="sessions-heading" className="font-heading text-base font-medium">{tr('Recent sessions', 'Sessões recentes')}</h2>
+				<h2 id="sessions-heading" className="font-sans text-[15px] font-semibold">{tr('Recent sessions', 'Sessões recentes')}</h2>
 				{range === 'all' && sessions.isError ? (
 					<div className="space-y-2 border-t border-[var(--study-rule)] pt-3">
 						<p role="alert" className="text-sm text-destructive">{tr('Focus session history could not be loaded.', 'Não foi possível carregar o histórico de sessões de foco.')}</p>
@@ -232,7 +232,7 @@ function CoursesPanel({ entries, profile }: { entries: LibraryEntries; profile: 
 	return (
 		<Panel className="rounded-xl border border-border bg-card p-5 sm:p-6"><section aria-labelledby="courses-heading" className="space-y-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<h2 id="courses-heading" className="font-heading text-lg font-medium">{tr('Courses', 'Cursos')}</h2>
+				<h2 id="courses-heading" className="font-sans text-[15px] font-semibold">{tr('Courses', 'Cursos')}</h2>
 				<div className="flex flex-wrap items-center gap-1">
 					<Link to={routerPath(href('history'))} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
 						<History aria-hidden="true" />
