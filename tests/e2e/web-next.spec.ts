@@ -237,9 +237,11 @@ test('customizing the look passes axe for every accent and breaks no CSP rule', 
 	expect(brand.size).toBe(10);
 	await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light' }).click();
 	await page.getByText('Advanced', { exact: true }).click();
-	for (const choice of [['Corners', 'Round'], ['Density', 'Compact'], ['Text size', 'Large'], ['Font', 'System font']]) {
+	for (const choice of [['Corners', 'Round'], ['Density', 'Compact'], ['Text size', 'Large']]) {
 		await page.getByRole('group', { name: choice[0] }).getByRole('button', { name: choice[1] }).click();
 	}
+	await page.getByRole('combobox', { name: 'Font' }).click();
+	await page.getByRole('option', { name: 'System font' }).click();
 	await expectNoAxeViolations(page, 'settings/customized');
 	await page.goto(`${origin}/#/`);
 	await expect(page.getByRole('heading', { level: 1, name: HOME_GREETING })).toBeVisible();
@@ -344,6 +346,7 @@ test('admin settings pass axe and new accounts start with no course access', asy
 	await expect(page.getByRole('heading', { name: 'Accounts and course access' })).toBeVisible();
 	await expectNoAxeViolations(page, 'settings');
 
+	await page.getByRole('button', { name: 'Invite person' }).click();
 	const form = page.locator('form', { has: page.getByRole('heading', { name: 'New account' }) });
 	await expect(form.getByRole('checkbox', { name: /All courses/ })).not.toBeChecked();
 	await form.getByLabel('Username', { exact: true }).fill('ana');
