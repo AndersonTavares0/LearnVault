@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils';
 const CARDS = ['flashcards', 'all'] as const;
 const PAGE = 8;
 type Stage = ReturnType<typeof cardStage>;
-type Filter = 'all' | Stage;
+type Filter = 'all' | Stage | 'suspended' | 'lapses' | 'hard';
 
 export const STAGE_CHIP: Record<Stage, string> = {
 	new: 'bg-ink-blue-soft text-ink-blue-text',
@@ -61,9 +61,24 @@ export function CardTable({ cards, now }: { cards: Flashcard[]; now: number }) {
 	}, [rows]);
 
 	const inDeck = rows.filter((row) => !deck || row.deckId === deck);
-	const count = (stage: Stage | 'due-now') => inDeck.filter((row) => (stage === 'due-now' ? row.card.nextDue <= now : row.stage === stage)).length;
+	const isHardCard = (card: Flashcard) => !card.suspended && ((card.lapses ?? 0) > 0 || (card.intervalDays > 0 && card.intervalDays <= 1));
+	const count = (kind: Stage | 'due-now' | 'suspended' | 'lapses' | 'hard') => inDeck.filter((row) => {
+		if (kind === 'due-now') return !row.card.suspended && row.card.nextDue <= now;
+		if (kind === 'suspended') return Boolean(row.card.suspended);
+		if (kind === 'lapses') return (row.card.lapses ?? 0) > 0;
+		if (kind === 'hard') return isHardCard(row.card);
+		return !row.card.suspended && row.stage === kind;
+	}).length;
 	const needle = normalizeForSearch(text.trim());
-	const shown = inDeck.filter((row) => (filter === 'all' || row.stage === filter) && (!needle || normalizeForSearch(`${row.card.front} ${row.card.back}`).includes(needle)));
+	const shown = inDeck.filter((row) => {
+		if (filter !== 'all') {
+			if (filter === 'suspended' && !row.card.suspended) return false;
+			else if (filter === 'lapses' && (row.card.lapses ?? 0) <= 0) return false;
+			else if (filter === 'hard' && !isHardCard(row.card)) return false;
+			else if (filter !== 'suspended' && filter !== 'lapses' && filter !== 'hard' && (row.card.suspended || row.stage !== filter)) return false;
+		}
+		return !needle || normalizeForSearch(`${row.card.front} ${row.card.back}`).includes(needle);
+	});
 	const pages = Math.max(1, Math.ceil(shown.length / PAGE));
 	const current = Math.min(page, pages - 1);
 	const visible = shown.slice(current * PAGE, (current + 1) * PAGE);
@@ -76,7 +91,10 @@ export function CardTable({ cards, now }: { cards: Flashcard[]; now: number }) {
 		['due', `${tr('Due', 'Devidos')} ${count('due-now')}`],
 		['new', `${tr('New', 'Novos')} ${count('new')}`],
 		['learning', `${tr('Learning', 'Aprendendo')} ${count('learning')}`],
-		['mastered', `${tr('Mastered', 'Dominados')} ${count('mastered')}`]
+		['mastered', `${tr('Mastered', 'Dominados')} ${count('mastered')}`],
+		['hard', `${tr('Hard', 'Difíceis')} ${count('hard')}`],
+		['lapses', `${tr('Lapses', 'Lapsos')} ${count('lapses')}`],
+		['suspended', `${tr('Suspended', 'Suspensos')} ${count('suspended')}`]
 	];
 
 	return (
@@ -121,8 +139,19 @@ export function CardTable({ cards, now }: { cards: Flashcard[]; now: number }) {
 											<button type="button" aria-pressed={active} onClick={() => setSelectedId(card.cardId)} className="block min-h-12 w-full truncate text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-foreground">{card.front}</button>
 										</td>
 										<td className="hidden px-3 text-[13px] text-secondary-foreground sm:table-cell">{hasCloze(card.front) ? tr('Cloze', 'Lacuna') : tr('Basic', 'Básico')}</td>
-										<td className="px-3"><span className={cn('inline-flex h-[22px] items-center rounded-md px-2 text-xs font-medium', STAGE_CHIP[stage])}>{stageName(stage)}</span></td>
-										<td className="py-0 pr-5 pl-3 font-mono text-[13px] text-secondary-foreground">{nextLabel(card, stage, now)}</td>
+										<td className="px-3">
+											<span className="inline-flex flex-wrap items-center gap-1">
+												<span className={cn('inline-flex h-[22px] items-center rounded-md px-2 text-xs font-medium', card.suspended ? 'bg-muted text-muted-foreground' : STAGE_CHIP[stage])}>
+													{card.suspended ? tr('Suspended', 'Suspenso') : stageName(stage)}
+												</span>
+												{(card.lapses ?? 0) > 0 && (
+													<span className="inline-flex h-[22px] items-center rounded-md bg-destructive/10 px-1.5 text-[11px] font-medium text-destructive tabular-nums" title={tr('Lapses', 'Lapsos')}>
+														{card.lapses}×
+													</span>
+												)}
+											</span>
+										</td>
+										<td className="py-0 pr-5 pl-3 font-mono text-[13px] text-secondary-foreground">{card.suspended ? '—' : nextLabel(card, stage, now)}</td>
 									</tr>
 								);
 							})}
@@ -158,6 +187,23 @@ function CardEditor({ card, location, now, onGone }: { card: Flashcard; location
 			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 			setConfirmDelete(false);
 			onGone();
+		}
+	});
+	const toggleSuspend = useMutation({
+		mutationFn: () => transport.suspendFlashcard!(card.cardId, !card.suspended),
+		onSuccess: (updated) => {
+			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === updated.cardId ? updated : item)));
+			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
+		}
+	});
+	const resetSchedule = useMutation({
+		mutationFn: () => transport.resetFlashcard!(card.cardId),
+		onSuccess: (updated) => {
+			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === updated.cardId ? updated : item)));
+			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+			void client.invalidateQueries({ queryKey: ['flashcard-reviews', updated.cardId] });
+			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
 		}
 	});
 	const history = useQuery({ queryKey: ['flashcard-reviews', card.cardId], queryFn: () => transport.listFlashcardReviews(card.cardId, 8) });
@@ -200,9 +246,19 @@ function CardEditor({ card, location, now, onGone }: { card: Flashcard; location
 					</>
 				)}
 			</div>
-			{(save.isError || remove.isError) && <p role="alert" className="text-sm text-destructive">{tr('Could not save the change. Try again.', 'Não foi possível salvar a alteração. Tente de novo.')}</p>}
-			<div className="flex gap-2 border-t border-[var(--study-rule)] pt-3.5">
+			{(save.isError || remove.isError || toggleSuspend.isError || resetSchedule.isError) && <p role="alert" className="text-sm text-destructive">{tr('Could not save the change. Try again.', 'Não foi possível salvar a alteração. Tente de novo.')}</p>}
+			<div className="flex flex-wrap items-center gap-2 border-t border-[var(--study-rule)] pt-3.5">
 				<Button type="button" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>{tr('Delete', 'Excluir')}</Button>
+				{typeof transport.suspendFlashcard === 'function' && (
+					<Button type="button" variant="outline" size="sm" disabled={toggleSuspend.isPending} onClick={() => toggleSuspend.mutate()}>
+						{card.suspended ? tr('Unsuspend', 'Reativar') : tr('Suspend', 'Suspender')}
+					</Button>
+				)}
+				{typeof transport.resetFlashcard === 'function' && (card.intervalDays > 0 || (card.lapses ?? 0) > 0) && (
+					<Button type="button" variant="outline" size="sm" disabled={resetSchedule.isPending} onClick={() => resetSchedule.mutate()}>
+						{tr('Reset SRS', 'Resetar SRS')}
+					</Button>
+				)}
 				<Button type="button" className="ml-auto" disabled={!dirty || !front.trim() || save.isPending} onClick={() => save.mutate()}>{tr('Save', 'Salvar')}</Button>
 			</div>
 			<ConfirmDelete open={confirmDelete} onOpenChange={setConfirmDelete} title={tr('Delete this card?', 'Excluir este cartão?')} description={tr('The card and its review history are removed. This cannot be undone.', 'O cartão e seu histórico de revisões serão removidos. Não dá para desfazer.')} label={tr('Delete card', 'Excluir cartão')} pending={remove.isPending} onConfirm={() => remove.mutate()} />

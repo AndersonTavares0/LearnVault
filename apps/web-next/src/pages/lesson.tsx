@@ -379,7 +379,13 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			</nav>
 			<div className="flex shrink-0 items-center gap-1.5">
 				{cinemaActive && <Button variant="secondary" className="hidden lg:inline-flex" onClick={exitCinema}>{tr('Exit cinema', 'Sair do cinema')}</Button>}
-				{pdf && pdfAt && <span className="hidden text-xs text-muted-foreground lg:inline">{tr('Read up to p.', 'Lido até a p.')} <span className="font-mono tabular-nums">{pdfAt.page}</span> {tr('of', 'de')} <span className="font-mono tabular-nums">{pdfAt.pages}</span></span>}
+				{pdf && (pdfAt || pdf.pageCount) && (
+					<span className="hidden text-xs text-muted-foreground lg:inline">
+						{pdfAt
+							? <>{tr('Read up to p.', 'Lido até a p.')} <span className="font-mono tabular-nums">{pdfAt.page}</span> {tr('of', 'de')} <span className="font-mono tabular-nums">{pdfAt.pages}</span></>
+							: <><span className="font-mono tabular-nums">{pdf.pageCount}</span> {pdf.pageCount === 1 ? tr('page', 'página') : tr('pages', 'páginas')}</>}
+					</span>
+				)}
 				{pdf && studySyncSupported && mediaId && (
 					<Button variant="ghost" size="icon" className="hidden lg:inline-flex" aria-pressed={favoriteMedia.has(mediaId)} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ mediaId, favorite: !favoriteMedia.has(mediaId) })} aria-label={favoriteMedia.has(mediaId) ? tr('Remove lesson from favorites', 'Remover aula dos favoritos') : tr('Favorite lesson', 'Favoritar aula')}>
 						<Star className={cn(favoriteMedia.has(mediaId) ? 'fill-current text-due' : 'text-muted-foreground')} aria-hidden="true" />
@@ -483,7 +489,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							<p className="text-[13px] text-muted-foreground">
 								{[
 									text ? tr('Text', 'Texto') : audioLesson ? tr('Audio', 'Áudio') : tr('Video', 'Vídeo'),
-									duration > 0 ? <span key="d" className="font-mono tabular-nums">{formatDuration(duration)}</span> : null,
+									duration > 0 || (selectedMedia?.durationSeconds ?? 0) > 0 ? <span key="d" className="font-mono tabular-nums">{formatDuration(duration > 0 ? duration : selectedMedia!.durationSeconds!)}</span> : null,
 									position >= 0 ? <span key="p" className="tabular-nums">{tr(`Lesson ${position + 1} of ${sequence.length}`, `Aula ${position + 1} de ${sequence.length}`)}</span> : null,
 									subtitleLabel,
 									materialCount > 0 ? <button key="m" type="button" onClick={showMaterials} className="inline-flex min-h-6 items-center underline underline-offset-2 hover:text-foreground">{materialCount === 1 ? tr('1 material', '1 material') : tr(`${materialCount} materials`, `${materialCount} materiais`)}</button> : null

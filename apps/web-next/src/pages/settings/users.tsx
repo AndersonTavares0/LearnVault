@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
+import { useSession } from '@/app/data';
 import { PasswordField } from '@/components/password-field';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { tr } from '@/lib/i18n';
+import { getLocale, tr } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { courseIdOf, transport, type CatalogNode, type LocalUser } from '@/lib/transport';
 
@@ -64,6 +65,8 @@ function AccessPicker({ id, courses, unrestricted, selected, onChange }: { id: s
  */
 export function UserSettings({ courses, creating = false, onCreatingChange }: { courses: CatalogNode[]; creating?: boolean; onCreatingChange?: (open: boolean) => void }) {
 	const client = useQueryClient();
+	const session = useSession();
+	const currentUserId = session.data?.user?.userId ?? '';
 	const users = useQuery({ queryKey: usersKey, queryFn: () => transport.listUsers?.() ?? Promise.resolve([]) });
 	const [message, setMessage] = useState('');
 	const [username, setUsername] = useState('');
@@ -95,7 +98,7 @@ export function UserSettings({ courses, creating = false, onCreatingChange }: { 
 					<span>{tr('Person', 'Pessoa')}</span><span>{tr('Role', 'Papel')}</span><span>{tr('Course access', 'Acesso a cursos')}</span><span />
 				</div>
 				<ul className="divide-y divide-[var(--study-rule)]">
-					{(users.data ?? []).map((user) => <UserRow key={user.userId} user={user} courses={courses} onSaved={(text) => { setMessage(text); void refresh(); }} onRemove={() => setRemoving(user)} />)}
+					{(users.data ?? []).map((user) => <UserRow key={user.userId} user={user} isSelf={user.userId === currentUserId} courses={courses} onSaved={(text) => { setMessage(text); void refresh(); }} onRemove={() => setRemoving(user)} />)}
 				</ul>
 			</div>
 
@@ -133,33 +136,88 @@ export function UserSettings({ courses, creating = false, onCreatingChange }: { 
 	);
 }
 
-function UserRow({ user, courses, onSaved, onRemove }: { user: LocalUser; courses: CatalogNode[]; onSaved: (message: string) => void; onRemove: () => void }) {
+function UserRow({ user, isSelf, courses, onSaved, onRemove }: { user: LocalUser; isSelf: boolean; courses: CatalogNode[]; onSaved: (message: string) => void; onRemove: () => void }) {
 	const [access, setAccess] = useState({ unrestricted: user.allowedCourseIds === null, selected: user.allowedCourseIds ?? [] });
+	const [displayName, setDisplayName] = useState(user.displayName ?? '');
 	const [editing, setEditing] = useState(false);
 	const save = useMutation({
-		mutationFn: () => transport.setUserCourseAccess!(user.userId, access.unrestricted ? null : access.selected),
-		onSuccess: () => onSaved(tr(`Access for “${user.username}” saved.`, `Acesso de “${user.username}” salvo.`))
+		mutationFn: async () => {
+			if (!user.isAdmin) {
+				await transport.setUserCourseAccess!(user.userId, access.unrestricted ? null : access.selected);
+			}
+			const nextName = displayName.trim() || null;
+			if (typeof transport.updateUser === 'function' && nextName !== (user.displayName ?? null)) {
+				await transport.updateUser(user.userId, { displayName: nextName });
+			}
+		},
+		onSuccess: () => onSaved(tr(`Account “${user.username}” updated.`, `Conta “${user.username}” atualizada.`))
+	});
+	const toggleDisabled = useMutation({
+		mutationFn: (disabled: boolean) => transport.updateUser!(user.userId, { disabled }),
+		onSuccess: (updated) => onSaved(updated.disabled ? tr(`Account “${user.username}” disabled.`, `Conta “${user.username}” desativada.`) : tr(`Account “${user.username}” enabled.`, `Conta “${user.username}” reativada.`))
 	});
 	const summary = user.isAdmin || user.allowedCourseIds === null ? tr('All courses', 'Todos os cursos') : tr(`${user.allowedCourseIds.length} of ${courses.length} courses`, `${user.allowedCourseIds.length} de ${courses.length} cursos`);
+	const lastSeenText = user.lastSeenAt ? new Date(user.lastSeenAt * 1000).toLocaleDateString(getLocale(), { dateStyle: 'short' }) : null;
+	const canEdit = !user.isAdmin || typeof transport.updateUser === 'function';
 	return (
 		<li>
 			<div className={cn(ROW_GRID, 'grid-cols-[minmax(0,1fr)_auto] gap-y-1 py-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.3fr)_4.5rem]')}>
 				<span className="flex min-w-0 items-center gap-3">
-					<span aria-hidden="true" className="grid size-[30px] shrink-0 place-items-center rounded-full bg-[#45505C] text-[11px] font-medium text-white">{user.username.slice(0, 2).toUpperCase()}</span>
-					<span className="min-w-0 break-words font-mono text-[13px]">{user.username}</span>
+					<span aria-hidden="true" className="grid size-[30px] shrink-0 place-items-center rounded-full bg-[#45505C] text-[11px] font-medium text-white">{(user.displayName?.trim() || user.username).slice(0, 2).toUpperCase()}</span>
+					<span className="min-w-0">
+						<span className="flex flex-wrap items-center gap-1.5">
+							<span className="break-words text-[13px] font-medium">{user.displayName?.trim() || user.username}</span>
+							{user.displayName?.trim() && <span className="font-mono text-xs text-muted-foreground">@{user.username}</span>}
+							{user.disabled && (
+								<span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive">
+									{tr('Disabled', 'Desativada')}
+								</span>
+							)}
+						</span>
+						{lastSeenText && (
+							<span className="block text-[11px] text-muted-foreground">{tr('Last seen', 'Último acesso')}: {lastSeenText}</span>
+						)}
+					</span>
 				</span>
 				<span className="order-last col-span-2 text-[13px] text-muted-foreground sm:order-none sm:col-span-1 sm:text-foreground">{user.isAdmin ? tr('Administrator', 'Administrador') : tr('Student', 'Aluno')}<span className="sm:hidden"> · {summary}</span></span>
 				<span className="hidden text-[13px] sm:block">{summary}</span>
-				{user.isAdmin ? <span /> : <Button variant="ghost" size="sm" className="justify-self-end" aria-expanded={editing} aria-label={tr(`Change course access for ${user.username}`, `Alterar acesso de ${user.username}`)} onClick={() => setEditing((open) => !open)}>{tr('Edit', 'Editar')}</Button>}
+				{canEdit ? <Button variant="ghost" size="sm" className="justify-self-end" aria-expanded={editing} aria-label={tr(`Edit ${user.username}`, `Editar ${user.username}`)} onClick={() => setEditing((open) => !open)}>{tr('Edit', 'Editar')}</Button> : <span />}
 			</div>
-			{editing && !user.isAdmin && (
+			{editing && canEdit && (
 				<div className="space-y-3 border-t border-[var(--study-rule)] bg-muted/30 px-5 py-4">
-					<p className="text-[13px] font-medium">{tr(`Access for ${user.username}`, `Acesso de ${user.username}`)}</p>
-					<AccessPicker id={`access-${user.userId}`} courses={courses} unrestricted={access.unrestricted} selected={access.selected} onChange={setAccess} />
-					{save.error && <p role="alert" className="text-sm text-destructive">{save.error.message}</p>}
+					{typeof transport.updateUser === 'function' && (
+						<div className="space-y-1.5">
+							<Label htmlFor={`display-name-${user.userId}`}>{tr('Display name', 'Nome de exibição')}</Label>
+							<Input
+								id={`display-name-${user.userId}`}
+								maxLength={80}
+								placeholder={user.username}
+								value={displayName}
+								onChange={(event) => setDisplayName(event.target.value)}
+								className="max-w-xs"
+							/>
+						</div>
+					)}
+					{!user.isAdmin && (
+						<>
+							<p className="text-[13px] font-medium">{tr(`Access for ${user.username}`, `Acesso de ${user.username}`)}</p>
+							<AccessPicker id={`access-${user.userId}`} courses={courses} unrestricted={access.unrestricted} selected={access.selected} onChange={setAccess} />
+						</>
+					)}
+					{(save.error || toggleDisabled.error) && <p role="alert" className="text-sm text-destructive">{(save.error ?? toggleDisabled.error)!.message}</p>}
 					<div className="flex flex-wrap justify-end gap-2">
-						<Button variant="outline" className="border-destructive/40 text-destructive hover:text-destructive" onClick={onRemove}>{tr('Remove account', 'Remover conta')}</Button>
-						<Button disabled={save.isPending} onClick={() => save.mutate()}>{tr('Save access', 'Salvar acesso')}</Button>
+						{!user.isAdmin && <Button variant="outline" className="border-destructive/40 text-destructive hover:text-destructive" onClick={onRemove}>{tr('Remove account', 'Remover conta')}</Button>}
+						{!isSelf && typeof transport.updateUser === 'function' && (
+							<Button
+								type="button"
+								variant="outline"
+								disabled={toggleDisabled.isPending}
+								onClick={() => toggleDisabled.mutate(!user.disabled)}
+							>
+								{user.disabled ? tr('Enable account', 'Reativar conta') : tr('Disable account', 'Desativar conta')}
+							</Button>
+						)}
+						<Button disabled={save.isPending} onClick={() => save.mutate()}>{tr('Save', 'Salvar')}</Button>
 					</div>
 				</div>
 			)}

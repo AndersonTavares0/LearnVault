@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowUpRight, ChevronLeft, CircleHelp, Download, Eye, Layers, Pencil, Play, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, ChevronLeft, CircleHelp, Download, Eye, Layers, Pause, Pencil, Play, Plus, RotateCcw, Search, Trash2, Undo2, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CardFace } from '@/components/card-face';
@@ -195,14 +195,14 @@ export function ReviewPage() {
 			const id = findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId ?? GONE;
 			const deck: DeckStats = map.get(id) ?? { due: 0, total: 0 };
 			deck.total += 1;
-			if (card.nextDue <= now) deck.due += 1;
+			if (!card.suspended && card.nextDue <= now) deck.due += 1;
 			map.set(id, deck);
 			byDeck.set(id, [...(byDeck.get(id) ?? []), card]);
 		}
 		for (const [id, deck] of map) {
 			const list = byDeck.get(id) ?? [];
 			deck.stages = summarizeStages(list, now);
-			deck.next = list.reduce<number | null>((soonest, card) => (card.nextDue > now && (soonest === null || card.nextDue < soonest) ? card.nextDue : soonest), null);
+			deck.next = list.reduce<number | null>((soonest, card) => (!card.suspended && card.nextDue > now && (soonest === null || card.nextDue < soonest) ? card.nextDue : soonest), null);
 		}
 		return map;
 	}, [all, catalog.data, now]);
@@ -270,7 +270,7 @@ export function ReviewPage() {
 	// The server count matches the queue; the deck sum is the offline/failed fallback.
 	const due = dueCount.data ?? [...decks.values()].reduce((sum, deck) => sum + deck.due, 0);
 	const deckCount = [...decks.keys()].filter((id) => id !== GONE).length || decks.size;
-	const nextDue = all.reduce<number | null>((soonest, card) => (card.nextDue > now && (soonest === null || card.nextDue < soonest) ? card.nextDue : soonest), null);
+	const nextDue = all.reduce<number | null>((soonest, card) => (!card.suspended && card.nextDue > now && (soonest === null || card.nextDue < soonest) ? card.nextDue : soonest), null);
 	return (
 		<div className="space-y-6">
 			<PageHeader
@@ -328,7 +328,7 @@ function NothingDue({ next }: { next: string | null }) {
 function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; title: string; cards: Flashcard[]; now: number; onSyncNow?: () => void }) {
 	const client = useQueryClient();
 	const catalog = useCatalog();
-	const due = useMemo(() => cards.filter((card) => card.nextDue <= now), [cards, now]);
+	const due = useMemo(() => cards.filter((card) => !card.suspended && card.nextDue <= now), [cards, now]);
 	// The session works through the queued cards when it started, so its count stays put.
 	const [params] = useSearchParams();
 	// `?start=1` queues what is due; `?practice=1` (a deck's "Praticar") queues every card without touching the schedule.
@@ -336,6 +336,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 	const [queue, setQueue] = useState<string[] | null>(() => (autoStart ? (autoStart === 'review' ? due : cards).map((card) => card.cardId) : null));
 	const [tally, setTally] = useState<Partial<Record<ReviewRating, number>>>({});
 	const [missedIds, setMissedIds] = useState<string[]>([]);
+	const [undoStack, setUndoStack] = useState<{ card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean }[]>([]);
 	const [practice, setPractice] = useState(autoStart === 'practice');
 	const [reverse, setReverse] = useState(false);
 	const [done, setDone] = useState(0);
@@ -345,7 +346,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 	const [revealed, setRevealed] = useState(false);
 	const [showShortcuts, setShowShortcuts] = useState(false);
 	const [sessionEditing, setSessionEditing] = useState<{ cardId: string; front: string; back: string } | null>(null);
-	const [filter, setFilter] = useState<'all' | 'due' | 'scheduled' | 'new' | 'mastered'>('all');
+	const [filter, setFilter] = useState<'all' | 'due' | 'scheduled' | 'new' | 'mastered' | 'suspended' | 'lapses'>('all');
 	const [query, setQuery] = useState('');
 	const [creating, setCreating] = useState<{ mediaId: string; front: string; back: string } | null>(null);
 	const [createPreviewRevealed, setCreatePreviewRevealed] = useState(false);
@@ -382,15 +383,17 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 
 	const retryRef = useRef<HTMLButtonElement>(null);
 	const review = useMutation({
-		mutationFn: ({ cardId, rating }: { cardId: string; rating: ReviewRating }) => transport.reviewFlashcard(cardId, rating),
-		onSuccess: (card, { rating }) => {
+		mutationFn: ({ card, rating }: { card: Flashcard; rating: ReviewRating; prevDone: number }) => transport.reviewFlashcard(card.cardId, rating),
+		onSuccess: (card, { card: prevCard, rating, prevDone }) => {
 			setTally((value) => ({ ...value, [rating]: (value[rating] ?? 0) + 1 }));
 			if (rating === 'again') {
 				setMissedIds((ids) => (ids.includes(card.cardId) ? ids : [...ids, card.cardId]));
 			}
+			setUndoStack((stack) => [...stack, { card: prevCard, rating, previousDone: prevDone, queuedAgain: false }]);
 			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === card.cardId ? card : item)));
 			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 			void client.invalidateQueries({ queryKey: ['flashcard-reviews', card.cardId] });
+			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
 			setRevealed(false);
 			setSessionEditing(null);
 			setDone((value) => value + 1);
@@ -398,6 +401,53 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 		},
 		onError: () => {
 			requestAnimationFrame(() => retryRef.current?.focus());
+		}
+	});
+	const undoReview = useMutation({
+		mutationFn: async (entry: { card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean }) => {
+			if (practice || !transport.undoFlashcardReview) return entry.card;
+			return transport.undoFlashcardReview(entry.card.cardId);
+		},
+		onSuccess: (restored, entry) => {
+			if (!practice) {
+				client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === restored.cardId ? restored : item)));
+				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+				void client.invalidateQueries({ queryKey: ['flashcard-reviews', restored.cardId] });
+				void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
+			} else if (entry.queuedAgain) {
+				setQueue((q) => (q && q.length > 0 ? q.slice(0, -1) : q));
+			}
+			setUndoStack((stack) => stack.slice(0, -1));
+			setTally((value) => {
+				const next = { ...value };
+				const count = next[entry.rating] ?? 0;
+				if (count <= 1) delete next[entry.rating];
+				else next[entry.rating] = count - 1;
+				return next;
+			});
+			if (entry.rating === 'again' && !practice) {
+				setMissedIds((ids) => ids.filter((id) => id !== entry.card.cardId));
+			}
+			setSessionEditing(null);
+			setRevealed(false);
+			setDone(entry.previousDone);
+		}
+	});
+	const toggleSuspend = useMutation({
+		mutationFn: ({ cardId, suspended }: { cardId: string; suspended: boolean }) => transport.suspendFlashcard!(cardId, suspended),
+		onSuccess: (updated) => {
+			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === updated.cardId ? updated : item)));
+			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
+		}
+	});
+	const resetCard = useMutation({
+		mutationFn: (cardId: string) => transport.resetFlashcard!(cardId),
+		onSuccess: (updated) => {
+			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === updated.cardId ? updated : item)));
+			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+			void client.invalidateQueries({ queryKey: ['flashcard-reviews', updated.cardId] });
+			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
 		}
 	});
 	const createCard = useMutation({
@@ -443,17 +493,20 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 	const location = current ? findLessonLocation(catalog.data ?? null, current.mediaId) : null;
 	const leave = () => {
 		review.reset();
+		undoReview.reset();
 		setQueue(null);
 		setPractice(false);
 		setDone(0);
 		setRevealed(false);
 		setTally({});
 		setMissedIds([]);
+		setUndoStack([]);
 		setSessionEditing(null);
 	};
 	const startSession = (list: Flashcard[], isPractice: boolean) => {
 		onSyncNow?.();
 		review.reset();
+		undoReview.reset();
 		setPractice(isPractice);
 		setQueue(list.map((card) => card.cardId));
 		setStartedAt(nowMs());
@@ -462,19 +515,29 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 		setRevealed(false);
 		setTally({});
 		setMissedIds([]);
+		setUndoStack([]);
 		setSessionEditing(null);
 	};
+	const lastUndo = undoStack.at(-1) ?? null;
+	const canUndo = Boolean(lastUndo) && !review.isPending && !undoReview.isPending && (practice || typeof transport.undoFlashcardReview === 'function');
+	const handleUndo = () => {
+		if (!lastUndo || review.isPending || undoReview.isPending) return;
+		if (!practice && typeof transport.undoFlashcardReview !== 'function') return;
+		undoReview.mutate(lastUndo);
+	};
 	const rate = (rating: ReviewRating) => {
-		if (!current || review.isPending || sessionEditing) return;
+		if (!current || review.isPending || undoReview.isPending || sessionEditing) return;
 		if (practice) {
-			if (rating === 'again') setQueue((q) => (q ? [...q, current.cardId] : q));
+			const queuedAgain = rating === 'again';
+			if (queuedAgain) setQueue((q) => (q ? [...q, current.cardId] : q));
+			setUndoStack((stack) => [...stack, { card: current, rating, previousDone: done, queuedAgain }]);
 			setTally((value) => ({ ...value, [rating]: (value[rating] ?? 0) + 1 }));
 			setRevealed(false);
 			setDone((value) => value + 1);
 			setEndedAt(nowMs());
 			return;
 		}
-		review.mutate({ cardId: current.cardId, rating });
+		review.mutate({ card: current, rating, prevDone: done });
 	};
 	const applyClozeToField = (
 		ref: { current: HTMLTextAreaElement | null },
@@ -519,7 +582,12 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 			setShowShortcuts((value) => !value);
 			return;
 		}
-		if (!current || review.isPending) return;
+		if (((event.key === 'z' || event.key === 'Z') && !event.altKey && (!event.shiftKey || event.ctrlKey || event.metaKey)) && canUndo) {
+			event.preventDefault();
+			handleUndo();
+			return;
+		}
+		if (!current || review.isPending || undoReview.isPending) return;
 		if ((event.key === 'e' || event.key === 'E') && !event.ctrlKey && !event.metaKey && !event.altKey) {
 			event.preventDefault();
 			setSessionEditing({ cardId: current.cardId, front: current.front, back: current.back });
@@ -537,10 +605,12 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 
 	const needle = normalizeForSearch(query);
 	const visibleCards = useMemo(() => cards.filter((card) => {
-		if (filter === 'due' && card.nextDue > now) return false;
-		if (filter === 'scheduled' && card.nextDue <= now) return false;
-		if (filter === 'new' && cardStage(card, now) !== 'new') return false;
-		if (filter === 'mastered' && cardStage(card, now) !== 'mastered') return false;
+		if (filter === 'due' && (card.suspended || card.nextDue > now)) return false;
+		if (filter === 'scheduled' && (card.suspended || card.nextDue <= now)) return false;
+		if (filter === 'new' && (card.suspended || cardStage(card, now) !== 'new')) return false;
+		if (filter === 'mastered' && (card.suspended || cardStage(card, now) !== 'mastered')) return false;
+		if (filter === 'suspended' && !card.suspended) return false;
+		if (filter === 'lapses' && (card.lapses ?? 0) <= 0) return false;
 		if (needle && !normalizeForSearch(`${card.front} ${card.back}`).includes(needle)) return false;
 		return true;
 	}), [cards, filter, needle, now]);
@@ -588,7 +658,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 		const lastLocation = lastCard ? findLessonLocation(catalog.data ?? null, lastCard.mediaId) : null;
 		const missed = tally.again ?? 0;
 		const minutes = Math.max(1, Math.round(((endedAt ?? startedAt) - startedAt) / 60_000));
-		const tomorrow = cards.filter((card) => card.nextDue <= now + 86_400).length;
+		const tomorrow = cards.filter((card) => !card.suspended && card.nextDue <= now + 86_400).length;
 
 		return (
 			// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- keyboard shortcuts for the review controls inside
@@ -605,6 +675,22 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 								<span><b className="font-mono font-medium text-due-text">{aheadLearning}</b> {tr('learning', 'aprendendo')}</span>
 								<span><b className="font-mono font-medium text-foreground">{ahead.length - aheadNew - aheadLearning}</b> {tr('to review', 'a revisar')}</span>
 							</span>
+						)}
+						{canUndo && (
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								className="h-9 gap-1.5"
+								disabled={undoReview.isPending}
+								aria-label={tr('Undo last review', 'Desfazer última revisão')}
+								aria-keyshortcuts="Z"
+								title={tr('Undo last review (Z)', 'Desfazer última revisão (Z)')}
+								onClick={handleUndo}
+							>
+								<Undo2 className="size-4" aria-hidden="true" />
+								<span className="hidden sm:inline">{tr('Undo', 'Desfazer')}</span>
+							</Button>
 						)}
 						<Button
 							type="button"
@@ -631,6 +717,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>Space</kbd> {tr('Show answer', 'Mostrar resposta')}</li>
 									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>1–4</kbd> {tr('Rate Again / Hard / Good / Easy', 'Avaliar De novo / Difícil / Bom / Fácil')}</li>
 									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>E</kbd> {tr('Edit card', 'Editar cartão')}</li>
+									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>Z</kbd> {tr('Undo last review', 'Desfazer última revisão')}</li>
 									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>?</kbd> {tr('Toggle shortcuts', 'Mostrar/ocultar atalhos')}</li>
 								</ul>
 							</div>
@@ -652,8 +739,8 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 										variant="ghost"
 										size="sm"
 										className="ml-auto"
-										aria-label={tr('Edit card', 'Editar cartão')}
 										aria-expanded={Boolean(sessionEditing)}
+										aria-keyshortcuts="E"
 										title={tr('Edit card (E)', 'Editar cartão (E)')}
 										onClick={() => setSessionEditing((prev) => (prev ? null : { cardId: current.cardId, front: current.front, back: current.back }))}
 									>
@@ -751,7 +838,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 											{review.error && (
 												<div role="alert" className="flex flex-col gap-3 rounded-lg border border-destructive/40 bg-card px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
 													<p className="min-w-0 flex-1 text-destructive">{tr('Could not save the rating. This card is still in the session; try again or pick another rating.', 'Não foi possível salvar a avaliação. O cartão ainda está nesta sessão; tente novamente ou escolha outra avaliação.')}</p>
-													{review.variables && review.variables.cardId === current.cardId && (
+													{review.variables && review.variables.card.cardId === current.cardId && (
 														<Button ref={retryRef} type="button" variant="outline" size="sm" className="shrink-0 self-start sm:self-center" disabled={review.isPending} onClick={() => rate(review.variables!.rating)}>
 															{tr('Try again', 'Tentar novamente')}
 														</Button>
@@ -879,7 +966,9 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 									['due', tr('Due', 'A vencer')],
 									['scheduled', tr('Scheduled', 'Agendados')],
 									['new', tr('New', 'Novos')],
-									['mastered', tr('Mastered', 'Dominados')]
+									['mastered', tr('Mastered', 'Dominados')],
+									['suspended', tr('Suspended', 'Suspensos')],
+									['lapses', tr('Lapses', 'Lapsos')]
 								] as const).map(([value, label]) => (
 									<button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={cn('min-h-11 min-w-11 rounded-[calc(var(--radius)-2px)] px-2.5 text-xs font-medium transition-colors', filter === value ? 'bg-card font-semibold text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
 								))}
@@ -999,6 +1088,16 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 													<span aria-hidden="true" className={cn('size-2 rounded-full', STAGE_DOT_CLASS[stage])} />
 													{stageLabel(stage)}
 												</span>
+												{card.suspended && (
+													<span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+														{tr('Suspended', 'Suspenso')}
+													</span>
+												)}
+												{(card.lapses ?? 0) > 0 && (
+													<span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive tabular-nums">
+														{tr(`${card.lapses} lapses`, `${card.lapses} lapsos`)}
+													</span>
+												)}
 												{isCloze && (
 													<span className="rounded bg-warning-tint px-1.5 py-0.5 text-[11px] font-medium text-warning">
 														{tr('Cloze', 'Cloze')}
@@ -1007,10 +1106,38 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 												{card.intervalDays > 0 && (
 													<span className="tabular-nums">{tr(`Interval: ${card.intervalDays}d`, `Intervalo: ${card.intervalDays}d`)}</span>
 												)}
-												<span className={isDue ? 'font-medium text-primary' : undefined}>{isDue ? tr('Due now', 'Vence agora') : tr(`Due ${new Date(card.nextDue * 1000).toLocaleDateString(getLocale(), { dateStyle: 'medium' })}`, `Vence em ${new Date(card.nextDue * 1000).toLocaleDateString(getLocale(), { dateStyle: 'medium' })}`)}</span>
+												{!card.suspended && (
+													<span className={isDue ? 'font-medium text-primary' : undefined}>{isDue ? tr('Due now', 'Vence agora') : tr(`Due ${new Date(card.nextDue * 1000).toLocaleDateString(getLocale(), { dateStyle: 'medium' })}`, `Vence em ${new Date(card.nextDue * 1000).toLocaleDateString(getLocale(), { dateStyle: 'medium' })}`)}</span>
+												)}
 												{loc && <Link to={href('course', loc.courseId, loc.lesson.path, card.positionSeconds).replace(/^#/, '')} className="hover:text-foreground hover:underline">{loc.lesson.title}{card.positionSeconds !== null ? ` · ${formatDuration(card.positionSeconds)}` : ''}</Link>}
 											</div>
 										</div>
+										{typeof transport.suspendFlashcard === 'function' && (
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon"
+												disabled={toggleSuspend.isPending}
+												onClick={() => toggleSuspend.mutate({ cardId: card.cardId, suspended: !card.suspended })}
+												title={card.suspended ? tr('Unsuspend card', 'Reativar cartão') : tr('Suspend card', 'Suspender cartão')}
+												aria-label={card.suspended ? tr(`Unsuspend card: ${card.front}`, `Reativar cartão: ${card.front}`) : tr(`Suspend card: ${card.front}`, `Suspender cartão: ${card.front}`)}
+											>
+												{card.suspended ? <Play className="size-4" aria-hidden="true" /> : <Pause className="size-4" aria-hidden="true" />}
+											</Button>
+										)}
+										{typeof transport.resetFlashcard === 'function' && (card.intervalDays > 0 || (card.lapses ?? 0) > 0) && (
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon"
+												disabled={resetCard.isPending}
+												onClick={() => resetCard.mutate(card.cardId)}
+												title={tr('Reset schedule', 'Resetar agenda')}
+												aria-label={tr(`Reset schedule: ${card.front}`, `Resetar agenda: ${card.front}`)}
+											>
+												<RotateCcw className="size-4" aria-hidden="true" />
+											</Button>
+										)}
 										<Button type="button" variant="ghost" size="icon" onClick={() => setEditing({ cardId: card.cardId, front: card.front, back: card.back })} aria-label={tr(`Edit card: ${card.front}`, `Editar cartão: ${card.front}`)}><Pencil className="size-4" aria-hidden="true" /></Button>
 										<Button type="button" variant="ghost" size="icon" disabled={remove.isPending} onClick={() => setDeleting(card)} aria-label={tr(`Delete card: ${card.front}`, `Excluir cartão: ${card.front}`)}><Trash2 className="size-4" aria-hidden="true" /></Button>
 									</li>

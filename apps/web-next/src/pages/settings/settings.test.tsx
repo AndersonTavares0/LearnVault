@@ -16,6 +16,7 @@ beforeEach(() => {
 	vi.spyOn(transport, 'checkUpdate').mockResolvedValue({ current: '0.9.0', enabled: true, available: false, latest: '0.9.0', releasedAt: null, url: null, changelog: null, checkedAt: null, error: null });
 	vi.spyOn(transport, 'updateHistory').mockResolvedValue([]);
 	vi.spyOn(transport, 'listUsers').mockResolvedValue(users);
+	vi.spyOn(transport, 'listSessions').mockResolvedValue([]);
 });
 afterEach(() => {
 	cleanup();

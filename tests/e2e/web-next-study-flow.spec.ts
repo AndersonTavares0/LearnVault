@@ -21,7 +21,8 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await signIn(page, origin);
 		await page.goto(`${origin}/#/library`);
-		await page.getByRole('button', { name: 'Refresh courses' }).tap();
+		await page.getByRole('button', { name: 'Library options' }).tap();
+		await page.getByRole('menuitem', { name: 'Refresh courses' }).tap();
 		await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 		if (theme === 'dark') {
 			const englishNav = page.getByRole('navigation', { name: 'Sections' });
@@ -58,7 +59,7 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await page.getByRole('button', { name: pt ? /^Criar cartão da nota/ : /^Make card from note/ }).tap();
 		await page.getByLabel(pt ? 'Frente: pergunta ou conceito' : 'Front: question or concept').fill('Synthetic QA question');
 		await page.getByRole('button', { name: pt ? 'Criar cartão' : 'Create card' }).tap();
-		await expect(page.getByText('Synthetic QA question', { exact: true })).toBeVisible();
+		await expect(page.getByRole('region', { name: pt ? 'Nesta aula' : 'In this lesson' }).getByText('Synthetic QA question', { exact: true })).toBeVisible();
 
 		await page.getByRole('navigation', { name: pt ? 'Caminho' : 'Breadcrumb' }).getByRole('link', { name: 'Course' }).tap();
 		const nav = page.getByRole('navigation', { name: pt ? 'Seções' : 'Sections' });
@@ -73,9 +74,10 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await page.getByRole('link', { name: pt ? /^Revisar os \d+/ : /^Review all \d+/ }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: 'Synthetic QA question' })).toBeVisible();
 		await page.getByRole('button', { name: pt ? 'Mostrar resposta' : 'Show answer' }).tap();
-		await expect(page.getByText('Synthetic QA note', { exact: true })).toBeVisible();
+		await expect(page.getByText('Synthetic QA note', { exact: true }).first()).toBeVisible();
 		await page.getByRole('button', { name: pt ? /Bom/ : /Good/ }).tap();
-		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Sessão concluída' : 'Session done' })).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Revisão de hoje feita' : 'Session done' })).toBeVisible();
+		await page.getByRole('button', { name: pt ? 'Voltar ao baralho' : 'Back to the deck' }).tap();
 
 		await nav.getByRole('link', { name: pt ? 'Você' : 'You' }).tap();
 		await page.getByRole('main').getByRole('link', { name: pt ? 'Configurações' : 'Settings' }).tap();
@@ -89,7 +91,8 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 test('saving and cancelling a lesson note returns keyboard focus to the opener', async ({ page, origin }) => {
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
+	await page.getByRole('button', { name: 'Library options' }).click();
+	await page.getByRole('menuitem', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
 	await page.getByRole('link', { name: 'Start course' }).press('Enter');

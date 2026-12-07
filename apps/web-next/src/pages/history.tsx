@@ -10,7 +10,7 @@ import { routerPath } from '@/components/course-card';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useCatalog, useRecent } from '@/app/data';
-import { courseProgress, displayLessonTitle, formatLocationContext } from '@/lib/catalog';
+import { courseProgress, displayLessonTitle, formatLocationContext, lessonDurationSeconds, lessonPageCount } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import { useLocale } from '@/hooks/use-locale';
 import { formatDuration, mediaPlaybackKind } from '@/lib/player';
@@ -126,7 +126,24 @@ export function HistoryPage() {
 									const watchedAt = item.updatedAt ? new Date(item.updatedAt * 1000) : null;
 									const resumeAt = !item.completed && item.positionSeconds > 0 ? item.positionSeconds : undefined;
 									const target = routerPath(href('course', location.courseId, location.lesson.path, resumeAt));
-									const status = item.completed ? tr('Completed', 'Concluída') : item.positionSeconds > 0 ? tr(`Stopped at ${formatDuration(item.positionSeconds)}`, `Parou em ${formatDuration(item.positionSeconds)}`) : tr('Opened, not started', 'Aberta, não iniciada');
+									const pdf = Boolean(findLessonPdf(location.lesson));
+									const totalDuration = pdf ? null : lessonDurationSeconds(location.lesson);
+									const pages = pdf ? lessonPageCount(location.lesson) : null;
+									const status = item.completed
+										? tr('Completed', 'Concluída')
+										: item.positionSeconds > 0
+											? pdf
+												? pages
+													? tr(`Page ${item.positionSeconds} of ${pages}`, `Página ${item.positionSeconds} de ${pages}`)
+													: tr(`Page ${item.positionSeconds}`, `Página ${item.positionSeconds}`)
+												: totalDuration
+													? tr(`Stopped at ${formatDuration(item.positionSeconds)} / ${formatDuration(totalDuration)}`, `Parou em ${formatDuration(item.positionSeconds)} / ${formatDuration(totalDuration)}`)
+													: tr(`Stopped at ${formatDuration(item.positionSeconds)}`, `Parou em ${formatDuration(item.positionSeconds)}`)
+											: totalDuration
+												? tr(`Opened · ${formatDuration(totalDuration)}`, `Aberta · ${formatDuration(totalDuration)}`)
+												: pages
+													? tr(`Opened · ${pages} p.`, `Aberta · ${pages} p.`)
+													: tr('Opened, not started', 'Aberta, não iniciada');
 									return (
 										<li key={`${location.courseId}/${location.lesson.path}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5">
 											{watchedAt && <time dateTime={watchedAt.toISOString()} className="min-w-11 shrink-0 font-mono text-xs whitespace-nowrap text-muted-foreground">{watchedAt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' })}</time>}

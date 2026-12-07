@@ -154,7 +154,7 @@ test('progress links to watch history, player shortcuts respect focus scope, and
 	await page.getByLabel('Front: question or concept').fill('Stability card front');
 	await page.getByLabel('Back: answer or explanation').fill('Stability card back');
 	await page.getByRole('button', { name: 'Create card' }).click();
-	await expect(page.getByText('Stability card front', { exact: true })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'In this lesson' }).getByText('Stability card front', { exact: true })).toBeVisible();
 
 	// Review session: failed save shows inline alert + Try again without jumping card position, then recovers.
 	await page.goto(`${origin}/#/review`);

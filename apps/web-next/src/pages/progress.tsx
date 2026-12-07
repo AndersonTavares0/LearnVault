@@ -90,10 +90,17 @@ export function ProgressPage() {
 	const favorites = useFavorites();
 	const claim = useClaimMission();
 	const cards = useQuery({ queryKey: ['flashcards', 'all'], enabled: studySyncSupported, queryFn: () => transport.listFlashcards() });
+	const cardStats = useQuery({
+		queryKey: ['flashcards', 'stats'],
+		enabled: studySyncSupported && typeof transport.flashcardStats === 'function',
+		queryFn: () => transport.flashcardStats!()
+	});
 	const [period, setPeriod] = useState<Period>('week');
 	const [showAllSessions, setShowAllSessions] = useState(false);
 	const library = useMemo(() => buildLibrary({ catalog: catalog.data, recent: recent.data ?? [], favoriteCourseIds: new Set(favorites.data?.courseIds ?? []) }), [catalog.data, recent.data, favorites.data]);
 	const game = rewards.data ? buildGamification({ rewards: rewards.data, completedCourses: library.entries.filter((entry) => entry.status === 'completed').length }) : null;
+	const focusWeekDays = focus.data?.days;
+	const focusYearDays = focus.data?.yearDays;
 	const dayActivity = useMemo(() => {
 		const map: Record<string, DayActivity> = {};
 		const ensure = (day: string) => (map[day] ??= { score: 0, lessons: 0, completed: 0, focusMinutes: 0 });
@@ -108,7 +115,7 @@ export function ProgressPage() {
 				entry.score = (entry.score ?? 0) + 1;
 			}
 		}
-		for (const day of focus.data?.days ?? []) {
+		for (const day of focusYearDays ?? focusWeekDays ?? []) {
 			if (day.minutes <= 0) continue;
 			const entry = ensure(day.day);
 			entry.focusMinutes = (entry.focusMinutes ?? 0) + day.minutes;
@@ -119,18 +126,22 @@ export function ProgressPage() {
 			entry.score = Math.max(1, entry.score ?? 0);
 		}
 		return map;
-	}, [recent.data, focus.data?.days, rewards.data?.study.activeDaysYear]);
-	// Focus minutes per day: finished focus sessions, with the server's own summary winning for its seven days.
+	}, [recent.data, focusWeekDays, focusYearDays, rewards.data?.study.activeDaysYear]);
+	// Focus minutes per day: server-aggregated 365-day totals when available, falling back to recent sessions.
 	const dayMinutes = useMemo(() => {
 		const map = new Map<string, number>();
-		for (const session of sessions.data ?? []) {
-			if (session.kind !== 'focus' || !session.completed || session.endedAt <= 0) continue;
-			const day = localDayKey(session.endedAt);
-			map.set(day, (map.get(day) ?? 0) + Math.floor(session.actualSeconds / 60));
+		if (focusYearDays !== undefined) {
+			for (const day of focusYearDays) map.set(day.day, day.minutes);
+		} else {
+			for (const session of sessions.data ?? []) {
+				if (session.kind !== 'focus' || !session.completed || session.endedAt <= 0) continue;
+				const day = localDayKey(session.endedAt);
+				map.set(day, (map.get(day) ?? 0) + Math.floor(session.actualSeconds / 60));
+			}
 		}
-		for (const day of focus.data?.days ?? []) map.set(day.day, day.minutes);
+		for (const day of focusWeekDays ?? []) map.set(day.day, day.minutes);
 		return map;
-	}, [sessions.data, focus.data?.days]);
+	}, [sessions.data, focusWeekDays, focusYearDays]);
 	// Lessons finished this week, per course, for the course table.
 	const weekStart = rewards.data?.study.days[0]?.day;
 	const weekLessons = useMemo(() => {
@@ -154,12 +165,12 @@ export function ProgressPage() {
 	const periodMinutes = period === 'week' ? focus.data?.weekMinutes ?? weekDays.reduce((sum, day) => sum + day.minutes, 0) : chartDays.reduce((sum, day) => sum + day.minutes, 0);
 	const focusFailed = focus.isError && !focus.data;
 	const noFocus = !focusFailed && chartDays.every((day) => day.minutes === 0);
-	const dailyGoal = rewards.data.missions.find((mission) => mission.id === 'focus-fifty')?.target ?? DAILY_GOAL_MINUTES;
+	const dailyGoal = rewards.data.dailyFocusMinutes ?? rewards.data.missions.find((mission) => mission.id === 'focus-fifty')?.target ?? DAILY_GOAL_MINUTES;
 	const resume = library.resume[0];
 	const focusHref = resume
 		? routerPath(href('course', resume.location.courseId, resume.location.lesson.path, resume.progress.positionSeconds))
 		: routerPath(href('home'));
-	const sessionsCapped = (sessions.data?.length ?? 0) >= 100;
+	const sessionsCapped = focus.data?.yearDays === undefined && (sessions.data?.length ?? 0) >= 100;
 
 	const first = shortDate(study.days[0]?.day ?? study.today);
 	const last = shortDate(study.days.at(-1)?.day ?? study.today);
@@ -167,8 +178,8 @@ export function ProgressPage() {
 		? tr(`Week of ${first} to ${last}`, `Semana de ${first} a ${last}`)
 		: period === 'month' ? tr('Last 30 days', 'Últimos 30 dias') : tr('Last 12 months', 'Últimos 12 meses');
 	const periodNote = period === 'week' ? tr('this week', 'esta semana') : period === 'month' ? tr('last 30 days', 'últimos 30 dias') : tr('last 12 months', 'últimos 12 meses');
-	const reviewed = (cards.data ?? []).filter((card) => card.intervalDays > 0).length;
-	const dueCards = (cards.data ?? []).filter((card) => card.nextDue <= cards.dataUpdatedAt / 1000).length;
+	const reviewed = cardStats.data ? cardStats.data[period] : (cards.data ?? []).filter((card) => card.intervalDays > 0).length;
+	const dueCards = (cards.data ?? []).filter((card) => !card.suspended && card.nextDue <= cards.dataUpdatedAt / 1000).length;
 	const missing = Math.max(0, goal - study.weekActiveDays);
 	// Longest and average focus day, from the finished sessions on record.
 	const focusDays = [...dayMinutes.entries()].filter(([, minutes]) => minutes > 0);

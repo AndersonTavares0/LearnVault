@@ -101,7 +101,18 @@ export function useImportCourse() {
 			if (transportKind === 'desktop') await transport.importCourse();
 			else if (typeof input === 'string') await transport.importCoursePath(input.trim());
 			else await transport.importCoursePath(input?.path?.trim() ?? '', input?.folder?.trim());
-			await transport.rescan();
+			for (let attempt = 0; ; attempt += 1) {
+				try {
+					await transport.rescan();
+					break;
+				} catch (error) {
+					if (error instanceof Error && error.name === 'RescanBusyError' && attempt < 15) {
+						await new Promise((resolve) => setTimeout(resolve, 200));
+						continue;
+					}
+					throw error;
+				}
+			}
 		},
 		onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: keys.catalog }), client.invalidateQueries({ queryKey: keys.recent })])
 	});
@@ -183,6 +194,15 @@ export function useRemoveCourse() {
 	});
 }
 
+export function useSetCourseDescription() {
+	const client = useQueryClient();
+	return useMutation({
+		mutationFn: ({ courseId, description }: { courseId: string; description: string | null }) =>
+			transport.setCourseDescription!(courseId, description),
+		onSuccess: () => client.invalidateQueries({ queryKey: keys.catalog })
+	});
+}
+
 export function useResetCourseOrder() {
 	const client = useQueryClient();
 	return useMutation({
@@ -230,6 +250,17 @@ export function useSetWeeklyGoal() {
 		mutationFn: (goal: number) => transport.setWeeklyGoal(goal),
 		onSuccess: (weeklyGoal) => {
 			client.setQueryData<RewardSummary>(keys.rewards, (current) => (current ? { ...current, weeklyGoal } : current));
+			void client.invalidateQueries({ queryKey: keys.rewards });
+		}
+	});
+}
+
+export function useSetDailyFocusGoal() {
+	const client = useQueryClient();
+	return useMutation({
+		mutationFn: (minutes: number) => transport.setDailyFocusGoal!(minutes),
+		onSuccess: (dailyFocusMinutes) => {
+			client.setQueryData<RewardSummary>(keys.rewards, (current) => (current ? { ...current, dailyFocusMinutes } : current));
 			void client.invalidateQueries({ queryKey: keys.rewards });
 		}
 	});

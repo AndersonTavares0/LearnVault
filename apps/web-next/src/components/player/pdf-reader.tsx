@@ -431,7 +431,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 				<div className="flex items-center gap-1 text-[13px] text-muted-foreground">
 					{wide && <Button {...bar.tab('previous')} variant="ghost" size="icon" className={iconButton} aria-label={tr('Previous page', 'Página anterior')} disabled={current <= 1} onClick={() => go(current - 1)}><ChevronLeft /></Button>}
 					<Label htmlFor="pdf-page" className="text-[13px] font-normal text-muted-foreground">{tr('Page', 'Página')}</Label>
-					<Input id="pdf-page" type="number" inputMode="numeric" min={1} max={pages || undefined} value={current} disabled={!pages} onChange={(event) => go(Number(event.target.value))} className="pdf-page-field h-7 w-[46px] min-w-0 px-1 text-center font-mono text-[13px] font-medium tabular-nums text-foreground" />
+					<Input id="pdf-page" type="number" inputMode="numeric" min={1} max={pages || undefined} value={current} disabled={!pages} onChange={(event) => go(Number(event.target.value))} className="pdf-page-field h-7 w-[46px] min-w-0 bg-card px-1 text-center font-mono text-[13px] font-medium tabular-nums text-foreground dark:bg-card" />
 					<span className="whitespace-nowrap font-mono tabular-nums">{tr(`of ${pages || '…'}`, `de ${pages || '…'}`)}</span>
 					{wide && <Button {...bar.tab('next')} variant="ghost" size="icon" className={iconButton} aria-label={tr('Next page', 'Próxima página')} disabled={!pages || current >= pages} onClick={() => go(current + 1)}><ChevronRight /></Button>}
 				</div>

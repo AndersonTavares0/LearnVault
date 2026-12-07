@@ -363,11 +363,12 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 							ref={closeButton}
 							onKeyDown={(event) => { if (dismiss(event)) return; if (event.key === 'Tab' && !event.shiftKey) { event.preventDefault(); input.current?.focus(); } }}
 							onClick={() => close(true)}
-							aria-label={tr('Close search (Esc)', 'Fechar busca (Esc)')}
+							title={tr('Close search (Esc)', 'Fechar busca (Esc)')}
 							className="absolute top-1/2 right-1 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:right-[18px] lg:size-auto lg:min-h-6"
 						>
+							<span className="sr-only">{tr('Close search', 'Fechar busca')}</span>
 							<X className="size-4 lg:hidden" aria-hidden="true" />
-							<kbd className="hidden rounded-[5px] border border-border-strong bg-card px-1.5 py-px font-mono text-[11px] font-medium text-secondary-foreground lg:inline-block">Esc</kbd>
+							<kbd aria-hidden="true" className="hidden rounded-[5px] border border-border-strong bg-card px-1.5 py-px font-mono text-[11px] font-medium text-secondary-foreground lg:inline-block">Esc</kbd>
 						</button>
 					)}
 				</div>

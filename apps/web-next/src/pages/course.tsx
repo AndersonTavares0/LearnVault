@@ -1,4 +1,4 @@
-import { CircleCheck, Download, FileText, Paperclip, Pencil, Play, RotateCcw, Search, Star, Tag, TriangleAlert, Video } from 'lucide-react';
+import { CircleCheck, Clock, Download, FileText, Paperclip, Pencil, Play, RotateCcw, Search, Star, Tag, TriangleAlert, Video } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
@@ -20,7 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLocale } from '@/hooks/use-locale';
 import { usePageTitle } from '@/hooks/use-page-title';
 import { useStore } from '@/hooks/use-store';
-import { collectMaterials, countCatalogNode, displayLessonTitle, playableLessons } from '@/lib/catalog';
+import { collectMaterials, countCatalogNode, displayLessonTitle, formatTotalDuration, nodeDurationSeconds, playableLessons } from '@/lib/catalog';
 import { courseCategoriesStore, resolveCourseCategory } from '@/lib/course-categories';
 import { tr } from '@/lib/i18n';
 import { buildLibrary } from '@/lib/library';
@@ -35,7 +35,7 @@ import { transport, type Catalog, type CatalogNode, type FileEntry, type Flashca
 import { cn } from '@/lib/utils';
 import { LessonPage } from './lesson';
 import { useQuery } from '@tanstack/react-query';
-import { useCatalog, useFavorites, useNotes, useRecent, useSession, useSetCourseOrder, useSetLessonsCompleted, useToggleCourseFavorite } from '@/app/data';
+import { useCatalog, useFavorites, useNotes, useRecent, useSession, useSetCourseDescription, useSetCourseOrder, useSetLessonsCompleted, useToggleCourseFavorite } from '@/app/data';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 const path = (hash: string) => hash.replace(/^#/, '');
@@ -90,10 +90,12 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const notes = useNotes();
 	const toggleFavorite = useToggleCourseFavorite();
 	const setCourseOrder = useSetCourseOrder();
+	const setCourseDescription = useSetCourseDescription();
 	const batchComplete = useSetLessonsCompleted();
 	const user = session.data?.user;
 	const [signal, setSignal] = useState({ open: false, n: 0 });
 	const [categorizing, setCategorizing] = useState(false);
+	const [editingDescription, setEditingDescription] = useState<string | null>(null);
 	const [lessonQuery, setLessonQuery] = useState('');
 	const [status, setStatus] = useState<LessonStatus>('all');
 	const [reorderMode, setReorderMode] = useState(false);
@@ -189,13 +191,14 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 			? tr('Review course from start', 'Rever curso do início')
 			: lastStudied ? tr('Continue studying', 'Continuar estudando') : tr('Start course', 'Começar curso');
 	const missingLessons = counts.missingLessons;
+	const totalDuration = useMemo(() => nodeDurationSeconds(course), [course]);
 	// "Vídeo, PDF": the kinds of lesson this course holds, for the meta line.
 	const kinds = [...new Set([...lessons.map(lessonKindLabel), ...(documents.length > 0 ? ['PDF'] : [])])].join(', ');
 	const cards = useQuery({ queryKey: ['flashcards', 'all'], enabled: studySyncSupported, queryFn: () => transport.listFlashcards() });
 	const courseMediaIds = useMemo(() => new Set(lessons.map((node) => lessonMediaId(node))), [lessons]);
 	const courseCards = (cards.data ?? []).filter((card) => courseMediaIds.has(card.mediaId));
 	const [now] = useState(() => Math.floor(Date.now() / 1000));
-	const dueCards = courseCards.filter((card) => card.nextDue <= now).length;
+	const dueCards = courseCards.filter((card) => !card.suspended && card.nextDue <= now).length;
 	const progressPercent = lessons.length > 0 ? Math.round((doneLessons / lessons.length) * 100) : 0;
 	const tabClass = 'h-11 flex-none rounded-none px-0.5 text-sm after:inset-x-0 after:-bottom-px after:rounded-none';
 	return (
@@ -218,6 +221,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					<div role="group" aria-label={tr('Course at a glance', 'Resumo do curso')} className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[13px] text-muted-foreground">
 						{counts.modules > 0 && <span><b className="font-mono font-normal text-foreground tabular-nums">{counts.modules}</b> {counts.modules === 1 ? tr('module', 'módulo') : tr('modules', 'módulos')}</span>}
 						{lessons.length > 0 && <span><b className="font-mono font-normal text-foreground tabular-nums">{lessons.length}</b> {lessons.length === 1 ? tr('lesson', 'aula') : tr('lessons', 'aulas')}</span>}
+						{totalDuration > 0 && <span><b className="font-mono font-normal text-foreground tabular-nums">{formatTotalDuration(totalDuration)}</b></span>}
 						{materials.length > 0 && <span><b className="font-mono font-normal text-foreground tabular-nums">{materials.length}</b> {materials.length === 1 ? tr('material', 'material') : tr('materials', 'materiais')}</span>}
 {kinds && <span>{kinds}</span>}
 						<button type="button" onClick={() => setCategorizing(true)} aria-label={sameAsFolder ? tr('Change category', 'Alterar categoria') : undefined} className="-my-3 inline-flex min-h-11 items-center gap-1 rounded-md hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
@@ -229,6 +233,29 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 							<span data-source-chip className="min-w-0 max-w-full truncate">{folderName} · {tr('Read only', 'Somente leitura')}</span>
 						)}
 					</div>
+					<CourseDescriptionBlock
+						description={course.description}
+						canEdit={Boolean(user?.isAdmin && typeof transport.setCourseDescription === 'function')}
+						draft={editingDescription}
+						pending={setCourseDescription.isPending}
+						error={setCourseDescription.error instanceof Error ? setCourseDescription.error.message : null}
+						onStartEdit={() => {
+							setCourseDescription.reset();
+							setEditingDescription(course.description ?? '');
+						}}
+						onChangeDraft={setEditingDescription}
+						onCancel={() => {
+							setCourseDescription.reset();
+							setEditingDescription(null);
+						}}
+						onSave={() => {
+							if (editingDescription === null || setCourseDescription.isPending) return;
+							setCourseDescription.mutate(
+								{ courseId, description: editingDescription.trim() || null },
+								{ onSuccess: () => setEditingDescription(null) }
+							);
+						}}
+					/>
 					{(lastStudied?.location || readingOnly) && (
 						<p className="text-sm text-muted-foreground">
 							{readingOnly && <span className="text-foreground">{documents[0].name}</span>}
@@ -345,7 +372,8 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 												<li key={file.path}>
 													<Link to={path(href('course', courseId, file.path))} className="flex min-h-11 items-center gap-3 px-4 py-2 text-sm font-medium text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 														<FileText className="size-4 shrink-0" aria-hidden="true" />
-														<span className="min-w-0 break-words">{file.name}</span>
+														<span className="min-w-0 flex-1 break-words">{file.name}</span>
+														{file.pageCount && <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{file.pageCount} p.</span>}
 													</Link>
 												</li>
 											))}
@@ -374,7 +402,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 )}
 					</div>
 					<aside aria-label={tr('About this course', 'Sobre este curso')} data-course-rail className="space-y-4 lg:sticky lg:top-4">
-						<CourseIncludes lessons={lessons.length} documents={documents.length} materials={materials} notes={courseNotes} onOpenMaterials={() => setTab('materials')} />
+						<CourseIncludes lessons={lessons.length} totalDuration={totalDuration} documents={documents.length} materials={materials} notes={courseNotes} onOpenMaterials={() => setTab('materials')} />
 						{missingLessons > 0 && (
 							<div role="note" className="flex gap-2.5 rounded-xl bg-due-soft p-4 text-[13px] leading-normal text-due-text">
 								<TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -436,10 +464,75 @@ function CourseCards({ cards, now, due, catalog, courseId, loading }: { cards: F
 	);
 }
 
+function CourseDescriptionBlock({
+	description,
+	canEdit,
+	draft,
+	pending,
+	error,
+	onStartEdit,
+	onChangeDraft,
+	onCancel,
+	onSave
+}: {
+	description?: string;
+	canEdit: boolean;
+	draft: string | null;
+	pending: boolean;
+	error: string | null;
+	onStartEdit: () => void;
+	onChangeDraft: (next: string) => void;
+	onCancel: () => void;
+	onSave: () => void;
+}) {
+	if (draft !== null) {
+		const trimmedLen = [...draft.trim()].length;
+		const tooLong = trimmedLen > 2000;
+		return (
+			<form
+				onSubmit={(event) => { event.preventDefault(); if (!tooLong) onSave(); }}
+				className="max-w-[65ch] space-y-2 pt-1"
+				aria-label={tr('Course description', 'Descrição do curso')}
+			>
+				<textarea
+					rows={3}
+					maxLength={2000}
+					value={draft}
+					onChange={(event) => onChangeDraft(event.target.value)}
+					placeholder={tr('Add a short description for this course…', 'Adicione uma breve descrição para este curso…')}
+					aria-label={tr('Course description', 'Descrição do curso')}
+					className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm leading-relaxed outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+				/>
+				{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+				<div className="flex flex-wrap items-center gap-2">
+					<span className="font-mono text-xs text-muted-foreground tabular-nums">{trimmedLen}/2000</span>
+					<div className="ml-auto flex gap-2">
+						<Button type="button" variant="outline" size="sm" disabled={pending} onClick={onCancel}>{tr('Cancel', 'Cancelar')}</Button>
+						<Button type="submit" size="sm" disabled={pending || tooLong}>{pending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}</Button>
+					</div>
+				</div>
+			</form>
+		);
+	}
+	if (!description && !canEdit) return null;
+	return (
+		<div className="flex max-w-[65ch] flex-wrap items-baseline gap-x-2 gap-y-1">
+			{description && <p className="text-sm leading-relaxed whitespace-pre-line text-secondary-foreground">{description}</p>}
+			{canEdit && (
+				<Button type="button" variant="ghost" size="xs" className="-ml-1.5 h-7 gap-1 px-1.5 text-xs text-muted-foreground hover:text-foreground" onClick={onStartEdit}>
+					<Pencil className="size-3" aria-hidden="true" />
+					{description ? tr('Edit description', 'Editar descrição') : tr('Add description', 'Adicionar descrição')}
+				</Button>
+			)}
+		</div>
+	);
+}
+
 /** What the course holds, as one list beside the curriculum (the Udemy "this course includes" pattern). */
-function CourseIncludes({ lessons, documents, materials, notes, onOpenMaterials }: { lessons: number; documents: number; materials: FileEntry[]; notes: { mediaId: string }[]; onOpenMaterials: () => void }) {
+function CourseIncludes({ lessons, totalDuration, documents, materials, notes, onOpenMaterials }: { lessons: number; totalDuration: number; documents: number; materials: FileEntry[]; notes: { mediaId: string }[]; onOpenMaterials: () => void }) {
 	const items: { icon: typeof Video; text: string }[] = [];
 	if (lessons > 0) items.push({ icon: Video, text: tr(`${lessons} ${lessons === 1 ? 'lesson' : 'lessons'}`, `${lessons} ${lessons === 1 ? 'aula' : 'aulas'}`) });
+	if (totalDuration > 0) items.push({ icon: Clock, text: tr(`${formatTotalDuration(totalDuration)} of content`, `${formatTotalDuration(totalDuration)} de conteúdo`) });
 	if (documents > 0) items.push({ icon: FileText, text: tr(`${documents} ${documents === 1 ? 'document' : 'documents'}`, `${documents} ${documents === 1 ? 'documento' : 'documentos'}`) });
 	if (notes.length > 0) items.push({ icon: Pencil, text: tr(`${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`, `${notes.length} ${notes.length === 1 ? 'nota' : 'notas'}`) });
 	if (items.length === 0 && materials.length === 0) return null;

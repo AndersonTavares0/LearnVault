@@ -111,8 +111,8 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 				footer={<>
 					<span className="text-xs text-muted-foreground">Markdown<span id="note-draft-hint" className="sr-only">. {tr('Ctrl+Enter saves the note.', 'Ctrl+Enter salva a nota.')}</span></span>
 					{onMakeCard && <Button type="button" variant="outline" className="ml-auto" disabled={!draft.content.trim()} onClick={() => onMakeCard({ content: draft.content.trim(), positionSeconds: draftPosition })}>{tr('Make card', 'Virar cartão')}</Button>}
-					<Button type="button" className={cn(!onMakeCard && 'ml-auto')} onClick={save} disabled={create.isPending || !draft.content.trim()} aria-label={create.isPending ? tr('Saving…', 'Salvando…') : tr('Save note', 'Salvar nota')}>
-						{tr('Save', 'Salvar')} <span aria-hidden="true" className="font-mono text-[11px] opacity-80">Ctrl ↵</span>
+					<Button type="button" className={cn(!onMakeCard && 'ml-auto')} onClick={save} disabled={create.isPending || !draft.content.trim()}>
+						{create.isPending ? tr('Saving…', 'Salvando…') : tr('Save note', 'Salvar nota')} <span aria-hidden="true" className="font-mono text-[11px] opacity-80">Ctrl ↵</span>
 					</Button>
 				</>}
 			/>

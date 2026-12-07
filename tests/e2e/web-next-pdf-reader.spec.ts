@@ -66,7 +66,7 @@ async function openReader(page: Page, origin: string, name = 'Continuous') {
 	if (await refreshButton.isVisible()) {
 		await refreshButton.click();
 	} else {
-		await page.getByRole('button', { name: 'More library actions' }).click();
+		await page.getByRole('button', { name: 'Library options' }).click();
 		await page.getByRole('menuitem', { name: 'Refresh courses' }).click();
 	}
 	await expect(page.getByText('Catalog updated.')).toBeVisible();

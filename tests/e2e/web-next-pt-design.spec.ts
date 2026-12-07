@@ -40,7 +40,7 @@ test('Portuguese study screens reflow in light and dark themes', async ({ page, 
 				await page.goto(new URL(location, origin).href);
 				await expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible();
 				if (surface === 'aula') await expect(page.getByRole('slider', { name: /posição|buscar/i })).toBeVisible();
-				if (surface === 'progresso') await expect(page.getByRole('region', { name: /^Emblemas/ }).getByText(/^Nível 1 · .+ · 0 de 100 XP para o próximo nível$/)).toBeVisible();
+				if (surface === 'progresso') await expect(page.getByRole('region', { name: /^Nível 1/ }).getByText(/^Nível 1 · .+ · 0 de 100 XP para o próximo nível$/)).toBeVisible();
 				await page.evaluate(() => document.fonts.ready.then(() => undefined));
 				const context = `${surface}-${theme}-${width}`;
 				expect(await page.locator('main').evaluate((main) => main.scrollWidth - main.clientWidth), context).toBeLessThanOrEqual(1);

@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Bookmark, ChevronRight, Circle, CircleCheck, FileTe
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
-import { courseProgress, formatCount, isLessonMissing } from '@/lib/catalog';
+import { courseProgress, formatCount, formatTotalDuration, isLessonMissing, lessonDurationSeconds, lessonPageCount, nodeDurationSeconds } from '@/lib/catalog';
 import { lessonPdfId } from '@/lib/pdf';
 import { tr } from '@/lib/i18n';
 import { formatDuration, studySyncSupported } from '@/lib/player';
@@ -180,6 +180,7 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 	const lessonsInside = node.children.length;
 	const missingInside = props.compact ? 0 : countMissing(node);
 	const moduleCount = countLessons(node);
+	const moduleDuration = props.compact ? 0 : nodeDurationSeconds(node);
 	return (
 		<li className={cn(!props.compact && 'border-t border-[var(--study-rule)] first:border-t-0')}>
 			<details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="group">
@@ -197,6 +198,7 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 					<span className="min-w-0 flex-1 truncate font-semibold">{node.title}</span>
 					<span className="hidden shrink-0 text-[13px] text-muted-foreground sm:inline">
 						{lessonsInside > 0 && moduleCount > 0 ? formatCount(moduleCount, tr('lesson', 'aula'), tr('lessons', 'aulas')) : ''}
+						{moduleDuration > 0 && ` · ${formatTotalDuration(moduleDuration)}`}
 						{missingInside > 0 && ` · ${tr(`${missingInside} without media`, `${missingInside} sem mídia`)}`}
 					</span>
 					{total > 0 && (
@@ -268,6 +270,8 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 	if (!compact) {
 		const noteCount = mediaId ? noted?.get(mediaId) ?? 0 : 0;
 		const sub = missing ? tr('Missing media: the file is no longer in the folder', 'Mídia ausente: o arquivo não está mais na pasta') : current ? (resumeSeconds ? tr(`You stopped at ${formatDuration(resumeSeconds)}`, `Você parou em ${formatDuration(resumeSeconds)}`) : tr('Up next', 'A seguir')) : null;
+		const duration = missing ? null : lessonDurationSeconds(node);
+		const pages = missing || duration !== null ? null : lessonPageCount(node);
 		const KindGlyph = lessonKind(node) === 'audio' ? Headphones : lessonKind(node) === 'video' ? Video : FileText;
 		const markIcon = missing ? <TriangleAlert className="size-4 text-due" aria-hidden="true" />
 			: isDone ? <CircleCheck className="size-4 text-foreground" aria-hidden="true" />
@@ -299,6 +303,8 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 				<span aria-hidden="true" className="dot-leader hidden !self-center sm:block" />
 				<span className="ml-auto flex shrink-0 items-center gap-3 text-xs text-muted-foreground sm:ml-0">
 					{noteCount > 0 && <span>{noteCount === 1 ? tr('1 note', '1 nota') : tr(`${noteCount} notes`, `${noteCount} notas`)}</span>}
+					{duration !== null && <span className="font-mono tabular-nums">{formatDuration(duration)}</span>}
+					{pages !== null && <span className="font-mono tabular-nums">{pages} p.</span>}
 					{studySyncSupported && mediaId && !missing && (
 						<Button variant="ghost" size="icon" className="size-7" aria-pressed={isFavorite} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ mediaId, favorite: !isFavorite })}
 							aria-label={isFavorite ? tr(`Remove “${node.title}” from favorites`, `Remover “${node.title}” dos favoritos`) : tr(`Add “${node.title}” to favorites`, `Adicionar “${node.title}” aos favoritos`)}>

@@ -11,7 +11,8 @@ test('wraps library status filters for mobile and keeps them keyboard accessible
 	await signIn(page, origin);
 	await page.setViewportSize({ width: 320, height: 800 });
 	await page.goto(`${origin}/#/library`);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
+	await page.getByRole('button', { name: 'Library options' }).click();
+	await page.getByRole('menuitem', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 
 	const group = page.getByRole('group', { name: 'Show' });
@@ -109,8 +110,8 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 	await expectNoAxeViolations(page, 'lesson');
 
 	await page.goto(`${origin}/#/progress`);
-	await expect(page.getByRole('region', { name: 'This week' }).getByText(/^\d+ of \d+ days$/)).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Badges' })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Summary' }).getByText(/weekly goal \d+ of \d+ days/)).toBeVisible();
+	await expect(page.getByRole('heading', { name: /^Badges/ })).toBeVisible();
 	await expectNoAxeViolations(page, 'progress');
 
 	await page.goto(`${origin}/#/notes`);
@@ -165,7 +166,7 @@ test('opens a lesson from a search hit on a file inside its folder', async ({ pa
 	await page.getByRole('group', { name: 'Lessons' }).getByRole('option').click();
 
 	await expect(page.getByRole('heading', { level: 1, name: 'Ownership' })).toBeVisible();
-	await expect(page.getByRole('button', { name: /^Up next:/ })).toBeEnabled();
+	await expect(page.getByRole('button', { name: /^Next:/ })).toBeEnabled();
 	const source = page.getByLabel('Video', { exact: true });
 	await expect(source.locator('option:checked')).toHaveText('Supplement.mp4');
 	await source.selectOption({ label: 'Lesson.mp4' });
@@ -234,7 +235,7 @@ test('customizing the look passes axe for every accent and breaks no CSP rule', 
 			await expectNoAxeViolations(page, `settings/${theme}/${accent}`);
 		}
 	}
-	expect(brand.size).toBe(10);
+	expect(brand.size).toBe(8);
 	await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light' }).click();
 	await page.getByText('Advanced', { exact: true }).click();
 	for (const choice of [['Corners', 'Round'], ['Density', 'Compact'], ['Text size', 'Large']]) {
@@ -477,6 +478,7 @@ test('library grid aligns course status under single- and two-line titles', asyn
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
+	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.getByRole('region', { name: 'New course folders found' }).getByRole('button', { name: 'Import', exact: true }).click();
 	const library = page.getByRole('region', { name: 'Your library' });
 	const card = (name: string) => library.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) });

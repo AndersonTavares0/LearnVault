@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { CourseCover } from '@/components/course-cover';
-import { countCatalogNode, displayLessonTitle, formatCount, playableLessons } from '@/lib/catalog';
+import { countCatalogNode, displayLessonTitle, formatCount, lessonDurationSeconds, lessonPageCount, playableLessons } from '@/lib/catalog';
 import { coverIndex } from '@/lib/cover';
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
@@ -197,7 +197,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 			<div className="flex flex-col gap-7">
 				<header className="flex flex-wrap items-end gap-3">
 					<div className="flex min-w-0 flex-col gap-1">
-						<h1 className="study-page-title">{user ? greeting(user.username) : tr('My learning', 'Início')}</h1>
+						<h1 className="study-page-title">{user ? greeting(user.displayName?.trim() || user.username) : tr('My learning', 'Início')}</h1>
 						<p className="text-sm text-muted-foreground first-letter:uppercase">{new Date().toLocaleDateString(getLocale(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
 					</div>
 					<Link to="/settings#home" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'ml-auto max-lg:hidden')}>{tr('Customize home', 'Personalizar início')}</Link>
@@ -304,6 +304,8 @@ function UpNextQueue({ entries, catalog }: { entries: CourseEntry[]; catalog: Ca
 					{items.map((entry) => {
 						const lesson = findLessonNode(entry.course, entry.next!.path);
 						const number = lessonLabels(entry.course.children).get(entry.next!.path);
+						const duration = lesson ? lessonDurationSeconds(lesson) : null;
+						const pages = lesson && duration === null ? lessonPageCount(lesson) : null;
 						return (
 							<li key={entry.courseId}>
 								<Link to={routerPath(href('course', entry.courseId, entry.next!.path))} className="flex min-h-[53px] items-center gap-3 border-b border-[var(--study-rule)] px-4 py-2 last:border-b-0 hover:bg-[var(--sheet-soft)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
@@ -312,7 +314,7 @@ function UpNextQueue({ entries, catalog }: { entries: CourseEntry[]; catalog: Ca
 										<span className="truncate font-medium">{displayLessonTitle(entry.next!.title, findLessonLocation(catalog ?? null, lesson ? lessonMediaId(lesson) : null)?.moduleTitle)}</span>
 										<span className="truncate text-xs text-muted-foreground">{entry.course.title}{number && <> · <span className="font-mono">{number}</span></>}</span>
 									</span>
-									{lesson && <span className="shrink-0 text-xs text-muted-foreground">{lessonKindLabel(lesson)}</span>}
+									{lesson && <span className="shrink-0 text-xs text-muted-foreground">{duration ? <span className="font-mono tabular-nums">{formatDuration(duration)}</span> : pages ? <span className="font-mono tabular-nums">{pages} p.</span> : lessonKindLabel(lesson)}</span>}
 								</Link>
 							</li>
 						);
@@ -430,7 +432,7 @@ function StatusFilter({ counts, filter, onFilter }: { counts: Record<LibraryFilt
 	];
 	if (studySyncSupported) options.push({ value: 'favorites', label: tr('Favorites', 'Favoritos') });
 	return (
-		<div role="group" aria-label={tr('Show', 'Mostrar')} className="flex gap-0.5 overflow-x-auto rounded-[9px] bg-[var(--segment)] p-[3px] max-lg:-mx-1 max-lg:px-1 lg:shrink-0">
+		<div role="group" aria-label={tr('Show', 'Mostrar')} className="flex flex-wrap gap-0.5 rounded-[9px] bg-[var(--segment)] p-[3px] lg:shrink-0 lg:flex-nowrap">
 			{options.map(({ value, label }) => (
 				<button
 					key={value}
@@ -438,9 +440,9 @@ function StatusFilter({ counts, filter, onFilter }: { counts: Record<LibraryFilt
 					aria-pressed={filter === value}
 					onClick={() => onFilter(value)}
 					className={cn(
-'inline-flex h-[30px] min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 pointer-coarse:h-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-filter === value ? 'bg-card text-foreground shadow-[0_1px_2px_rgb(25_29_26/0.12)]' : 'text-muted-foreground hover:text-foreground'
-)}
+						'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 sm:h-[30px] sm:min-h-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+						filter === value ? 'bg-card text-foreground shadow-[0_1px_2px_rgb(25_29_26/0.12)]' : 'text-muted-foreground hover:text-foreground'
+					)}
 				>
 					{label}
 					<span className="font-mono text-[11px] font-normal text-muted-foreground tabular-nums">{counts[value]}</span>
@@ -583,11 +585,12 @@ const place = moduleNode ? tr(`module ${moduleNo} · ${inModule} of ${playableLe
 				<div className="flex min-w-0 flex-1 flex-col gap-2">
 					<h2 className="text-[13px] font-medium text-muted-foreground wrap-anywhere">{tr(`Continue · ${course.title}`, `Continuar · ${course.title}`)}</h2>
 					<p className="font-reading text-2xl leading-tight font-medium tracking-tight wrap-anywhere">{title}</p>
-					<p className="flex items-center gap-2 text-sm text-muted-foreground tabular-nums">
+					<p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground tabular-nums">
 						{pdf ? <FileText className="size-[18px]" aria-hidden="true" /> : <Video className="size-[18px]" aria-hidden="true" />}
 						<span>{lessonKindLabel(lesson)}</span>
-<span aria-hidden="true">·</span>
-{position ? <span>{pdf ? tr('stopped on page', 'parou na página') : tr('stopped at', 'parou em')} <span className="font-mono font-medium text-ink-blue">{pdf ? position : formatDuration(position)}</span></span> : <span>{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</span>}
+						<span aria-hidden="true">·</span>
+						<span>{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</span>
+						{position ? <><span aria-hidden="true">·</span><span>{pdf ? tr('stopped on page', 'parou na página') : tr('stopped at', 'parou em')} <span className="font-mono font-medium text-ink-blue">{pdf ? position : formatDuration(position)}</span></span></> : null}
 					</p>
 					<div role="progressbar" aria-label={tr(`${done} of ${lessons.length} lessons`, `${done} de ${lessons.length} aulas`)} aria-valuemin={0} aria-valuemax={lessons.length} aria-valuenow={done} className="mt-2 mb-1 h-1 w-full overflow-hidden rounded-full bg-[var(--segment)]">
 						<div className="h-full rounded-full bg-ink-blue" style={{ width: `${percent}%` }} />
@@ -607,13 +610,15 @@ const place = moduleNode ? tr(`module ${moduleNo} · ${inModule} of ${playableLe
 						{after.map((item, offset) => {
 							const media = [...item.files, ...item.looseFiles].find((file) => file.kind === 'media' && file.mediaId);
 							const label = displayLessonTitle(item.title, findLessonLocation(catalog ?? null, media?.mediaId ?? null)?.moduleTitle);
+							const itemDuration = lessonDurationSeconds(item);
+							const itemPages = itemDuration === null ? lessonPageCount(item) : null;
 							return (
 								<li key={item.path}>
 									<Link to={routerPath(href('course', courseId, item.path))} className="flex min-h-[34px] items-baseline text-sm hover:text-ink-blue focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 										<span aria-hidden="true" className="w-[34px] shrink-0 font-mono text-muted-foreground">{labels.get(item.path) ?? index + offset + 2}</span>
 <span className="min-w-0 truncate">{label}</span>
 <span aria-hidden="true" className="dot-leader" />
-<span className="shrink-0 text-xs text-muted-foreground">{lessonKindLabel(item)}</span>
+<span className="shrink-0 text-xs text-muted-foreground">{itemDuration ? <span className="font-mono tabular-nums">{formatDuration(itemDuration)}</span> : itemPages ? <span className="font-mono tabular-nums">{itemPages} p.</span> : lessonKindLabel(item)}</span>
 									</Link>
 								</li>
 							);

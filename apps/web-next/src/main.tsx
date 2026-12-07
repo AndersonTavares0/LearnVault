@@ -1,3 +1,4 @@
+import { CSPProvider } from '@base-ui/react/csp-provider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -14,8 +15,10 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, ref
 
 createRoot(document.getElementById('app')!).render(
 	<StrictMode>
-		<QueryClientProvider client={queryClient}>
-			<RouterProvider router={createRouter()} />
-		</QueryClientProvider>
+		<CSPProvider disableStyleElements>
+			<QueryClientProvider client={queryClient}>
+				<RouterProvider router={createRouter()} />
+			</QueryClientProvider>
+		</CSPProvider>
 	</StrictMode>
 );

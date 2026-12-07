@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useStore } from '@/hooks/use-store';
 import { lessonLabels } from '@/components/curriculum';
 import { appearanceStore } from '@/lib/appearance';
-import { countCatalogNode, formatCount } from '@/lib/catalog';
+import { countCatalogNode, formatCount, formatTotalDuration, nodeDurationSeconds } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import type { CourseEntry } from '@/lib/library';
 import { studySyncSupported } from '@/lib/player';
@@ -114,6 +114,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 	if (variant === 'grid') {
 		const percent = entry.total ? Math.round((entry.done / entry.total) * 100) : 0;
 		const counts = countCatalogNode(entry.course);
+		const totalDuration = nodeDurationSeconds(entry.course);
 		const lessons = entry.total || counts.lessons;
 		const chip = 'inline-flex h-5 w-fit items-center rounded-[5px] px-[7px] text-[11px] font-medium';
 		const stoppedAt = entry.status === 'in_progress' && entry.next ? lessonLabels(entry.course.children).get(entry.next.path) : undefined;
@@ -145,8 +146,8 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 					</h3>
 					{manageable && <CourseManagement course={entry.course} courseId={entry.courseId} lessons={entry.total} compact className={cn(small, '-mt-1 -mr-1 shrink-0 text-muted-foreground opacity-60 group-focus-within/card:opacity-100 group-hover/card:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100')} />}
 				</div>
-				<span className="text-xs text-muted-foreground tabular-nums">{lessons > 0 ? formatCount(lessons, tr('lesson', 'aula'), tr('lessons', 'aulas')) : ''}{look.showCategories && entry.category && entry.category.toLowerCase() !== 'library' ? ` · ${entry.category}` : ''}</span>
-				<span className="flex flex-wrap gap-1.5">
+				<span className="text-xs text-muted-foreground tabular-nums">{lessons > 0 ? formatCount(lessons, tr('lesson', 'aula'), tr('lessons', 'aulas')) : ''}{totalDuration > 0 ? ` · ${formatTotalDuration(totalDuration)}` : ''}{look.showCategories && entry.category && entry.category.toLowerCase() !== 'library' ? ` · ${entry.category}` : ''}</span>
+				<span className="mt-auto flex flex-wrap gap-1.5">
 					{status}
 					{counts.missingLessons > 0 && <span className={cn(chip, 'bg-due-soft text-due-text')}>{formatCount(counts.missingLessons, tr('lesson missing', 'aula ausente'), tr('lessons missing', 'aulas ausentes'))}</span>}
 				</span>

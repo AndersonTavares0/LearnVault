@@ -6,15 +6,16 @@ import { cn } from '@/lib/utils';
 import { tr } from '@/lib/i18n';
 import { studySyncSupported } from '@/lib/player';
 import { MAX_WEEKLY_GOAL, MIN_WEEKLY_GOAL } from '@/lib/statistics';
-import { transportKind } from '@/lib/transport';
-import { useCatalog, useRewards, useSession, useSetWeeklyGoal } from '@/app/data';
+import { transport, transportKind } from '@/lib/transport';
+import { useCatalog, useRewards, useSession, useSetDailyFocusGoal, useSetWeeklyGoal } from '@/app/data';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/app/shell';
 import { AboutSettings } from './about';
 import { Segmented, SettingsGroup, SettingsRow } from './rows';
 import { AppearanceSettings } from './appearance';
 import { BackupSettings } from './backup';
-import { AvatarSettings, CredentialsForm } from './account';
+import { AvatarSettings, CredentialsForm, ProfileNameForm, SessionsList } from './account';
 import { FocusSettings } from './focus';
 import { SourceSettings } from './sources';
 import { SyncSettings } from './sync';
@@ -110,11 +111,13 @@ export function SettingsPage() {
 				<AppearanceSettings userId={user?.userId} />
 			</Section>
 			{server && user && (
-				<Section id="profile" title={tr('Profile', 'Perfil')} description={tr(`Signed in as ${user.username}${admin ? ' (administrator)' : ''}.`, `Conectado como ${user.username}${admin ? ' (administrador)' : ''}.`)}>
+				<Section id="profile" title={tr('Profile', 'Perfil')} description={tr(`Signed in as ${user.displayName ? `${user.displayName} (@${user.username})` : user.username}${admin ? ' (administrator)' : ''}.`, `Conectado como ${user.displayName ? `${user.displayName} (@${user.username})` : user.username}${admin ? ' (administrador)' : ''}.`)}>
 					<SettingsGroup>
 						{!locked && <AvatarSettings user={user} />}
+						{!locked && typeof transport.updateProfile === 'function' && <ProfileNameForm user={user} />}
 						<CredentialsForm user={user} />
 					</SettingsGroup>
+					{!locked && <SessionsList />}
 				</Section>
 			)}
 			{!server && <Section id="profile" title={tr('Profile', 'Perfil')} description={tr('Local library on this device. There is no account to sign in to.', 'Biblioteca local neste dispositivo. Não há conta para entrar.')} />}
@@ -166,10 +169,16 @@ const GOAL_DAYS = Array.from({ length: MAX_WEEKLY_GOAL - MIN_WEEKLY_GOAL + 1 }, 
 function WeeklyGoal() {
 	const rewards = useRewards();
 	const setGoal = useSetWeeklyGoal();
+	const setDailyGoal = useSetDailyFocusGoal();
+	const [dailyDraft, setDailyDraft] = useState<string | null>(null);
 	if (rewards.isPending && !rewards.data) return <p role="status" className="text-sm text-muted-foreground">{tr('Loading weekly goal…', 'Carregando meta semanal…')}</p>;
 	if (rewards.error && !rewards.data) return <p role="alert" className="text-sm text-destructive">{rewards.error.message}</p>;
 	if (!rewards.data) return null;
 	const goal = rewards.data.weeklyGoal;
+	const dailyGoal = rewards.data.dailyFocusMinutes ?? rewards.data.missions.find((mission) => mission.id === 'focus-fifty')?.target ?? 50;
+	const dailyValue = dailyDraft ?? String(dailyGoal);
+	const parsedDaily = Number(dailyValue);
+	const dailyValid = Number.isInteger(parsedDaily) && parsedDaily >= 5 && parsedDaily <= 600;
 	const study = rewards.data.study;
 	const activeThisWeek = Math.min(study.weekActiveDays, goal);
 	const pace = goal <= 2
@@ -189,6 +198,33 @@ function WeeklyGoal() {
 				</div>
 				{setGoal.isError && <p role="alert" className="basis-full text-sm text-destructive">{setGoal.error instanceof Error ? setGoal.error.message : tr('Could not save weekly goal.', 'Não foi possível salvar a meta semanal.')}</p>}
 				{setGoal.isSuccess && <p role="status" className="basis-full text-sm font-medium">{tr(`Weekly goal set to ${setGoal.data} study days.`, `Meta semanal definida para ${setGoal.data} dias de estudo.`)}</p>}
+			</SettingsRow>
+			<SettingsRow label={tr('Daily focus goal', 'Meta diária de foco')} help={tr('Minutes per day shown on Progress and daily mission (5–600 min).', 'Minutos por dia exibidos em Progresso e na missão diária (5–600 min).')}>
+				<form
+					className="flex flex-wrap items-center gap-2"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (!dailyValid || setDailyGoal.isPending) return;
+						setDailyGoal.mutate(parsedDaily, { onSuccess: (saved) => setDailyDraft(String(saved)) });
+					}}
+				>
+					<Input
+						type="number"
+						min={5}
+						max={600}
+						step={5}
+						value={dailyValue}
+						aria-label={tr('Daily focus goal in minutes', 'Meta diária de foco em minutos')}
+						onChange={(event) => setDailyDraft(event.target.value)}
+						className="h-9 w-24 font-mono tabular-nums"
+					/>
+					<span className="text-xs text-muted-foreground">min</span>
+					<Button type="submit" size="sm" variant="outline" disabled={!dailyValid || parsedDaily === dailyGoal || setDailyGoal.isPending}>
+						{setDailyGoal.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}
+					</Button>
+				</form>
+				{setDailyGoal.isError && <p role="alert" className="basis-full text-sm text-destructive">{setDailyGoal.error instanceof Error ? setDailyGoal.error.message : tr('Could not save daily focus goal.', 'Não foi possível salvar a meta diária de foco.')}</p>}
+				{setDailyGoal.isSuccess && <p role="status" className="basis-full text-sm font-medium">{tr(`Daily focus goal set to ${setDailyGoal.data} min.`, `Meta diária de foco definida para ${setDailyGoal.data} min.`)}</p>}
 			</SettingsRow>
 		</SettingsGroup>
 	);

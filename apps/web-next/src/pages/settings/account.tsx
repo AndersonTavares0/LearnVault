@@ -1,10 +1,10 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { PasswordField } from '@/components/password-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { tr } from '@/lib/i18n';
+import { getLocale, tr } from '@/lib/i18n';
 import { transport, type User } from '@/lib/transport';
 import { SettingsRow } from './rows';
 import { keys } from '@/app/data';
@@ -149,5 +149,125 @@ export function CredentialsForm({ user }: { user: User }) {
 				<Button type="submit" disabled={save.isPending || tooShort}>{save.isPending ? tr('Saving…', 'Salvando…') : tr('Update credentials', 'Atualizar credenciais')}</Button>
 			</div>
 		</form>
+	);
+}
+
+/** Friendly display name shown in greetings and account lists. */
+export function ProfileNameForm({ user }: { user: User }) {
+	const client = useQueryClient();
+	const [draft, setDraft] = useState<string | null>(null);
+	const value = draft ?? (user.displayName ?? '');
+	const save = useMutation({
+		mutationFn: (name: string | null) => transport.updateProfile!(name),
+		onSuccess: (updated) => {
+			setDraft(null);
+			client.setQueryData(keys.session, { user: updated, error: '' });
+			void client.invalidateQueries({ queryKey: ['admin-users'] });
+		}
+	});
+	const normalizedDraft = value.trim();
+	const currentName = (user.displayName ?? '').trim();
+	const dirty = normalizedDraft !== currentName;
+	return (
+		<form
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (dirty && !save.isPending) save.mutate(normalizedDraft || null);
+			}}
+			className="divide-y divide-[var(--study-rule)]"
+		>
+			<SettingsRow label={tr('Display name', 'Nome de exibição')} help={tr('Shown in greetings and on your account instead of username. Optional.', 'Exibido nas saudações e na sua conta no lugar do usuário. Opcional.')} htmlFor="profile-display-name">
+				<div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+					<Input
+						id="profile-display-name"
+						maxLength={80}
+						placeholder={user.username}
+						value={value}
+						onChange={(event) => setDraft(event.target.value)}
+						className="w-full sm:w-60"
+					/>
+					<Button type="submit" variant="outline" disabled={!dirty || save.isPending}>
+						{save.isPending ? tr('Saving…', 'Salvando…') : tr('Save name', 'Salvar nome')}
+					</Button>
+				</div>
+				{save.isError && <p role="alert" className="basis-full text-sm text-destructive">{save.error.message}</p>}
+				{save.isSuccess && <p role="status" className="basis-full text-sm text-muted-foreground">{tr('Display name saved.', 'Nome de exibição salvo.')}</p>}
+			</SettingsRow>
+		</form>
+	);
+}
+
+function summarizeUserAgent(ua: string | null): string {
+	if (!ua) return tr('Browser session', 'Sessão de navegador');
+	if (/Mobile|Android|iPhone|iPad/i.test(ua)) return tr('Mobile browser', 'Navegador móvel');
+	if (/Edg\//.test(ua)) return 'Microsoft Edge';
+	if (/Firefox\//.test(ua)) return 'Firefox';
+	if (/Chrome\//.test(ua) && !/Chromium/.test(ua)) return 'Chrome';
+	if (/Safari\//.test(ua) && !/Chrome/.test(ua)) return 'Safari';
+	return ua.length > 48 ? `${ua.slice(0, 48)}…` : ua;
+}
+
+/** Active sessions owned by the signed-in user, with per-session revocation. */
+export function SessionsList() {
+	const client = useQueryClient();
+	const sessions = useQuery({
+		queryKey: ['account-sessions'],
+		enabled: typeof transport.listSessions === 'function',
+		queryFn: () => transport.listSessions!()
+	});
+	const revoke = useMutation({
+		mutationFn: (sessionId: number) => transport.revokeSession!(sessionId),
+		onSuccess: () => client.invalidateQueries({ queryKey: ['account-sessions'] })
+	});
+	const formatTime = (seconds: number | null) =>
+		seconds ? new Date(seconds * 1000).toLocaleString(getLocale(), { dateStyle: 'short', timeStyle: 'short' }) : tr('Not recorded', 'Não registrado');
+
+	if (sessions.isPending && !sessions.data) {
+		return <p role="status" className="text-sm text-muted-foreground">{tr('Loading active sessions…', 'Carregando sessões ativas…')}</p>;
+	}
+	if (sessions.isError) {
+		return <p role="alert" className="text-sm text-destructive">{sessions.error.message}</p>;
+	}
+	const items = sessions.data ?? [];
+	if (items.length === 0) return null;
+
+	return (
+		<div className="overflow-hidden rounded-[14px] border border-[var(--study-rule)] bg-card">
+			<div className="border-b border-[var(--study-rule)] px-5 py-3">
+				<h3 className="text-sm font-semibold">{tr('Active sessions', 'Sessões ativas')}</h3>
+				<p className="text-xs text-muted-foreground">{tr('Devices currently signed in to your account.', 'Dispositivos conectados à sua conta no momento.')}</p>
+			</div>
+			<ul className="divide-y divide-[var(--study-rule)]">
+				{items.map((item) => (
+					<li key={item.sessionId} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
+						<div className="min-w-0 space-y-0.5">
+							<p className="flex flex-wrap items-center gap-2 font-medium">
+								<span>{summarizeUserAgent(item.userAgent)}</span>
+								{item.isCurrent && (
+									<span className="rounded-md bg-ink-blue-soft px-1.5 py-0.5 text-[11px] font-medium text-ink-blue-text">
+										{tr('Current', 'Atual')}
+									</span>
+								)}
+							</p>
+							<p className="text-xs text-muted-foreground">
+								{tr('Last active', 'Último acesso')}: {formatTime(item.lastSeenAt ?? item.createdAt)}
+							</p>
+						</div>
+						{!item.isCurrent && typeof transport.revokeSession === 'function' && (
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={revoke.isPending}
+								onClick={() => revoke.mutate(item.sessionId)}
+							>
+								{tr('Sign out', 'Encerrar')}
+							</Button>
+						)}
+					</li>
+				))}
+			</ul>
+			{revoke.isError && <p role="alert" className="border-t border-[var(--study-rule)] px-5 py-2 text-sm text-destructive">{revoke.error.message}</p>}
+		</div>
 	);
 }

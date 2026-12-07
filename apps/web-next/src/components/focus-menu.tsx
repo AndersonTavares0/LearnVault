@@ -71,8 +71,8 @@ export function FocusMenu({ collapsed = false }: { collapsed?: boolean }) {
 
 	return (
 		<PopoverPrimitive.Root open={open} onOpenChange={(next) => { setOpen(next); setConfirmAbandon(false); }}>
-			<PopoverPrimitive.Trigger render={<Button variant="ghost" size={showClock ? 'sm' : 'icon'} title={collapsed ? tr('Pomodoro timer', 'Cronômetro Pomodoro') : undefined} aria-label={showClock ? `Pomodoro: ${clock} ${mode.toLowerCase()}, ${status}` : `Pomodoro: ${status}, ${mode}, ${clock}`} className={cn(showClock && 'bg-[var(--segment)] hover:bg-[var(--segment)]')} />}>
-				<Timer />{showClock && <><span className="font-mono tabular-nums">{clock}</span><span className="text-xs font-normal text-secondary-foreground">{mode.toLowerCase()}</span></>}
+			<PopoverPrimitive.Trigger render={<Button variant="ghost" size={showClock ? 'sm' : 'icon'} title={collapsed ? tr('Pomodoro timer', 'Cronômetro Pomodoro') : undefined} aria-label={showClock ? undefined : `Pomodoro: ${status}, ${mode}, ${clock}`} className={cn(showClock && 'bg-[var(--segment)] hover:bg-[var(--segment)]')} />}>
+				<Timer />{showClock && <><span className="sr-only">Pomodoro: </span><span className="font-mono tabular-nums">{clock}</span> <span className="text-xs font-normal text-secondary-foreground">{mode.toLowerCase()}</span><span className="sr-only">, {status}</span></>}
 			</PopoverPrimitive.Trigger>
 			<PopoverPrimitive.Portal>
 				<PopoverPrimitive.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={12} className="isolate z-50 outline-none">
