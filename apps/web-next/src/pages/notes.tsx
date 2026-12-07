@@ -1,3 +1,4 @@
+import { PageSkeleton } from '@/components/skeleton';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, Download, NotebookPen, Search } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
@@ -40,7 +41,7 @@ export function NotesPage() {
 	const catalog = useCatalog();
 	if (!studySyncSupported) return <PageHeader icon={NotebookPen} title={tr('Notes', 'Notas')} description={tr('Study tracking is off on this server.', 'O acompanhamento de estudo está desligado neste servidor.')} />;
 	// Wait for both lists: without the catalog every note would look like it belongs to a lesson that is gone.
-	if (notes.isPending || catalog.isPending) return <p role="status" className="text-muted-foreground">{tr('Loading notes…', 'Carregando notas…')}</p>;
+	if (notes.isPending || catalog.isPending) return <PageSkeleton label={tr('Loading notes…', 'Carregando notas…')} />;
 	if (notes.isError || (catalog.isError && !catalog.data)) {
 		const failed = notes.isError ? notes : catalog;
 		return <QueryFailure message={tr('Could not load your notebook.', 'Não foi possível carregar seu caderno.')} retry={() => void failed.refetch()} />;
@@ -232,7 +233,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 					)}
 					{(update.error || remove.error) && <p role="alert" className="text-sm text-destructive">{(update.error ?? remove.error)?.message}</p>}
 					{notes.isPending ? (
-						<p role="status" className="text-muted-foreground">{tr('Loading notes…', 'Carregando notas…')}</p>
+						<PageSkeleton label={tr('Loading notes…', 'Carregando notas…')} />
 					) : inScope === 0 ? (
 						<EmptyState icon={NotebookPen} title={courseId !== null ? tr('No notes in this course yet', 'Ainda não há notas neste curso') : tr('No notes yet', 'Ainda não há notas')} actions={courseId !== null
 							? <Link to="/notes" className={buttonVariants({ variant: 'default' })}>{tr('Show notes from all courses', 'Mostrar notas de todos os cursos')}</Link>

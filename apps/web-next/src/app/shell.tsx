@@ -7,6 +7,7 @@ import { CourseCover } from '@/components/course-cover';
 import { DesktopTitlebar } from '@/components/desktop-titlebar';
 import { GlobalSearch } from '@/components/global-search';
 import { IndexingIndicator } from '@/components/indexing-indicator';
+import { OfflineBanner } from '@/components/offline-banner';
 import { UpdateNotice } from '@/components/update-notice';
 import { FocusMenu } from '@/components/focus-menu';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
@@ -270,6 +271,7 @@ export function AppShell() {
 						<>
 							<UpdateNotice isAdmin={Boolean(user.isAdmin)} />
 							<IndexingIndicator isAdmin={Boolean(user.isAdmin)} />
+							<OfflineBanner />
 						</>
 					)}
 					<MainContent key={user.userId} pathname={location.pathname} search={location.search} />

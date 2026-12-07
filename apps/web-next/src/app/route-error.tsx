@@ -13,12 +13,14 @@ export function RouteError() {
 	// Details go to the console only; the page never renders raw error text.
 	console.error(error);
 	return (
-		<main id="main" role="alert" className="mx-auto flex min-h-dvh w-full max-w-xl flex-col items-start justify-center gap-4 px-4 py-12">
-			<h1 className="text-3xl font-semibold text-balance">{title}</h1>
-			<p className="text-muted-foreground">{tr('Your courses and progress are safe. Reload the page, or go back to your library.', 'Seus cursos e progresso estão seguros. Recarregue a página ou volte para a biblioteca.')}</p>
-			<div className="flex flex-wrap gap-2">
-				<Button onClick={() => window.location.reload()}>{tr('Reload', 'Recarregar')}</Button>
-				<Button variant="outline" render={<Link to="/" />}>{tr('Back to my learning', 'Voltar ao meu aprendizado')}</Button>
+		<main id="main" role="alert" className="flex min-h-dvh w-full items-center justify-center px-4 py-12">
+			<div className="flex w-full max-w-xl flex-col items-center gap-2.5 rounded-[14px] border border-border bg-card px-6 py-12 text-center">
+				<h1 className="font-reading text-[22px] leading-tight text-balance">{title}</h1>
+				<p className="max-w-[23.75rem] text-[13px] text-secondary-foreground">{tr('Your courses and progress are safe. Reload the page, or go back to your library.', 'Seus cursos e progresso estão seguros. Recarregue a página ou volte para a biblioteca.')}</p>
+				<div className="mt-1.5 flex flex-wrap justify-center gap-2">
+					<Button render={<Link to="/" />}>{tr('Back to my learning', 'Voltar ao Início')}</Button>
+					<Button variant="outline" onClick={() => window.location.reload()}>{tr('Reload', 'Recarregar')}</Button>
+				</div>
 			</div>
 		</main>
 	);

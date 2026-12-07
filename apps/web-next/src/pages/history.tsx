@@ -1,3 +1,4 @@
+import { PageSkeleton } from '@/components/skeleton';
 import { History } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -61,7 +62,7 @@ export function HistoryPage() {
 		}
 		return [...groups.values()];
 	})();
-	if (catalog.isPending || recent.isPending) return <p role="status" className="text-muted-foreground">{tr('Loading your history…', 'Carregando seu histórico…')}</p>;
+	if (catalog.isPending || recent.isPending) return <PageSkeleton label={tr('Loading your history…', 'Carregando seu histórico…')} />;
 	if (catalog.isError || recent.isError) {
 		const failed = catalog.isError ? catalog : recent;
 		return <QueryFailure message={tr('Could not load your history.', 'Não foi possível carregar seu histórico.')} retry={() => void failed.refetch()} />;

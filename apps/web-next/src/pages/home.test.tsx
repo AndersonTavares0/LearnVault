@@ -125,7 +125,7 @@ describe('My learning', () => {
 
 	it('shows admin actions only to admins and explains an empty library', async () => {
 		renderApp('/', { user: { userId: 'u2', username: 'ana', role: 'user', isAdmin: false, mustChangeCredentials: false } });
-		expect(await screen.findByText('Bring in the courses you already have')).toBeTruthy();
+		expect(await screen.findByText('Your shelf is empty')).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Import course' })).toBeNull();
 		cleanup();
 		renderApp('/');

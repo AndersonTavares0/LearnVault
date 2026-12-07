@@ -922,7 +922,7 @@ function Filters(props: { categories: string[]; category: string | null; onCateg
 }
 
 /** Admin actions: refresh and import, always visible. */
-export function LibraryActions({ onMessage, onDiscovered }: { onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void }) {
+export function LibraryActions({ onMessage, onDiscovered, empty = false }: { onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void; /** First run: import leads, refresh becomes a quiet outline button. */ empty?: boolean }) {
 	const rescan = useRescan();
 	const importCourse = useImportCourse();
 	const navigate = useNavigate();
@@ -959,7 +959,18 @@ export function LibraryActions({ onMessage, onDiscovered }: { onMessage: (messag
 
 	return (
 		<>
-			<Button variant="ghost" aria-label={tr('Refresh courses', 'Atualizar cursos')} className="min-w-11 px-3 sm:px-3.5" disabled={rescan.isPending} onClick={refresh}>
+			{empty ? <>
+				<Button aria-label={importLabel} className="px-3 sm:px-4" disabled={importCourse.isPending} aria-haspopup={transportKind === 'http' ? 'dialog' : undefined} onClick={startImport}>
+				<FolderPlus />
+					<span>{importLabel}</span>
+			</Button>
+				<Button variant={empty ? 'outline' : 'ghost'} aria-label={tr('Refresh courses', 'Atualizar cursos')} className="min-w-11 px-3 sm:px-3.5" disabled={rescan.isPending} onClick={refresh}>
+				<RefreshCw className={cn(rescan.isPending && 'motion-safe:animate-spin')} />
+				<span className="hidden sm:inline">{tr('Refresh courses', 'Atualizar cursos')}</span>
+				<span className="hidden min-[361px]:max-sm:inline" aria-hidden="true">{tr('Refresh', 'Atualizar')}</span>
+			</Button>
+			</> : <>
+			<Button variant={empty ? 'outline' : 'ghost'} aria-label={tr('Refresh courses', 'Atualizar cursos')} className="min-w-11 px-3 sm:px-3.5" disabled={rescan.isPending} onClick={refresh}>
 				<RefreshCw className={cn(rescan.isPending && 'motion-safe:animate-spin')} />
 				<span className="hidden sm:inline">{tr('Refresh courses', 'Atualizar cursos')}</span>
 				<span className="hidden min-[361px]:max-sm:inline" aria-hidden="true">{tr('Refresh', 'Atualizar')}</span>
@@ -968,6 +979,7 @@ export function LibraryActions({ onMessage, onDiscovered }: { onMessage: (messag
 				<FolderPlus />
 					<span>{importLabel}</span>
 			</Button>
+			</>}
 			<Dialog open={importOpen} onOpenChange={(open) => { setImportOpen(open); if (!open) { setImportError(''); importCourse.reset(); } }}>
 				<DialogContent className="sm:max-w-lg">
 					<DialogHeader>
@@ -995,17 +1007,22 @@ export function LibraryActions({ onMessage, onDiscovered }: { onMessage: (messag
 /** First run: say what the app does, and put the one action that matters right here. */
 function EmptyLibrary({ isAdmin, onMessage, onDiscovered }: { isAdmin: boolean; onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void }) {
 	return (
-		<div className="study-surface flex max-w-xl flex-col items-start gap-3 p-5 sm:p-8">
-			<h3 className="text-xl leading-tight font-semibold text-pretty">{tr('Bring in the courses you already have', 'Traga os cursos que você já tem')}</h3>
-			<p className="text-sm text-muted-foreground">
+		<div className="flex min-h-[22.5rem] flex-col items-center justify-center gap-3 rounded-[14px] border border-border bg-card p-6 text-center">
+			<div aria-hidden="true" className="mb-1.5 flex gap-1.5">
+				<i className="h-[46px] w-[34px] rounded-[3px] bg-[#45505C]" />
+				<i className="h-[46px] w-[34px] rounded-[3px] bg-border" />
+				<i className="h-[46px] w-[34px] rounded-[3px] bg-border" />
+			</div>
+			<h3 className="font-reading text-[22px] leading-tight text-balance">{tr('Your shelf is empty', 'Sua estante está vazia')}</h3>
+			<p className="max-w-[23.75rem] text-[13px] text-secondary-foreground">
 				{isAdmin
 					? tr('Import a folder with videos or documents. Your files stay where they are.', 'Importe uma pasta com vídeos ou documentos. Seus arquivos ficam onde estão.')
 					: tr('Courses are added by an administrator. When one is added, it shows up here.', 'Os cursos são adicionados por um administrador. Quando houver um, ele aparece aqui.')}
 			</p>
-			{isAdmin && <div className="flex flex-wrap items-center gap-2">
-				<LibraryActions onMessage={onMessage} onDiscovered={onDiscovered} />
-				{transportKind === 'http' && <Link to="/settings#sources" className={buttonVariants({ variant: 'ghost' })}>{tr('Connect a remote source', 'Conectar fonte remota')}</Link>}
+			{isAdmin && <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2">
+				<LibraryActions empty onMessage={onMessage} onDiscovered={onDiscovered} />
 			</div>}
+			{isAdmin && transportKind === 'http' && <Link to="/settings#sources" className="inline-flex min-h-6 items-center text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground pointer-coarse:min-h-11">{tr('Connect a remote source', 'Conectar fonte remota')}</Link>}
 		</div>
 	);
 }

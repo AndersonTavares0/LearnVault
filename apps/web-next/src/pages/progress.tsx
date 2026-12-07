@@ -1,3 +1,4 @@
+import { PageSkeleton } from '@/components/skeleton';
 import { ArrowRight, ChartNoAxesColumn, Check, History, Lock, Timer } from 'lucide-react';
 import { QueryFailure } from '@/components/query-failure';
 import { type ReactNode, useMemo, useState } from 'react';
@@ -73,7 +74,7 @@ export function ProgressPage() {
 	const allTimeDays = useMemo(() => buildAllTimeChartDays(sessions.data ?? [], rewards.data?.study.today ?? ''), [sessions.data, rewards.data?.study.today]);
 
 	if (!studySyncSupported) return <PageHeader title={tr('Progress', 'Progresso')} description={tr('Study tracking is off on this server.', 'O acompanhamento de estudo está desligado neste servidor.')} />;
-	if (rewards.isPending) return <><PageHeader title={tr('Progress', 'Progresso')} /><p role="status" className="text-muted-foreground">{tr('Loading your progress…', 'Carregando seu progresso…')}</p></>;
+	if (rewards.isPending) return <><PageHeader title={tr('Progress', 'Progresso')} /><PageSkeleton label={tr('Loading your progress…', 'Carregando seu progresso…')} /></>;
 	// A failed refetch keeps showing the last good data.
 	if (!rewards.data || !game) return <><PageHeader title={tr('Progress', 'Progresso')} /><QueryFailure message={rewards.error?.message ?? tr('Could not load your progress.', 'Não foi possível carregar seu progresso.')} retry={() => void rewards.refetch()} /></>;
 

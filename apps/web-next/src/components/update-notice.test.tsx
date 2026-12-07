@@ -19,7 +19,7 @@ describe('update notice', () => {
 		expect(notice.textContent).toContain('Version 0.9.0 is available');
 		expect(screen.getByRole('link', { name: 'What’s new' }).getAttribute('href')).toBe(available.url);
 		expect(screen.getByRole('link', { name: 'How to update' }).getAttribute('href')).toBe('/settings#updates');
-		fireEvent.click(screen.getByRole('button', { name: 'Dismiss until the next version' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Later/ }));
 		expect(screen.queryByRole('region', { name: 'Update available' })).toBeNull();
 		expect(localStorage.getItem('learnvault-update-dismissed')).toBe('0.9.0');
 	});
