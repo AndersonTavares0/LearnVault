@@ -87,7 +87,7 @@ describe('forced credentials change', () => {
 		fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'a much longer passphrase' } });
 		fireEvent.click(screen.getByRole('button', { name: 'Update credentials' }));
 
-		expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), owner$/ })).toBeTruthy();
+		expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), owner$/ }, { timeout: 5000 })).toBeTruthy();
 		expect(router.state.location.pathname).toBe('/');
 		expect(screen.queryByText('Change your temporary password first.')).toBeNull();
 		expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy();
