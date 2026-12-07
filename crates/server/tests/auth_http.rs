@@ -743,3 +743,48 @@ async fn login_rejects_passwords_over_1024_characters() {
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(body(response).await["error"], "invalid credentials");
 }
+
+#[tokio::test]
+async fn disabled_accounts_cannot_log_in_and_lose_their_open_sessions() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = AppState::initialize(config(&temp, true)).await.unwrap();
+    let app = build_router(state);
+    let password = "uma senha local muito segura";
+    let me = |cookie: String| {
+        let app = app.clone();
+        async move {
+            app.oneshot(
+                Request::get("/api/me")
+                    .header("cookie", cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .status()
+        }
+    };
+
+    let (status, cookie) = login(&app, "admin", password).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me(cookie.clone()).await, StatusCode::OK);
+
+    // The session row feeds the "open sessions" list and the user shows activity.
+    let db = learnvault_core::Database::open(temp.path().join("learnvault.sqlite")).unwrap();
+    let (created, seen, user_seen): (Option<i64>, Option<i64>, Option<i64>) = db
+        .connection()
+        .query_row(
+            "SELECT s.created_at, s.last_seen_at, u.last_seen_at FROM session s JOIN user u USING (user_id)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert!(created.is_some() && seen.is_some() && user_seen.is_some());
+
+    db.connection()
+        .execute("UPDATE user SET disabled = 1 WHERE username = 'admin'", [])
+        .unwrap();
+    assert_eq!(me(cookie).await, StatusCode::UNAUTHORIZED);
+    let (status, _) = login(&app, "admin", password).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

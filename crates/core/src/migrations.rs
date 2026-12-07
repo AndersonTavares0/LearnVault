@@ -895,11 +895,65 @@ BEGIN
 END;
 ";
 
+/// Version 25: columns for lesson durations, card suspension and undo, the daily focus goal,
+/// account management and per-course descriptions. All additive: no existing row changes
+/// except the `flashcard.lapses` backfill, which only counts the append-only review log.
+///
+/// - `media.duration_seconds` / `media.page_count` are NULL until indexing fills them.
+/// - `flashcard.suspended` hides a card from review without touching its schedule.
+///   It is server-local state: the sync journal has no payload for it yet, because an older
+///   peer would reject an unknown operation kind. `flashcard.lapses` counts `again` reviews
+///   and converges through the replicated `flashcard_review` operations.
+/// - `flashcard_review.previous_next_due` and `previous_lapses` complete the scheduler state
+///   saved before a review (`previous_interval_days` already existed), so the last review can
+///   be undone; they are NULL on rows written before this version.
+/// - `gamification_settings.daily_focus_minutes` is the owner's daily focus goal.
+/// - `user.display_name`, `user.last_seen_at` and `user.disabled`; a disabled user can neither
+///   log in nor use an existing session. `session.created_at`, `last_seen_at` and `user_agent`
+///   feed an "open sessions" list. Server-only, like both tables.
+/// - `course_metadata` holds admin-written course data keyed by the course (`library_id`);
+///   the registry file stays free of anything but paths.
+const V25: &str = "
+ALTER TABLE media ADD COLUMN duration_seconds REAL;
+ALTER TABLE media ADD COLUMN page_count INTEGER;
+
+ALTER TABLE flashcard ADD COLUMN suspended INTEGER NOT NULL DEFAULT 0 CHECK (suspended IN (0, 1));
+ALTER TABLE flashcard ADD COLUMN lapses INTEGER NOT NULL DEFAULT 0;
+UPDATE flashcard SET lapses = (
+    SELECT COUNT(*) FROM flashcard_review r
+     WHERE r.owner_id = flashcard.owner_id
+       AND r.card_id = flashcard.card_id
+       AND r.rating = 'again'
+);
+
+ALTER TABLE flashcard_review ADD COLUMN previous_next_due INTEGER;
+ALTER TABLE flashcard_review ADD COLUMN previous_lapses INTEGER;
+
+ALTER TABLE gamification_settings
+    ADD COLUMN daily_focus_minutes INTEGER NOT NULL DEFAULT 50
+    CHECK (daily_focus_minutes BETWEEN 5 AND 600);
+
+ALTER TABLE user ADD COLUMN display_name TEXT;
+ALTER TABLE user ADD COLUMN last_seen_at INTEGER;
+ALTER TABLE user ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1));
+
+ALTER TABLE session ADD COLUMN created_at INTEGER;
+ALTER TABLE session ADD COLUMN last_seen_at INTEGER;
+ALTER TABLE session ADD COLUMN user_agent TEXT;
+
+CREATE TABLE course_metadata (
+    course_id TEXT PRIMARY KEY NOT NULL
+        CHECK (length(trim(course_id)) > 0 AND length(course_id) <= 256),
+    description TEXT CHECK (description IS NULL OR length(description) <= 2000),
+    updated_at INTEGER NOT NULL
+);
+";
+
 /// Migration chain applied by [`crate::db::Database`]; index `n` takes the database from
 /// version `n` to `n + 1`.
 pub(crate) const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24,
+    V22, V23, V24, V25,
 ];
 
 /// Schema version stored in `PRAGMA user_version` (0 when never migrated).

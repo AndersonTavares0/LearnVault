@@ -662,6 +662,8 @@ const REQUIRED_TABLES: &[TableDefinition] = &[
             ("mtime", "INTEGER", true, None, 0),
             ("availability", "TEXT", true, None, 0),
             ("content_hash", "TEXT", false, None, 0),
+            ("duration_seconds", "REAL", false, None, 0),
+            ("page_count", "INTEGER", false, None, 0),
         ],
     },
     TableDefinition {
@@ -739,6 +741,7 @@ const REQUIRED_TABLES: &[TableDefinition] = &[
         columns: &[
             ("owner_id", "TEXT", true, None, 1),
             ("weekly_goal", "INTEGER", true, Some("3"), 0),
+            ("daily_focus_minutes", "INTEGER", true, Some("50"), 0),
         ],
     },
     TableDefinition {
@@ -750,6 +753,9 @@ const REQUIRED_TABLES: &[TableDefinition] = &[
             ("is_admin", "INTEGER", true, None, 0),
             ("created_at", "INTEGER", true, None, 0),
             ("must_change_credentials", "INTEGER", true, Some("0"), 0),
+            ("display_name", "TEXT", false, None, 0),
+            ("last_seen_at", "INTEGER", false, None, 0),
+            ("disabled", "INTEGER", true, Some("0"), 0),
         ],
     },
     TableDefinition {
@@ -758,6 +764,9 @@ const REQUIRED_TABLES: &[TableDefinition] = &[
             ("token_hash", "TEXT", true, None, 1),
             ("user_id", "TEXT", true, None, 0),
             ("expires_at", "INTEGER", true, None, 0),
+            ("created_at", "INTEGER", false, None, 0),
+            ("last_seen_at", "INTEGER", false, None, 0),
+            ("user_agent", "TEXT", false, None, 0),
         ],
     },
     TableDefinition {
@@ -834,6 +843,8 @@ const REQUIRED_TABLES: &[TableDefinition] = &[
             ("updated_at", "INTEGER", true, None, 0),
             ("position_seconds", "INTEGER", false, None, 0),
             ("text_updated_at", "INTEGER", true, Some("0"), 0),
+            ("suspended", "INTEGER", true, Some("0"), 0),
+            ("lapses", "INTEGER", true, Some("0"), 0),
         ],
     },
     TableDefinition {
@@ -846,6 +857,16 @@ const REQUIRED_TABLES: &[TableDefinition] = &[
             ("previous_interval_days", "INTEGER", true, None, 0),
             ("next_due", "INTEGER", true, None, 0),
             ("reviewed_at", "INTEGER", true, None, 0),
+            ("previous_next_due", "INTEGER", false, None, 0),
+            ("previous_lapses", "INTEGER", false, None, 0),
+        ],
+    },
+    TableDefinition {
+        name: "course_metadata",
+        columns: &[
+            ("course_id", "TEXT", true, None, 1),
+            ("description", "TEXT", false, None, 0),
+            ("updated_at", "INTEGER", true, None, 0),
         ],
     },
     TableDefinition {
@@ -1056,8 +1077,15 @@ fn expected_checks(table: &str) -> &'static [&'static str] {
             "amount > 0",
         ],
         "daily_mission_claim" => &["mission_id in ('lesson', 'focus-two', 'focus-fifty')"],
-        "gamification_settings" => &["weekly_goal between 1 and 7"],
-        "user" => &["is_admin in (0, 1)", "must_change_credentials in (0, 1)"],
+        "gamification_settings" => &[
+            "weekly_goal between 1 and 7",
+            "daily_focus_minutes between 5 and 600",
+        ],
+        "user" => &[
+            "is_admin in (0, 1)",
+            "must_change_credentials in (0, 1)",
+            "disabled in (0, 1)",
+        ],
         "study_note" => &[
             "position_seconds >= 0",
             "length(trim(content)) > 0 and length(content) <= 10000",
@@ -1075,6 +1103,7 @@ fn expected_checks(table: &str) -> &'static [&'static str] {
             "length(trim(back)) > 0 and length(back) <= 4000",
             "interval_days >= 0 and interval_days <= 365",
             "position_seconds is null or position_seconds >= 0",
+            "suspended in (0, 1)",
         ],
         "flashcard_review" => &[
             "rating in ('again', 'hard', 'good', 'easy')",
@@ -1085,6 +1114,10 @@ fn expected_checks(table: &str) -> &'static [&'static str] {
             "length(trim(target_id)) > 0 and length(target_id) <= 256",
         ],
         "user_course_access" => &["length(trim(course_id)) > 0 and length(course_id) <= 256"],
+        "course_metadata" => &[
+            "length(trim(course_id)) > 0 and length(course_id) <= 256",
+            "description is null or length(description) <= 2000",
+        ],
         "media_bookmark" => &[
             "position_seconds >= 0",
             "length(trim(label)) > 0 and length(label) <= 200",

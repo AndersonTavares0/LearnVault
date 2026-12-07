@@ -346,6 +346,11 @@ pub(crate) async fn login(
             hash_session_token(&token),
             user.user_id.clone(),
             user.password_hash,
+            // Stored for the "open sessions" list; capped so a client cannot bloat the row.
+            headers
+                .get(axum::http::header::USER_AGENT)
+                .and_then(|value| value.to_str().ok())
+                .map(|value| value.chars().take(256).collect()),
         )
         .await
     {

@@ -1747,14 +1747,14 @@ fn apply_review(
         return Ok(());
     };
     let reviewed_at = reviewed_at.max(0);
-    let previous: Option<(i64, i64)> = conn
+    let previous: Option<(i64, i64, i64)> = conn
         .query_row(
-            "SELECT interval_days, next_due FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
+            "SELECT interval_days, next_due, lapses FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
             params![owner_id, card_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let Some((previous_interval, previous_due)) = previous else {
+    let Some((previous_interval, previous_due, previous_lapses)) = previous else {
         // Cards travel now, but the create may reference media this device does not have
         // yet. The review stays only in the journal and is audited when the card appears.
         return Ok(());
@@ -1767,21 +1767,32 @@ fn apply_review(
         };
     conn.execute(
         "UPDATE flashcard
-            SET interval_days = ?1, next_due = ?2, updated_at = MAX(updated_at, ?3)
+            SET interval_days = ?1, next_due = ?2, updated_at = MAX(updated_at, ?3),
+                lapses = lapses + ?6
           WHERE owner_id = ?4 AND card_id = ?5",
-        params![next_interval, next_due, reviewed_at, owner_id, card_id],
+        params![
+            next_interval,
+            next_due,
+            reviewed_at,
+            owner_id,
+            card_id,
+            i64::from(rating == crate::study::ReviewRating::Again)
+        ],
     )?;
     conn.execute(
         "INSERT INTO flashcard_review
-             (owner_id, card_id, rating, previous_interval_days, next_due, reviewed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+             (owner_id, card_id, rating, previous_interval_days, next_due, reviewed_at,
+              previous_next_due, previous_lapses)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             owner_id,
             card_id,
             rating.as_str(),
             previous_interval,
             next_due,
-            reviewed_at
+            reviewed_at,
+            previous_due,
+            previous_lapses
         ],
     )?;
     Ok(())

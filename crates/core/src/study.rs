@@ -1191,15 +1191,15 @@ pub(crate) fn review_flashcard_timed_on(
     let now = now_unix_seconds();
 
     // Looks up the current card to get the previous interval_days
-    let current: Option<(i64, i64)> = conn
+    let current: Option<(i64, i64, i64)> = conn
         .query_row(
-            "SELECT interval_days, next_due FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
+            "SELECT interval_days, next_due, lapses FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
             rusqlite::params![owner_id, card_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
 
-    let Some((prev_interval, prev_due)) = current else {
+    let Some((prev_interval, prev_due, prev_lapses)) = current else {
         return Err(Error::FlashcardNotFound {
             card_id: card_id.to_owned(),
         });
@@ -1214,24 +1214,35 @@ pub(crate) fn review_flashcard_timed_on(
 
     let updated = conn.query_row(
         "UPDATE flashcard
-         SET interval_days = ?1, next_due = ?2, updated_at = MAX(updated_at, ?3)
+         SET interval_days = ?1, next_due = ?2, updated_at = MAX(updated_at, ?3),
+             lapses = lapses + ?6
          WHERE owner_id = ?4 AND card_id = ?5
          RETURNING card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at",
-        rusqlite::params![new_interval, next_due, now, owner_id, card_id],
+        rusqlite::params![
+            new_interval,
+            next_due,
+            now,
+            owner_id,
+            card_id,
+            i64::from(rating == ReviewRating::Again)
+        ],
         card_from_row,
     )?;
 
     conn.execute(
         "INSERT INTO flashcard_review
-             (owner_id, card_id, rating, previous_interval_days, next_due, reviewed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+             (owner_id, card_id, rating, previous_interval_days, next_due, reviewed_at,
+              previous_next_due, previous_lapses)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         rusqlite::params![
             owner_id,
             card_id,
             rating.as_str(),
             prev_interval,
             next_due,
-            now
+            now,
+            prev_due,
+            prev_lapses
         ],
     )?;
 

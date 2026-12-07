@@ -143,25 +143,42 @@ pub fn create_session(
     expires_at: i64,
 ) -> Result<()> {
     db.connection().execute(
-        "INSERT INTO session (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)",
+        "INSERT INTO session (token_hash, user_id, expires_at, created_at) VALUES (?1, ?2, ?3, strftime('%s', 'now'))",
         rusqlite::params![token_hash, user_id, expires_at],
     )?;
     Ok(())
 }
 
-/// Creates a session only while the password hash verified by the caller is current.
+/// Creates a session only while the password hash verified by the caller is current and the
+/// account is not disabled. `now` and `user_agent` feed the "open sessions" list.
 pub fn create_session_for_verified_password(
     db: &Database,
     token_hash: &str,
     user_id: &str,
     verified_password_hash: &str,
     expires_at: i64,
+    now: i64,
+    user_agent: Option<&str>,
 ) -> Result<bool> {
     let count = db.connection().execute(
-        "INSERT INTO session (token_hash, user_id, expires_at)
-         SELECT ?1, user_id, ?4 FROM user WHERE user_id = ?2 AND password_hash = ?3",
-        rusqlite::params![token_hash, user_id, verified_password_hash, expires_at],
+        "INSERT INTO session (token_hash, user_id, expires_at, created_at, last_seen_at, user_agent)
+         SELECT ?1, user_id, ?4, ?5, ?5, ?6 FROM user
+          WHERE user_id = ?2 AND password_hash = ?3 AND disabled = 0",
+        rusqlite::params![
+            token_hash,
+            user_id,
+            verified_password_hash,
+            expires_at,
+            now,
+            user_agent
+        ],
     )?;
+    if count == 1 {
+        db.connection().execute(
+            "UPDATE user SET last_seen_at = ?2 WHERE user_id = ?1",
+            rusqlite::params![user_id, now],
+        )?;
+    }
     Ok(count == 1)
 }
 
@@ -174,7 +191,8 @@ pub fn session_user(db: &Database, token_hash: &str, now: i64) -> Result<Option<
                FROM session s
                JOIN user u ON u.user_id = s.user_id
               WHERE s.token_hash = ?1
-                AND s.expires_at > ?2",
+                AND s.expires_at > ?2
+                AND u.disabled = 0",
             rusqlite::params![token_hash, now],
             |row| {
                 Ok(AuthSession {
@@ -188,6 +206,30 @@ pub fn session_user(db: &Database, token_hash: &str, now: i64) -> Result<Option<
             },
         )
         .optional()?)
+}
+
+/// Minimum spacing between two `last_seen_at` writes for the same session.
+pub const LAST_SEEN_INTERVAL_SECONDS: i64 = 60;
+
+/// Records activity of an authenticated request on the session and its user, at most once per
+/// [`LAST_SEEN_INTERVAL_SECONDS`] per session, so a busy client costs one write a minute.
+/// Returns whether a write happened.
+pub fn record_session_activity(db: &Database, token_hash: &str, now: i64) -> Result<bool> {
+    let conn = db.connection();
+    let touched = conn.execute(
+        "UPDATE session SET last_seen_at = ?2
+          WHERE token_hash = ?1 AND (last_seen_at IS NULL OR last_seen_at <= ?2 - ?3)",
+        rusqlite::params![token_hash, now, LAST_SEEN_INTERVAL_SECONDS],
+    )?;
+    if touched == 0 {
+        return Ok(false);
+    }
+    conn.execute(
+        "UPDATE user SET last_seen_at = ?2
+          WHERE user_id = (SELECT user_id FROM session WHERE token_hash = ?1)",
+        rusqlite::params![token_hash, now],
+    )?;
+    Ok(true)
 }
 
 /// Renews the deadline of an existing session.
@@ -241,8 +283,9 @@ pub fn update_credentials_and_session(
     };
     tx.execute("DELETE FROM session WHERE user_id = ?1", [&user_id])?;
     tx.execute(
-        "INSERT INTO session (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)",
-        rusqlite::params![token_hash, user_id, expires_at],
+        "INSERT INTO session (token_hash, user_id, expires_at, created_at, last_seen_at)
+         VALUES (?1, ?2, ?3, ?4, ?4)",
+        rusqlite::params![token_hash, user_id, expires_at, now],
     )?;
     tx.commit()?;
     Ok(true)
