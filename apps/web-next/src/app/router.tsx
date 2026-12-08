@@ -11,12 +11,12 @@ import { RouteError } from './route-error';
 import { HomePage } from '@/pages/home';
 import { CourseRoute } from '@/pages/course';
 import { LoginPage } from '@/pages/login';
+import { NotesPage } from '@/pages/notes';
 import { HistoryPage } from '@/pages/history';
 import { SettingsPage } from '@/pages/settings';
 import { YouPage } from '@/pages/you';
 
 const ProgressPage = lazy(() => import('@/pages/progress').then((module) => ({ default: module.ProgressPage })));
-const NotesPage = lazy(() => import('@/pages/notes').then((module) => ({ default: module.NotesPage })));
 const ReviewPage = lazy(() => import('@/pages/review').then((module) => ({ default: module.ReviewPage })));
 
 /** Strips the leading `#` so a legacy hash can be used as a router path. */
