@@ -56,7 +56,7 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await page.getByRole('button', { name: pt ? 'Fechar busca' : 'Close search' }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: 'Capture' })).toBeVisible();
 
-		await page.getByRole('button', { name: pt ? /^Criar cartão da nota/ : /^Make card from note/ }).tap();
+		await page.getByRole('button', { name: pt ? /^Virar cartão da nota/ : /^Make card from note/ }).tap();
 		await page.getByLabel(pt ? 'Frente: pergunta ou conceito' : 'Front: question or concept').fill('Synthetic QA question');
 		await page.getByRole('button', { name: pt ? 'Criar cartão' : 'Create card' }).tap();
 		await expect(page.getByRole('region', { name: pt ? 'Nesta aula' : 'In this lesson' }).getByText('Synthetic QA question', { exact: true })).toBeVisible();
