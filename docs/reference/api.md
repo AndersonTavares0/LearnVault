@@ -199,9 +199,9 @@ the others are still applied and the request reports the failure, and the next s
 | `POST` | `/api/study/notes` | Session | Creates a timestamped note `{ media_id, position_seconds, content }` |
 | `PUT` | `/api/study/notes/{id}` | Session | Updates note text `{ content }` |
 | `DELETE` | `/api/study/notes/{id}` | Session | Deletes a note |
-| `GET`, `POST` | `/api/study/bookmarks` | Session | Lists lesson bookmarks (`?media_id=`) or creates one `{ media_id, position_seconds, label }` |
+| `GET`, `POST` | `/api/study/bookmarks` | Session | Lists lesson bookmarks (`?media_id=`, or up to 100 cross-course items when omitted) or creates one `{ media_id, position_seconds, label }` |
 | `DELETE` | `/api/study/bookmarks/{id}` | Session | Deletes a bookmark |
-| `GET`, `POST` | `/api/study/pdf-annotations` | Session | Lists (`?media_id=`) or creates PDF highlights, underlines and notes `{ media_id, page, kind, color, rects, quote?, ... }` |
+| `GET`, `POST` | `/api/study/pdf-annotations` | Session | Lists (`?media_id=`, or up to 100 cross-course items when omitted) or creates PDF highlights, underlines and notes `{ media_id, page, kind, color, rects, quote?, ... }` |
 | `PUT`, `DELETE` | `/api/study/pdf-annotations/{id}` | Session | Changes the color or note of an annotation, or deletes it |
 | `GET` | `/api/study/flashcards` | Session | Lists the user's flashcards; `?media_id=` filters one lesson |
 | `POST` | `/api/study/flashcards` | Session | Creates a spaced repetition flashcard `{ media_id, front, back, position_seconds? }` |

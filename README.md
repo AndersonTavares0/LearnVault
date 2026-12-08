@@ -52,7 +52,7 @@ Both ship the same React interface, in English (`en`, default) and Brazilian Por
 
 - **Timestamped notes:** capture Markdown notes anchored to an exact moment. Clicking a note seeks the player to that instant.
 - **Search:** query lesson titles, module folders and notes across the whole catalog.
-- **Flashcards:** create flashcards for a lesson. Again schedules the card in 10 minutes. Good schedules it in one day when its interval is zero, then doubles the interval on later Good reviews, up to 365 days.
+- **Flashcards:** create flashcards for a lesson with four-grade spaced repetition. Again schedules the card in 10 minutes, Hard schedules 12 hours (or 1.2× the current interval), Good schedules 1 day then 2×, and Easy schedules 4 days then 3×, capped at 365 days.
 
 ### Focus and habit
 
@@ -74,7 +74,7 @@ Release assets are built automatically by GitHub Actions.
 | :--- | :--- | :--- | :--- | :--- |
 | **Container** | `linux/amd64`, `linux/arm64` | GHCR OCI image | Supported | Self-hosted server (`ghcr.io/andersontavares0/learnvault`) |
 | **Linux server** | `x86_64`, `aarch64` | Tarball (`learnvault-server`) | Supported | Signed checksums on GitHub Releases |
-| **Linux desktop** | `x86_64` | Flatpak bundle | Supported | Offline Tauri 2 desktop app |
+| **Linux desktop** | `x86_64`, `aarch64` | Flatpak bundle | Supported | Offline Tauri 2 desktop app |
 | **Windows desktop** | `x86_64` | NSIS installer (`.exe`) | Supported | Offline Tauri 2 desktop app with updater |
 
 ---

@@ -146,4 +146,4 @@ gh attestation verify learnvault-linux-amd64.tar.gz \
 - **An OCI verification fails.** Check the digest and the keyless signature from `release.yml`. Re-run the release workflow for the tag instead of editing assets by hand.
 - **A desktop verification fails.** Check that `latest.json` and the updater payload carry the matching Tauri signature.
 - **The container image has no version tag.** The workflow pushes each architecture by digest, scans and smoke-tests it, then signs and verifies the staged index (`staging-<run id>`, used by no deployment) before applying release tags. If the scan or the signature check fails, no release tag is applied. Staging tags stay in GHCR and can be removed by hand.
-- **A platform build fails.** A Windows or native Linux build failure blocks the container approval and the asset upload. A Flatpak build failure blocks the asset upload, while the independent container jobs may still publish to GHCR.
+- **A platform build fails.** A Windows, native Linux, or Flatpak build failure blocks both container approval and asset upload.
