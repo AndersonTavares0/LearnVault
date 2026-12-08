@@ -104,6 +104,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const [resetNotes, setResetNotes] = useState(false);
 	const [resetCards, setResetCards] = useState(false);
 	const [resettingExtra, setResettingExtra] = useState(false);
+	const [resetError, setResetError] = useState<string | null>(null);
 	const [tab, setTab] = useState('content');
 	const customCategories = useStore(courseCategoriesStore);
 	const category = resolveCourseCategory(course, customCategories);
@@ -323,7 +324,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 									<div role="group" aria-label={tr('Filter lessons', 'Filtrar aulas')} className="flex flex-wrap gap-2">
 										{statusChips.map(({ id, label, count }) => (
 											<button key={id} type="button" aria-pressed={status === id} disabled={id !== 'all' && id !== status && count === 0} onClick={() => { const next = status === id ? 'all' : id; setStatus(next); if (next !== 'all') setReorderMode(false); }}
-												className="h-7 rounded-[7px] border border-[#DADAD6] bg-card px-2.5 text-[13px] font-medium text-secondary-foreground transition-colors hover:bg-[var(--segment)] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-45 aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background">
+												className="h-7 pointer-coarse:h-11 rounded-[7px] border border-[var(--study-rule)] bg-card px-2.5 text-[13px] font-medium text-secondary-foreground transition-colors hover:bg-[var(--segment)] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-45 aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background">
 												{label}
 											</button>
 										))}
@@ -445,25 +446,29 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 							)}
 						</div>
 					)}
+					{resetError && <p role="alert" className="text-sm text-destructive">{resetError}</p>}
 					<AlertDialogFooter>
-						<AlertDialogCancel>{tr('Cancel', 'Cancelar')}</AlertDialogCancel>
+						<AlertDialogCancel onClick={() => setResetError(null)}>{tr('Cancel', 'Cancelar')}</AlertDialogCancel>
 						<AlertDialogAction variant="destructive" disabled={batchComplete.isPending || resettingExtra} onClick={async () => {
 							setResettingExtra(true);
+							setResetError(null);
 							try {
 								await batchComplete.mutateAsync({ mediaIds: doneMediaIds, completed: false });
 								if (resetNotes && courseNotes.length > 0) {
 									await Promise.all(courseNotes.map((note) => transport.deleteNote(note.noteId)));
-									void client.invalidateQueries({ queryKey: ['notes'] });
 								}
 								if (resetCards && courseCards.length > 0) {
 									await Promise.all(courseCards.map((card) => transport.deleteFlashcard(card.cardId)));
-									void client.invalidateQueries({ queryKey: ['flashcards'] });
 								}
-							} finally {
-								setResettingExtra(false);
 								setConfirmReset(false);
 								setResetNotes(false);
 								setResetCards(false);
+							} catch (cause) {
+								setResetError(cause instanceof Error ? cause.message : tr('Could not reset everything in this course.', 'Não foi possível zerar tudo neste curso.'));
+							} finally {
+								if (resetNotes) void client.invalidateQueries({ queryKey: ['notes'] });
+								if (resetCards) void client.invalidateQueries({ queryKey: ['flashcards'] });
+								setResettingExtra(false);
 							}
 						}}>
 							{tr('Reset progress', 'Zerar progresso')}

@@ -110,7 +110,7 @@ export function AppearanceSettings({ userId }: { userId?: string | null }) {
 				</SettingsRow>
 			</SettingsGroup>
 
-			<div className="space-y-6">
+			<div id="home" className="scroll-mt-6 space-y-6">
 				<SettingsGroup title={tr('My learning layout', 'Layout do Início')}>
 					<Segmented
 						label={tr('Default My learning view', 'Visualização padrão do Início')}

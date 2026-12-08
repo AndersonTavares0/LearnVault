@@ -38,9 +38,9 @@ fn seed_database(temp: &TempDir) {
     let db = Database::open(temp.path().join("notes.sqlite")).unwrap();
     db.connection()
         .execute_batch(
-            "INSERT INTO library (library_id, available) VALUES ('lib-1', 1);
+            "INSERT INTO library (library_id, available) VALUES ('library-1', 1);
              INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability)
-             VALUES ('media-1', 'lib-1', 'curso/aula1.mp4', 'curso/aula1.mp4', 1024, 1760000000, 'available');",
+             VALUES ('media-1', 'library-1', 'curso/aula1.mp4', 'curso/aula1.mp4', 1024, 1760000000, 'available');",
         )
         .unwrap();
 

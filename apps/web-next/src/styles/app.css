@@ -108,7 +108,7 @@
   --brand-soft: #ECECE9;
   --reward: #8A5A00;
   --reward-fill: #8A5A00;
-  --reward-fill-fg: #1C1815;
+  --reward-fill-fg: #FFFFFF;
   --reward-tint: #F6EBD3;
   --radius: 0.75rem;
   --study-rule: color-mix(in oklch, var(--foreground) 13%, var(--background));
@@ -364,45 +364,39 @@
   --due-soft: #3A3020;
   --due-text: #E0AD4A;
 }
-:root[data-surface="lamplight"] {
-  --background: #F6F4EE;
-  --foreground: #242923;
-  --card: #FFFEFA;
-  --card-foreground: #242923;
-  --popover: #FFFEFA;
-  --popover-foreground: #242923;
-  --secondary-foreground: #242923;
-  --accent-foreground: #242923;
-  --muted: #EDEBE3;
-  --muted-foreground: #555D54;
-  --panel: #EAE9DF;
-  --border: #D8D8CA;
-  --input: #747C71;
-  --sidebar: #ECECE2;
-  --sidebar-foreground: #242923;
-  --sidebar-accent-foreground: #242923;
-  --success: #2E7A51;
-  --success-tint: #DDEBE1;
+:root[data-surface="warm"] {
+  --background: #F5EFE6;
+  --foreground: #231F1B;
+  --card: #FBF8F3;
+  --card-foreground: #231F1B;
+  --popover: #FBF8F3;
+  --popover-foreground: #231F1B;
+  --secondary-foreground: #3D3730;
+  --accent-foreground: #231F1B;
+  --muted: #EDE4D8;
+  --muted-foreground: #5C544B;
+  --panel: #EFE7DB;
+  --border: #DFD5C7;
+  --sidebar: #EFE8DD;
+  --sidebar-foreground: #231F1B;
+  --sidebar-accent-foreground: #231F1B;
 }
-:root[data-theme="dark"][data-surface="lamplight"] {
-  --background: #141A19;
-  --foreground: #F1EEE5;
-  --card: #1D2523;
-  --card-foreground: #F1EEE5;
-  --popover: #26302D;
-  --popover-foreground: #F1EEE5;
-  --secondary-foreground: #F1EEE5;
-  --accent-foreground: #F1EEE5;
-  --muted: #1A211F;
-  --muted-foreground: #B4BDB4;
-  --panel: #26302D;
-  --border: #37423D;
-  --input: #748078;
-  --sidebar: #18201D;
-  --sidebar-foreground: #F1EEE5;
-  --sidebar-accent-foreground: #F1EEE5;
-  --success: #6DB58C;
-  --success-tint: #1A2C21;
+:root[data-theme="dark"][data-surface="warm"] {
+  --background: #1B1917;
+  --foreground: #EFECE6;
+  --card: #24211E;
+  --card-foreground: #EFECE6;
+  --popover: #2B2723;
+  --popover-foreground: #EFECE6;
+  --secondary-foreground: #D3CEC5;
+  --accent-foreground: #EFECE6;
+  --muted: #211E1B;
+  --muted-foreground: #A69F95;
+  --panel: #2B2723;
+  --border: #3B3630;
+  --sidebar: #1F1C19;
+  --sidebar-foreground: #EFECE6;
+  --sidebar-accent-foreground: #EFECE6;
 }
 :root[data-surface="stone"] {
   --background: color-mix(in oklch, var(--brand-tone) 2%, #F4F5F7);

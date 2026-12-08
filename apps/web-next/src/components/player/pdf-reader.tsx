@@ -172,10 +172,15 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 		let task: { promise: Promise<PDFDocumentProxy>; destroy: () => Promise<void> } | null = null;
 		void loadPdfJs()
 			.then((pdfjs) => {
+				if (!active) return null;
 				task = pdfjs.getDocument({ url, useWasm: false });
 				return task.promise;
 			})
-			.then((doc) => { if (active) setLoad({ state: 'ready', doc }); })
+			.then((doc) => {
+				if (!doc) return;
+				if (active) setLoad({ state: 'ready', doc });
+				else void task?.destroy();
+			})
 			.catch(() => { if (active) setLoad({ state: 'error', message: tr(`“${file.name}” could not be opened. It may be damaged or password protected.`, `Não foi possível abrir “${file.name}”. Ele pode estar danificado ou protegido por senha.`) }); });
 		return () => {
 			active = false;
@@ -353,7 +358,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 			link.href = url;
 			link.download = `${file.name.replace(/\.pdf$/i, '')}-annotated.pdf`;
 			link.click();
-			URL.revokeObjectURL(url);
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
 		} catch {
 			flashNotice('failed');
 		}

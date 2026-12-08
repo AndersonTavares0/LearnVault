@@ -251,16 +251,33 @@ pub fn list_pdf_annotations(
 }
 
 /// Lists all of the owner's PDF annotations across lessons, newest first.
-pub fn list_all_pdf_annotations(db: &Database, owner_id: &str) -> Result<Vec<PdfAnnotation>> {
+///
+/// `allowed_libraries` applies adapter authorization before the 100-item ceiling so hidden
+/// lessons never consume the window; `None` allows every library. Media removed from the
+/// catalog do not appear.
+pub fn list_all_pdf_annotations(
+    db: &Database,
+    owner_id: &str,
+    allowed_libraries: Option<&[String]>,
+) -> Result<Vec<PdfAnnotation>> {
     validate_owner(owner_id)?;
     let conn = db.connection();
-    let mut statement = conn.prepare(&format!(
-        "SELECT {COLUMNS} FROM pdf_annotation
-         WHERE owner_id = ?1
-         ORDER BY updated_at DESC, created_at DESC, annotation_id DESC
-         LIMIT 100"
-    ))?;
-    let rows = statement.query_map(params![owner_id], from_row)?;
+    let allowed =
+        allowed_libraries.map(|ids| serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_owned()));
+    let mut statement = conn.prepare(
+        "SELECT a.annotation_id, a.media_id, a.page, a.kind, a.color, a.rects, a.quote, a.content, a.created_at, a.updated_at
+         FROM pdf_annotation a
+         JOIN media m ON m.media_id = a.media_id
+         WHERE a.owner_id = ?1
+           AND (?2 IS NULL OR m.library_id IN (SELECT value FROM json_each(?2)))
+           AND NOT EXISTS (SELECT 1
+                             FROM media_removal r
+                            WHERE r.library_id = m.library_id
+                              AND r.media_id = m.media_id)
+         ORDER BY a.updated_at DESC, a.created_at DESC, a.annotation_id DESC
+         LIMIT 100",
+    )?;
+    let rows = statement.query_map(params![owner_id, allowed], from_row)?;
     let mut items = Vec::new();
     for row in rows {
         items.push(row?);

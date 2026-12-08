@@ -20,8 +20,13 @@ function slugify(value: string): string {
 }
 
 function useBlobUrl(content: string | null, mime: string): string | null {
-	const url = useMemo(() => (content === null ? null : URL.createObjectURL(new Blob([content], { type: `${mime};charset=utf-8` }))), [content, mime]);
-	useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+	const url = useMemo(() => {
+		if (content === null || typeof URL.createObjectURL !== 'function') return null;
+		return URL.createObjectURL(new Blob([content], { type: `${mime};charset=utf-8` }));
+	}, [content, mime]);
+	useEffect(() => () => {
+		if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+	}, [url]);
 	return url;
 }
 
@@ -47,6 +52,7 @@ export function CardExportDialog({
 	const [includeSuspended, setIncludeSuspended] = useState(true);
 
 	const deckOptions = useMemo<DeckOption[]>(() => {
+		if (!open) return [{ id: '__all', title: tr('All decks', 'Todos os baralhos'), count: cards.length }];
 		const map = new Map<string, DeckOption>();
 		for (const card of cards) {
 			const loc = findLessonLocation(catalog, card.mediaId);
@@ -60,20 +66,23 @@ export function CardExportDialog({
 			{ id: '__all', title: tr('All decks', 'Todos os baralhos'), count: cards.length },
 			...[...map.values()].sort((a, b) => a.title.localeCompare(b.title))
 		];
-	}, [cards, catalog]);
+	}, [open, cards, catalog]);
 
 	const activeDeck = deckOptions.find((option) => option.id === deckId) ?? deckOptions[0];
 
-	const filtered = useMemo(() => cards.filter((card) => {
-		if (!includeSuspended && card.suspended) return false;
-		if (activeDeck.id === '__all') return true;
-		const loc = findLessonLocation(catalog, card.mediaId);
-		return (loc?.courseId ?? '__gone') === activeDeck.id;
-	}), [cards, includeSuspended, activeDeck.id, catalog]);
+	const filtered = useMemo(() => {
+		if (!open) return [];
+		return cards.filter((card) => {
+			if (!includeSuspended && card.suspended) return false;
+			if (activeDeck.id === '__all') return true;
+			const loc = findLessonLocation(catalog, card.mediaId);
+			return (loc?.courseId ?? '__gone') === activeDeck.id;
+		});
+	}, [open, cards, includeSuspended, activeDeck.id, catalog]);
 
 	const { content, mime, filename } = useMemo(() => {
 		const base = activeDeck.id === '__all' ? 'learnvault-cards' : slugify(activeDeck.title);
-		if (filtered.length === 0) return { content: null, mime: 'text/plain', filename: `${base}.txt` };
+		if (!open || filtered.length === 0) return { content: null, mime: 'text/plain', filename: `${base}.txt` };
 		const enriched = filtered.map((card) => {
 			const loc = findLessonLocation(catalog, card.mediaId);
 			const stage = cardStage(card, now);
@@ -107,7 +116,7 @@ export function CardExportDialog({
 			mime: 'text/tab-separated-values',
 			filename: `${base}.txt`
 		};
-	}, [activeDeck, filtered, catalog, format, now]);
+	}, [open, activeDeck, filtered, catalog, format, now]);
 
 	const downloadUrl = useBlobUrl(open ? content : null, mime);
 

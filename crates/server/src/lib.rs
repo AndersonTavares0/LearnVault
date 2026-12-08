@@ -310,6 +310,7 @@ pub fn build_router(state: AppState) -> Router {
                 inline_style_hashes.clone(),
             )
         }))
+        .layer(from_fn(auth::strip_untrusted_forwarded_host))
         .layer(from_fn(api_cache_headers))
         .with_state(state)
 }

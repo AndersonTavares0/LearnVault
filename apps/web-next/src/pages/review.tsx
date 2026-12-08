@@ -30,7 +30,7 @@ import {
 import { formatCount } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import { formatDuration, studySyncSupported } from '@/lib/player';
-import { findCourse, findLessonLocation, href } from '@/lib/router';
+import { findCourse, href, indexLessonLocations, type LessonLocation } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
 import { reviewSessionActive } from '@/lib/review-session';
 import { transport, type CatalogNode, type Flashcard, type ReviewRating } from '@/lib/transport';
@@ -179,7 +179,11 @@ export function ReviewPage() {
 	const [hubExportOpen, setHubExportOpen] = useState(false);
 
 	const all = useMemo(() => cards.data ?? [], [cards.data]);
-	const now = useMemo(() => Math.max(rawNow, ...all.map((c) => c.createdAt)), [rawNow, all]);
+	const now = useMemo(() => {
+		let max = rawNow;
+		for (const card of all) if (card.createdAt > max) max = card.createdAt;
+		return max;
+	}, [rawNow, all]);
 	const syncNow = () => {
 		setNow(nowSeconds());
 	};
@@ -189,17 +193,20 @@ export function ReviewPage() {
 		return () => clearInterval(timer);
 	}, []);
 
-	const courseOf = (card: Flashcard) => findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId ?? GONE;
+	const lessonLocations = useMemo(() => indexLessonLocations(catalog.data ?? null), [catalog.data]);
+	const courseOf = (card: Flashcard) => lessonLocations.get(card.mediaId)?.courseId ?? GONE;
 	const decks = useMemo(() => {
 		const map = new Map<string, DeckStats>();
 		const byDeck = new Map<string, Flashcard[]>();
 		for (const card of all) {
-			const id = findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId ?? GONE;
+			const id = lessonLocations.get(card.mediaId)?.courseId ?? GONE;
 			const deck: DeckStats = map.get(id) ?? { due: 0, total: 0 };
 			deck.total += 1;
 			if (!card.suspended && card.nextDue <= now) deck.due += 1;
 			map.set(id, deck);
-			byDeck.set(id, [...(byDeck.get(id) ?? []), card]);
+			const existing = byDeck.get(id);
+			if (existing) existing.push(card);
+			else byDeck.set(id, [card]);
 		}
 		for (const [id, deck] of map) {
 			const list = byDeck.get(id) ?? [];
@@ -207,7 +214,7 @@ export function ReviewPage() {
 			deck.next = list.reduce<number | null>((soonest, card) => (!card.suspended && card.nextDue > now && (soonest === null || card.nextDue < soonest) ? card.nextDue : soonest), null);
 		}
 		return map;
-	}, [all, catalog.data, now]);
+	}, [all, lessonLocations, now]);
 
 	const coursesWithLessons = useMemo(() => collectCoursesWithLessons(catalog.data?.nodes ?? []), [catalog.data]);
 
@@ -217,10 +224,10 @@ export function ReviewPage() {
 		const failed = cards.isError && !cards.data ? cards : catalog;
 		return <QueryFailure page message={tr('Could not load your review cards.', 'Não foi possível carregar seus cartões de revisão.')} retry={() => void failed.refetch()} />;
 	}
-	if (courseId === ALL) return <Deck courseId={ALL} title={tr('All courses', 'Todos os cursos')} cards={all} now={now} onSyncNow={syncNow} />;
+	if (courseId === ALL) return <Deck courseId={ALL} title={tr('All courses', 'Todos os cursos')} cards={all} now={now} lessonLocations={lessonLocations} onSyncNow={syncNow} />;
 	if (courseId) {
 		const title = courseId === GONE ? tr('Lessons no longer in the library', 'Aulas que não estão mais na biblioteca') : (catalog.data?.nodes ?? []).find((node) => node.courseId === courseId)?.title ?? courseId;
-		return <Deck courseId={courseId} title={title} cards={all.filter((card) => courseOf(card) === courseId)} now={now} onSyncNow={syncNow} />;
+		return <Deck courseId={courseId} title={title} cards={all.filter((card) => courseOf(card) === courseId)} now={now} lessonLocations={lessonLocations} onSyncNow={syncNow} />;
 	}
 	if (all.length === 0 || emptyImportOpen) {
 		return (
@@ -283,7 +290,7 @@ export function ReviewPage() {
 			<CardExportDialog open={hubExportOpen} onOpenChange={setHubExportOpen} cards={all} catalog={catalog.data ?? null} now={now} />
 			{due === 0 && <NothingDue next={nextDue ? nextLabel({ due: 0, next: nextDue }, now) : null} />}
 			<CoursePicker stats={decks} now={now} to={(id, mode) => `/review?course=${encodeURIComponent(id)}${mode ? `&${mode}=1` : ''}`} />
-			<CardTable cards={all} now={now} />
+			<CardTable cards={all} now={now} lessonLocations={lessonLocations} />
 		</div>
 	);
 }
@@ -303,7 +310,7 @@ function NothingDue({ next }: { next: string | null }) {
 }
 
 /** One deck: due SRS review, cram/practice mode, and card browser/editor. */
-function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; title: string; cards: Flashcard[]; now: number; onSyncNow?: () => void }) {
+function Deck({ courseId, title, cards, now, lessonLocations, onSyncNow }: { courseId: string; title: string; cards: Flashcard[]; now: number; lessonLocations: ReadonlyMap<string, LessonLocation>; onSyncNow?: () => void }) {
 	const client = useQueryClient();
 	const catalog = useCatalog();
 	const due = useMemo(() => cards.filter((card) => !card.suspended && card.nextDue <= now), [cards, now]);
@@ -344,7 +351,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 	const slug = useMemo(() => slugify(courseId === ALL ? 'all-courses' : title), [courseId, title]);
 
 	const enrichedCards = useMemo(() => cards.map((card) => {
-		const loc = findLessonLocation(catalog.data ?? null, card.mediaId);
+		const loc = lessonLocations.get(card.mediaId) ?? null;
 		return {
 			front: card.front,
 			back: card.back,
@@ -352,7 +359,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 			deckName: courseId === ALL ? (loc?.courseTitle ?? title) : title,
 			lessonTitle: loc?.lesson.title
 		};
-	}), [cards, catalog.data, courseId, title]);
+	}), [cards, lessonLocations, courseId, title]);
 	const clozeCards = useMemo(() => enrichedCards.filter((card) => hasCloze(card.front)), [enrichedCards]);
 
 	const deckAnkiUrl = useBlobUrl(cards.length > 0 ? cardsToTsv(enrichedCards, { deckName: title, includeTags: true }) : null, 'text/tab-separated-values');
@@ -478,7 +485,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 		reviewSessionActive.set(inSession);
 		return () => reviewSessionActive.set(false);
 	}, [inSession]);
-	const location = current ? findLessonLocation(catalog.data ?? null, current.mediaId) : null;
+	const location = current ? (lessonLocations.get(current.mediaId) ?? null) : null;
 	const leave = () => {
 		review.reset();
 		undoReview.reset();
@@ -585,6 +592,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 			event.preventDefault();
 			setRevealed(true);
 		}
+		else if (revealed && event.key === ' ' && !targetEl?.closest('button, a')) { event.preventDefault(); rate('good'); }
 		else if (revealed && event.key === '1') { event.preventDefault(); rate('again'); }
 		else if (revealed && event.key === '2') { event.preventDefault(); rate('hard'); }
 		else if (revealed && event.key === '3') { event.preventDefault(); rate('good'); }
@@ -643,7 +651,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 		const deckTitle = courseId === ALL ? tr('All decks', 'Todos os baralhos') : title;
 		const lessonNote = current ? (notes.data ?? []).filter((note) => note.mediaId === current.mediaId && note.content.trim()).sort((a, b) => Math.abs(a.positionSeconds - (current.positionSeconds ?? 0)) - Math.abs(b.positionSeconds - (current.positionSeconds ?? 0)) || b.updatedAt - a.updatedAt)[0] : undefined;
 		const lastCard = cards.find((card) => card.cardId === live[live.length - 1]);
-		const lastLocation = lastCard ? findLessonLocation(catalog.data ?? null, lastCard.mediaId) : null;
+		const lastLocation = lastCard ? (lessonLocations.get(lastCard.mediaId) ?? null) : null;
 		const missed = tally.again ?? 0;
 		const minutes = Math.max(1, Math.round(((endedAt ?? startedAt) - startedAt) / 60_000));
 		const tomorrow = cards.filter((card) => !card.suspended && card.nextDue <= now + 86_400).length;
@@ -1083,7 +1091,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 					) : (
 						<ul className="divide-y divide-[var(--study-rule)] rounded-xl border border-[var(--study-rule)] bg-card">
 							{visibleCards.map((card) => {
-								const loc = findLessonLocation(catalog.data ?? null, card.mediaId);
+								const loc = lessonLocations.get(card.mediaId) ?? null;
 								const isDue = card.nextDue <= now;
 								const stage = cardStage(card, now);
 								const isCloze = hasCloze(card.front);

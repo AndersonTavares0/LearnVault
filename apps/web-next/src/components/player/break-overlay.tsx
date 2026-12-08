@@ -53,7 +53,7 @@ export function BreakOverlay({ phase, mode, remainingSeconds, running, notes, re
 		: tr('Stand up, look away from the screen for 20 seconds and drink some water.', 'Levante, olhe para longe da tela por 20 segundos e beba água.');
 	const clock = formatClock(remainingSeconds);
 	return createPortal(
-		<div role="region" aria-label={tr('Break', 'Pausa')} className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-5 overflow-y-auto bg-[#1F2022] p-6 text-center text-[#E9EAEB]">
+		<div role="region" aria-label={tr('Break', 'Pausa')} className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-5 overflow-y-auto overscroll-contain bg-[#1F2022] p-6 text-center text-[#E9EAEB]">
 			{phase === 'break' ? (
 				<>
 					<p className="text-sm text-[#A8AAAD]">{tr(`Round done. ${modeLabel(mode)}.`, `Rodada concluída. ${modeLabel(mode)}.`)}</p>
@@ -66,7 +66,7 @@ export function BreakOverlay({ phase, mode, remainingSeconds, running, notes, re
 						{!running && <Button ref={primary} className={solid} onClick={onStart}>{tr('Start break', 'Iniciar pausa')}</Button>}
 						<Button ref={running ? primary : undefined} className={running ? solid : ghost} variant={running ? 'default' : 'outline'} onClick={onSkip}>{running ? tr('Back to studying now', 'Voltar a estudar agora') : tr('Skip break', 'Pular pausa')}</Button>
 						<Button variant="outline" className={ghost} onClick={() => extendBreak(5)}>{tr('+5 min break', '+5 min de pausa')}</Button>
-						{notes > 0 && <Button variant="outline" className={ghost} onClick={onOpenNotes}>{tr(`Re-read your ${notes} notes`, `Reler suas ${notes} notas`)}</Button>}
+						{notes > 0 && <Button variant="outline" className={ghost} onClick={onOpenNotes}>{notes === 1 ? tr('Re-read your 1 note', 'Reler sua 1 nota') : tr(`Re-read your ${notes} notes`, `Reler suas ${notes} notas`)}</Button>}
 						<Button variant="ghost" className="h-10 px-3 text-[#A8AAAD] hover:bg-white/10 hover:text-white" onClick={onEnd}>{tr('End session', 'Encerrar sessão')}</Button>
 					</div>
 				</>

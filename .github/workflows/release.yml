@@ -306,7 +306,7 @@ jobs:
               createUpdaterArtifacts = "v1Compatible"
             }
           } | ConvertTo-Json -Depth 4 -Compress | Set-Content -Path $configPath -NoNewline
-          pnpm exec tauri build --bundles nsis --config crates/desktop/tauri.conf.json --config $configPath
+          pnpm exec tauri build --bundles nsis --config crates/desktop/tauri.conf.json --config $configPath -- --locked
       - name: Stage Windows asset
         shell: pwsh
         env:
@@ -370,7 +370,7 @@ jobs:
   container-approval:
     name: Approve the container image publication
     # Every platform build must pass before anything is pushed, tagged or offered for approval.
-    needs: [validate-tag, linux, linux-arm64, windows]
+    needs: [validate-tag, linux, linux-arm64, windows, flatpak]
     runs-on: ubuntu-latest
     # Waits for a reviewer approval in the `release` environment before any image is pushed.
     environment: release
@@ -668,6 +668,12 @@ jobs:
           ref: ${{ needs.validate-tag.outputs.commit_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .trusted-workflow
+          sparse-checkout: scripts
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-*
@@ -796,7 +802,7 @@ jobs:
               {
                 git log --format='%aN%x09%aE' "$range"
                 git log --format='%b' "$range" | sed -n 's/^Co-authored-by: \(.*\) <\([^<>]*\)>$/\1\t\2/p'
-              } | tr -d '\r' | node scripts/release-contributors.mjs
+              } | tr -d '\r' | node .trusted-workflow/scripts/release-contributors.mjs
             )"
             mapfile -t contributors <<< "$contributors_text"
             if [[ -n "$contributors_text" ]]; then

@@ -1635,18 +1635,34 @@ pub fn list_media_bookmarks(
 }
 
 /// Lists all of the owner's timestamp bookmarks across lessons, newest first.
-pub fn list_all_media_bookmarks(db: &Database, owner_id: &str) -> Result<Vec<MediaBookmark>> {
+///
+/// `allowed_libraries` applies adapter authorization before the 100-item ceiling so hidden
+/// lessons never consume the window; `None` allows every library. Media removed from the
+/// catalog do not appear.
+pub fn list_all_media_bookmarks(
+    db: &Database,
+    owner_id: &str,
+    allowed_libraries: Option<&[String]>,
+) -> Result<Vec<MediaBookmark>> {
     validate_owner(owner_id)?;
     let conn = db.connection();
+    let allowed =
+        allowed_libraries.map(|ids| serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_owned()));
 
     let mut statement = conn.prepare(
-        "SELECT bookmark_id, media_id, position_seconds, label, created_at
-         FROM media_bookmark
-         WHERE owner_id = ?1
-         ORDER BY created_at DESC, bookmark_id DESC
+        "SELECT b.bookmark_id, b.media_id, b.position_seconds, b.label, b.created_at
+         FROM media_bookmark b
+         JOIN media m ON m.media_id = b.media_id
+         WHERE b.owner_id = ?1
+           AND (?2 IS NULL OR m.library_id IN (SELECT value FROM json_each(?2)))
+           AND NOT EXISTS (SELECT 1
+                             FROM media_removal r
+                            WHERE r.library_id = m.library_id
+                              AND r.media_id = m.media_id)
+         ORDER BY b.created_at DESC, b.bookmark_id DESC
          LIMIT 100",
     )?;
-    let rows = statement.query_map(rusqlite::params![owner_id], bookmark_from_row)?;
+    let rows = statement.query_map(rusqlite::params![owner_id, allowed], bookmark_from_row)?;
 
     let mut bookmarks = Vec::new();
     for bookmark in rows {

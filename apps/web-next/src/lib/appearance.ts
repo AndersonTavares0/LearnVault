@@ -201,7 +201,7 @@ export function applyAppearance(appearance: Appearance, root: HTMLElement = docu
 	const own = appearance.reward === 'accent';
 	root.style.setProperty('--reward', own ? 'var(--brand-ink)' : dark ? '#E0AD4A' : '#8A5A00');
 	root.style.setProperty('--reward-fill', own ? 'var(--brand)' : dark ? '#E0AD4A' : '#8A5A00');
-	root.style.setProperty('--reward-fill-fg', own ? 'var(--brand-fg)' : '#1B1C1D');
+	root.style.setProperty('--reward-fill-fg', own ? 'var(--brand-fg)' : dark ? '#1B1C1D' : '#FFFFFF');
 	root.style.setProperty('--reward-tint', own ? 'var(--brand-tint)' : dark ? '#3A3020' : '#F6EBD3');
 	for (const key of ['surface', 'radius', 'cardStyle', 'density', 'textSize', 'font', 'pageWidth', 'sidebar', 'homeLayout'] as const) root.dataset[key] = appearance[key];
 	root.dataset.motion = appearance.reduceMotion ? 'reduced' : 'normal';

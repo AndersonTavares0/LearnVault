@@ -117,6 +117,20 @@ impl Config {
             }
         }
     }
+
+    /// Returns a startup warning when `cookie_secure` is disabled on a
+    /// non-loopback listen address, where session cookies would be sent without
+    /// the `Secure` attribute across a network interface.
+    pub fn insecure_non_loopback_warning(&self) -> Option<String> {
+        if !self.cookie_secure && !self.listen_addr.ip().is_loopback() {
+            Some(format!(
+                "WARNING: cookie_secure is disabled (--insecure-http or COOKIE_SECURE=false) on non-loopback listen address {}; session cookies will be sent without the Secure attribute. Only use this behind a TLS-terminating reverse proxy or on an isolated LAN.",
+                self.listen_addr
+            ))
+        } else {
+            None
+        }
+    }
 }
 
 /// Parses the executable's arguments without starting the server.
@@ -251,7 +265,7 @@ where
         })
         .transpose()?;
 
-    Ok(Command::Run(Config {
+    let config = Config {
         listen_addr,
         database_path,
         library_root,
@@ -260,7 +274,12 @@ where
         admin_password,
         cookie_secure,
         update_check,
-    }))
+    };
+    if let Some(warning) = config.insecure_non_loopback_warning() {
+        eprintln!("{warning}");
+    }
+
+    Ok(Command::Run(config))
 }
 
 fn bootstrap_credential<F>(env: &F, name: &str) -> Result<Option<String>, ConfigError>
@@ -796,6 +815,54 @@ mod tests {
         };
 
         assert!(!config.update_check);
+    }
+
+    #[test]
+    fn insecure_cookie_warning_only_triggers_on_non_loopback_addresses() {
+        let make_config = |listen_addr: &str, cookie_secure: bool| {
+            let mut env = HashMap::from([
+                ("LISTEN_ADDR", listen_addr),
+                (
+                    "COOKIE_SECURE",
+                    if cookie_secure { "true" } else { "false" },
+                ),
+            ]);
+            let command = parse_command_with_env(["learnvault-server"], |key| {
+                env.get(key).copied().map(str::to_owned)
+            })
+            .unwrap();
+            let Command::Run(config) = command else {
+                panic!("expected run command");
+            };
+            let _ = &mut env;
+            config
+        };
+
+        let ipv4_any = make_config("0.0.0.0:8090", false);
+        assert!(
+            ipv4_any
+                .insecure_non_loopback_warning()
+                .is_some_and(|msg| msg.contains("0.0.0.0:8090"))
+        );
+
+        let ipv6_any = make_config("[::]:8090", false);
+        assert!(ipv6_any.insecure_non_loopback_warning().is_some());
+
+        assert!(
+            make_config("127.0.0.1:8090", false)
+                .insecure_non_loopback_warning()
+                .is_none()
+        );
+        assert!(
+            make_config("[::1]:8090", false)
+                .insecure_non_loopback_warning()
+                .is_none()
+        );
+        assert!(
+            make_config("0.0.0.0:8090", true)
+                .insecure_non_loopback_warning()
+                .is_none()
+        );
     }
 
     #[test]

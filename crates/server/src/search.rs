@@ -143,25 +143,30 @@ pub(crate) async fn search(
         };
         for source in &sources {
             let roots = learnvault_core::list_roots(db, &source.id)?;
+            let all_titles = crate::catalog::root_titles(&roots);
+            for (root, title) in roots.iter().zip(all_titles) {
+                base_index.push((root.library_id.clone(), title));
+            }
+            base_index.push((source.id.clone(), source.name.clone()));
+
             let visible: Vec<_> = roots
                 .into_iter()
                 .filter(|root| is_allowed(&root.library_id))
                 .collect();
             let visible_titles = crate::catalog::root_titles(&visible);
             for (root, title) in visible.into_iter().zip(visible_titles) {
-                base_index.push((root.library_id.clone(), title.clone()));
                 base_titles.insert(root.library_id, title);
             }
             if is_allowed(&source.id) {
                 base_titles
                     .entry(source.id.clone())
                     .or_insert_with(|| source.name.clone());
-                base_index.push((source.id.clone(), source.name.clone()));
             }
         }
         learnvault_core::sync_course_index(db, &base_index)?;
+        let indexed_titles: HashMap<String, String> = base_index.into_iter().collect();
         let results = learnvault_core::search(db, &owner, admin, &text, limit)?;
-        Ok(present(results, &base_titles))
+        Ok(present(results, &base_titles, &indexed_titles, &text))
     })
     .await;
 
@@ -172,7 +177,12 @@ pub(crate) async fn search(
 }
 
 /// Keeps only registered courses, so a result always has a page to open.
-fn present(results: SearchResults, titles: &HashMap<String, String>) -> SearchResponse {
+fn present(
+    results: SearchResults,
+    titles: &HashMap<String, String>,
+    indexed_titles: &HashMap<String, String>,
+    query: &str,
+) -> SearchResponse {
     let notes = results
         .notes
         .into_iter()
@@ -196,6 +206,13 @@ fn present(results: SearchResults, titles: &HashMap<String, String>) -> SearchRe
         .into_iter()
         .filter_map(|course_id| {
             let title = titles.get(&course_id)?.clone();
+            if indexed_titles
+                .get(&course_id)
+                .is_some_and(|indexed| indexed != &title)
+                && !title_matches_query(&title, query)
+            {
+                return None;
+            }
             Some(CourseResult { course_id, title })
         })
         .collect();
@@ -255,6 +272,31 @@ fn present(results: SearchResults, titles: &HashMap<String, String>) -> SearchRe
         flashcards,
         bookmarks,
     }
+}
+
+/// Verifies that a user's visible course title actually matches the search terms when the
+/// shared `course_fts` row carried an extra parent disambiguator hidden from this user.
+fn title_matches_query(title: &str, query: &str) -> bool {
+    let title_tokens: Vec<String> = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let mut query_terms = query
+        .split_whitespace()
+        .filter(|term| term.chars().any(char::is_alphanumeric))
+        .peekable();
+    if query_terms.peek().is_none() {
+        return false;
+    }
+    query_terms.all(|term| {
+        term.split(|c: char| !c.is_alphanumeric())
+            .filter(|part| !part.is_empty())
+            .all(|part| {
+                let needle = part.to_lowercase();
+                title_tokens.iter().any(|token| token.starts_with(&needle))
+            })
+    })
 }
 
 /// Lesson title from its relative path: file name without extension, cleaned like the catalog.

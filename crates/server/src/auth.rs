@@ -170,7 +170,8 @@ pub(crate) async fn credentials(
     headers: HeaderMap,
     Json(request): Json<CredentialsRequest>,
 ) -> Response {
-    if !same_origin(&headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
     let Some(token) = request_token(&headers) else {
@@ -196,11 +197,7 @@ pub(crate) async fn credentials(
                 .into_response(),
         );
     }
-    let source = login_source(
-        peer.map(|Extension(ConnectInfo(address))| address),
-        &headers,
-        trusted_proxy_ips(),
-    );
+    let source = login_source(peer_addr, &headers, trusted_proxy_ips());
     let throttle_key = format!("{}\x00{source}", user.user_id);
     if !state.allow_credential_attempt(&throttle_key).await {
         return private_no_store(
@@ -293,14 +290,11 @@ pub(crate) async fn login(
     headers: HeaderMap,
     Json(request): Json<LoginRequest>,
 ) -> Response {
-    if !same_origin(&headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
-    let source = login_source(
-        peer.map(|Extension(ConnectInfo(address))| address),
-        &headers,
-        trusted_proxy_ips(),
-    );
+    let source = login_source(peer_addr, &headers, trusted_proxy_ips());
     if !state.allow_login_attempt(&source).await {
         return no_store(
             (
@@ -386,6 +380,28 @@ fn trusted_proxy_ips() -> &'static [IpAddr] {
                 .collect()
         })
         .as_slice()
+}
+
+fn is_trusted_proxy(peer: Option<SocketAddr>, trusted_proxies: &[IpAddr]) -> bool {
+    peer.is_some_and(|peer| trusted_proxies.contains(&peer.ip()))
+}
+
+/// Strips `X-Forwarded-Host` when the TCP peer is not in `TRUSTED_PROXY_IPS`.
+///
+/// Ensures every handler calling `same_origin(&headers)` only ever honors a
+/// forwarded host supplied by an explicitly trusted reverse proxy.
+pub(crate) async fn strip_untrusted_forwarded_host(
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(address)| *address);
+    if !is_trusted_proxy(peer, trusted_proxy_ips()) {
+        request.headers_mut().remove("x-forwarded-host");
+    }
+    next.run(request).await
 }
 
 fn login_source(
@@ -555,8 +571,13 @@ pub(crate) async fn me(State(state): State<AppState>, headers: HeaderMap) -> Res
     private_no_store(response)
 }
 
-pub(crate) async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if !same_origin(&headers) {
+pub(crate) async fn logout(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+) -> Response {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
     if let Some(token) = request_token(&headers)
@@ -751,10 +772,12 @@ pub(crate) async fn list_users(State(state): State<AppState>, headers: HeaderMap
 
 pub(crate) async fn create_user(
     State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(request): Json<CreateUserRequest>,
 ) -> Response {
-    if !same_origin(&headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
     if let Some(response) = require_admin(&state, &headers).await {
@@ -834,10 +857,12 @@ pub(crate) async fn create_user(
 pub(crate) async fn set_user_courses(
     State(state): State<AppState>,
     AxumPath(user_id): AxumPath<String>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(request): Json<UpdateUserCoursesRequest>,
 ) -> Response {
-    if !same_origin(&headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
     if let Some(response) = require_admin(&state, &headers).await {
@@ -882,9 +907,11 @@ pub(crate) async fn set_user_courses(
 pub(crate) async fn delete_user(
     State(state): State<AppState>,
     AxumPath(user_id): AxumPath<String>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
 ) -> Response {
-    if !same_origin(&headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
     if let Some(response) = require_admin(&state, &headers).await {
@@ -913,10 +940,12 @@ pub(crate) async fn delete_user(
 
 pub(crate) async fn update_profile(
     State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(request): Json<UpdateProfileRequest>,
 ) -> Response {
-    if !same_origin(&headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
     let user = match authenticated_user(&state, &headers).await {
@@ -1012,9 +1041,11 @@ pub(crate) async fn list_sessions(State(state): State<AppState>, headers: Header
 pub(crate) async fn revoke_session(
     State(state): State<AppState>,
     AxumPath(session_id): AxumPath<i64>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
 ) -> Response {
-    if !same_origin(&headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
     let user = match authenticated_user(&state, &headers).await {
@@ -1050,10 +1081,12 @@ pub(crate) async fn revoke_session(
 pub(crate) async fn update_user(
     State(state): State<AppState>,
     AxumPath(target_user_id): AxumPath<String>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(request): Json<UpdateUserAdminRequest>,
 ) -> Response {
-    if !same_origin(&headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
     let admin = match require_admin_session(&state, &headers).await {
@@ -1164,7 +1197,24 @@ fn forwarded_host(headers: &HeaderMap) -> Option<&str> {
     Some(host)
 }
 
+/// Checks that `Origin` (or `Referer`) matches `Host`, or `X-Forwarded-Host`
+/// when `strip_untrusted_forwarded_host` has already verified the proxy peer.
+///
+/// Handlers that extract `ConnectInfo<SocketAddr>` should prefer
+/// [`same_origin_for_peer`] directly.
 pub(crate) fn same_origin(headers: &HeaderMap) -> bool {
+    same_origin_inner(headers, true)
+}
+
+pub(crate) fn same_origin_for_peer(
+    peer: Option<SocketAddr>,
+    headers: &HeaderMap,
+    trusted_proxies: &[IpAddr],
+) -> bool {
+    same_origin_inner(headers, is_trusted_proxy(peer, trusted_proxies))
+}
+
+fn same_origin_inner(headers: &HeaderMap, trust_forwarded_host: bool) -> bool {
     let host = headers
         .get("host")
         .and_then(|value| value.to_str().ok())
@@ -1190,9 +1240,10 @@ pub(crate) fn same_origin(headers: &HeaderMap) -> bool {
     if candidate == format!("http://{host}") || candidate == format!("https://{host}") {
         return true;
     }
-    forwarded_host(headers).is_some_and(|fwd| {
-        candidate == format!("http://{fwd}") || candidate == format!("https://{fwd}")
-    })
+    trust_forwarded_host
+        && forwarded_host(headers).is_some_and(|fwd| {
+            candidate == format!("http://{fwd}") || candidate == format!("https://{fwd}")
+        })
 }
 
 fn csrf_failed() -> Response {
@@ -1278,8 +1329,13 @@ mod tests {
     }
 
     #[test]
-    fn same_origin_honors_valid_x_forwarded_host_and_rejects_malformed() {
+    fn same_origin_honors_valid_x_forwarded_host_only_from_trusted_proxy_and_rejects_malformed() {
         use axum::http::{HeaderMap, HeaderValue};
+        use std::net::{IpAddr, SocketAddr};
+
+        let trusted_peer: SocketAddr = "192.0.2.10:44321".parse().unwrap();
+        let untrusted_peer: SocketAddr = "198.51.100.77:51234".parse().unwrap();
+        let trusted_proxies: [IpAddr; 1] = [trusted_peer.ip()];
 
         let mut headers = HeaderMap::new();
         headers.insert("host", HeaderValue::from_static("learnvault:8090"));
@@ -1291,8 +1347,39 @@ mod tests {
             "origin",
             HeaderValue::from_static("https://vault.example.com"),
         );
-        assert!(super::same_origin(&headers));
+        // Trusted proxy peer is honored.
+        assert!(super::same_origin_for_peer(
+            Some(trusted_peer),
+            &headers,
+            &trusted_proxies,
+        ));
+        // Untrusted peer, empty allowlist, or missing peer must ignore X-Forwarded-Host.
+        assert!(!super::same_origin_for_peer(
+            Some(untrusted_peer),
+            &headers,
+            &trusted_proxies,
+        ));
+        assert!(!super::same_origin_for_peer(
+            Some(trusted_peer),
+            &headers,
+            &[],
+        ));
+        assert!(!super::same_origin_for_peer(
+            None,
+            &headers,
+            &trusted_proxies,
+        ));
 
+        // Direct Host match still succeeds even from an untrusted peer with a spoofed X-Forwarded-Host.
+        let mut direct_host = headers.clone();
+        direct_host.insert("origin", HeaderValue::from_static("http://learnvault:8090"));
+        assert!(super::same_origin_for_peer(
+            Some(untrusted_peer),
+            &direct_host,
+            &[],
+        ));
+
+        // Malformed X-Forwarded-Host is still rejected even from a trusted proxy.
         let mut bad = HeaderMap::new();
         bad.insert("host", HeaderValue::from_static("learnvault:8090"));
         bad.insert(
@@ -1303,6 +1390,10 @@ mod tests {
             "origin",
             HeaderValue::from_static("https://evil.com@good.com"),
         );
-        assert!(!super::same_origin(&bad));
+        assert!(!super::same_origin_for_peer(
+            Some(trusted_peer),
+            &bad,
+            &trusted_proxies,
+        ));
     }
 }

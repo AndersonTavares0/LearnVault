@@ -255,6 +255,41 @@ export function findLessonLocations(catalog: Catalog | null, mediaIds: Iterable<
 	return found;
 }
 
+/** Index every lesson's media ID in one preorder walk, keeping the first match for each ID. */
+export function indexLessonLocations(catalog: Catalog | null): Map<string, LessonLocation> {
+	const found = new Map<string, LessonLocation>();
+	if (!catalog) return found;
+	for (const course of catalog.nodes) {
+		const courseId = courseIdOf(course);
+		function visit(node: CatalogNode, moduleTitle: string | null, isRoot: boolean): void {
+			if (node.role === 'lesson') {
+				let lesson: Lesson | undefined;
+				for (const file of [...node.files, ...node.looseFiles]) {
+					const id = file.mediaId;
+					if (id && !found.has(id)) {
+						lesson ??= lessonFromNode(node);
+						found.set(id, { courseId, courseTitle: course.title, moduleTitle, lesson });
+					}
+				}
+			}
+			// The course root itself never counts as a module: only the grouping below it.
+			const nested = !isRoot && groupsLessons(node) ? node.title : moduleTitle;
+			for (const child of node.children) {
+				visit(child, nested, false);
+			}
+		}
+		visit(course, null, true);
+		// Root loose files historically lose to every lesson in this course.
+		for (const file of course.looseFiles) {
+			const id = file.mediaId;
+			if (id && !found.has(id) && playableMedia(file)) {
+				found.set(id, { courseId, courseTitle: course.title, moduleTitle: null, lesson: { title: cleanMediaTitle(file.name), path: file.path, media: [file], subtitles: [], materials: [] } });
+			}
+		}
+	}
+	return found;
+}
+
 // Media files outside a lesson use the same player, without navigating to the raw URL.
 function standaloneMedia(catalog: Catalog, matches: (file: FileEntry) => boolean): Lesson | null {
 	function fromFiles(files: FileEntry[]): Lesson | null {

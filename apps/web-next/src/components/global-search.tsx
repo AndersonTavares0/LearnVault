@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useCatalog, useRecent, useSearch } from '@/app/data';
 import { safeStorage } from '@/app/preferences';
-import { updateAppearance } from '@/lib/appearance';
+import { appearanceStore, resolveTheme, updateAppearance } from '@/lib/appearance';
 import { highlightParts, matchActions, parseCues, searchCues, type Cue, type PaletteAction } from '@/lib/palette';
 import { startTimer } from '@/lib/pomodoro-store';
 import { subtitleFormat } from '@/lib/player';
@@ -35,26 +35,48 @@ type Transcript = { courseId: string; courseTitle: string; lessonPath: string; l
 
 const TRANSCRIPT_FILES = 60;
 const TRANSCRIPT_BYTES = 1_000_000;
+const TRANSCRIPT_CONCURRENCY = 4;
+const SEARCH_DEBOUNCE_MS = 180;
 
-/** Reads the subtitle files (.vtt/.srt) of the first lessons in the catalog; they are the only transcripts the app has. */
-async function loadTranscripts(catalog: Catalog): Promise<Transcript[]> {
+function collectTranscriptTargets(catalog: Catalog) {
 	const found: { courseId: string; courseTitle: string; lesson: CatalogNode; file: CatalogNode['files'][number] }[] = [];
 	const walk = (course: CatalogNode, node: CatalogNode) => {
+		if (found.length >= TRANSCRIPT_FILES) return;
 		if (node.role === 'lesson') {
 			const file = [...node.files, ...node.looseFiles].find((entry) => entry.kind === 'subtitle' && ['vtt', 'srt'].includes(subtitleFormat(entry.path)));
 			if (file && course.courseId) found.push({ courseId: course.courseId, courseTitle: course.title, lesson: node, file });
 		}
-		node.children.forEach((child) => walk(course, child));
-	};
-	catalog.nodes.forEach((course) => walk(course, course));
-	const loaded = await Promise.all(found.slice(0, TRANSCRIPT_FILES).map(async ({ courseId, courseTitle, lesson, file }) => {
-		try {
-			const { bytes } = await transport.readMediaSlice(file, courseId, TRANSCRIPT_BYTES);
-			return { courseId, courseTitle, lessonPath: lesson.path, lessonTitle: lesson.title, cues: parseCues(decodeText(bytes)) };
-		} catch {
-			return null;
+		for (const child of node.children) {
+			if (found.length >= TRANSCRIPT_FILES) break;
+			walk(course, child);
 		}
-	}));
+	};
+	for (const course of catalog.nodes) {
+		if (found.length >= TRANSCRIPT_FILES) break;
+		walk(course, course);
+	}
+	return found;
+}
+
+/** Reads the subtitle files (.vtt/.srt) of the first lessons in the catalog; they are the only transcripts the app has. */
+async function loadTranscripts(catalog: Catalog): Promise<Transcript[]> {
+	const targets = collectTranscriptTargets(catalog);
+	if (targets.length === 0) return [];
+	const loaded: (Transcript | null)[] = new Array(targets.length).fill(null);
+	let next = 0;
+	const worker = async () => {
+		while (next < targets.length) {
+			const index = next++;
+			const { courseId, courseTitle, lesson, file } = targets[index];
+			try {
+				const { bytes } = await transport.readMediaSlice(file, courseId, TRANSCRIPT_BYTES);
+				loaded[index] = { courseId, courseTitle, lessonPath: lesson.path, lessonTitle: lesson.title, cues: parseCues(decodeText(bytes)) };
+			} catch {
+				loaded[index] = null;
+			}
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(TRANSCRIPT_CONCURRENCY, targets.length) }, worker));
 	return loaded.filter((entry): entry is Transcript => entry !== null);
 }
 
@@ -83,6 +105,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	const closeButton = useRef<HTMLButtonElement>(null);
 	const box = useRef<HTMLDivElement>(null);
 	const [query, setQuery] = useState('');
+	const [debouncedQuery, setDebouncedQuery] = useState('');
 	const [open, setOpen] = useState(false);
 	// Phones (and collapsed desktop rail) open a full-viewport command palette sheet.
 	const [mobile, setMobile] = useState(false);
@@ -91,12 +114,29 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	const opener = useRef<HTMLElement | null>(null);
 	// Suppresses immediate overlay re-open when Escape returns focus to the desktop topbar field.
 	const suppressFocusOpen = useRef(false);
+	const updateQuery = (next: string) => {
+		setQuery(next);
+		if (next.trim().length < 2 || next.trimStart().startsWith('>')) setDebouncedQuery('');
+	};
+	useEffect(() => {
+		if (query.trim().length < 2 || query.trimStart().startsWith('>')) return;
+		const timer = window.setTimeout(() => setDebouncedQuery(query), SEARCH_DEBOUNCE_MS);
+		return () => window.clearTimeout(timer);
+	}, [query]);
+	const trimmed = query.trim();
 	const actionsOnly = query.trimStart().startsWith('>');
-	const ready = query.trim().length >= 2 || actionsOnly;
-	const search = useSearch(actionsOnly ? '' : query, open);
+	const ready = trimmed.length >= 2 || actionsOnly;
+	const searchQuery = actionsOnly || trimmed.length < 2 ? '' : debouncedQuery;
+	const search = useSearch(searchQuery, open);
 	const results = actionsOnly ? EMPTY : search.data ?? EMPTY;
 	const { data: catalog } = useCatalog(open && ready);
-	const transcripts = useQuery({ queryKey: ['transcripts', catalog?.nodes.length ?? 0], enabled: open && ready && !actionsOnly && Boolean(catalog), staleTime: Infinity, retry: false, queryFn: () => loadTranscripts(catalog!) });
+	const transcriptFingerprint = useMemo(() => {
+		if (!catalog) return '';
+		return collectTranscriptTargets(catalog)
+			.map(({ courseId, file }) => `${courseId}:${file.path}:${file.mtimeSeconds ?? file.size}`)
+			.join('|');
+	}, [catalog]);
+	const transcripts = useQuery({ queryKey: ['transcripts', transcriptFingerprint], enabled: open && trimmed.length >= 2 && !actionsOnly && Boolean(catalog), staleTime: Infinity, retry: false, queryFn: () => loadTranscripts(catalog!) });
 	const recent = useRecent(open && ready);
 	const [tab, setTab] = useState<Tab>('all');
 	const pdfNoteIds = useMemo(() => new Set(results.notes.flatMap((note) => {
@@ -205,7 +245,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		setOpen(false);
 		setMobile(false);
 		setActive(-1);
-		setQuery('');
+		updateQuery('');
 		if (restoreFocus) back?.focus();
 	};
 
@@ -213,7 +253,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		const go: Record<string, string> = { review: '/review', library: '/library', notes: '/notes', progress: '/progress', history: '/history', settings: '/settings' };
 		if (go[id]) navigate(go[id]);
 		else if (id === 'resume' && resume) navigate(href('course', resume.courseId, resume.path, resume.position).replace(/^#/, ''));
-		else if (id === 'theme') updateAppearance({ theme: document.documentElement.classList.contains('dark') ? 'light' : 'dark' }, safeStorage());
+		else if (id === 'theme') updateAppearance({ theme: resolveTheme(appearanceStore.get().theme) === 'dark' ? 'light' : 'dark' }, safeStorage());
 		else if (id === 'focus') startTimer();
 	};
 
@@ -341,7 +381,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 						}}
 						onClick={() => { if (!overlay && !collapsed) openOverlay(); }}
 						onChange={(event) => {
-							setQuery(event.target.value);
+							updateQuery(event.target.value);
 							if (!overlay && !collapsed) openOverlay();
 							else setOpen(true);
 							setActive(-1);
@@ -353,7 +393,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 						<kbd aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded-[5px] border border-border-strong bg-card px-1.5 py-px font-mono text-[11px] font-medium text-secondary-foreground lg:block">{shortcut}</kbd>
 					)}
 					{!overlay && query && (
-						<Button type="button" variant="ghost" size="icon-xs" onClick={() => { setQuery(''); setActive(-1); input.current?.focus(); }} aria-label={tr('Clear search', 'Limpar busca')} className="absolute top-1/2 right-1 hidden -translate-y-1/2 text-muted-foreground hover:text-foreground lg:inline-flex">
+						<Button type="button" variant="ghost" size="icon-xs" onClick={() => { updateQuery(''); setActive(-1); input.current?.focus(); }} aria-label={tr('Clear search', 'Limpar busca')} className="absolute top-1/2 right-1 hidden -translate-y-1/2 text-muted-foreground hover:text-foreground lg:inline-flex">
 							<X />
 						</Button>
 					)}

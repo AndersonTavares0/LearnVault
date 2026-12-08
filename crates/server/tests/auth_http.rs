@@ -950,3 +950,45 @@ async fn profile_display_name_sessions_and_admin_disable_controls_work() {
         .unwrap();
     assert_eq!(me_2.status(), StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn untrusted_x_forwarded_host_is_ignored_for_csrf() {
+    let temp = TempDir::new().unwrap();
+    let state = AppState::initialize(config(&temp, true)).await.unwrap();
+    let app = build_router(state);
+
+    // Auth route (checks same_origin_for_peer directly + router middleware)
+    let spoofed_login = app
+        .clone()
+        .oneshot(
+            Request::post("/api/login")
+                .header("host", "learnvault:8090")
+                .header("x-forwarded-host", "attacker.example")
+                .header("origin", "https://attacker.example")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"username":"admin","password":"uma senha local muito segura"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(spoofed_login.status(), StatusCode::FORBIDDEN);
+    assert_eq!(body(spoofed_login).await["error"], "csrf_failed");
+
+    // Non-auth mutating route (relies on strip_untrusted_forwarded_host middleware + same_origin)
+    let spoofed_pref = app
+        .oneshot(
+            Request::put("/api/player/preferences")
+                .header("host", "learnvault:8090")
+                .header("x-forwarded-host", "attacker.example")
+                .header("origin", "https://attacker.example")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"video_speed":100,"audio_speed":100}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(spoofed_pref.status(), StatusCode::FORBIDDEN);
+    assert_eq!(body(spoofed_pref).await["error"], "csrf_failed");
+}

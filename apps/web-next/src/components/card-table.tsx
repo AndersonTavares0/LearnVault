@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cardStage, hasCloze, ratingLabel } from '@/lib/cards';
 import { getLocale, tr } from '@/lib/i18n';
-import { findLessonLocation, href } from '@/lib/router';
+import { href, indexLessonLocations, type LessonLocation } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
 import { transport, type Flashcard } from '@/lib/transport';
 import { cn } from '@/lib/utils';
@@ -38,37 +38,51 @@ function nextLabel(card: Flashcard, stage: Stage, now: number): string {
 	return `${Math.round(seconds / 86400)} d`;
 }
 
+const isHardCard = (card: Flashcard) => !card.suspended && ((card.lapses ?? 0) > 0 || (card.intervalDays > 0 && card.intervalDays <= 1));
+
 /**
  * Every card across decks as one searchable table, with the selected card editable beside it.
  * It reuses the flashcard queries and mutations the deck view uses, so edits and deletions stay in sync.
  */
-export function CardTable({ cards, now }: { cards: Flashcard[]; now: number }) {
-	const catalog = useCatalog();
+export function CardTable({ cards, now, lessonLocations: externalLocations }: { cards: Flashcard[]; now: number; lessonLocations?: ReadonlyMap<string, LessonLocation> }) {
+	const catalog = useCatalog(!externalLocations);
 	const [text, setText] = useState('');
 	const [filter, setFilter] = useState<Filter>('all');
 	const [deck, setDeck] = useState('');
 	const [page, setPage] = useState(0);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 
+	const fallbackLocations = useMemo(
+		() => (externalLocations ? null : indexLessonLocations(catalog.data ?? null)),
+		[externalLocations, catalog.data]
+	);
+	const lessonLocations = externalLocations ?? fallbackLocations!;
 	const rows = useMemo(() => cards.map((card) => {
-		const location = findLessonLocation(catalog.data ?? null, card.mediaId);
+		const location = lessonLocations.get(card.mediaId) ?? null;
 		return { card, location, deckId: location?.courseId ?? GONE, stage: cardStage(card, now) };
-	}), [cards, catalog.data, now]);
+	}), [cards, lessonLocations, now]);
 	const decks = useMemo(() => {
 		const map = new Map<string, string>();
 		for (const row of rows) if (!map.has(row.deckId)) map.set(row.deckId, row.location?.courseTitle ?? tr('Lessons no longer in the library', 'Aulas que não estão mais na biblioteca'));
 		return [...map].sort((a, b) => a[1].localeCompare(b[1]));
 	}, [rows]);
 
-	const inDeck = rows.filter((row) => !deck || row.deckId === deck);
-	const isHardCard = (card: Flashcard) => !card.suspended && ((card.lapses ?? 0) > 0 || (card.intervalDays > 0 && card.intervalDays <= 1));
-	const count = (kind: Stage | 'due-now' | 'suspended' | 'lapses' | 'hard') => inDeck.filter((row) => {
-		if (kind === 'due-now') return !row.card.suspended && row.card.nextDue <= now;
-		if (kind === 'suspended') return Boolean(row.card.suspended);
-		if (kind === 'lapses') return (row.card.lapses ?? 0) > 0;
-		if (kind === 'hard') return isHardCard(row.card);
-		return !row.card.suspended && row.stage === kind;
-	}).length;
+	const inDeck = useMemo(() => rows.filter((row) => !deck || row.deckId === deck), [rows, deck]);
+	const counts = useMemo(() => {
+		const totals = { 'due-now': 0, new: 0, learning: 0, due: 0, mastered: 0, suspended: 0, lapses: 0, hard: 0 };
+		for (const row of inDeck) {
+			const { card, stage } = row;
+			if ((card.lapses ?? 0) > 0) totals.lapses += 1;
+			if (card.suspended) {
+				totals.suspended += 1;
+			} else {
+				totals[stage] += 1;
+				if (card.nextDue <= now) totals['due-now'] += 1;
+				if (isHardCard(card)) totals.hard += 1;
+			}
+		}
+		return totals;
+	}, [inDeck, now]);
 	const needle = normalizeForSearch(text.trim());
 	const shown = inDeck.filter((row) => {
 		if (filter !== 'all') {
@@ -88,13 +102,13 @@ export function CardTable({ cards, now }: { cards: Flashcard[]; now: number }) {
 
 	const filters: [Filter, string][] = [
 		['all', tr('All', 'Todos')],
-		['due', `${tr('Due', 'Devidos')} ${count('due-now')}`],
-		['new', `${tr('New', 'Novos')} ${count('new')}`],
-		['learning', `${tr('Learning', 'Aprendendo')} ${count('learning')}`],
-		['mastered', `${tr('Mastered', 'Dominados')} ${count('mastered')}`],
-		['hard', `${tr('Hard', 'Difíceis')} ${count('hard')}`],
-		['lapses', `${tr('Lapses', 'Lapsos')} ${count('lapses')}`],
-		['suspended', `${tr('Suspended', 'Suspensos')} ${count('suspended')}`]
+		['due', `${tr('Due', 'Devidos')} ${counts['due-now']}`],
+		['new', `${tr('New', 'Novos')} ${counts.new}`],
+		['learning', `${tr('Learning', 'Aprendendo')} ${counts.learning}`],
+		['mastered', `${tr('Mastered', 'Dominados')} ${counts.mastered}`],
+		['hard', `${tr('Hard', 'Difíceis')} ${counts.hard}`],
+		['lapses', `${tr('Lapses', 'Lapsos')} ${counts.lapses}`],
+		['suspended', `${tr('Suspended', 'Suspensos')} ${counts.suspended}`]
 	];
 
 	return (
@@ -171,7 +185,7 @@ export function CardTable({ cards, now }: { cards: Flashcard[]; now: number }) {
 	);
 }
 
-function CardEditor({ card, location, now, onGone }: { card: Flashcard; location: ReturnType<typeof findLessonLocation>; now: number; onGone: () => void }) {
+function CardEditor({ card, location, now, onGone }: { card: Flashcard; location: LessonLocation | null; now: number; onGone: () => void }) {
 	const client = useQueryClient();
 	const [front, setFront] = useState(card.front);
 	const [back, setBack] = useState(card.back);

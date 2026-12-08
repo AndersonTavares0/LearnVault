@@ -267,7 +267,7 @@ pub fn list_pdf_annotations(
 ) -> Result<Vec<PdfAnnotationDto>, IpcError> {
     let result = match media_id.filter(|s| !s.trim().is_empty()) {
         Some(id) => learnvault_core::list_pdf_annotations(database, LOCAL_OWNER_ID, id),
-        None => learnvault_core::list_all_pdf_annotations(database, LOCAL_OWNER_ID),
+        None => learnvault_core::list_all_pdf_annotations(database, LOCAL_OWNER_ID, None),
     };
     result
         .map(|items| items.into_iter().map(PdfAnnotationDto::from).collect())
@@ -511,7 +511,7 @@ pub fn list_bookmarks(
 ) -> Result<Vec<MediaBookmarkDto>, IpcError> {
     let result = match media_id.filter(|s| !s.trim().is_empty()) {
         Some(id) => learnvault_core::list_media_bookmarks(database, LOCAL_OWNER_ID, id),
-        None => learnvault_core::list_all_media_bookmarks(database, LOCAL_OWNER_ID),
+        None => learnvault_core::list_all_media_bookmarks(database, LOCAL_OWNER_ID, None),
     };
     result
         .map(|items| items.into_iter().map(MediaBookmarkDto::from).collect())

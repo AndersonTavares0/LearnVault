@@ -33,7 +33,7 @@ import { safeStorage } from './preferences';
 import { useSignOutFlow } from './sign-out';
 
 /** The board's glyphs (Rail and Mobile boards), drawn on lucide's 24px grid so they match the rest of the icons. */
-const glyph = (name: string, d: string) => createLucideIcon(name, [['path', { d }]]);
+const glyph = (name: string, d: string) => createLucideIcon(name, [['path', { d, key: name }]]);
 const HomeGlyph = glyph('board-home', 'M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z');
 const LibraryGlyph = glyph('board-library', 'M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z');
 const ReviewGlyph = glyph('board-review', 'M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 9h6M9 13h4');
@@ -53,8 +53,8 @@ const navItems = () => [
 ];
 
 /** Cards due now, for the Review badge; the same query the Review page uses. */
-function useDueCount(): number {
-	const due = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
+function useDueCount(enabled: boolean): number {
+	const due = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported && enabled, queryFn: () => transport.dueFlashcardCount() });
 	return due.data ?? 0;
 }
 
@@ -161,7 +161,7 @@ export function AppShell() {
 
 	const client = useQueryClient();
 	const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
-	const due = useDueCount();
+	const due = useDueCount(Boolean(session.data?.user) && !(transportKind === 'http' && session.data?.user?.mustChangeCredentials));
 	const sessionOn = useSyncExternalStore(reviewSessionActive.subscribe, reviewSessionActive.get);
 	const wide = useWide();
 	const toggleCollapsed = () => setCollapsed((current) => {
@@ -335,7 +335,9 @@ function Crumb({ enabled }: { enabled: boolean }) {
 	const catalog = useCatalog(enabled);
 	const match = /^\/course\/([^/]+)/.exec(pathname);
 	if (!match) return null;
-	const course = findCourse(catalog.data ?? null, decodeURIComponent(match[1]));
+	let courseId = match[1];
+	try { courseId = decodeURIComponent(match[1]); } catch { /* malformed percent-encoding falls back to raw segment */ }
+	const course = findCourse(catalog.data ?? null, courseId);
 	let saved = '';
 	try { saved = safeStorage()?.getItem('learnvault-library-return') ?? ''; } catch { /* storage is optional */ }
 	return (
@@ -492,7 +494,7 @@ function MobileTabs({ due, hidden }: { due: number; hidden?: boolean }) {
 						<NavLink to={item.to} end={item.end} className={({ isActive }) => cn('flex min-h-[60px] flex-col items-center justify-center gap-[3px] px-0.5 text-center text-[11px] transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset', isActive || item.also?.some((path) => pathname === path) ? 'font-semibold text-primary' : 'text-muted-foreground')}>
 							<span className="relative">
 								<item.icon className="size-[22px]" strokeWidth={1.75} aria-hidden="true" />
-								{item.badge ? <span className="absolute -top-1 left-[22px] grid h-4 min-w-[18px] place-items-center rounded-full bg-due px-1 font-mono text-[10px] font-normal text-white"><span className="sr-only">{tr(`${item.badge} due, `, `${item.badge} para hoje, `)}</span><span aria-hidden="true">{item.badge}</span></span> : null}
+								{item.badge ? <span className="absolute -top-1 left-[22px] grid h-4 min-w-[18px] place-items-center rounded-full bg-due-soft px-1 font-mono text-[10px] font-medium text-due-text"><span className="sr-only">{tr(`${item.badge} due, `, `${item.badge} para hoje, `)}</span><span aria-hidden="true">{item.badge > 99 ? '99+' : item.badge}</span></span> : null}
 							</span>
 							{item.label}
 						</NavLink>

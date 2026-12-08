@@ -118,7 +118,6 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const sidebarVisible = !cinemaActive && contentOpen;
 	const mediaId = pdf?.mediaId ?? (lesson ? lessonStudyMediaId(lesson.media, preferredMediaId) : null);
 	const hasNotes = studySyncSupported && Boolean(mediaId);
-	const observeLessonWidth = useCallback((_element: HTMLDivElement | null) => {}, []);
 	const completed = useMemo(() => new Set((recent.data ?? []).filter((item) => item.completed).map((item) => item.mediaId)), [recent.data]);
 	const favoriteMedia = useMemo(() => new Set(favorites.data?.mediaIds ?? []), [favorites.data]);
 	const progress = useQuery({ queryKey: ['progress', mediaId], enabled: Boolean(mediaId) && studySyncSupported, queryFn: () => transport.studyProgress(mediaId!) });
@@ -207,6 +206,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		setCardSeed(null);
 		setTime(0);
 		setDuration(0);
+		setPdfAt(null);
 		setSideMode('contents');
 	}
 
@@ -405,14 +405,14 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	);
 	if (pdf) {
 		return (
-			<div ref={observeLessonWidth} className={cn('@container/lesson flex min-h-0 flex-col lg:h-dvh', phone && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>
+			<div className={cn('@container/lesson flex min-h-0 flex-col lg:h-dvh', phone && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>
 				{header}
 				<h1 className="sr-only">{displayTitle}</h1>
 				{progress.isError && <QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />}
 				{localPosition !== null && <p role="status" aria-live="polite" className="px-3 py-1 text-sm text-muted-foreground">{tr('Progress is not saved yet. It will retry when the connection is back.', 'O progresso ainda não foi salvo. Vamos tentar de novo quando a conexão voltar.')}</p>}
 				{!studySyncSupported || !progress.isPending ? (
 					<ErrorBoundary key={pdf.mediaId ?? pdf.path}>
-						<PdfReader key={`${pdf.path}:${requestedPosition ?? ''}`} file={pdf} courseId={courseId} initialPage={pdfResumeAt} onPage={(page, pages) => { setPdfAt({ page, pages }); void recordPosition(pdf.mediaId!, page); }} preferences={preferences} onPreferencesChange={savePreferences} course={outline} leftOpen={contentOpen} onLeftOpen={setContentOpen} rightOpen={panelOpen} onRightOpen={setPanelOpen} tabs={[
+						<PdfReader key={`${pdf.path}:${requestedPosition ?? ''}`} file={pdf} courseId={courseId} initialPage={pdfResumeAt} onPage={(page, pages) => { setPdfAt({ page, pages }); if (pdf.mediaId) void recordPosition(pdf.mediaId, page); }} preferences={preferences} onPreferencesChange={savePreferences} course={outline} leftOpen={contentOpen} onLeftOpen={setContentOpen} rightOpen={panelOpen} onRightOpen={setPanelOpen} tabs={[
 							{ id: 'contents', label: tr('Contents', 'Conteúdo'), content: outline },
 							...(notesPanel ? [{ id: 'notes', label: tr('Notes', 'Notas'), count: noteCount, content: notesPanel }] : []),
 							...(cardsPanel ? [{ id: 'cards', label: tr('Cards', 'Cartões'), count: cardCount, content: cardsPanel }] : [])
@@ -425,7 +425,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	}
 	const phoneSheet = phone && !audioLesson;
 	return (
-		<div ref={observeLessonWidth} className={cn('@container/lesson space-y-3.5 lg:space-y-0', phoneSheet && 'pb-[calc(min(28dvh,13rem)+env(safe-area-inset-bottom))]')}>
+		<div className={cn('@container/lesson space-y-3.5 lg:space-y-0', phoneSheet && 'pb-[calc(min(28dvh,13rem)+env(safe-area-inset-bottom))]')}>
 			{!pdf && !text && <ShortcutsDialog />}
 			{header}
 
@@ -526,11 +526,11 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 					{/* Below-the-video workspace: 4 clean tabs on desktop (Overview · Notes · Cards · Timestamps); bottom sheet with Contents & Transcript on phones (in-flow for audio lessons). */}
 					<div className={cn(
 						phoneSheet
-							? ['fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-[18px] border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-16px_40px_-20px_rgba(0,0,0,.4)]', sheetOpen ? 'h-[min(54dvh,calc(100dvh-23rem))]' : 'h-[min(28dvh,13rem)]']
+							? ['fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-[18px] border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-16px_40px_-20px_rgba(0,0,0,.4)]', sheetOpen ? 'h-[min(65dvh,max(16rem,calc(100dvh-23rem)))]' : 'h-[min(28dvh,13rem)]']
 							: 'pt-1'
 					)}>
 						{phoneSheet && (
-							<button type="button" aria-expanded={sheetOpen} aria-label={sheetOpen ? tr('Close study panel', 'Fechar painel de estudo') : tr('Open study panel', 'Abrir painel de estudo')} onClick={() => setSheetOpen(!sheetOpen)} className="mx-auto flex h-6 w-full shrink-0 items-center justify-center focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+							<button type="button" aria-expanded={sheetOpen} aria-label={sheetOpen ? tr('Close study panel', 'Fechar painel de estudo') : tr('Open study panel', 'Abrir painel de estudo')} onClick={() => setSheetOpen(!sheetOpen)} className="mx-auto flex min-h-11 w-full shrink-0 items-center justify-center focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 								<i aria-hidden="true" className="h-1 w-9 rounded-full bg-border-strong" />
 							</button>
 						)}
@@ -543,7 +543,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 								<TabsTrigger value="contents" className="lg:hidden">{tr('Contents', 'Conteúdo')}</TabsTrigger>
 								{hasNotes && playableMedia && <TabsTrigger value="transcript" className="lg:hidden">{tr('Transcript', 'Transcrição')}</TabsTrigger>}
 							</TabsList>
-							<div onClickCapture={phoneSheet && !sheetOpen ? () => setSheetOpen(true) : undefined} className={cn(phoneSheet && 'min-h-0 flex-1 overflow-y-auto px-5', phoneSheet && !sheetOpen && 'overflow-hidden')}>
+							<div onClickCapture={phoneSheet && !sheetOpen ? () => setSheetOpen(true) : undefined} className={cn(phoneSheet && 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5', phoneSheet && !sheetOpen && 'overflow-hidden')}>
 								<TabsContent value="overview" className="space-y-5 py-5">
 									{((bookmarks.data?.length ?? 0) > 0 || materialCount > 0 || next) ? (
 										<section aria-label={tr('In this lesson', 'Nesta aula')} className={cn('grid gap-6', (bookmarks.data?.length ?? 0) > 0 && (materialCount > 0 || next) ? 'sm:grid-cols-2' : 'grid-cols-1')}>

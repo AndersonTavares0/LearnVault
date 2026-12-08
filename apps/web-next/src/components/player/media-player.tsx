@@ -55,9 +55,9 @@ type Props = {
 const SAVE_INTERVAL_MS = 5000;
 const SUBTITLE_SLICE_LIMIT = 512 * 1024;
 
-async function loadSrtAsVtt(subtitle: FileEntry, courseId: string): Promise<string> {
+async function loadSrtAsVttText(subtitle: FileEntry, courseId: string): Promise<string> {
 	const { bytes } = await transport.readMediaSlice(subtitle, courseId, SUBTITLE_SLICE_LIMIT);
-	return URL.createObjectURL(new Blob([srtToWebVtt(decodeText(bytes))], { type: 'text/vtt' }));
+	return srtToWebVtt(decodeText(bytes));
 }
 
 /** Turns a subtitle file into something `<track>` can play, or explains why it cannot. */
@@ -68,11 +68,16 @@ function useCaptions(subtitle: FileEntry | null, courseId: string) {
 		queryKey: ['captions', courseId, subtitle?.mediaId ?? subtitle?.path ?? url],
 		enabled: Boolean(subtitle && url && format === 'srt' && srtConversionSupported),
 		staleTime: Infinity,
-		queryFn: () => loadSrtAsVtt(subtitle!, courseId)
+		queryFn: () => loadSrtAsVttText(subtitle!, courseId)
 	});
+	const blobUrl = useMemo(() => {
+		if (!converted.data || typeof URL.createObjectURL !== 'function') return null;
+		return URL.createObjectURL(new Blob([converted.data], { type: 'text/vtt' }));
+	}, [converted.data]);
+	useEffect(() => () => { if (blobUrl) URL.revokeObjectURL(blobUrl); }, [blobUrl]);
 	if (!subtitle || !url) return { src: null, message: '', download: null };
 	if (format === 'vtt') return { src: url, message: '', download: url };
-	if (format === 'srt' && srtConversionSupported) return { src: converted.data ?? null, message: converted.isError ? tr('Could not convert the SRT subtitle.', 'Não foi possível converter a legenda SRT.') : '', download: url };
+	if (format === 'srt' && srtConversionSupported) return { src: blobUrl, message: converted.isError ? tr('Could not convert the SRT subtitle.', 'Não foi possível converter a legenda SRT.') : '', download: url };
 	const message = format === 'ass'
 		? tr('ASS/SSA subtitles use styles the player cannot show. Download the file to use it in another player.', 'Legendas ASS/SSA usam estilos que o player não mostra. Baixe o arquivo para usar em outro player.')
 		: format === 'sub'
@@ -201,14 +206,19 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			onPosition(id, Math.floor(target));
 		}
 	};
+	const seekRef = useRef(seek);
+	useEffect(() => { seekRef.current = seek; });
+	const handleRef = useRef(handle);
+	useEffect(() => { handleRef.current = handle; });
 	useEffect(() => {
-		handle({
-			seek: (seconds) => { seek(seconds); void media.current?.play().catch(() => undefined); },
+		const sink = handleRef.current;
+		sink({
+			seek: (seconds) => { seekRef.current(seconds); void media.current?.play().catch(() => undefined); },
 			pause: () => media.current?.pause(),
 			play: () => { void media.current?.play().catch(() => undefined); }
 		});
-		return () => handle(null);
-	});
+		return () => sink(null);
+	}, []);
 
 	// Resume can arrive after the first metadata event (the saved position is a query).
 	// Only apply it while the lesson is still at the beginning, so it never yanks playback.
@@ -427,14 +437,14 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 					}}
 				/>
 			)}
-			{noteTicks.map((at) => (
-				<span key={at} aria-hidden="true" className="pointer-events-none absolute top-1/2 h-3 w-0.5 -translate-x-px -translate-y-1/2 rounded-full bg-current opacity-80" style={{ left: `${(at / span) * 100}%` }} />
+			{noteTicks.map((at, index) => (
+				<span key={`${at}-${index}`} aria-hidden="true" className="pointer-events-none absolute top-1/2 h-3 w-0.5 -translate-x-px -translate-y-1/2 rounded-full bg-current opacity-80" style={{ left: `${(at / span) * 100}%` }} />
 			))}
 			{timelineMarkers.length > 0 && (
 				<div className="pointer-events-none absolute inset-x-0 top-0 flex h-11 items-center">
 					{timelineMarkers.map((marker) => (
 						<button key={marker.id} type="button" onClick={() => seek(marker.positionSeconds)} style={{ left: `${(marker.positionSeconds / span) * 100}%` }}
-							className="pointer-events-auto absolute size-3 -translate-x-1/2 rounded-full border border-black/40 bg-[var(--reward-fill)] hover:scale-125 focus-visible:ring-2 focus-visible:ring-ring"
+							className="pointer-events-auto absolute size-3 -translate-x-1/2 rounded-full border border-black/40 bg-[var(--reward-fill)] after:absolute after:-inset-3 after:content-[''] hover:scale-125 focus-visible:ring-2 focus-visible:ring-ring"
 							aria-label={tr(`Jump to timestamp: ${marker.label}`, `Ir para o marcador: ${marker.label}`)} title={marker.label} />
 					))}
 				</div>

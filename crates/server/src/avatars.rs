@@ -8,7 +8,7 @@
 
 use std::{
     fs::{self, OpenOptions},
-    io::Write,
+    io::{Read as _, Write},
     path::{Path, PathBuf},
 };
 
@@ -145,8 +145,18 @@ pub(crate) fn read_avatar(
     if !metadata.is_file() {
         return Ok(None);
     }
+    if metadata.len() > MAX_AVATAR_BYTES as u64 {
+        return Err(AvatarError::Unreadable);
+    }
     let mtime = modified_seconds(&metadata).ok_or(AvatarError::Unreadable)?;
-    let bytes = fs::read(&path).map_err(|_| AvatarError::Unreadable)?;
+    let file = fs::File::open(&path).map_err(|_| AvatarError::Unreadable)?;
+    let mut bytes = Vec::with_capacity((metadata.len() as usize).min(MAX_AVATAR_BYTES));
+    file.take(MAX_AVATAR_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| AvatarError::Unreadable)?;
+    if bytes.len() > MAX_AVATAR_BYTES {
+        return Err(AvatarError::Unreadable);
+    }
     let Some(image_type) = detect_image_type(&bytes) else {
         return Err(AvatarError::Unreadable);
     };
@@ -416,6 +426,14 @@ mod tests {
         assert_eq!(
             store_avatar(&avatars, "user-1", &big),
             Err(AvatarError::Rejected)
+        );
+
+        // An oversized file already on disk must be refused by read_avatar.
+        fs::create_dir_all(&avatars).unwrap();
+        fs::write(avatar_file(&avatars, "user-oversized"), &big).unwrap();
+        assert_eq!(
+            read_avatar(&avatars, "user-oversized"),
+            Err(AvatarError::Unreadable)
         );
     }
 }

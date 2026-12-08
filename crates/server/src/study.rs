@@ -1080,11 +1080,19 @@ pub(crate) async fn list_notes(
             Err(failure) => study_failure_response(failure),
         }
     } else {
+        let registry = state.clone();
         match run_study(&state, move |db| {
             let notes = learnvault_core::list_all_study_notes(db, &owner)?;
+            let registered = registered_library_ids(db, &registry)?;
             Ok(notes
                 .into_iter()
-                .filter(|note| require_media_access(db, &owner, admin, &note.media_id).is_ok())
+                .filter(|note| {
+                    learnvault_core::find_media_library_id(db, &note.media_id)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|library| registered.contains(&library))
+                        && require_media_access(db, &owner, admin, &note.media_id).is_ok()
+                })
                 .collect::<Vec<_>>())
         })
         .await
@@ -1263,12 +1271,10 @@ pub(crate) async fn list_bookmarks(
             Err(failure) => study_failure_response(failure),
         }
     } else {
+        let registry = state.clone();
         match run_study(&state, move |db| {
-            let items = learnvault_core::list_all_media_bookmarks(db, &owner)?;
-            Ok(items
-                .into_iter()
-                .filter(|item| require_media_access(db, &owner, admin, &item.media_id).is_ok())
-                .collect::<Vec<_>>())
+            let allowed = allowed_registered_library_ids(db, &registry, &owner, admin)?;
+            learnvault_core::list_all_media_bookmarks(db, &owner, Some(&allowed))
         })
         .await
         {
@@ -1408,12 +1414,10 @@ pub(crate) async fn list_pdf_annotations(
             Err(failure) => study_failure_response(failure),
         }
     } else {
+        let registry = state.clone();
         match run_study(&state, move |db| {
-            let items = learnvault_core::list_all_pdf_annotations(db, &owner)?;
-            Ok(items
-                .into_iter()
-                .filter(|item| require_media_access(db, &owner, admin, &item.media_id).is_ok())
-                .collect::<Vec<_>>())
+            let allowed = allowed_registered_library_ids(db, &registry, &owner, admin)?;
+            learnvault_core::list_all_pdf_annotations(db, &owner, Some(&allowed))
         })
         .await
         {
@@ -2034,6 +2038,26 @@ pub(crate) fn require_media_access(
         Err(learnvault_core::Error::MediaNotFound {
             media_id: media_id.to_owned(),
         })
+    }
+}
+
+/// Library IDs that are both currently registered and accessible to the caller.
+fn allowed_registered_library_ids(
+    db: &Database,
+    state: &AppState,
+    user_id: &str,
+    is_admin: bool,
+) -> learnvault_core::Result<Vec<String>> {
+    let registered = registered_library_ids(db, state)?;
+    if is_admin {
+        return Ok(registered.into_iter().collect());
+    }
+    match learnvault_core::list_user_course_access(db, user_id)? {
+        None => Ok(registered.into_iter().collect()),
+        Some(allowed) => Ok(allowed
+            .into_iter()
+            .filter(|id| registered.contains(id))
+            .collect()),
     }
 }
 
