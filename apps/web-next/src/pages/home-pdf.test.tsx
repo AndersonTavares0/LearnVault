@@ -35,8 +35,8 @@ describe('Library PDF resume', () => {
 
 		const resume = await screen.findByRole('region', { name: 'Continue learning' });
 		expect(within(resume).getByText('Reading')).toBeTruthy();
-		expect(within(resume).getByText('Page 3')).toBeTruthy();
-		fireEvent.click(within(resume).getByRole('link', { name: 'Resume on page 3' }));
+		expect(resume.textContent).toContain('page 3');
+		fireEvent.click(within(resume).getByRole('link', { name: /^Resume.* on page 3$/ }));
 
 		expect((await screen.findByLabelText('Page') as HTMLInputElement).value).toBe('3');
 	});

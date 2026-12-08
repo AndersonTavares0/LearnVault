@@ -20,27 +20,33 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		]));
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await signIn(page, origin);
-		await page.getByRole('button', { name: 'More library actions' }).tap();
+		await page.goto(`${origin}/#/library`);
+		await page.getByRole('button', { name: 'Library options' }).tap();
 		await page.getByRole('menuitem', { name: 'Refresh courses' }).tap();
 		await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
-		await setTheme(page, theme);
+		if (theme === 'dark') {
+			const englishNav = page.getByRole('navigation', { name: 'Sections' });
+			await englishNav.getByRole('link', { name: 'You' }).tap();
+			await page.getByRole('button', { name: 'Switch to the dark theme' }).tap();
+			await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+			await englishNav.getByRole('link', { name: 'Library' }).tap();
+		}
 		if (pt) {
 			await page.goto(`${origin}/#/settings`);
-			await page.getByRole('button', { name: 'Português (Brasil)' }).tap();
+			await page.getByRole('combobox', { name: 'Language' }).tap();
+			await page.getByRole('option', { name: 'Português (Brasil)' }).tap();
 			await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
-			await page.goto(`${origin}/#/`);
+			await page.goto(`${origin}/#/library`);
 		}
 		await page.getByRole('link', { name: 'Course', exact: true }).tap();
 		await page.getByRole('link', { name: pt ? 'Começar curso' : 'Start course' }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: 'Capture' })).toBeVisible();
 		await page.getByRole('button', { name: pt ? 'Reproduzir' : 'Play', exact: true }).tap();
-		await expect.poll(() => page.locator('video').evaluate((video) => video.currentTime)).toBeGreaterThan(0);
+		await expect.poll(() => page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0);
 		await page.getByRole('button', { name: pt ? 'Marcar como concluída' : 'Mark as completed' }).tap();
 		await expect(page.getByRole('button', { name: pt ? 'Concluída' : 'Completed', exact: true })).toHaveAttribute('aria-pressed', 'true');
 		await page.getByRole('tab', { name: pt ? /^Notas/ : /^Notes/ }).tap();
-		await page.getByRole('button', { name: pt ? /Escrever uma nota em/ : /Write a note at/ }).tap();
 		const field = page.getByRole('textbox', { name: pt ? /Nota em/ : /Note at/ });
-		await expect(field).toBeFocused();
 		await field.fill('Synthetic QA note');
 		await page.getByRole('button', { name: pt ? 'Salvar nota' : 'Save note' }).tap();
 		await expect(page.getByText('Synthetic QA note')).toBeVisible();
@@ -50,28 +56,31 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await page.getByRole('button', { name: pt ? 'Fechar busca' : 'Close search' }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: 'Capture' })).toBeVisible();
 
-		await page.getByRole('button', { name: pt ? /^Criar cartão da nota/ : /^Make card from note/ }).tap();
+		await page.getByRole('button', { name: pt ? /^Virar cartão da nota/ : /^Make card from note/ }).tap();
 		await page.getByLabel(pt ? 'Frente: pergunta ou conceito' : 'Front: question or concept').fill('Synthetic QA question');
-		await page.getByRole('button', { name: pt ? 'Salvar cartão' : 'Save card' }).tap();
-		await expect(page.getByText('Synthetic QA question', { exact: true })).toBeVisible();
+		await page.getByRole('button', { name: pt ? 'Criar cartão' : 'Create card' }).tap();
+		await expect(page.getByRole('region', { name: pt ? 'Nesta aula' : 'In this lesson' }).getByText('Synthetic QA question', { exact: true })).toBeVisible();
 
+		await page.getByRole('navigation', { name: pt ? 'Caminho' : 'Breadcrumb' }).getByRole('link', { name: 'Course' }).tap();
 		const nav = page.getByRole('navigation', { name: pt ? 'Seções' : 'Sections' });
-		await nav.getByRole('link', { name: pt ? 'Notas' : 'Notes' }).tap();
+		await nav.getByRole('link', { name: pt ? 'Você' : 'You' }).tap();
+		await page.getByRole('main').getByRole('link', { name: pt ? 'Notas' : 'Notes' }).tap();
 		await page.getByRole('searchbox', { name: pt ? 'Buscar notas' : 'Search notes', exact: true }).fill('synthetic');
 		await expect(page.getByText('Synthetic QA note')).toBeVisible();
 		await nav.getByRole('link', { name: pt ? 'Progresso' : 'Progress' }).tap();
 		await page.getByRole('main').getByRole('link', { name: pt ? 'Histórico de aulas' : 'Watch history' }).tap();
-		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Histórico de aulas' : 'Watch history' })).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Histórico' : 'History' })).toBeVisible();
 		await nav.getByRole('link', { name: pt ? 'Revisão' : 'Review' }).tap();
-		await page.getByRole('link', { name: pt ? 'Começar revisão' : 'Start review' }).tap();
-		await expect(page.getByText('Synthetic QA question', { exact: true })).toBeVisible();
+		await page.getByRole('link', { name: pt ? /^Revisar os \d+/ : /^Review all \d+/ }).tap();
+		await expect(page.getByRole('heading', { level: 1, name: 'Synthetic QA question' })).toBeVisible();
 		await page.getByRole('button', { name: pt ? 'Mostrar resposta' : 'Show answer' }).tap();
-		await expect(page.getByText('Synthetic QA note', { exact: true })).toBeVisible();
+		await expect(page.getByText('Synthetic QA note', { exact: true }).first()).toBeVisible();
 		await page.getByRole('button', { name: pt ? /Bom/ : /Good/ }).tap();
-		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Sessão concluída' : 'Session done' })).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Revisão de hoje feita' : 'Session done' })).toBeVisible();
+		await page.getByRole('button', { name: pt ? 'Voltar ao baralho' : 'Back to the deck' }).tap();
 
-		await page.getByRole('button', { name: pt ? 'Conta: admin' : 'Account: admin' }).tap();
-		await page.getByRole('menuitem', { name: pt ? 'Ajustes' : 'Settings', exact: true }).tap();
+		await nav.getByRole('link', { name: pt ? 'Você' : 'You' }).tap();
+		await page.getByRole('main').getByRole('link', { name: pt ? 'Configurações' : 'Settings' }).tap();
 		await page.getByRole('navigation', { name: pt ? 'Seções dos ajustes' : 'Settings sections' }).getByRole('combobox').selectOption('updates');
 		await page.getByText(pt ? 'Histórico de atualizações (1)' : 'Update history (1)', { exact: true }).tap();
 		await expect(page.getByText(pt ? 'Revertido' : 'Rolled back', { exact: true })).toBeVisible();
@@ -81,21 +90,20 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 
 test('saving and cancelling a lesson note returns keyboard focus to the opener', async ({ page, origin }) => {
 	await signIn(page, origin);
-	await page.getByRole('button', { name: 'More library actions' }).click();
+	await page.goto(`${origin}/#/library`);
+	await page.getByRole('button', { name: 'Library options' }).click();
 	await page.getByRole('menuitem', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
 	await page.getByRole('link', { name: 'Start course' }).press('Enter');
-	await page.getByRole('tab', { name: /^Notes/ }).press('Enter');
-	const write = page.getByRole('button', { name: /Write a note at/ });
-	await write.press('Enter');
-	await page.getByRole('button', { name: 'Cancel' }).press('Enter');
-	await expect(write).toBeFocused();
-	await write.press('Enter');
+	await expect(page.getByRole('heading', { level: 1, name: 'Capture' })).toBeVisible();
+	await page.getByRole('tablist', { name: 'Lesson tools' }).getByRole('tab', { name: /^Notes/ }).press('Enter');
+	const draft = page.getByRole('textbox', { name: /Note at/ });
+	await draft.click();
 	await page.keyboard.type('Synthetic QA note');
 	await page.keyboard.press('Control+Enter');
 	await expect(page.getByText('Synthetic QA note')).toBeVisible();
-	await expect(write).toBeFocused();
+	await expect(draft).toBeFocused();
 	const edit = page.getByRole('button', { name: /Edit note at/ });
 	await edit.press('Enter');
 	await page.getByRole('button', { name: 'Cancel' }).press('Enter');
@@ -114,7 +122,7 @@ test('saving and cancelling a lesson note returns keyboard focus to the opener',
 	await expect(page.getByRole('alertdialog')).toBeHidden();
 	await expect(remove).toBeFocused();
 
-	await page.getByRole('link', { name: 'Notes', exact: true }).press('Enter');
+	await page.goto(`${origin}/#/notes`);
 	const notebookEdit = page.getByRole('button', { name: 'Edit note', exact: true });
 	await notebookEdit.press('Enter');
 	await page.getByRole('button', { name: 'Cancel' }).press('Enter');

@@ -1,11 +1,13 @@
-import { ChevronDown } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { formatCount } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 const WEEKS = 53;
 const DAY_MS = 86_400_000;
+/** Cell (10px) plus gap (3px): the horizontal step of the grid, in px. */
+const PITCH = 13;
 
 export type DayActivity = {
 	score?: number;
@@ -63,7 +65,7 @@ function lastWeeks(today: string): string[] {
  * weekdays down the side, and one cell per day. The table provides the same daily details
  * as the pointer tooltip.
  */
-export function ActivityHeatmap({ today, activeDays, activity }: { today: string; activeDays: string[]; activity?: Record<string, DayActivity> }) {
+export function ActivityHeatmap({ today, activeDays, activity, aside }: { today: string; activeDays: string[]; activity?: Record<string, DayActivity>; aside?: ReactNode }) {
 	const active = useMemo(() => new Set(activeDays), [activeDays]);
 	const days = useMemo(() => lastWeeks(today), [today]);
 	const containerRef = useRef<HTMLDivElement>(null);
@@ -110,100 +112,103 @@ export function ActivityHeatmap({ today, activeDays, activity }: { today: string
 		: 0;
 	return (
 		<section aria-labelledby="heatmap-heading" className="space-y-3">
-			<div className="flex flex-wrap items-baseline justify-between gap-2">
+			<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
 				<h2 id="heatmap-heading" className="text-[15px] font-semibold">{tr('Study days', 'Dias de estudo')}</h2>
-				<p className="text-sm text-muted-foreground">{summary}</p>
+				<p className="min-w-0 text-xs text-muted-foreground">{summary}</p>
+				<Button variant="ghost" size="sm" aria-expanded={showDetails} aria-controls="heatmap-table" onClick={() => setShowDetails((value) => !value)} className="ml-auto text-secondary-foreground">
+					{showDetails ? tr('Hide table', 'Ocultar tabela') : tr('View as table', 'Ver como tabela')}
+				</Button>
 			</div>
-			<div ref={containerRef} className="relative flex gap-2">
-				<div aria-hidden="true" className="mt-7 mb-2 grid w-6 shrink-0 grid-rows-7 gap-[3px] text-xs leading-none text-muted-foreground">
-					{weekdays.map((day, index) => <span key={index} className="flex items-center">{day}</span>)}
-				</div>
-				<div
-					ref={scroller}
-					role="region"
-					aria-label={tr('Study activity heatmap', 'Mapa de atividade de estudo')}
-					// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable region must be keyboard-focusable
-					tabIndex={0}
-					className="min-w-0 flex-1 overflow-x-auto rounded-lg pb-2 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring"
-				>
-					<div aria-hidden="true" className="w-max sm:w-full">
-						<div className="relative mb-3 h-4 text-xs whitespace-nowrap text-muted-foreground">
-							{months.map((month) => <span key={month.key} className="absolute" style={{ left: `${(month.week / WEEKS) * 100}%` }}>{month.label}</span>)}
-						</div>
-						<div data-heatmap-grid onMouseLeave={() => setHovered(null)} className="grid grid-flow-col grid-rows-7 gap-[3px] sm:auto-cols-fr">
-							{days.map((day) => {
-								const info = activity?.[day];
-								const level = dayLevel(active.has(day), info);
-								return (
-									<span
-										key={day}
-										data-day={day}
-										data-level={level}
-										style={levelStyle(level)}
-										onMouseEnter={(event) => {
-											const box = containerRef.current?.getBoundingClientRect();
-											const cell = event.currentTarget.getBoundingClientRect();
-											setHovered({
-												day,
-												x: box ? cell.left - box.left + cell.width / 2 : 0,
-												y: box ? cell.top - box.top : 0,
-												width: box?.width ?? 0
-											});
-										}}
-										className={cn(
-											'size-3 rounded-[3px] transition-[transform,box-shadow] duration-100 hover:ring-2 hover:ring-foreground/60 sm:size-auto sm:aspect-square',
-											level > 0 ? 'bg-primary' : 'border border-border/80 bg-panel/80'
-										)}
-									/>
-								);
-							})}
-						</div>
+			<div className="flex flex-col gap-4 xl:flex-row xl:gap-6">
+				<div ref={containerRef} className="relative flex min-w-0 gap-2 xl:flex-1">
+					<div aria-hidden="true" className="grid shrink-0 grid-rows-[16px_repeat(7,10px)] gap-y-[3px] pb-2 text-[11px] leading-[10px] text-muted-foreground">
+						<span />
+						{weekdays.map((day, index) => <span key={index}>{day}</span>)}
 					</div>
-				</div>
-				{hovered && (
-					<div role="tooltip" className="pointer-events-none absolute z-20 rounded-lg bg-foreground px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-background shadow-md" style={{ left: tipLeft, top: hovered.y, transform: tipTransform }}>
-						{formatDay(hovered.day)} · {describeActivity(hoveredLevel, hoveredInfo)}
-					</div>
-				)}
-			</div>
-			<div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-				<details className="group min-w-0 flex-1" onToggle={(event) => setShowDetails(event.currentTarget.open)}>
-					<summary className="inline-flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-foreground transition-colors hover:bg-panel/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden">
-						<ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-180" aria-hidden="true" />
-						{tr('View daily study activity', 'Ver atividade diária de estudo')}
-					</summary>
-					{showDetails && (
-						<table className="mt-2 w-full text-left text-sm text-foreground">
-							<caption className="sr-only">{tr('Daily study activity', 'Atividade diária de estudo')}</caption>
-							<thead>
-								<tr className="border-b border-[var(--study-rule)]">
-									<th scope="col" className="px-2 py-1.5">{tr('Date', 'Data')}</th>
-									<th scope="col" className="px-2 py-1.5">{tr('Activity', 'Atividade')}</th>
-								</tr>
-							</thead>
-							<tbody>
-								{days.filter((day) => day <= today).reverse().map((day) => {
+					<div
+						ref={scroller}
+						role="region"
+						aria-label={tr('Study activity heatmap', 'Mapa de atividade de estudo')}
+						// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable region must be keyboard-focusable
+						tabIndex={0}
+						className="min-w-0 flex-1 overflow-x-auto rounded-lg pb-2 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring"
+					>
+						<div aria-hidden="true" className="w-max">
+							<div className="relative h-4 text-[11px] whitespace-nowrap text-muted-foreground">
+								{months.map((month) => <span key={month.key} className="absolute" style={{ left: month.week * PITCH }}>{month.label}</span>)}
+							</div>
+							<div data-heatmap-grid onMouseLeave={() => setHovered(null)} className="grid auto-cols-[10px] grid-flow-col grid-rows-7 gap-[3px]">
+								{days.map((day) => {
 									const info = activity?.[day];
+									const level = dayLevel(active.has(day), info);
 									return (
-										<tr key={day} className="border-b border-[var(--study-rule)]">
-											<th scope="row" className="px-2 py-1.5 font-normal">{formatDay(day)}</th>
-											<td className="px-2 py-1.5">{describeActivity(dayLevel(active.has(day), info), info)}</td>
-										</tr>
+										<span
+											key={day}
+											data-day={day}
+											data-level={level}
+											style={levelStyle(level)}
+											onMouseEnter={(event) => {
+												const box = containerRef.current?.getBoundingClientRect();
+												const cell = event.currentTarget.getBoundingClientRect();
+												setHovered({
+													day,
+													x: box ? cell.left - box.left + cell.width / 2 : 0,
+													y: box ? cell.top - box.top : 0,
+													width: box?.width ?? 0
+												});
+											}}
+											className={cn(
+												'size-[10px] rounded-[2px] transition-[box-shadow] duration-100 hover:ring-2 hover:ring-foreground/60',
+												level > 0 ? 'bg-primary' : 'bg-panel',
+												day === today && 'outline-[1.5px] outline-offset-1 outline-foreground',
+												day > today && 'invisible'
+											)}
+										/>
 									);
 								})}
-							</tbody>
-						</table>
+							</div>
+						</div>
+					</div>
+					{hovered && (
+						<div role="tooltip" className="pointer-events-none absolute z-20 rounded-lg bg-foreground px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-background shadow-md" style={{ left: tipLeft, top: hovered.y, transform: tipTransform }}>
+							{formatDay(hovered.day)} · {describeActivity(hoveredLevel, hoveredInfo)}
+						</div>
 					)}
-				</details>
-				<div aria-hidden="true" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-					<span>{tr('Less', 'Menos')}</span>
-					<span className="size-3 rounded-[3px] border border-border/80 bg-panel/80" />
-					{([1, 2, 3, 4] as const).map((level) => (
-						<span key={level} data-level={level} style={levelStyle(level)} className="size-3 rounded-[3px] bg-primary" />
-					))}
-					<span>{tr('More', 'Mais')}</span>
+				</div>
+				<div className="flex flex-wrap gap-x-8 gap-y-3 text-[13px] xl:w-48 xl:shrink-0 xl:flex-col xl:justify-end xl:gap-3">
+					{aside}
+					<div aria-hidden="true" className="flex items-center gap-1 text-[11px] text-muted-foreground">
+						<span>{tr('Less', 'Menos')}</span>
+						<span className="size-[10px] rounded-[2px] bg-panel" />
+						{([1, 2, 3, 4] as const).map((level) => (
+							<span key={level} data-level={level} style={levelStyle(level)} className="size-[10px] rounded-[2px] bg-primary" />
+						))}
+						<span>{tr('More', 'Mais')}</span>
+					</div>
 				</div>
 			</div>
+			{showDetails && (
+				<table id="heatmap-table" className="w-full text-left text-sm text-foreground">
+					<caption className="sr-only">{tr('Daily study activity', 'Atividade diária de estudo')}</caption>
+					<thead>
+						<tr className="border-b border-[var(--study-rule)]">
+							<th scope="col" className="px-2 py-1.5">{tr('Date', 'Data')}</th>
+							<th scope="col" className="px-2 py-1.5">{tr('Activity', 'Atividade')}</th>
+						</tr>
+					</thead>
+					<tbody>
+						{days.filter((day) => day <= today).reverse().map((day) => {
+							const info = activity?.[day];
+							return (
+								<tr key={day} className="border-b border-[var(--study-rule)]">
+									<th scope="row" className="px-2 py-1.5 font-normal">{formatDay(day)}</th>
+									<td className="px-2 py-1.5">{describeActivity(dayLevel(active.has(day), info), info)}</td>
+								</tr>
+							);
+						})}
+					</tbody>
+				</table>
+			)}
 		</section>
 	);
 }

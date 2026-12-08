@@ -23,11 +23,12 @@ use crate::covers::{
     COVERS_DIR_NAME, CoverError, cover_version, read_picked_cover, remove_cover, store_cover,
 };
 use crate::dto::{
-    CatalogDto, CoverDto, CoverRemovalDto, FlashcardDto, FlashcardReviewsDto, FocusSessionDto,
-    FocusSummaryDto, MediaBookmarkDto, MediaRemovalImpactDto, MediaRemovalOutcomeDto,
-    MediaSliceDto, NewPdfAnnotationDto, PdfAnnotationDto, PlaybackPreferencesDto, RecentStudyDto,
-    RescanSummaryDto, RewardSummaryDto, SearchResultsDto, StudyFavoritesDto, StudyNoteDto,
-    StudyProgressDto, StudyStateDto, StudySummaryDto, SyncResultDto, SyncStateDto,
+    CatalogDto, CoverDto, CoverRemovalDto, FlashcardDto, FlashcardReviewStatsDto,
+    FlashcardReviewsDto, FocusSessionDto, FocusSummaryDto, MediaBookmarkDto, MediaRemovalImpactDto,
+    MediaRemovalOutcomeDto, MediaSliceDto, NewPdfAnnotationDto, PdfAnnotationDto,
+    PlaybackPreferencesDto, RecentStudyDto, RescanSummaryDto, RewardSummaryDto, SearchResultsDto,
+    StudyFavoritesDto, StudyNoteDto, StudyProgressDto, StudyStateDto, StudySummaryDto,
+    SyncResultDto, SyncStateDto,
 };
 use crate::error::IpcError;
 use crate::ordering::{CourseOrders, load_orders, store_orders};
@@ -804,8 +805,11 @@ impl DesktopState {
         Ok(())
     }
 
-    /// Lists the local owner's timestamp bookmarks for one lesson.
-    pub fn list_bookmarks(&self, media_id: &str) -> Result<Vec<MediaBookmarkDto>, IpcError> {
+    /// Lists the local owner's timestamp bookmarks for one lesson or across all lessons.
+    pub fn list_bookmarks(
+        &self,
+        media_id: Option<&str>,
+    ) -> Result<Vec<MediaBookmarkDto>, IpcError> {
         let database = self
             .database
             .lock()
@@ -842,8 +846,11 @@ impl DesktopState {
         Ok(())
     }
 
-    /// Lists the local owner's annotations on one PDF.
-    pub fn list_pdf_annotations(&self, media_id: &str) -> Result<Vec<PdfAnnotationDto>, IpcError> {
+    /// Lists the local owner's annotations on one PDF or across all PDFs.
+    pub fn list_pdf_annotations(
+        &self,
+        media_id: Option<&str>,
+    ) -> Result<Vec<PdfAnnotationDto>, IpcError> {
         let database = self
             .database
             .lock()
@@ -986,6 +993,46 @@ impl DesktopState {
         Ok(result)
     }
 
+    /// Suspends or unsuspends a local memorization card.
+    pub fn suspend_flashcard(
+        &self,
+        card_id: &str,
+        suspended: bool,
+    ) -> Result<FlashcardDto, IpcError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| IpcError::database_unavailable())?;
+        study::suspend_flashcard(&database, card_id, suspended)
+    }
+
+    /// Resets a local memorization card's SRS schedule.
+    pub fn reset_flashcard(&self, card_id: &str) -> Result<FlashcardDto, IpcError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| IpcError::database_unavailable())?;
+        study::reset_flashcard(&database, card_id)
+    }
+
+    /// Undoes the latest review on a local memorization card.
+    pub fn undo_flashcard_review(&self, card_id: &str) -> Result<FlashcardDto, IpcError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| IpcError::database_unavailable())?;
+        study::undo_flashcard_review(&database, card_id)
+    }
+
+    /// Counts reviews recorded across periods for the local owner.
+    pub fn flashcard_review_stats(&self) -> Result<FlashcardReviewStatsDto, IpcError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| IpcError::database_unavailable())?;
+        study::flashcard_review_stats(&database)
+    }
+
     /// Lists the courses and lessons favourited by the local owner.
     pub fn list_favorites(&self) -> Result<StudyFavoritesDto, IpcError> {
         let database = self
@@ -1080,6 +1127,24 @@ impl DesktopState {
             .lock()
             .map_err(|_| IpcError::database_unavailable())?;
         study::set_weekly_goal(&database, goal)
+    }
+
+    /// Reads the local owner's configured daily focus goal in minutes.
+    pub fn daily_focus_goal(&self) -> Result<i64, IpcError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| IpcError::database_unavailable())?;
+        study::daily_focus_goal(&database)
+    }
+
+    /// Saves the local owner's configured daily focus goal in minutes.
+    pub fn set_daily_focus_goal(&self, minutes: i64) -> Result<i64, IpcError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| IpcError::database_unavailable())?;
+        study::set_daily_focus_goal(&database, minutes)
     }
 
     /// Queries the impact of removing a media from the local catalog.
@@ -1254,30 +1319,59 @@ impl DesktopState {
             scanned.push((course.id.clone(), root, outcome));
         }
 
-        let mut database = self
-            .database
-            .lock()
-            .map_err(|_| IpcError::database_unavailable())?;
-        for (course_id, root, outcome) in scanned {
-            match learnvault_core::apply_rescan_result(
-                &mut database,
-                &course_id,
-                outcome,
-                root.as_path(),
-            ) {
-                Ok(course_summary) => {
-                    summary.complete = summary.complete && course_summary.complete;
-                    summary.inserted += course_summary.inserted;
-                    summary.updated += course_summary.updated;
-                    summary.marked_missing += course_summary.marked_missing;
-                    summary.preserved += course_summary.preserved;
-                    summary.ambiguous_count += course_summary.ambiguous.len();
-                }
-                Err(_) => {
-                    summary.failed += 1;
-                    summary.complete = false;
+        let mut probe_targets = Vec::new();
+        {
+            let mut database = self
+                .database
+                .lock()
+                .map_err(|_| IpcError::database_unavailable())?;
+            for (course_id, root, outcome) in scanned {
+                match learnvault_core::apply_rescan_result(
+                    &mut database,
+                    &course_id,
+                    outcome,
+                    root.as_path(),
+                ) {
+                    Ok(course_summary) => {
+                        summary.complete = summary.complete && course_summary.complete;
+                        summary.inserted += course_summary.inserted;
+                        summary.updated += course_summary.updated;
+                        summary.marked_missing += course_summary.marked_missing;
+                        summary.preserved += course_summary.preserved;
+                        summary.ambiguous_count += course_summary.ambiguous.len();
+                        let pending = learnvault_core::list_unprobed_media(&database, &course_id)
+                            .unwrap_or_default();
+                        if !pending.is_empty() {
+                            probe_targets.push((root, pending));
+                        }
+                    }
+                    Err(_) => {
+                        summary.failed += 1;
+                        summary.complete = false;
+                    }
                 }
             }
+        }
+        // Probe PDF page counts outside the SQLite lock.
+        let mut updates = Vec::new();
+        for (root, pending) in probe_targets {
+            for item in pending {
+                if item.needs_page_count
+                    && let Some(pages) =
+                        learnvault_core::probe_pdf_page_count(root.as_path(), &item.relative_path)
+                {
+                    updates.push(learnvault_core::MediaMetadataUpdate {
+                        media_id: item.media_id,
+                        duration_seconds: None,
+                        page_count: Some(pages),
+                    });
+                }
+            }
+        }
+        if !updates.is_empty()
+            && let Ok(mut database) = self.database.lock()
+        {
+            let _ = learnvault_core::update_media_metadata(&mut database, &updates);
         }
         Ok(summary)
     }

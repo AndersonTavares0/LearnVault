@@ -15,6 +15,12 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+// The form stays folded until the section's header button opens it.
+async function openSourceForm() {
+	fireEvent.click(await screen.findByRole('button', { name: 'Add source' }));
+	return (await screen.findByRole('heading', { name: 'Add a source' })).closest('form')!;
+}
+
 describe('remote source settings', () => {
 	it('distinguishes a failed source list from an empty list and retries', async () => {
 		const list = vi.spyOn(transport, 'listSources')
@@ -42,7 +48,7 @@ describe('remote source settings', () => {
 	it('adds a source without ever sending the stored password back', async () => {
 		const create = vi.spyOn(transport, 'createSource').mockResolvedValue({ ...source, id: 'src-2', name: 'Novo' });
 		renderApp('/settings#sources', { catalog, user: admin });
-		const form = (await screen.findByRole('heading', { name: 'Add a source' })).closest('form')!;
+		const form = await openSourceForm();
 		const password = within(form).getByLabelText('Password (optional)', { selector: 'input' }) as HTMLInputElement;
 		expect(password.value).toBe('');
 
@@ -53,15 +59,25 @@ describe('remote source settings', () => {
 		fireEvent.click(within(form).getByRole('button', { name: 'Add source' }));
 
 		await waitFor(() => expect(create).toHaveBeenCalledWith({ name: 'Novo', url: 'davs://dav.example.test/novo/', username: 'bia', password: 'synthetic-secret' }));
-		await waitFor(() => expect((within(form).getByLabelText('Name') as HTMLInputElement).value).toBe(''));
+		await waitFor(() => expect(screen.queryByRole('heading', { name: 'Add a source' })).toBeNull());
 		expect(screen.queryByDisplayValue('synthetic-secret')).toBeNull();
 		expect(screen.queryByDisplayValue('ana')).toBeNull();
+	});
+
+	it('keeps the add form folded until its button is used, then focuses the name', async () => {
+		renderApp('/settings#sources', { catalog, user: admin });
+		expect(await screen.findByText(source.url)).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: 'Add a source' })).toBeNull();
+		const form = await openSourceForm();
+		expect(document.activeElement).toBe(within(form).getByLabelText('Name'));
+		fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+		expect(screen.queryByRole('heading', { name: 'Add a source' })).toBeNull();
 	});
 
 	it('rejects a scheme the server would refuse before sending it', async () => {
 		const create = vi.spyOn(transport, 'createSource');
 		renderApp('/settings#sources', { catalog, user: admin });
-		const form = (await screen.findByRole('heading', { name: 'Add a source' })).closest('form')!;
+		const form = await openSourceForm();
 		fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'FTP' } });
 		fireEvent.change(within(form).getByLabelText('Address'), { target: { value: 'ftp://server/share' } });
 		expect(within(form).getByText(/Use a dav:\/\//)).toBeTruthy();
@@ -71,7 +87,7 @@ describe('remote source settings', () => {
 
 	it('accepts an SMB address and warns about plain transports', async () => {
 		renderApp('/settings#sources', { catalog, user: admin });
-		const form = (await screen.findByRole('heading', { name: 'Add a source' })).closest('form')!;
+		const form = await openSourceForm();
 		fireEvent.change(within(form).getByLabelText('Address'), { target: { value: 'smb://server/share/cursos' } });
 		expect(screen.queryByText(/Use a dav:\/\//)).toBeNull();
 		expect((within(form).getByRole('button', { name: 'Add source' }) as HTMLButtonElement).disabled).toBe(false);
@@ -81,7 +97,7 @@ describe('remote source settings', () => {
 
 	it('requires a share name in an SMB address', async () => {
 		renderApp('/settings#sources', { catalog, user: admin });
-		const form = (await screen.findByRole('heading', { name: 'Add a source' })).closest('form')!;
+		const form = await openSourceForm();
 		const address = within(form).getByLabelText('Address');
 		fireEvent.change(address, { target: { value: 'smb://server/' } });
 		expect(within(form).getByText(/Add the share name/)).toBeTruthy();

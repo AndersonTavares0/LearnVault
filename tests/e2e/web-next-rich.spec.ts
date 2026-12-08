@@ -30,13 +30,16 @@ const NO_CAPTIONS = ['video-caption'];
 
 async function openCourse(page: Page, origin: string) {
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.getByRole('link', { name: 'Course' }).first().click();
 }
 
-async function openVideoLesson(page: Page, origin: string) {
+/** The lesson view has no app header, so a theme is chosen on the course page before the lesson opens. */
+async function openVideoLesson(page: Page, origin: string, theme?: 'light' | 'dark') {
 	await openCourse(page, origin);
+	if (theme) await setTheme(page, theme);
 	await page.getByRole('link', { name: 'Start course' }).click();
 	await expect(page.getByRole('slider', { name: 'Seek' })).toBeVisible();
 }
@@ -44,8 +47,7 @@ async function openVideoLesson(page: Page, origin: string) {
 test('the player has one control bar that works, keeps cinema mode and passes axe in both themes', async ({ page, origin }) => {
 	const violations = collectCspViolations(page);
 	await page.emulateMedia({ reducedMotion: 'reduce' });
-	await openVideoLesson(page, origin);
-	await setTheme(page, 'light');
+	await openVideoLesson(page, origin, 'light');
 	const video = page.locator('video');
 	expect(await video.getAttribute('controls')).toBeNull();
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -80,7 +82,9 @@ test('the player has one control bar that works, keeps cinema mode and passes ax
 	await page.getByRole('button', { name: 'Cinema mode' }).click();
 	await page.reload();
 	await expect(page.getByRole('button', { name: 'Cinema mode' })).toHaveAttribute('aria-pressed', 'true');
+	await page.getByRole('link', { name: 'Back to course' }).click();
 	await setTheme(page, 'dark');
+	await page.goBack();
 	await expectNoAxeViolations(page, 'lesson dark', NO_CAPTIONS);
 	// The server keeps the speed and subtitle language for the user, not the browser.
 	await page.evaluate(() => localStorage.clear());
@@ -102,15 +106,21 @@ test('the player settings menu opens inside the fullscreen player', async ({ pag
 });
 
 test('every lesson tool fits without horizontal scrolling at narrow widths', async ({ page, origin }) => {
-	await openVideoLesson(page, origin);
+	await openVideoLesson(page, origin, 'light');
 	const tools = page.getByRole('tablist', { name: 'Lesson tools' });
-	// Desktop keeps the outline in its own column, so only Notes and Cards are tabs; phones add Contents.
-	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/]);
+	// Desktop keeps Course contents / Transcript in the sticky right sidebar and 4 clean tabs below the video; phones add Contents & Transcript.
+	await expect(tools.getByRole('tab')).toHaveText(['Overview', /^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/]);
 	await page.setViewportSize({ width: 390, height: 844 });
-	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, 'Contents']);
+	await expect(tools.getByRole('tab')).toHaveText(['Overview', /^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/, 'Contents', 'Transcript']);
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
 	for (const theme of ['light', 'dark'] as const) {
-		await setTheme(page, theme);
+		if (theme === 'dark') {
+			await page.setViewportSize({ width: 1280, height: 720 });
+			await page.getByRole('link', { name: 'Back to course' }).click();
+			await setTheme(page, 'dark');
+			await page.goBack();
+			await expect(tools).toBeVisible();
+		}
 		for (const width of [320, 390, 768]) {
 			await page.setViewportSize({ width, height: 844 });
 			const context = `${width}px ${theme}`;
@@ -127,9 +137,9 @@ test('notes take formatting, show it, and are found from the course card', async
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await openVideoLesson(page, origin);
 	await page.getByRole('tab', { name: /^Notes/ }).click();
-	await page.getByRole('button', { name: /Write a note at/ }).click();
 	const field = page.getByLabel(/Note at/);
-	// The editor opens focused, so typing goes straight in.
+	// The note editor is open from the start; clicking puts the cursor in it.
+	await field.click();
 	await expect(field).toBeFocused();
 	await page.keyboard.type('remember this');
 	await field.press('Control+A');
@@ -150,22 +160,20 @@ test('the PDF editor searches, marks, takes a note and exports the marks', async
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await openCourse(page, origin);
 	await setTheme(page, 'light');
-	await page.getByRole('button', { name: 'Module actions' }).click();
-	await page.getByRole('menuitem', { name: 'Expand all' }).click();
+	await page.getByRole('button', { name: 'Expand all' }).click();
 	await page.getByRole('link', { name: 'Guide' }).first().click();
 	await expect(page.getByRole('toolbar', { name: 'PDF controls' })).toBeVisible();
 	const text = page.locator('.pdf-text-layer span').first();
 	await expect(text).toBeVisible();
 
-	// Finding and annotating are panels of the reader: open them first.
-	await page.getByRole('button', { name: 'Find in the document' }).click();
-	await page.getByRole('searchbox', { name: 'Search in the document' }).fill('LONGEST');
-	await page.getByRole('button', { name: 'Search', exact: true }).click();
+	// Search sits in the reader toolbar; selecting text opens the mark toolbar.
+	const find = page.getByRole('searchbox', { name: 'Search in the document' });
+	await find.fill('LONGEST');
+	await find.press('Enter');
 	await expect(page.getByText('Found on 1 page: now on page 1.')).toBeVisible();
 
-	await page.getByRole('button', { name: 'Annotate' }).click();
 	await text.dblclick();
-	await page.getByRole('button', { name: 'Highlight' }).click();
+	await page.getByRole('button', { name: 'Highlight in yellow' }).click();
 	await expect(page.getByRole('button', { name: /^All \(1\)/ })).toBeVisible();
 	await text.dblclick();
 	await page.getByRole('button', { name: 'Add note' }).click();
@@ -178,7 +186,9 @@ test('the PDF editor searches, marks, takes a note and exports the marks', async
 	const exported = await readFile((await download.path())!, 'utf8');
 	expect(exported).toContain('check this against the lecture');
 
+	await page.getByRole('link', { name: 'Back to course' }).click();
 	await setTheme(page, 'dark');
+	await page.goBack();
 	await expectNoAxeViolations(page, 'pdf dark');
 	expect(violations).toEqual([]);
 });
@@ -199,6 +209,7 @@ test('every main page passes axe on the dark theme', async ({ page, origin }) =>
 test('main pages keep their content inside narrow and desktop viewports', async ({ page, origin }, testInfo) => {
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	for (const width of [320, 390, 768, 1440]) {
@@ -227,18 +238,20 @@ test('main pages keep their content inside narrow and desktop viewports', async 
 
 test('the Portuguese library keeps its active navigation in both Lamplight themes', async ({ page, origin }, testInfo) => {
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.goto(`${origin}/#/settings`);
-	await page.getByRole('button', { name: 'Português (Brasil)' }).click();
-	await page.goto(`${origin}/#/`);
+	await page.getByRole('combobox', { name: 'Language' }).click();
+	await page.getByRole('option', { name: 'Português (Brasil)' }).click();
+	await page.goto(`${origin}/#/library`);
 	for (const theme of ['dark', 'light']) {
 		await page.emulateMedia({ colorScheme: theme === 'dark' ? 'dark' : 'light' });
 		await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 		for (const width of [390, 1440]) {
 			await page.setViewportSize({ width, height: 900 });
 			const nav = page.getByRole('navigation', { name: width === 390 ? 'Seções' : 'Principal', exact: true });
-			await expect(nav.locator('a[aria-current="page"]')).toHaveText(/Biblioteca|Meu aprendizado/);
+			await expect(nav.locator('a[aria-current="page"]')).toHaveText(/Biblioteca/);
 			await page.getByRole('group', { name: 'Mostrar', exact: true }).getByRole('button', { name: 'Favoritos' }).click();
 			await expect(page.getByRole('heading', { name: 'Nenhum curso favorito ainda' })).toBeVisible();
 			await page.getByRole('button', { name: 'Mostrar todos os cursos' }).click();
@@ -252,12 +265,13 @@ test('mobile settings stay usable in Portuguese and the dark theme', async ({ pa
 	await signIn(page, origin);
 	await setTheme(page, 'dark');
 	await page.goto(`${origin}/#/settings`);
-	await page.getByRole('button', { name: 'Português (Brasil)' }).click();
+	await page.getByRole('combobox', { name: 'Language' }).click();
+	await page.getByRole('option', { name: 'Português (Brasil)' }).click();
 	for (const width of [320, 390]) {
 		await page.setViewportSize({ width, height: 900 });
 		await page.getByLabel('Seção dos ajustes', { exact: true }).selectOption('users');
 		await expect(page.getByRole('heading', { name: 'Contas e acesso a cursos' })).toBeVisible();
-		await expect(page.getByRole('navigation', { name: 'Seções', exact: true }).getByRole('link', { name: 'Meu aprendizado' })).toContainText('Biblioteca');
+		await expect(page.getByRole('navigation', { name: 'Seções', exact: true }).getByRole('link', { name: 'Início' })).toContainText('Início');
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 		await page.screenshot({ path: testInfo.outputPath(`${width}-settings-pt-dark.png`), fullPage: true });
 		await expectNoAxeViolations(page, `mobile settings pt-BR dark ${width}`);
@@ -270,20 +284,22 @@ test('a module row opens to show its lessons and closes again', async ({ page, o
 	await openCourse(page, origin);
 	const lesson = page.getByRole('link', { name: /^Open lesson.*Video/ });
 	const main = page.getByRole('main');
-	const menu = main.getByRole('button', { name: 'Module actions' });
+	const expandAll = main.getByRole('button', { name: 'Expand all' });
+	const collapseAll = main.getByRole('button', { name: 'Collapse all' });
 	for (const theme of ['light', 'dark'] as const) {
 		await setTheme(page, theme);
 		for (const width of [375, 1440]) {
 			await page.setViewportSize({ width, height: 900 });
 			expect(await main.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-			await menu.press('Enter');
-			await expect(page.getByRole('menuitem', { name: 'Expand all' })).toBeVisible();
-			await page.keyboard.press('Escape');
-			await expect(menu).toBeFocused();
+			await expandAll.press('Enter');
+			await expect(lesson).toBeVisible();
+			await collapseAll.press('Enter');
+			await expect(lesson).toBeHidden();
+			await expect(collapseAll).toBeFocused();
 		}
 	}
-	await page.getByRole('button', { name: 'Module actions' }).click();
-	await page.getByRole('menuitem', { name: 'Collapse all' }).click();
+	await expandAll.click();
+	await collapseAll.click();
 	await expect(lesson).toBeHidden();
 	await page.locator('summary', { hasText: 'Video' }).click();
 	await expect(lesson).toBeVisible();
@@ -316,8 +332,7 @@ async function expectBarMatchesVideo(page: Page) {
 
 async function openPair(page: Page, origin: string) {
 	await openCourse(page, origin);
-	await page.getByRole('button', { name: 'Module actions' }).click();
-	await page.getByRole('menuitem', { name: 'Expand all' }).click();
+	await page.getByRole('button', { name: 'Expand all' }).click();
 	await page.getByRole('link', { name: /^Both/ }).first().click();
 	await expect(page.getByRole('slider', { name: 'Seek' })).toBeVisible();
 }
@@ -374,7 +389,6 @@ test('a note with HTML, a script and a javascript link renders as text and runs 
 	page.on('dialog', (dialog) => { dialogs.push(dialog.message()); void dialog.dismiss(); });
 	await openVideoLesson(page, origin);
 	await page.getByRole('tab', { name: /^Notes/ }).click();
-	await page.getByRole('button', { name: /Write a note at/ }).click();
 	const hostile = '<img src=x onerror="window.pwned=1"> <script>window.pwned=2</script> [click](javascript:window.pwned=3) **bold** and snake__case__name';
 	await page.getByLabel(/Note at/).fill(hostile);
 	await page.getByRole('button', { name: 'Save note' }).click();
@@ -400,8 +414,7 @@ for (const name of ['script', 'cycle', 'truncated']) {
 		const popups: string[] = [];
 		page.on('popup', (popup) => popups.push(popup.url()));
 		await openCourse(page, origin);
-		await page.getByRole('button', { name: 'Module actions' }).click();
-		await page.getByRole('menuitem', { name: 'Expand all' }).click();
+		await page.getByRole('button', { name: 'Expand all' }).click();
 		await page.getByRole('link', { name: new RegExp(`^${name}`) }).first().click();
 		// The reader either draws the file or says it cannot open it; both are fine, a hang is not.
 		await expect(page.getByRole('toolbar', { name: 'PDF controls' }).or(page.getByRole('alert')).first()).toBeVisible({ timeout: 15_000 });
@@ -445,7 +458,6 @@ test('the player shortcuts mute, change the volume and the speed, and play and p
 
 	// A shortcut typed into a field is text, not a command.
 	await page.getByRole('tab', { name: /^Notes/ }).click();
-	await page.getByRole('button', { name: /Write a note at/ }).click();
 	await page.getByLabel(/Note at/).fill('m] k');
 	expect((await state()).muted).toBe(false);
 	expect((await state()).rate).toBe(1);

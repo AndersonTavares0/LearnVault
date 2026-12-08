@@ -7,7 +7,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/literata/opsz.css";
 @import "@fontsource-variable/literata/opsz-italic.css";
-@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/geist-mono";
 
 /* Light by default; dark is a warm black. Accent colours come from the learner's choice (src/lib/appearance.ts). */
 
@@ -16,7 +16,7 @@
   --font-sans: var(--ui-font);
   --font-serif: var(--heading-font);
   --font-reading: "Literata Variable", ui-serif, Georgia, serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", monospace;
+  --font-mono: "Geist Mono Variable", ui-monospace, "Cascadia Code", monospace;
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-fg);
   --color-brand-deep: var(--brand-deep);
@@ -30,6 +30,12 @@
   --color-panel: var(--panel);
   --color-panel-edge: var(--panel-edge);
   --color-border-strong: var(--border-strong);
+  --color-ink-blue: var(--ink-blue);
+  --color-ink-blue-text: var(--ink-blue-text);
+  --color-ink-blue-soft: var(--ink-blue-soft);
+  --color-due: var(--due);
+  --color-due-soft: var(--due-soft);
+  --color-due-text: var(--due-text);
   --color-success: var(--success);
   --color-success-tint: var(--success-tint);
   --color-warning: var(--warning);
@@ -71,7 +77,7 @@
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-xl: calc(var(--radius) * 1.25);
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
@@ -87,127 +93,139 @@
   /* Reading room: titles are set like book titles, the interface stays in one quiet sans. */
   --heading-font: "Literata Variable", ui-serif, Georgia, serif;
   /* The lamp: a soft pool of the accent behind whatever the learner should study next. */
-  --brand: #1C1815;
+  --brand: #2A2B2E;
   --brand-fg: #FFFFFF;
+  /* Blue ink is the only accent hue: it means "yours" (where you stopped, notes, timestamps). */
+  --ink-blue: #2B4A9C;
+  --ink-blue-text: #22408A;
+  --ink-blue-soft: #E6ECF8;
   /* The colour the page, panels and tints are mixed from. It is the accent unless a preset names another
      (Ink uses brown, because a near-black accent would darken every tint and lower the text contrast). */
   --brand-tone: var(--brand);
   --brand-deep: color-mix(in oklch, var(--brand) 55%, black);
   --brand-ink: color-mix(in oklch, var(--brand) 60%, black);
-  --brand-tint: color-mix(in oklch, var(--brand-tone) 8%, var(--background));
-  --brand-soft: color-mix(in oklch, var(--brand-tone) 14%, var(--background));
-  --reward: #795514;
-  --reward-fill: #A8761F;
-  --reward-fill-fg: #1C1815;
-  --reward-tint: #F3E3CB;
-  --radius: 0.625rem;
+  --brand-tint: #ECECE9;
+  --brand-soft: #ECECE9;
+  --reward: #8A5A00;
+  --reward-fill: #8A5A00;
+  --reward-fill-fg: #FFFFFF;
+  --reward-tint: #F6EBD3;
+  --radius: 0.75rem;
   --study-rule: color-mix(in oklch, var(--foreground) 13%, var(--background));
-  --track: #857D72; /* unfilled progress track: >=3:1 against the surfaces (WCAG 1.4.11) */
+  --track: #8A8B8E; /* unfilled progress track: >=3:1 against the surfaces (WCAG 1.4.11) */
   --density: 1;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
-  --background: color-mix(in oklch, var(--brand-tone) 2.5%, #FBF9F5);
-  --foreground: #1E1915;
+  --background: #F7F7F5;
+  --foreground: #1B1C1D;
   --card: #FFFFFF;
-  --card-foreground: #1E1915;
+  --card-foreground: #1B1C1D;
   --popover: #FFFFFF;
-  --popover-foreground: #1E1915;
+  --popover-foreground: #1B1C1D;
   --primary: var(--brand);
   --primary-foreground: var(--brand-fg);
   --secondary: var(--panel);
-  --secondary-foreground: #1E1915;
-  --muted: color-mix(in oklch, var(--brand-tone) 3%, #F2EFE9);
-  --muted-foreground: #5C5248;
-  --accent: var(--brand-tint);
-  --accent-foreground: #1E1915;
-  --destructive: #A33A32;
+  --secondary-foreground: #1B1C1D;
+  --muted: #EDEDEA;
+  --muted-foreground: #5E6064;
+  --accent: #ECECE9;
+  --accent-foreground: #1B1C1D;
+  --destructive: #A8322B;
   --destructive-foreground: #FFFFFF;
-  --border: color-mix(in oklch, var(--brand-tone) 10%, #E4E0D8);
+  --border: #E5E5E2;
   --border-strong: color-mix(in oklch, var(--foreground) 32%, var(--background));
-  --input: #8C7F6C;
+  --input: #8A8B8E;
   --ring: var(--brand);
-  --success: #2F6B3F;
-  --success-tint: #E4EFE6;
-  --warning: #8A5A16;
-  --warning-tint: #F3E3CB;
-  --info: #3F5F8F;
-  --info-tint: #E7EEF6;
+  --success: #2A2B2E;
+  --success-tint: #ECECE9;
+  --warning: #8A5A00;
+  --warning-tint: #F6EBD3;
+  --info: #22408A;
+  --info-tint: #E6ECF8;
   --chart-1: var(--brand);
-  --chart-2: #6B5D4B;
+  --chart-2: #5E6064;
   --chart-3: var(--brand-soft);
-  --chart-4: #8C7F6C;
-  --chart-5: #3A2515;
-  --sidebar: color-mix(in oklch, var(--brand-tone) 2%, #FBF9F5);
-  --sidebar-foreground: #1E1915;
+  --chart-4: #8A8B8E;
+  --chart-5: #1B1C1D;
+  --sidebar: #EFEFEC;
+  --sidebar-foreground: #1B1C1D;
   --sidebar-primary: var(--brand);
   --sidebar-primary-foreground: var(--brand-fg);
-  --sidebar-accent: var(--brand-tint);
-  --sidebar-accent-foreground: #1E1915;
+  --sidebar-accent: #FFFFFF;
+  --sidebar-accent-foreground: #1B1C1D;
   --sidebar-border: var(--border);
   --sidebar-ring: var(--brand);
-  --panel: color-mix(in oklch, var(--brand-tone) 5%, var(--background));
+  --panel: #EDEDEA;
   --panel-edge: var(--border);
-  --stat-amber-bg: #F3E3CB;
-  --stat-amber-border: #E4CFAF;
-  --stat-amber-ink: #8A5526;
-  --stat-violet-bg: #EDE4F2;
-  --stat-violet-border: #D8C6E4;
-  --stat-violet-ink: #6B4A8A;
-  --stat-green-bg: #E4EFE4;
-  --stat-green-border: #C9DEC9;
-  --stat-green-ink: #3F6B4A;
+  --stat-amber-bg: #F6EBD3;
+  --stat-amber-border: #E9D6AC;
+  --stat-amber-ink: #6B4700;
+  --stat-violet-bg: #E6ECF8;
+  --stat-violet-border: #CBD6EF;
+  --stat-violet-ink: #22408A;
+  --stat-green-bg: #ECECE9;
+  --stat-green-border: #E5E5E2;
+  --stat-green-ink: #414346;
 }
 
 /* Graphite surfaces stay neutral; the warm accent identifies actions and state. */
+/* Dark: the same tokens at graphite values (DarkHome board): page #141516, sheet #1C1D1F, rail #18191B, rule #2C2E31. */
 :root[data-theme="dark"] {
-  --background: #161719;
+  --background: #141516;
   --brand-deep: color-mix(in oklch, var(--brand) 85%, var(--foreground));
   --brand-ink: color-mix(in oklch, var(--brand) 50%, white);
-  --brand-soft: color-mix(in oklch, var(--brand-tone) 24%, var(--background));
-  --foreground: #F0EDE8;
-  --card: #222427;
+  --brand-soft: #2C2E31;
+  --brand-tint: #26282B;
+  --foreground: #E9EAEB;
+  --card: #1C1D1F;
   --card-foreground: var(--foreground);
-  --popover: #2C2E32;
+  --popover: #26282B;
   --popover-foreground: var(--foreground);
   --secondary: var(--panel);
   --secondary-foreground: var(--foreground);
-  --muted: #1C1E21;
-  --muted-foreground: #B8B5AF;
+  --muted: #26282B;
+  --muted-foreground: #9B9DA0;
+  --accent: #2C2E31;
   --accent-foreground: var(--foreground);
-  --destructive: #E08A82;
-  --destructive-foreground: #201C18;
-  --border: #36383C;
-  --border-strong: color-mix(in oklch, var(--foreground) 38%, var(--background));
-  --input: #7D7D80;
-  --success: #8FC79A;
-  --success-tint: #223026;
-  --warning: #E0B05F;
-  --warning-tint: #3A2A18;
-  --info: #9DB4D8;
-  --info-tint: #1E2A3A;
-  --reward: #C9B594;
-  --reward-fill: #C9B594;
-  --reward-fill-fg: #1C1815;
-  --reward-tint: #332D25;
+  --destructive: #E58A82;
+  --destructive-foreground: #1B1C1D;
+  --border: #2C2E31;
+  --border-strong: #4A4C50;
+  --input: #7A7C80;
+  --ink-blue: #8FA8F0;
+  --ink-blue-text: #8FA8F0;
+  --ink-blue-soft: #232B42;
+  --success: #E9EAEB;
+  --success-tint: #2C2E31;
+  --warning: #E0AD4A;
+  --warning-tint: #3A3020;
+  --info: #8FA8F0;
+  --info-tint: #232B42;
+  --reward: #E0AD4A;
+  --reward-fill: #E0AD4A;
+  --reward-fill-fg: #1B1C1D;
+  --reward-tint: #3A3020;
   --chart-2: var(--muted-foreground);
   --chart-4: var(--input);
   --chart-5: var(--foreground);
-  --sidebar: var(--background);
+  --sidebar: #18191B;
   --sidebar-foreground: var(--foreground);
+  --sidebar-accent: #26282B;
   --sidebar-accent-foreground: var(--foreground);
   --sidebar-border: var(--border);
-  --panel: #292B2E;
+  --panel: #26282B;
   --panel-edge: var(--border);
-  --stat-amber-bg: #3A2A18;
-  --stat-amber-border: #5A4228;
-  --stat-amber-ink: #F0B35A;
-  --stat-violet-bg: #2E2438;
-  --stat-violet-border: #4A3A5E;
-  --stat-violet-ink: #C4A9D8;
-  --stat-green-bg: #223026;
-  --stat-green-border: #3A5440;
-  --stat-green-ink: #8FC79A;
+  --track: #727478;
+  --stat-amber-bg: #3A3020;
+  --stat-amber-border: #5A4A2A;
+  --stat-amber-ink: #E0AD4A;
+  --stat-violet-bg: #232B42;
+  --stat-violet-border: #3A4668;
+  --stat-violet-ink: #8FA8F0;
+  --stat-green-bg: #2C2E31;
+  --stat-green-border: #3A3C40;
+  --stat-green-ink: #C3C5C8;
 }
 
 /* Habit stats: scoped inside @layer components so Tailwind utility classes can override cleanly. */
@@ -229,37 +247,38 @@
  * Ten curated hue pairs per theme; ink contrast against both stops is >= 4.5:1 (cover.test.ts reads this block).
  */
 .cover-plate {
-  --cover-ink: oklch(0.22 0.03 260);
-  --cover-sub: oklch(0.32 0.03 260);
+  --cover-ink: oklch(0.97 0.004 90);
+  --cover-sub: oklch(0.88 0.008 90);
   background-image: linear-gradient(145deg, var(--cover-from), var(--cover-to));
+  box-shadow: inset 4px 0 0 rgb(0 0 0 / 0.22);
   color: var(--cover-ink);
 }
 :root[data-theme="dark"] .cover-plate {
-  --cover-ink: oklch(0.96 0.01 90);
-  --cover-sub: oklch(0.86 0.015 90);
+  --cover-ink: oklch(0.96 0.004 90);
+  --cover-sub: oklch(0.86 0.008 90);
 }
+.cover-g0 { --cover-from: oklch(0.42 0.025 250); --cover-to: oklch(0.42 0.025 250); }
+.cover-g1 { --cover-from: oklch(0.38 0.09 25); --cover-to: oklch(0.38 0.09 25); }
+.cover-g2 { --cover-from: oklch(0.40 0.05 255); --cover-to: oklch(0.40 0.05 255); }
+.cover-g3 { --cover-from: oklch(0.47 0.08 75); --cover-to: oklch(0.47 0.08 75); }
+.cover-g4 { --cover-from: oklch(0.38 0.06 310); --cover-to: oklch(0.38 0.06 310); }
+.cover-g5 { --cover-from: oklch(0.42 0.05 215); --cover-to: oklch(0.42 0.05 215); }
+.cover-g6 { --cover-from: oklch(0.36 0.006 90); --cover-to: oklch(0.36 0.006 90); }
+.cover-g7 { --cover-from: oklch(0.45 0.09 45); --cover-to: oklch(0.45 0.09 45); }
+.cover-g8 { --cover-from: oklch(0.44 0.03 70); --cover-to: oklch(0.44 0.03 70); }
+.cover-g9 { --cover-from: oklch(0.38 0.07 280); --cover-to: oklch(0.38 0.07 280); }
+:root[data-theme="dark"] .cover-g0 { --cover-from: oklch(0.38 0.025 250); --cover-to: oklch(0.38 0.025 250); }
+:root[data-theme="dark"] .cover-g1 { --cover-from: oklch(0.34 0.09 25); --cover-to: oklch(0.34 0.09 25); }
+:root[data-theme="dark"] .cover-g2 { --cover-from: oklch(0.36 0.05 255); --cover-to: oklch(0.36 0.05 255); }
+:root[data-theme="dark"] .cover-g3 { --cover-from: oklch(0.43 0.08 75); --cover-to: oklch(0.43 0.08 75); }
+:root[data-theme="dark"] .cover-g4 { --cover-from: oklch(0.34 0.06 310); --cover-to: oklch(0.34 0.06 310); }
+:root[data-theme="dark"] .cover-g5 { --cover-from: oklch(0.38 0.05 215); --cover-to: oklch(0.38 0.05 215); }
+:root[data-theme="dark"] .cover-g6 { --cover-from: oklch(0.32 0.006 90); --cover-to: oklch(0.32 0.006 90); }
+:root[data-theme="dark"] .cover-g7 { --cover-from: oklch(0.41 0.09 45); --cover-to: oklch(0.41 0.09 45); }
+:root[data-theme="dark"] .cover-g8 { --cover-from: oklch(0.40 0.03 70); --cover-to: oklch(0.40 0.03 70); }
+:root[data-theme="dark"] .cover-g9 { --cover-from: oklch(0.34 0.07 280); --cover-to: oklch(0.34 0.07 280); }
 /* light */
-.cover-g0 { --cover-from: oklch(0.93 0.045 25); --cover-to: oklch(0.86 0.07 55); }
-.cover-g1 { --cover-from: oklch(0.93 0.045 70); --cover-to: oklch(0.86 0.07 100); }
-.cover-g2 { --cover-from: oklch(0.93 0.045 110); --cover-to: oklch(0.86 0.07 145); }
-.cover-g3 { --cover-from: oklch(0.93 0.045 160); --cover-to: oklch(0.86 0.07 190); }
-.cover-g4 { --cover-from: oklch(0.93 0.045 200); --cover-to: oklch(0.86 0.07 230); }
-.cover-g5 { --cover-from: oklch(0.93 0.045 235); --cover-to: oklch(0.86 0.07 265); }
-.cover-g6 { --cover-from: oklch(0.93 0.045 270); --cover-to: oklch(0.86 0.07 300); }
-.cover-g7 { --cover-from: oklch(0.93 0.045 305); --cover-to: oklch(0.86 0.07 335); }
-.cover-g8 { --cover-from: oklch(0.93 0.045 345); --cover-to: oklch(0.86 0.07 15); }
-.cover-g9 { --cover-from: oklch(0.93 0.045 15); --cover-to: oklch(0.86 0.07 45); }
 /* dark */
-:root[data-theme="dark"] .cover-g0 { --cover-from: oklch(0.32 0.07 25); --cover-to: oklch(0.24 0.05 55); }
-:root[data-theme="dark"] .cover-g1 { --cover-from: oklch(0.32 0.07 70); --cover-to: oklch(0.24 0.05 100); }
-:root[data-theme="dark"] .cover-g2 { --cover-from: oklch(0.32 0.07 110); --cover-to: oklch(0.24 0.05 145); }
-:root[data-theme="dark"] .cover-g3 { --cover-from: oklch(0.32 0.07 160); --cover-to: oklch(0.24 0.05 190); }
-:root[data-theme="dark"] .cover-g4 { --cover-from: oklch(0.32 0.07 200); --cover-to: oklch(0.24 0.05 230); }
-:root[data-theme="dark"] .cover-g5 { --cover-from: oklch(0.32 0.07 235); --cover-to: oklch(0.24 0.05 265); }
-:root[data-theme="dark"] .cover-g6 { --cover-from: oklch(0.32 0.07 270); --cover-to: oklch(0.24 0.05 300); }
-:root[data-theme="dark"] .cover-g7 { --cover-from: oklch(0.32 0.07 305); --cover-to: oklch(0.24 0.05 335); }
-:root[data-theme="dark"] .cover-g8 { --cover-from: oklch(0.32 0.07 345); --cover-to: oklch(0.24 0.05 15); }
-:root[data-theme="dark"] .cover-g9 { --cover-from: oklch(0.32 0.07 15); --cover-to: oklch(0.24 0.05 45); }
 
 /* Headings use lining figures so counts line up with titles. */
 .font-heading, h1, h2, h3 { font-variant-numeric: lining-nums; }
@@ -277,101 +296,107 @@
 :root[data-radius="round"] [data-card] { border-radius: 1.5rem; }
 :root[data-text-size="small"] { font-size: 15px; }
 :root[data-text-size="large"] { font-size: 18px; }
+:root[data-text-size="xlarge"] { font-size: 20px; }
 :root[data-font="modern"] { --heading-font: var(--ui-font); }
 :root[data-font="system"] { --ui-font: ui-sans-serif, system-ui, "Segoe UI", sans-serif; --heading-font: var(--ui-font); }
 :root[data-font="serif"] { --ui-font: "Literata Variable", ui-serif, Georgia, serif; }
 
-:root[data-page-width="focused"] { --container-max: 72rem; }
-:root[data-page-width="standard"] { --container-max: 88rem; }
-:root[data-page-width="wide"] { --container-max: 112rem; }
+:root[data-page-width="focused"] { --container-max: 64rem; }
+:root[data-page-width="standard"] { --container-max: 72.5rem; }
+:root[data-page-width="wide"] { --container-max: 96rem; }
 
 :root[data-surface="paper"] {
-  /* Reading room, light: warm paper, cream cards, warm ink. */
-  --background: #F6F1E7;
-  --foreground: #1F1A14;
-  --card: #FFFCF6;
-  --card-foreground: #1F1A14;
-  --popover: #FFFCF6;
-  --popover-foreground: #1F1A14;
-  --secondary-foreground: #1F1A14;
-  --accent-foreground: #1F1A14;
-  --muted: #EFE8DA;
-  --muted-foreground: #5C5145;
-  --panel: #ECE4D4;
-  --border: #E0D5C1;
-  --input: #857863;
-  --sidebar: #F1EBDF;
-  --sidebar-foreground: #1F1A14;
-  --sidebar-accent-foreground: #1F1A14;
-  --study-rule: #E3D9C6;
-  --track: #857A6A;
-  --success: #3D6B45;
-  --success-tint: #E3ECDF;
+  /* Caderno de estudo, light: neutral paper, white sheets, graphite ink. */
+  --background: #F7F7F5;
+  --foreground: #1B1C1D;
+  --card: #FFFFFF;
+  --card-foreground: #1B1C1D;
+  --popover: #FFFFFF;
+  --popover-foreground: #1B1C1D;
+  --secondary-foreground: #1B1C1D;
+  --accent-foreground: #1B1C1D;
+  --muted: #EDEDEA;
+  --muted-foreground: #5E6064;
+  --panel: #EDEDEA;
+  --border: #E5E5E2;
+  --border-strong: #D0D0CC;
+  --input: #8A8B8E;
+  --sidebar: #EFEFEC;
+  --sidebar-foreground: #1B1C1D;
+  --sidebar-accent-foreground: #1B1C1D;
+  --study-rule: #E5E5E2;
+  --track: #8A8B8E;
+  --success: #2A2B2E;
+  --success-tint: #ECECE9;
+  --sheet-soft: #FBFBFA;
+  --segment: #EDEDEA;
+  --due: #8A5A00;
+  --due-soft: #F6EBD3;
+  --due-text: #6B4700;
 }
 :root[data-theme="dark"][data-surface="paper"] {
-  /* Reading room, dark: neutral graphite surfaces with brass reserved for actions. */
-  --background: #17181B;
-  --foreground: #EEEAE2;
-  --card: #202226;
-  --card-foreground: #EEEAE2;
-  --popover: #272A2F;
-  --popover-foreground: #EEEAE2;
-  --secondary-foreground: #EEEAE2;
-  --accent-foreground: #EEEAE2;
-  --muted: #1C1E22;
-  --muted-foreground: #BDB8AE;
-  --panel: #292C31;
-  --border: #373A42;
-  --border-strong: #85838A;
-  --input: #85838A;
-  --sidebar: #141518;
-  --sidebar-foreground: #EEEAE2;
-  --sidebar-accent-foreground: #EEEAE2;
-  --sidebar-border: #30323A;
-  --study-rule: #32353B;
-  --track: #7C8087;
-  --success: #8FC79A;
-  --success-tint: #223026;
+  /* Caderno de estudo, dark. */
+  --background: #141516;
+  --foreground: #E9EAEB;
+  --card: #1C1D1F;
+  --card-foreground: #E9EAEB;
+  --popover: #26282B;
+  --popover-foreground: #E9EAEB;
+  --secondary-foreground: #E9EAEB;
+  --accent-foreground: #E9EAEB;
+  --muted: #26282B;
+  --muted-foreground: #9B9DA0;
+  --panel: #26282B;
+  --border: #2C2E31;
+  --border-strong: #4A4C50;
+  --input: #7A7C80;
+  --sidebar: #18191B;
+  --sidebar-foreground: #E9EAEB;
+  --sidebar-accent-foreground: #E9EAEB;
+  --sidebar-border: #2C2E31;
+  --study-rule: #2C2E31;
+  --track: #727478;
+  --success: #E9EAEB;
+  --success-tint: #2C2E31;
+  --sheet-soft: #202224;
+  --segment: #2C2E31;
+  --due: #E0AD4A;
+  --due-soft: #3A3020;
+  --due-text: #E0AD4A;
 }
-:root[data-surface="lamplight"] {
-  --background: #F6F4EE;
-  --foreground: #242923;
-  --card: #FFFEFA;
-  --card-foreground: #242923;
-  --popover: #FFFEFA;
-  --popover-foreground: #242923;
-  --secondary-foreground: #242923;
-  --accent-foreground: #242923;
-  --muted: #EDEBE3;
-  --muted-foreground: #555D54;
-  --panel: #EAE9DF;
-  --border: #D8D8CA;
-  --input: #747C71;
-  --sidebar: #ECECE2;
-  --sidebar-foreground: #242923;
-  --sidebar-accent-foreground: #242923;
-  --success: #2E7A51;
-  --success-tint: #DDEBE1;
+:root[data-surface="warm"] {
+  --background: #F5EFE6;
+  --foreground: #231F1B;
+  --card: #FBF8F3;
+  --card-foreground: #231F1B;
+  --popover: #FBF8F3;
+  --popover-foreground: #231F1B;
+  --secondary-foreground: #3D3730;
+  --accent-foreground: #231F1B;
+  --muted: #EDE4D8;
+  --muted-foreground: #5C544B;
+  --panel: #EFE7DB;
+  --border: #DFD5C7;
+  --sidebar: #EFE8DD;
+  --sidebar-foreground: #231F1B;
+  --sidebar-accent-foreground: #231F1B;
 }
-:root[data-theme="dark"][data-surface="lamplight"] {
-  --background: #141A19;
-  --foreground: #F1EEE5;
-  --card: #1D2523;
-  --card-foreground: #F1EEE5;
-  --popover: #26302D;
-  --popover-foreground: #F1EEE5;
-  --secondary-foreground: #F1EEE5;
-  --accent-foreground: #F1EEE5;
-  --muted: #1A211F;
-  --muted-foreground: #B4BDB4;
-  --panel: #26302D;
-  --border: #37423D;
-  --input: #748078;
-  --sidebar: #18201D;
-  --sidebar-foreground: #F1EEE5;
-  --sidebar-accent-foreground: #F1EEE5;
-  --success: #6DB58C;
-  --success-tint: #1A2C21;
+:root[data-theme="dark"][data-surface="warm"] {
+  --background: #1B1917;
+  --foreground: #EFECE6;
+  --card: #24211E;
+  --card-foreground: #EFECE6;
+  --popover: #2B2723;
+  --popover-foreground: #EFECE6;
+  --secondary-foreground: #D3CEC5;
+  --accent-foreground: #EFECE6;
+  --muted: #211E1B;
+  --muted-foreground: #A69F95;
+  --panel: #2B2723;
+  --border: #3B3630;
+  --sidebar: #1F1C19;
+  --sidebar-foreground: #EFECE6;
+  --sidebar-accent-foreground: #EFECE6;
 }
 :root[data-surface="stone"] {
   --background: color-mix(in oklch, var(--brand-tone) 2%, #F4F5F7);
@@ -654,7 +679,7 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
   transform-origin: 0% 0%;
 }
 .pdf-text-layer span.pdf-hit {
-  background: color-mix(in oklch, var(--reward-fill) 55%, transparent);
+  background: color-mix(in oklch, #A8761F 55%, transparent);
   border-radius: 2px;
 }
 .pdf-text-layer ::selection {
@@ -665,6 +690,14 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
 ::selection {
   background: color-mix(in oklch, var(--primary) 30%, transparent);
 }
+
+/* Caderno: tokens that every surface may use, with fallbacks for the non-paper surfaces. */
+:root { --sheet-soft: color-mix(in oklch, var(--card) 70%, var(--background)); --segment: var(--panel); --due: #8A5A00; --due-soft: #F6EBD3; --due-text: #6B4700; }
+:root[data-theme="dark"] { --due: #E0AD4A; --due-soft: #3A3020; --due-text: #E0AD4A; }
+/* A cloth book cover: 5:7, spine on the left, square spine corners. */
+.book-cover { aspect-ratio: 5 / 7; border-radius: 3px 8px 8px 3px !important; }
+/* Dot leader between a title and its figure, as in a table of contents. */
+.dot-leader { flex: 1 1 1.5rem; min-width: 1.5rem; margin: 0 8px; align-self: baseline; border-bottom: 1.5px dotted var(--border-strong); transform: translateY(-4px); }
 
 /* Editorial study room primitives: hairline dividers, restrained paper surfaces, tabular monospaced figures. */
 .study-surface {
@@ -685,8 +718,8 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
 }
 .study-page-title {
   font-family: var(--heading-font);
-  font-size: clamp(1.75rem, 1.4rem + 1.45vw, 2.5rem);
-  font-weight: 600;
+  font-size: clamp(1.625rem, 1.4rem + 0.9vw, 1.875rem);
+  font-weight: 500;
   line-height: 1.1;
   letter-spacing: -0.025em;
   overflow-wrap: anywhere;
@@ -732,8 +765,9 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
     border-inline-start: 1px solid var(--study-rule);
   }
 }
-/* Times and counts: the UI sans with tabular figures, so columns align without a costume monospace. */
+/* Times and counts: Geist Mono with tabular figures. */
 .study-timecode {
+  font-family: var(--font-mono);
   font-size: 0.8rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -742,9 +776,38 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
 /* Phone tab strip: scrolls by touch/keyboard without a scrollbar; a right-edge fade hints at more tabs. */
 .tab-scroll { scrollbar-width: none; }
 .tab-scroll::-webkit-scrollbar { display: none; }
+
+/* Base UI Select/Menu viewport scrollbar suppression without runtime <style> injection (CSP safe). */
+.base-ui-disable-scrollbar { scrollbar-width: none; }
+.base-ui-disable-scrollbar::-webkit-scrollbar { display: none; }
 @media (max-width: 639.98px) {
   .tab-scroll {
     mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
   }
 }
 
+
+/* Lesson: from lg the content area is full width so the three columns and the panel fit beside the rail. */
+@media (min-width: 64rem) {
+  html[data-lesson] [data-app-main-inner] { max-width: none; padding: 0; }
+}
+
+/* Phone lesson: the shell bars are gone, so the page starts at the top edge and the study sheet owns the bottom. */
+@media (max-width: 639.98px) {
+  html[data-lesson] [data-app-main-inner] { padding-top: 0; padding-bottom: 0; }
+}
+
+/* Phone course: the cover becomes a wide banner over the title, as the hero on the phone board. */
+@media (max-width: 639.98px) {
+  [data-course-hero] .book-cover { aspect-ratio: 2 / 1; width: 100%; border-radius: 10px !important; }
+  [data-course-hero] .book-cover p:last-child { font-size: 17px !important; }
+}
+
+/* Player seek bar: a thin track with a white fill and thumb, as on the lesson board. */
+.player-seek { appearance: none; background: transparent; accent-color: var(--primary); --seek-track: color-mix(in oklch, var(--foreground) 18%, transparent); --seek-fill: var(--foreground); --seek-thumb: var(--foreground); }
+.player-seek-video { --seek-track: rgba(255, 255, 255, .28); --seek-fill: #fff; --seek-thumb: #fff; }
+.player-seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(var(--seek-fill), var(--seek-fill)) 0 / var(--p, 0%) 100% no-repeat, var(--seek-track); }
+.player-seek::-moz-range-track { height: 4px; border-radius: 2px; background: var(--seek-track); }
+.player-seek::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--seek-fill); }
+.player-seek::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--seek-thumb); border: 0; box-shadow: 0 0 0 4px rgba(255, 255, 255, .18); }
+.player-seek::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--seek-thumb); border: 0; box-shadow: 0 0 0 4px rgba(255, 255, 255, .18); }

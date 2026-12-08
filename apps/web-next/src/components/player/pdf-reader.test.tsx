@@ -28,9 +28,7 @@ const open = async (props: Partial<{ initialPage: number | null; onPage: (page: 
 describe('PdfReader', () => {
 	it('opens on the first page and reports each page it moves to', async () => {
 		const onPage = await open();
-		const modeButton = screen.getByRole('button', { name: /Reading mode:/ });
-		expect(modeButton.className).toContain('min-w-11');
-		expect(modeButton.className).toContain('min-h-11');
+		expect(screen.getByRole('radio', { name: 'Continuous', checked: true })).toBeTruthy();
 		await waitFor(() => expect(onPage).toHaveBeenCalledWith(1, 5));
 		fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
 		expect((screen.getByLabelText('Page') as HTMLInputElement).value).toBe('2');
@@ -90,13 +88,26 @@ describe('PdfReader', () => {
 		await waitFor(() => expect(remove).toHaveBeenCalledWith('a2'));
 	});
 
-	it('keeps the mark buttons off until text is selected', async () => {
+	it('shows the mark actions only while text is selected, and switches reading mode and theme', async () => {
+		vi.spyOn(transport, 'listPdfAnnotations').mockResolvedValue([]);
+		const onPreferencesChange = vi.fn();
+		await open({ onPreferencesChange });
+		expect(screen.queryByRole('toolbar', { name: 'Actions for the selection' })).toBeNull();
+		expect(await screen.findByText(/No marks yet/)).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Yellow', pressed: true })).toBeTruthy();
+		fireEvent.click(screen.getByRole('radio', { name: 'Single page' }));
+		expect(onPreferencesChange).toHaveBeenLastCalledWith(expect.objectContaining({ pdfView: 'single' }));
+		fireEvent.click(screen.getByRole('radio', { name: 'Night' }));
+		expect(onPreferencesChange).toHaveBeenLastCalledWith(expect.objectContaining({ pdfTheme: 'night' }));
+	});
+
+	it('toggles the contents and marks panels', async () => {
 		vi.spyOn(transport, 'listPdfAnnotations').mockResolvedValue([]);
 		await open();
-		fireEvent.click(screen.getByRole('button', { name: 'Annotate' }));
-		expect((screen.getByRole('button', { name: 'Highlight' }) as HTMLButtonElement).disabled).toBe(true);
-		expect((screen.getByRole('button', { name: 'Underline' }) as HTMLButtonElement).disabled).toBe(true);
-		expect(await screen.findByText(/No marks yet/)).toBeTruthy();
+		expect(screen.getByRole('complementary', { name: 'Contents panel' }).className).not.toContain('hidden');
+		fireEvent.click(screen.getByRole('button', { name: 'Contents panel' }));
+		expect(screen.getByRole('complementary', { name: 'Contents panel', hidden: true }).className).toContain('hidden');
+		expect(screen.getByRole('tab', { name: /^Marks/ })).toBeTruthy();
 	});
 
 	it('explains corrupt extracted quotes without changing the saved mark or its note', async () => {
@@ -112,13 +123,13 @@ describe('PdfReader', () => {
 	it('searches the text of every page and steps between the pages that match', async () => {
 		vi.spyOn(transport, 'listPdfAnnotations').mockResolvedValue([]);
 		await open();
-		fireEvent.click(screen.getByRole('button', { name: 'Find in the document' }));
-		fireEvent.change(screen.getByRole('searchbox', { name: 'Search in the document' }), { target: { value: 'OWL' } });
-		fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+		const field = screen.getByRole('searchbox', { name: 'Search in the document' });
+		fireEvent.change(field, { target: { value: 'OWL' } });
+		fireEvent.submit(field);
 		expect(await screen.findByText('Found on 1 page: now on page 3.')).toBeTruthy();
 		expect((screen.getByLabelText('Page') as HTMLInputElement).value).toBe('3');
-		fireEvent.change(screen.getByRole('searchbox', { name: 'Search in the document' }), { target: { value: 'dragon' } });
-		fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+		fireEvent.change(field, { target: { value: 'dragon' } });
+		fireEvent.submit(field);
 		expect(await screen.findByText('Nothing found for “dragon”.')).toBeTruthy();
 	});
 
@@ -149,15 +160,12 @@ describe('PdfReader', () => {
 		const box = { left: 10, top: 10, width: 100, height: 10 } as DOMRect;
 		const range = { collapsed: false, commonAncestorContainer: null, getClientRects: () => [box], toString: () => 'some text' };
 		await open();
-		fireEvent.click(screen.getByRole('button', { name: 'Annotate' }));
 		const layer = document.querySelector('.pdf-text-layer') as HTMLElement;
 		const selection = { rangeCount: 1, getRangeAt: () => ({ ...range, commonAncestorContainer: layer }), removeAllRanges: vi.fn() };
 		vi.spyOn(window, 'getSelection').mockReturnValue(selection as unknown as Selection);
 		vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 600, height: 800 } as DOMRect);
 		document.dispatchEvent(new Event('selectionchange'));
-		const add = await screen.findByRole('button', { name: 'Add note' });
-		await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
-		fireEvent.click(add);
+		fireEvent.click(await screen.findByRole('button', { name: 'Add note' }));
 		const save = screen.getByRole('button', { name: 'Save note' }) as HTMLButtonElement;
 		expect(save.disabled).toBe(true);
 		fireEvent.change(screen.getByLabelText('Note for page 1'), { target: { value: ' why? ' } });

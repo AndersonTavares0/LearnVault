@@ -23,10 +23,10 @@ const entry = (patch: Partial<CourseEntry> = {}): CourseEntry => ({
 	...patch
 });
 
-function show(variant: 'grid' | 'shelf' | 'list' | 'compact', patch?: Partial<CourseEntry>, canManage = false) {
+function show(variant: 'grid' | 'shelf' | 'list' | 'compact', patch?: Partial<CourseEntry>, canManage = false, active = false) {
 	render(
 		<QueryClientProvider client={new QueryClient()}>
-			<MemoryRouter><ul><CourseCard entry={entry(patch)} profile="" variant={variant} canManage={canManage} /></ul></MemoryRouter>
+			<MemoryRouter><ul><CourseCard entry={entry(patch)} profile="" variant={variant} canManage={canManage} active={active} /></ul></MemoryRouter>
 		</QueryClientProvider>
 	);
 }
@@ -48,15 +48,15 @@ describe('CourseCard variants', () => {
 		// The generated cover prints the title and lesson count too, so each shows twice.
 		expect(screen.getAllByText('4 lessons')).toHaveLength(2);
 		expect(screen.getAllByRole('link', { name: 'Rust from Zero' })).toHaveLength(1);
-		expect(screen.getByText('1 done')).toBeTruthy();
-		expect(screen.getByRole('progressbar', { name: '1 of 4 lessons done' })).toBeTruthy();
+		// The grid card shows the percentage as text; its segment bar is decorative.
+		expect(screen.getByText('25%')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Add Rust from Zero to favorites' })).toBeTruthy();
 		expect(screen.queryByText('Resume')).toBeNull();
 	});
 
 	it('grid says Started or Not started when no lesson is finished', () => {
 		show('grid', { done: 0, status: 'in_progress' });
-		expect(screen.getByText('Started')).toBeTruthy();
+		expect(screen.getByText('0%')).toBeTruthy();
 		cleanup();
 		show('grid', { done: 0, status: 'not_started' });
 		expect(screen.getByText('Not started')).toBeTruthy();
@@ -142,7 +142,19 @@ describe('CourseCard variants', () => {
 		expect(screen.getByRole('button', { name: 'Manage Rust from Zero' })).toBeTruthy();
 	});
 
-	it('puts the course link before its separate favorite and management controls', () => {
+	it('grid wears the blue ribbon only on the active course and says where it stands in a chip', () => {
+		show('grid');
+		expect(document.querySelector('[class*="clip-path"]')).toBeNull();
+		expect(screen.getByText('25%')).toBeTruthy();
+		cleanup();
+		show('grid', undefined, false, true);
+		expect(document.querySelector('[class*="clip-path"]')).toBeTruthy();
+		cleanup();
+		show('grid', { status: 'completed', done: 4 });
+		expect(screen.getByText('Completed')).toBeTruthy();
+	});
+
+	it('keeps the course link first, then favorite and management beside it', () => {
 		show('grid', undefined, true);
 		const course = screen.getByRole('link', { name: 'Rust from Zero' });
 		const favorite = screen.getByRole('button', { name: 'Add Rust from Zero to favorites' });
@@ -153,8 +165,9 @@ describe('CourseCard variants', () => {
 
 	it.each(['grid', 'shelf', 'list', 'compact'] as const)('%s card shows a focus-visible ring when a child link receives keyboard focus', (variant) => {
 		show(variant);
-		const item = screen.getByRole('listitem');
-		expect(item.className).toMatch(/has-focus-visible:ring-/);
+		// The grid card has no ring on the <li>: the title link draws its own focus ring.
+		const item = variant === 'grid' ? screen.getByRole('link', { name: 'Rust from Zero' }) : screen.getByRole('listitem');
+		expect(item.className).toMatch(variant === 'grid' ? /focus-visible:ring-/ : /has-focus-visible:ring-/);
 	});
 });
 

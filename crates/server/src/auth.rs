@@ -151,6 +151,7 @@ pub(crate) struct LoginRequest {
 struct UserResponse {
     user_id: String,
     username: String,
+    display_name: Option<String>,
     is_admin: bool,
     must_change_credentials: bool,
 }
@@ -169,7 +170,8 @@ pub(crate) async fn credentials(
     headers: HeaderMap,
     Json(request): Json<CredentialsRequest>,
 ) -> Response {
-    if !same_origin(&headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
     let Some(token) = request_token(&headers) else {
@@ -195,11 +197,7 @@ pub(crate) async fn credentials(
                 .into_response(),
         );
     }
-    let source = login_source(
-        peer.map(|Extension(ConnectInfo(address))| address),
-        &headers,
-        trusted_proxy_ips(),
-    );
+    let source = login_source(peer_addr, &headers, trusted_proxy_ips());
     let throttle_key = format!("{}\x00{source}", user.user_id);
     if !state.allow_credential_attempt(&throttle_key).await {
         return private_no_store(
@@ -259,6 +257,7 @@ pub(crate) async fn credentials(
     let mut response = Json(UserResponse {
         user_id: user.user_id,
         username: request.username,
+        display_name: user.display_name,
         is_admin: user.is_admin,
         must_change_credentials: false,
     })
@@ -291,14 +290,11 @@ pub(crate) async fn login(
     headers: HeaderMap,
     Json(request): Json<LoginRequest>,
 ) -> Response {
-    if !same_origin(&headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
-    let source = login_source(
-        peer.map(|Extension(ConnectInfo(address))| address),
-        &headers,
-        trusted_proxy_ips(),
-    );
+    let source = login_source(peer_addr, &headers, trusted_proxy_ips());
     if !state.allow_login_attempt(&source).await {
         return no_store(
             (
@@ -346,6 +342,11 @@ pub(crate) async fn login(
             hash_session_token(&token),
             user.user_id.clone(),
             user.password_hash,
+            // Stored for the "open sessions" list; capped so a client cannot bloat the row.
+            headers
+                .get(axum::http::header::USER_AGENT)
+                .and_then(|value| value.to_str().ok())
+                .map(|value| value.chars().take(256).collect()),
         )
         .await
     {
@@ -357,6 +358,7 @@ pub(crate) async fn login(
     let mut response = Json(UserResponse {
         user_id: user.user_id,
         username: user.username,
+        display_name: user.display_name,
         is_admin: user.is_admin,
         must_change_credentials: user.must_change_credentials,
     })
@@ -378,6 +380,28 @@ fn trusted_proxy_ips() -> &'static [IpAddr] {
                 .collect()
         })
         .as_slice()
+}
+
+fn is_trusted_proxy(peer: Option<SocketAddr>, trusted_proxies: &[IpAddr]) -> bool {
+    peer.is_some_and(|peer| trusted_proxies.contains(&peer.ip()))
+}
+
+/// Strips `X-Forwarded-Host` when the TCP peer is not in `TRUSTED_PROXY_IPS`.
+///
+/// Ensures every handler calling `same_origin(&headers)` only ever honors a
+/// forwarded host supplied by an explicitly trusted reverse proxy.
+pub(crate) async fn strip_untrusted_forwarded_host(
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(address)| *address);
+    if !is_trusted_proxy(peer, trusted_proxy_ips()) {
+        request.headers_mut().remove("x-forwarded-host");
+    }
+    next.run(request).await
 }
 
 fn login_source(
@@ -539,6 +563,7 @@ pub(crate) async fn me(State(state): State<AppState>, headers: HeaderMap) -> Res
     let response = Json(UserResponse {
         user_id: user.user_id,
         username: user.username,
+        display_name: user.display_name,
         is_admin: user.is_admin,
         must_change_credentials: user.must_change_credentials,
     })
@@ -546,8 +571,13 @@ pub(crate) async fn me(State(state): State<AppState>, headers: HeaderMap) -> Res
     private_no_store(response)
 }
 
-pub(crate) async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if !same_origin(&headers) {
+pub(crate) async fn logout(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+) -> Response {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
     if let Some(token) = request_token(&headers)
@@ -570,8 +600,11 @@ pub(crate) async fn logout(State(state): State<AppState>, headers: HeaderMap) ->
 pub(crate) struct LocalUserResponse {
     user_id: String,
     username: String,
+    display_name: Option<String>,
     is_admin: bool,
     created_at: i64,
+    last_seen_at: Option<i64>,
+    disabled: bool,
     allowed_course_ids: Option<Vec<String>>,
 }
 
@@ -580,11 +613,66 @@ impl From<learnvault_core::LocalUserSummary> for LocalUserResponse {
         Self {
             user_id: summary.user_id,
             username: summary.username,
+            display_name: summary.display_name,
             is_admin: summary.is_admin,
             created_at: summary.created_at,
+            last_seen_at: summary.last_seen_at,
+            disabled: summary.disabled,
             allowed_course_ids: summary.allowed_course_ids,
         }
     }
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct UpdateProfileRequest {
+    display_name: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct SessionResponse {
+    session_id: i64,
+    created_at: Option<i64>,
+    last_seen_at: Option<i64>,
+    expires_at: i64,
+    user_agent: Option<String>,
+    is_current: bool,
+}
+
+impl From<learnvault_core::SessionSummary> for SessionResponse {
+    fn from(session: learnvault_core::SessionSummary) -> Self {
+        Self {
+            session_id: session.session_id,
+            created_at: session.created_at,
+            last_seen_at: session.last_seen_at,
+            expires_at: session.expires_at,
+            user_agent: session.user_agent,
+            is_current: session.is_current,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct SessionsResponse {
+    items: Vec<SessionResponse>,
+}
+
+#[derive(Debug, Serialize)]
+struct RevokeSessionResponse {
+    revoked: bool,
+}
+
+fn deserialize_double_option<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    serde::Deserialize::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct UpdateUserAdminRequest {
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    display_name: Option<Option<String>>,
+    disabled: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -622,21 +710,37 @@ fn generate_user_id() -> Result<String, AuthError> {
     Ok(format!("usr-{}", hex_encode(&bytes)))
 }
 
-async fn require_admin(state: &AppState, headers: &HeaderMap) -> Option<Response> {
+async fn require_admin_session(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<learnvault_core::AuthSession, Box<Response>> {
     let user = match authenticated_user(state, headers).await {
         Ok(Some(user)) => user,
-        Err(StateError::Capacity) => return Some(private_no_store(service_unavailable())),
+        Err(StateError::Capacity) => {
+            return Err(Box::new(private_no_store(service_unavailable())));
+        }
         Ok(None) | Err(_) => {
-            return Some(private_no_store(StatusCode::UNAUTHORIZED.into_response()));
+            return Err(Box::new(private_no_store(
+                StatusCode::UNAUTHORIZED.into_response(),
+            )));
         }
     };
     if !user.is_admin {
-        return Some(private_no_store(StatusCode::FORBIDDEN.into_response()));
+        return Err(Box::new(private_no_store(
+            StatusCode::FORBIDDEN.into_response(),
+        )));
     }
     if user.must_change_credentials {
-        return Some(credentials_required());
+        return Err(Box::new(credentials_required()));
     }
-    None
+    Ok(user)
+}
+
+async fn require_admin(state: &AppState, headers: &HeaderMap) -> Option<Response> {
+    require_admin_session(state, headers)
+        .await
+        .err()
+        .map(|response| *response)
 }
 
 pub(crate) async fn list_users(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -668,10 +772,12 @@ pub(crate) async fn list_users(State(state): State<AppState>, headers: HeaderMap
 
 pub(crate) async fn create_user(
     State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(request): Json<CreateUserRequest>,
 ) -> Response {
-    if !same_origin(&headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
     if let Some(response) = require_admin(&state, &headers).await {
@@ -751,10 +857,12 @@ pub(crate) async fn create_user(
 pub(crate) async fn set_user_courses(
     State(state): State<AppState>,
     AxumPath(user_id): AxumPath<String>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(request): Json<UpdateUserCoursesRequest>,
 ) -> Response {
-    if !same_origin(&headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
     if let Some(response) = require_admin(&state, &headers).await {
@@ -799,9 +907,11 @@ pub(crate) async fn set_user_courses(
 pub(crate) async fn delete_user(
     State(state): State<AppState>,
     AxumPath(user_id): AxumPath<String>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
 ) -> Response {
-    if !same_origin(&headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
     if let Some(response) = require_admin(&state, &headers).await {
@@ -825,6 +935,210 @@ pub(crate) async fn delete_user(
             private_no_store(StatusCode::FORBIDDEN.into_response())
         }
         Ok(Err(_)) | Err(_) => internal_error("user_delete_failed"),
+    }
+}
+
+pub(crate) async fn update_profile(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    Json(request): Json<UpdateProfileRequest>,
+) -> Response {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
+        return csrf_failed();
+    }
+    let user = match authenticated_user(&state, &headers).await {
+        Ok(Some(user)) => user,
+        Err(StateError::Capacity) => return private_no_store(service_unavailable()),
+        Ok(None) | Err(_) => return private_no_store(StatusCode::UNAUTHORIZED.into_response()),
+    };
+    if user.must_change_credentials {
+        return credentials_required();
+    }
+    if !state.has_blocking_capacity() {
+        return private_no_store(service_unavailable());
+    }
+    let database = state.database.clone().lock_owned().await;
+    let Some(blocking_task) = state.try_acquire_blocking_task() else {
+        return private_no_store(service_unavailable());
+    };
+    let user_id = user.user_id.clone();
+    let display_name = request.display_name;
+    match tokio::task::spawn_blocking(move || {
+        let _blocking_task = blocking_task;
+        learnvault_core::update_user_display_name(&database, &user_id, display_name.as_deref())
+    })
+    .await
+    {
+        Ok(Ok(saved_name)) => private_no_store(
+            Json(UserResponse {
+                user_id: user.user_id,
+                username: user.username,
+                display_name: saved_name,
+                is_admin: user.is_admin,
+                must_change_credentials: user.must_change_credentials,
+            })
+            .into_response(),
+        ),
+        Ok(Err(learnvault_core::Error::InvalidDisplayName)) => private_no_store(
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ErrorResponse {
+                    error: "invalid_display_name",
+                }),
+            )
+                .into_response(),
+        ),
+        Ok(Err(learnvault_core::Error::UserNotFound)) => {
+            private_no_store(StatusCode::UNAUTHORIZED.into_response())
+        }
+        Ok(Err(_)) | Err(_) => internal_error("profile_update_failed"),
+    }
+}
+
+pub(crate) async fn list_sessions(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some(token) = request_token(&headers) else {
+        return private_no_store(StatusCode::UNAUTHORIZED.into_response());
+    };
+    let current_token_hash = hash_session_token(&token);
+    let user = match state.session_user(current_token_hash.clone()).await {
+        Ok(Some(user)) => user,
+        Err(StateError::Capacity) => return private_no_store(service_unavailable()),
+        Ok(None) | Err(_) => return private_no_store(StatusCode::UNAUTHORIZED.into_response()),
+    };
+    if user.must_change_credentials {
+        return credentials_required();
+    }
+    if !state.has_blocking_capacity() {
+        return private_no_store(service_unavailable());
+    }
+    let database = state.database.clone().lock_owned().await;
+    let Some(blocking_task) = state.try_acquire_blocking_task() else {
+        return private_no_store(service_unavailable());
+    };
+    let user_id = user.user_id;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    match tokio::task::spawn_blocking(move || {
+        let _blocking_task = blocking_task;
+        learnvault_core::list_user_sessions(&database, &user_id, &current_token_hash, now)
+    })
+    .await
+    {
+        Ok(Ok(items)) => private_no_store(
+            Json(SessionsResponse {
+                items: items.into_iter().map(Into::into).collect(),
+            })
+            .into_response(),
+        ),
+        Ok(Err(_)) | Err(_) => internal_error("sessions_unavailable"),
+    }
+}
+
+pub(crate) async fn revoke_session(
+    State(state): State<AppState>,
+    AxumPath(session_id): AxumPath<i64>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+) -> Response {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
+        return csrf_failed();
+    }
+    let user = match authenticated_user(&state, &headers).await {
+        Ok(Some(user)) => user,
+        Err(StateError::Capacity) => return private_no_store(service_unavailable()),
+        Ok(None) | Err(_) => return private_no_store(StatusCode::UNAUTHORIZED.into_response()),
+    };
+    if user.must_change_credentials {
+        return credentials_required();
+    }
+    if !state.has_blocking_capacity() {
+        return private_no_store(service_unavailable());
+    }
+    let database = state.database.clone().lock_owned().await;
+    let Some(blocking_task) = state.try_acquire_blocking_task() else {
+        return private_no_store(service_unavailable());
+    };
+    let user_id = user.user_id;
+    match tokio::task::spawn_blocking(move || {
+        let _blocking_task = blocking_task;
+        learnvault_core::revoke_user_session(&database, &user_id, session_id)
+    })
+    .await
+    {
+        Ok(Ok(true)) => {
+            private_no_store(Json(RevokeSessionResponse { revoked: true }).into_response())
+        }
+        Ok(Ok(false)) => private_no_store(StatusCode::NOT_FOUND.into_response()),
+        Ok(Err(_)) | Err(_) => internal_error("session_revoke_failed"),
+    }
+}
+
+pub(crate) async fn update_user(
+    State(state): State<AppState>,
+    AxumPath(target_user_id): AxumPath<String>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    Json(request): Json<UpdateUserAdminRequest>,
+) -> Response {
+    let peer_addr = peer.map(|Extension(ConnectInfo(address))| address);
+    if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
+        return csrf_failed();
+    }
+    let admin = match require_admin_session(&state, &headers).await {
+        Ok(admin) => admin,
+        Err(response) => return *response,
+    };
+    if !state.has_blocking_capacity() {
+        return private_no_store(service_unavailable());
+    }
+    let mut database = state.database.clone().lock_owned().await;
+    let Some(blocking_task) = state.try_acquire_blocking_task() else {
+        return private_no_store(service_unavailable());
+    };
+    let acting_admin_id = admin.user_id;
+    let display_name = request.display_name;
+    let disabled = request.disabled;
+    match tokio::task::spawn_blocking(move || {
+        let _blocking_task = blocking_task;
+        let name_ref = display_name.as_ref().map(|opt| opt.as_deref());
+        learnvault_core::update_user_admin(
+            &mut database,
+            &acting_admin_id,
+            &target_user_id,
+            name_ref,
+            disabled,
+        )
+    })
+    .await
+    {
+        Ok(Ok(updated)) => private_no_store(Json(LocalUserResponse::from(updated)).into_response()),
+        Ok(Err(learnvault_core::Error::UserNotFound)) => {
+            private_no_store(StatusCode::NOT_FOUND.into_response())
+        }
+        Ok(Err(learnvault_core::Error::CannotDisableSelf)) => private_no_store(
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ErrorResponse {
+                    error: "cannot_disable_self",
+                }),
+            )
+                .into_response(),
+        ),
+        Ok(Err(learnvault_core::Error::InvalidDisplayName)) => private_no_store(
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ErrorResponse {
+                    error: "invalid_display_name",
+                }),
+            )
+                .into_response(),
+        ),
+        Ok(Err(_)) | Err(_) => internal_error("user_update_failed"),
     }
 }
 
@@ -883,7 +1197,24 @@ fn forwarded_host(headers: &HeaderMap) -> Option<&str> {
     Some(host)
 }
 
+/// Checks that `Origin` (or `Referer`) matches `Host`, or `X-Forwarded-Host`
+/// when `strip_untrusted_forwarded_host` has already verified the proxy peer.
+///
+/// Handlers that extract `ConnectInfo<SocketAddr>` should prefer
+/// [`same_origin_for_peer`] directly.
 pub(crate) fn same_origin(headers: &HeaderMap) -> bool {
+    same_origin_inner(headers, true)
+}
+
+pub(crate) fn same_origin_for_peer(
+    peer: Option<SocketAddr>,
+    headers: &HeaderMap,
+    trusted_proxies: &[IpAddr],
+) -> bool {
+    same_origin_inner(headers, is_trusted_proxy(peer, trusted_proxies))
+}
+
+fn same_origin_inner(headers: &HeaderMap, trust_forwarded_host: bool) -> bool {
     let host = headers
         .get("host")
         .and_then(|value| value.to_str().ok())
@@ -909,9 +1240,10 @@ pub(crate) fn same_origin(headers: &HeaderMap) -> bool {
     if candidate == format!("http://{host}") || candidate == format!("https://{host}") {
         return true;
     }
-    forwarded_host(headers).is_some_and(|fwd| {
-        candidate == format!("http://{fwd}") || candidate == format!("https://{fwd}")
-    })
+    trust_forwarded_host
+        && forwarded_host(headers).is_some_and(|fwd| {
+            candidate == format!("http://{fwd}") || candidate == format!("https://{fwd}")
+        })
 }
 
 fn csrf_failed() -> Response {
@@ -997,8 +1329,13 @@ mod tests {
     }
 
     #[test]
-    fn same_origin_honors_valid_x_forwarded_host_and_rejects_malformed() {
+    fn same_origin_honors_valid_x_forwarded_host_only_from_trusted_proxy_and_rejects_malformed() {
         use axum::http::{HeaderMap, HeaderValue};
+        use std::net::{IpAddr, SocketAddr};
+
+        let trusted_peer: SocketAddr = "192.0.2.10:44321".parse().unwrap();
+        let untrusted_peer: SocketAddr = "198.51.100.77:51234".parse().unwrap();
+        let trusted_proxies: [IpAddr; 1] = [trusted_peer.ip()];
 
         let mut headers = HeaderMap::new();
         headers.insert("host", HeaderValue::from_static("learnvault:8090"));
@@ -1010,8 +1347,39 @@ mod tests {
             "origin",
             HeaderValue::from_static("https://vault.example.com"),
         );
-        assert!(super::same_origin(&headers));
+        // Trusted proxy peer is honored.
+        assert!(super::same_origin_for_peer(
+            Some(trusted_peer),
+            &headers,
+            &trusted_proxies,
+        ));
+        // Untrusted peer, empty allowlist, or missing peer must ignore X-Forwarded-Host.
+        assert!(!super::same_origin_for_peer(
+            Some(untrusted_peer),
+            &headers,
+            &trusted_proxies,
+        ));
+        assert!(!super::same_origin_for_peer(
+            Some(trusted_peer),
+            &headers,
+            &[],
+        ));
+        assert!(!super::same_origin_for_peer(
+            None,
+            &headers,
+            &trusted_proxies,
+        ));
 
+        // Direct Host match still succeeds even from an untrusted peer with a spoofed X-Forwarded-Host.
+        let mut direct_host = headers.clone();
+        direct_host.insert("origin", HeaderValue::from_static("http://learnvault:8090"));
+        assert!(super::same_origin_for_peer(
+            Some(untrusted_peer),
+            &direct_host,
+            &[],
+        ));
+
+        // Malformed X-Forwarded-Host is still rejected even from a trusted proxy.
         let mut bad = HeaderMap::new();
         bad.insert("host", HeaderValue::from_static("learnvault:8090"));
         bad.insert(
@@ -1022,6 +1390,10 @@ mod tests {
             "origin",
             HeaderValue::from_static("https://evil.com@good.com"),
         );
-        assert!(!super::same_origin(&bad));
+        assert!(!super::same_origin_for_peer(
+            Some(trusted_peer),
+            &bad,
+            &trusted_proxies,
+        ));
     }
 }

@@ -1,4 +1,4 @@
-import { ChevronRight, Download, Search } from 'lucide-react';
+import { ChevronRight, Download, ExternalLink, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,18 +10,27 @@ function MaterialRow({ file, courseId }: { file: FileEntry; courseId: string }) 
 	const url = file.availability?.trim().toLowerCase() === 'missing' ? null : transport.mediaUrl(file, courseId);
 	const status = fileStatus(file);
 	const isAnki = materialKind(file) === 'anki';
+	const isPdf = /\.pdf$/i.test(file.name);
 	return (
 		<li className="flex min-h-14 items-center gap-3 px-4 py-2">
 			<span className="min-w-0 flex-1 break-words">
 				{file.name.includes('.') ? file.name.slice(0, file.name.lastIndexOf('.')) : file.name}
 				<span className="ml-2 text-xs text-muted-foreground">{materialTypeLabel(file)}</span>
+				{file.pageCount ? <span className="ml-2 font-mono text-xs text-muted-foreground tabular-nums">{file.pageCount} p.</span> : null}
 				{status && <span className="ml-2 text-xs text-muted-foreground">({status})</span>}
 				{isAnki && <span className="block text-xs text-muted-foreground">{tr('Open in Anki; import text decks (.txt/.tsv) in Review', 'Abra no Anki; importe baralhos em texto (.txt/.tsv) em Revisão')}</span>}
 			</span>
 			{url && (
-				<a href={url} download={file.name} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })} aria-label={tr(`Download ${file.name}`, `Baixar ${file.name}`)}>
-					<Download />{tr('Download', 'Baixar')}
-				</a>
+				<span className="flex shrink-0 items-center gap-1.5">
+					{isPdf && (
+						<a href={url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })} aria-label={tr(`Open ${file.name}`, `Abrir ${file.name}`)}>
+							<ExternalLink className="size-3.5" aria-hidden="true" />{tr('Open', 'Abrir')}
+						</a>
+					)}
+					<a href={url} download={file.name} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })} aria-label={tr(`Download ${file.name}`, `Baixar ${file.name}`)}>
+						<Download />{tr('Download', 'Baixar')}
+					</a>
+				</span>
 			)}
 		</li>
 	);

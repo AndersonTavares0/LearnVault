@@ -1,53 +1,54 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowUpRight, CircleHelp, Download, Eye, Layers, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
+import { ArrowLeft, ArrowUpRight, ChevronLeft, CircleHelp, Download, Eye, Layers, MoreHorizontal, Pause, Pencil, Play, Plus, RotateCcw, Search, Trash2, Undo2, Upload } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CardFace } from '@/components/card-face';
+import { CardTable, STAGE_CHIP } from '@/components/card-table';
+import { CardImportButton, CardImportDialog, type CourseOption } from '@/components/card-import';
+import { CardExportDialog } from '@/components/card-export-dialog';
 import { ConfirmDelete } from '@/components/confirm-delete';
-import { CoursePicker, GONE } from '@/components/course-picker';
+import { CoursePicker, GONE, nextLabel, type DeckStats } from '@/components/course-picker';
 import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLocale } from '@/hooks/use-locale';
 import {
-	MAX_IMPORT_CARDS,
 	REVIEW_RATINGS,
 	cardStage,
 	cardsToClozeTsv,
 	cardsToMarkdown,
 	cardsToTsv,
-	countMultiClozeNotes,
-	dedupeCards,
-	expandMultiClozeCards,
 	extractClozeAnswers,
 	hasCloze,
 	insertCloze,
-	isApkgFile,
-	parseCardsDetailed,
 	previewIntervalLabel,
-	ratingLabel,
-	type ParsedCardsResult
+	ratingLabel
 } from '@/lib/cards';
 import { formatCount } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import { formatDuration, studySyncSupported } from '@/lib/player';
-import { findCourse, findLessonLocation, href } from '@/lib/router';
+import { findCourse, href, indexLessonLocations, type LessonLocation } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
+import { reviewSessionActive } from '@/lib/review-session';
 import { transport, type CatalogNode, type Flashcard, type ReviewRating } from '@/lib/transport';
 import { cn } from '@/lib/utils';
-import { useCatalog } from '@/app/data';
+import { useCatalog, useNotes } from '@/app/data';
 import { QueryFailure } from '@/components/query-failure';
 import { PageHeader } from '@/app/shell';
 
+/** A key cap, as in the Review board: a small bordered box with a thicker bottom edge. */
+const KBD = 'inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] border border-b-2 border-border-strong bg-card px-1.5 font-mono text-[11px] font-medium text-secondary-foreground';
+
+const nowMs = () => Date.now();
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 const CARDS = ['flashcards', 'all'] as const;
 /** The review deck that queues every due card, across courses. */
 const ALL = '__all';
 
 type CardStage = ReturnType<typeof cardStage>;
-type CourseOption = { courseId: string; title: string; lessons: { mediaId: string; title: string }[] };
 
 function slugify(value: string): string {
 	return value
@@ -64,14 +65,6 @@ function stageLabel(stage: CardStage): string {
 		case 'due': return tr('Due', 'A vencer');
 		case 'learning': return tr('Learning', 'Aprendendo');
 		case 'mastered': return tr('Mastered', 'Dominado');
-	}
-}
-
-function formatLabel(format: ParsedCardsResult['format']): string {
-	switch (format) {
-		case 'anki-tsv': return tr('Anki TSV', 'Anki TSV');
-		case 'anki-cloze': return tr('Anki Cloze', 'Anki Cloze');
-		case 'delimited': return tr('CSV/Delimited', 'CSV/Delimitado');
 	}
 }
 
@@ -152,7 +145,7 @@ function StageSummaryBar({ counts, className }: { counts: Record<CardStage, numb
 				))}
 			</div>
 			{total > 0 && (
-				<div className="flex h-1.5 w-full max-w-md overflow-hidden rounded-full bg-panel" aria-hidden="true">
+				<div className="flex h-0.5 w-full max-w-md overflow-hidden rounded-full bg-border" aria-hidden="true">
 					{entries.map((item) => (
 						item.count > 0 ? (
 							<div
@@ -165,384 +158,6 @@ function StageSummaryBar({ counts, className }: { counts: Record<CardStage, numb
 				</div>
 			)}
 		</div>
-	);
-}
-
-/**
- * Shared Anki import studio: drag-and-drop file picker or paste input, `.apkg` guidance,
- * optional multi-cloze expansion, duplicate detection, and live rendered `<CardFace>` preview.
- */
-function AnkiImportPanel({
-	courses,
-	fixedCourse,
-	existingCards,
-	onImported,
-	compact = false,
-	embedded = false
-}: {
-	courses?: CourseOption[];
-	fixedCourse?: { title: string; lessons: { mediaId: string; title: string }[] };
-	existingCards: Flashcard[];
-	onImported?: () => void;
-	compact?: boolean;
-	embedded?: boolean;
-}) {
-	const client = useQueryClient();
-	const [selectedCourseId, setSelectedCourseId] = useState(courses?.[0]?.courseId ?? '');
-	const selectedCourse = courses?.find((c) => c.courseId === selectedCourseId) ?? courses?.[0];
-	const activeCourse = fixedCourse ?? selectedCourse;
-	const lessons = useMemo(() => activeCourse?.lessons ?? [], [activeCourse]);
-
-	const [selectedMediaId, setSelectedMediaId] = useState('');
-	const targetMediaId = selectedMediaId && lessons.some((l) => l.mediaId === selectedMediaId) ? selectedMediaId : (lessons[0]?.mediaId ?? '');
-
-	const [pasteOpen, setPasteOpen] = useState(false);
-	const [rawText, setRawText] = useState('');
-	const [fileName, setFileName] = useState('');
-	const [apkgHint, setApkgHint] = useState(false);
-	const [dragging, setDragging] = useState(false);
-	const [skipDuplicates, setSkipDuplicates] = useState(true);
-	const [splitMultiCloze, setSplitMultiCloze] = useState(true);
-	const [statusMessage, setStatusMessage] = useState('');
-	const fileInputRef = useRef<HTMLInputElement>(null);
-
-	const parsed = useMemo(() => (rawText.trim() ? parseCardsDetailed(rawText) : null), [rawText]);
-	const multiClozeCount = useMemo(() => (parsed ? countMultiClozeNotes(parsed.cards) : 0), [parsed]);
-	const preparedCards = useMemo(() => {
-		if (!parsed) return [];
-		return splitMultiCloze && multiClozeCount > 0 ? expandMultiClozeCards(parsed.cards) : parsed.cards;
-	}, [parsed, splitMultiCloze, multiClozeCount]);
-	const deduped = useMemo(() => (parsed ? dedupeCards(preparedCards, existingCards) : null), [parsed, preparedCards, existingCards]);
-	const duplicateFrontBackKeys = useMemo(() => {
-		const seen = new Set(existingCards.map((c) => `${c.front.trim().replace(/\s+/g, ' ')}\0${c.back.trim().replace(/\s+/g, ' ')}`));
-		return seen;
-	}, [existingCards]);
-	const readyCards = useMemo(() => {
-		if (!parsed || !deduped) return [];
-		return skipDuplicates ? deduped.unique : preparedCards;
-	}, [parsed, deduped, skipDuplicates, preparedCards]);
-	const batch = useMemo(() => readyCards.slice(0, MAX_IMPORT_CARDS), [readyCards]);
-	const overLimit = readyCards.length - batch.length;
-	type ImportBatch = { items: typeof batch; mediaId: string; saved: number; overLimit: number };
-	const [interrupted, setInterrupted] = useState<ImportBatch | null>(null);
-	const retryButton = useRef<HTMLButtonElement>(null);
-	const showRetry = interrupted !== null;
-	useEffect(() => {
-		if (showRetry) retryButton.current?.focus();
-	}, [showRetry]);
-
-	const importMutation = useMutation({
-		mutationFn: async (attempt: ImportBatch) => {
-			const addedCards: Flashcard[] = [];
-			for (const item of attempt.items) {
-				try {
-					addedCards.push(await transport.createFlashcard(attempt.mediaId, item.front, item.back, null));
-				} catch {
-					break;
-				}
-			}
-			return addedCards;
-		},
-		onSuccess: (addedCards, attempt) => {
-			const saved = attempt.saved + addedCards.length;
-			const finished = addedCards.length === attempt.items.length;
-			setInterrupted(finished ? null : { ...attempt, saved, items: attempt.items.slice(addedCards.length) });
-			if (addedCards.length) {
-				const addedIds = new Set(addedCards.map((card) => card.cardId));
-				client.setQueryData<Flashcard[]>(CARDS, (list = []) => [...addedCards, ...list.filter((card) => !addedIds.has(card.cardId))]);
-				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
-			}
-			if (!finished) return;
-			onImported?.();
-			setStatusMessage(tr(
-				`${saved} ${saved === 1 ? 'card' : 'cards'} imported.${attempt.overLimit ? ` ${attempt.overLimit} more were left out.` : ''}`,
-				`${saved} ${saved === 1 ? 'cartão importado' : 'cartões importados'}.${attempt.overLimit ? ` Outros ${attempt.overLimit} ficaram de fora.` : ''}`
-			));
-			setRawText('');
-			setFileName('');
-			setApkgHint(false);
-			setPasteOpen(false);
-		}
-	});
-
-	const loadPickedFile = async (file: File) => {
-		setStatusMessage('');
-		importMutation.reset();
-		const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-		if (isApkgFile(file.name, head)) {
-			setApkgHint(true);
-			setFileName(file.name);
-			setRawText('');
-			return;
-		}
-		const content = await file.text();
-		setApkgHint(false);
-		setFileName(file.name);
-		setRawText(content);
-	};
-
-	const onPickFile = async (event: ChangeEvent<HTMLInputElement>) => {
-		const file = event.target.files?.[0];
-		event.target.value = '';
-		if (!file) return;
-		await loadPickedFile(file);
-	};
-
-	const onDropFile = (event: DragEvent<HTMLFieldSetElement>) => {
-		event.preventDefault();
-		if (importMutation.isPending) return;
-		setDragging(false);
-		const file = event.dataTransfer.files?.[0];
-		if (file) void loadPickedFile(file);
-	};
-
-	const clearInput = () => {
-		setRawText('');
-		setFileName('');
-		setApkgHint(false);
-		importMutation.reset();
-	};
-
-	if (interrupted) {
-		return (
-			<div className="space-y-3 rounded-lg border border-[var(--study-rule)] bg-panel/60 p-3.5 text-sm">
-				<p role="alert" className="text-destructive">{tr(
-					`Import stopped. Saved: ${interrupted.saved}. Still to import: ${interrupted.items.length}.`,
-					`A importação parou. Salvos: ${interrupted.saved}. Ainda por importar: ${interrupted.items.length}.`
-				)}</p>
-				<div className="flex flex-wrap gap-2">
-					<Button ref={retryButton} type="button" className="min-h-11" disabled={importMutation.isPending} onClick={() => importMutation.mutate(interrupted)}>
-						{importMutation.isPending ? tr('Importing…', 'Importando…') : tr('Retry remaining cards', 'Tentar importar os restantes')}
-					</Button>
-					<Button type="button" variant="ghost" className="min-h-11" disabled={importMutation.isPending} onClick={() => {
-						setInterrupted(null);
-						if (interrupted.saved) {
-							clearInput();
-							onImported?.();
-						}
-					}}>
-						{interrupted.saved ? tr('Discard remaining cards', 'Descartar cartões restantes') : tr('Back to preview', 'Voltar à prévia')}
-					</Button>
-				</div>
-			</div>
-		);
-	}
-
-	return (
-		<fieldset
-			disabled={importMutation.isPending}
-			onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
-			onDragLeave={() => setDragging(false)}
-			onDrop={onDropFile}
-			className={cn(
-				'space-y-4 transition-colors',
-				embedded ? 'pt-1' : 'rounded-xl border border-[var(--study-rule)] bg-card p-4',
-				compact && !embedded && 'bg-panel/35',
-				dragging && (embedded ? 'rounded-lg bg-accent/55 p-2' : 'border-primary bg-accent/55')
-			)}
-		>
-			<div className="flex flex-wrap items-center justify-between gap-3">
-				{((courses && courses.length > 0) || lessons.length > 1) ? (
-					<div className="flex flex-wrap items-end gap-3">
-						{courses && courses.length > 0 && (
-							<div className="space-y-1">
-								<Label htmlFor={compact ? 'deck-import-course' : 'empty-import-course'} className="text-xs text-muted-foreground">
-									{tr('Target course', 'Curso de destino')}
-								</Label>
-								<select
-									id={compact ? 'deck-import-course' : 'empty-import-course'}
-									aria-label={tr('Course for imported cards', 'Curso para cartões importados')}
-									value={selectedCourse?.courseId ?? ''}
-									onChange={(event) => { setSelectedCourseId(event.target.value); setSelectedMediaId(''); }}
-									className="block h-11 max-w-[15rem] truncate rounded-[var(--radius)] border border-input bg-background px-2.5 text-xs"
-								>
-									{courses.map((course) => <option key={course.courseId} value={course.courseId}>{course.title}</option>)}
-								</select>
-							</div>
-						)}
-						{lessons.length > 1 && (
-							<div className="space-y-1">
-								<Label htmlFor={compact ? 'deck-import-lesson' : 'empty-import-lesson'} className="text-xs text-muted-foreground">
-									{tr('Target lesson', 'Aula de destino')}
-								</Label>
-								<select
-									id={compact ? 'deck-import-lesson' : 'empty-import-lesson'}
-									aria-label={tr('Lesson for imported cards', 'Aula para cartões importados')}
-									value={targetMediaId}
-									onChange={(event) => setSelectedMediaId(event.target.value)}
-									className="block h-11 max-w-[15rem] truncate rounded-[var(--radius)] border border-input bg-background px-2.5 text-xs"
-								>
-									{lessons.map((lesson) => <option key={lesson.mediaId} value={lesson.mediaId}>{lesson.title}</option>)}
-								</select>
-							</div>
-						)}
-					</div>
-				) : (!pasteOpen && !parsed && !apkgHint ? (
-					<p className="min-w-0 flex-1 text-xs text-muted-foreground">
-						{tr(
-							'Drop or import Anki (.txt, .tsv), CSV/semicolon, Front :: Back, or Cloze ({{c1::…}}).',
-							'Solte ou importe Anki (.txt, .tsv), CSV/ponto e vírgula, Frente :: Verso ou Cloze ({{c1::…}}).'
-						)}
-					</p>
-				) : <span />)}
-				<div className="flex flex-wrap items-center gap-2">
-					<input
-						ref={fileInputRef}
-						type="file"
-						accept=".txt,.tsv,.csv,.apkg,.colpkg,text/plain,text/csv,text/tab-separated-values"
-						className="sr-only"
-						tabIndex={-1}
-						aria-label={tr('Card file to import', 'Arquivo de cartões para importar')}
-						onChange={(event) => { void onPickFile(event); }}
-					/>
-					<Button type="button" variant="outline" disabled={importMutation.isPending || !targetMediaId} onClick={() => fileInputRef.current?.click()}>
-						<Upload className="size-4" aria-hidden="true" />
-						{tr('Import cards', 'Importar cartões')}
-					</Button>
-					<Button type="button" variant={pasteOpen ? 'secondary' : 'outline'} aria-expanded={pasteOpen} onClick={() => setPasteOpen((v) => !v)}>
-						{tr('Paste from Anki', 'Colar do Anki')}
-					</Button>
-				</div>
-			</div>
-
-			{!pasteOpen && !parsed && !apkgHint && ((courses && courses.length > 0) || lessons.length > 1) && (
-				<p className="text-xs text-muted-foreground">
-					{tr(
-						'Drop or import Anki (.txt, .tsv), CSV/semicolon, Front :: Back, or Cloze ({{c1::…}}).',
-						'Solte ou importe Anki (.txt, .tsv), CSV/ponto e vírgula, Frente :: Verso ou Cloze ({{c1::…}}).'
-					)}
-				</p>
-			)}
-
-			{apkgHint && (
-				<div role="alert" className="space-y-2 rounded-lg border border-reward/45 bg-reward-tint/45 p-3 text-sm">
-					<div className="flex flex-wrap items-center justify-between gap-2">
-						<p className="font-medium text-foreground">
-							{tr(`“${fileName}” is a compressed Anki package (.apkg).`, `“${fileName}” é um pacote Anki compactado (.apkg).`)}
-						</p>
-						<Button type="button" variant="ghost" size="xs" onClick={clearInput}>{tr('Dismiss', 'Dispensar')}</Button>
-					</div>
-					<p className="text-xs text-muted-foreground">
-						{tr(
-							'To keep your deck offline-safe with Cloze, formatting, and tags intact: open Anki Desktop → File → Export → choose “Notes in Plain Text (.txt)” and drop that file here.',
-							'Para manter seu baralho offline com Cloze, formatação e tags intactos: abra o Anki Desktop → Arquivo → Exportar → escolha “Notas em Texto Simples (.txt)” e solte o arquivo aqui.'
-						)}
-					</p>
-				</div>
-			)}
-
-			{pasteOpen && (
-				<div className="space-y-1.5">
-					<Label htmlFor={compact ? 'deck-paste-anki' : 'empty-paste-anki'}>{tr('Paste Anki export or delimited lines', 'Cole exportação do Anki ou linhas delimitadas')}</Label>
-					<textarea
-						id={compact ? 'deck-paste-anki' : 'empty-paste-anki'}
-						rows={4}
-						value={rawText}
-						onChange={(event) => { setFileName(''); setApkgHint(false); setRawText(event.target.value); setStatusMessage(''); importMutation.reset(); }}
-						placeholder={tr('Front<tab>Back, Front :: Back, Front;Back, or {{c1::Cloze}}', 'Frente<tab>Verso, Frente :: Verso, Frente;Verso ou {{c1::Cloze}}')}
-						className="w-full rounded-lg border border-input bg-background p-2.5 font-mono text-xs leading-relaxed"
-					/>
-				</div>
-			)}
-
-			{parsed && (
-				<div className="space-y-3 rounded-lg border border-[var(--study-rule)] bg-panel/60 p-3.5 text-sm">
-					<div className="flex flex-wrap items-center gap-2 text-xs">
-						{fileName && <span className="font-medium text-foreground">{fileName}</span>}
-						<span className="inline-flex items-center rounded-full border border-[var(--study-rule)] bg-card px-2 py-0.5 font-medium text-foreground">{formatLabel(parsed.format)}</span>
-						{parsed.deckName && <span className="text-muted-foreground">{tr(`Deck: ${parsed.deckName}`, `Baralho: ${parsed.deckName}`)}</span>}
-					</div>
-					{preparedCards.length === 0 ? (
-						<p className="text-sm text-muted-foreground">
-							{tr('No cards found. Use one card per line: front, a tab (or comma/semicolon/::), then back, or Anki Cloze {{c1::…}}.', 'Nenhum cartão encontrado. Use um cartão por linha: frente, tabulação (ou vírgula/ponto e vírgula/::) e verso, ou Cloze {{c1::…}}.')}
-						</p>
-					) : (
-						<>
-							<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-								<span className="font-medium text-foreground tabular-nums">
-									{tr(`${batch.length} ${batch.length === 1 ? 'new card' : 'new cards'} ready`, `${batch.length} ${batch.length === 1 ? 'novo cartão pronto' : 'novos cartões prontos'}`)}
-								</span>
-								{deduped && deduped.duplicateCount > 0 && (
-									<span className="text-muted-foreground tabular-nums">
-										{skipDuplicates
-											? tr(`${deduped.duplicateCount} ${deduped.duplicateCount === 1 ? 'duplicate' : 'duplicates'} skipped`, `${deduped.duplicateCount} ${deduped.duplicateCount === 1 ? 'duplicado ignorado' : 'duplicados ignorados'}`)
-											: tr(`${deduped.duplicateCount} ${deduped.duplicateCount === 1 ? 'duplicate' : 'duplicates'} included`, `${deduped.duplicateCount} ${deduped.duplicateCount === 1 ? 'duplicado incluído' : 'duplicados incluídos'}`)}
-									</span>
-								)}
-								{parsed.skippedInvalid > 0 && (
-									<span className="text-muted-foreground tabular-nums">
-										{tr(`${parsed.skippedInvalid} invalid ignored`, `${parsed.skippedInvalid} inválidos ignorados`)}
-									</span>
-								)}
-							</div>
-
-							<ul aria-label={tr('Import preview', 'Prévia da importação')} className="max-h-56 divide-y divide-[var(--study-rule)] overflow-y-auto rounded-lg border border-[var(--study-rule)] bg-card">
-								{preparedCards.slice(0, 20).map((item, idx) => {
-									const normKey = `${item.front.trim().replace(/\s+/g, ' ')}\0${item.back.trim().replace(/\s+/g, ' ')}`;
-									const isDup = duplicateFrontBackKeys.has(normKey);
-									return (
-										<li key={idx} className={cn('grid gap-2 px-3 py-2.5 text-xs sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-start', isDup && skipDuplicates && 'opacity-50')}>
-											<CardFace text={item.front} revealed className="font-medium text-foreground" />
-											<CardFace text={item.back} revealed className="text-muted-foreground" />
-											<div className="flex flex-wrap items-center gap-1 sm:justify-end">
-												{item.cloze && (
-													<span className="rounded bg-warning-tint px-1.5 py-0.5 text-[11px] font-medium text-warning">
-														{tr('Cloze', 'Cloze')}
-													</span>
-												)}
-												{isDup && (
-													<span className="rounded bg-panel px-1.5 py-0.5 text-[11px] text-muted-foreground">
-														{tr('Duplicate', 'Duplicado')}
-													</span>
-												)}
-											</div>
-										</li>
-									);
-								})}
-							</ul>
-							{preparedCards.length > 20 && (
-								<p className="text-xs text-muted-foreground tabular-nums">
-									{tr(`Showing first 20 of ${preparedCards.length} parsed cards.`, `Mostrando os 20 primeiros de ${preparedCards.length} cartões lidos.`)}
-								</p>
-							)}
-							{overLimit > 0 && (
-								<p className="text-xs text-muted-foreground">
-									{tr(`Up to ${MAX_IMPORT_CARDS} cards can be imported per batch (${overLimit} will be skipped).`, `Até ${MAX_IMPORT_CARDS} cartões podem ser importados por vez (${overLimit} ficarão de fora).`)}
-								</p>
-							)}
-
-							<div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-								<div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-									<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
-										<input type="checkbox" checked={skipDuplicates} onChange={(event) => setSkipDuplicates(event.target.checked)} className="size-4 accent-primary" />
-										{tr('Skip duplicates', 'Ignorar duplicados')}
-									</label>
-									{multiClozeCount > 0 && (
-										<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
-											<input type="checkbox" checked={splitMultiCloze} onChange={(event) => setSplitMultiCloze(event.target.checked)} className="size-4 accent-primary" />
-											{tr('Split multi-cloze notes', 'Separar notas multi-cloze')}
-										</label>
-									)}
-								</div>
-								<div className="flex items-center gap-2">
-									<Button type="button" variant="ghost" size="sm" onClick={clearInput}>{tr('Cancel', 'Cancelar')}</Button>
-									<Button type="button" size="sm" disabled={batch.length === 0 || importMutation.isPending || !targetMediaId} onClick={() => {
-										setStatusMessage('');
-										importMutation.mutate({ items: batch, mediaId: targetMediaId, saved: 0, overLimit });
-									}}>
-										{importMutation.isPending
-											? tr('Importing…', 'Importando…')
-											: tr(`Import ${batch.length} ${batch.length === 1 ? 'card' : 'cards'}`, `Importar ${batch.length} ${batch.length === 1 ? 'cartão' : 'cartões'}`)}
-									</Button>
-								</div>
-							</div>
-						</>
-					)}
-				</div>
-			)}
-
-			{statusMessage && <p role="status" className="text-sm text-muted-foreground">{statusMessage}</p>}
-		</fieldset>
 	);
 }
 
@@ -561,9 +176,14 @@ export function ReviewPage() {
 	const [rawNow, setNow] = useState(nowSeconds);
 	const [emptyImportOpen, setEmptyImportOpen] = useState(false);
 	const [hubImportOpen, setHubImportOpen] = useState(false);
+	const [hubExportOpen, setHubExportOpen] = useState(false);
 
 	const all = useMemo(() => cards.data ?? [], [cards.data]);
-	const now = useMemo(() => Math.max(rawNow, ...all.map((c) => c.createdAt)), [rawNow, all]);
+	const now = useMemo(() => {
+		let max = rawNow;
+		for (const card of all) if (card.createdAt > max) max = card.createdAt;
+		return max;
+	}, [rawNow, all]);
 	const syncNow = () => {
 		setNow(nowSeconds());
 	};
@@ -573,53 +193,47 @@ export function ReviewPage() {
 		return () => clearInterval(timer);
 	}, []);
 
-	const courseOf = (card: Flashcard) => findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId ?? GONE;
+	const lessonLocations = useMemo(() => indexLessonLocations(catalog.data ?? null), [catalog.data]);
+	const courseOf = (card: Flashcard) => lessonLocations.get(card.mediaId)?.courseId ?? GONE;
 	const decks = useMemo(() => {
-		const map = new Map<string, { due: number; total: number }>();
+		const map = new Map<string, DeckStats>();
+		const byDeck = new Map<string, Flashcard[]>();
 		for (const card of all) {
-			const id = findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId ?? GONE;
-			const deck = map.get(id) ?? { due: 0, total: 0 };
+			const id = lessonLocations.get(card.mediaId)?.courseId ?? GONE;
+			const deck: DeckStats = map.get(id) ?? { due: 0, total: 0 };
 			deck.total += 1;
-			if (card.nextDue <= now) deck.due += 1;
+			if (!card.suspended && card.nextDue <= now) deck.due += 1;
 			map.set(id, deck);
+			const existing = byDeck.get(id);
+			if (existing) existing.push(card);
+			else byDeck.set(id, [card]);
+		}
+		for (const [id, deck] of map) {
+			const list = byDeck.get(id) ?? [];
+			deck.stages = summarizeStages(list, now);
+			deck.next = list.reduce<number | null>((soonest, card) => (!card.suspended && card.nextDue > now && (soonest === null || card.nextDue < soonest) ? card.nextDue : soonest), null);
 		}
 		return map;
-	}, [all, catalog.data, now]);
+	}, [all, lessonLocations, now]);
 
 	const coursesWithLessons = useMemo(() => collectCoursesWithLessons(catalog.data?.nodes ?? []), [catalog.data]);
-	const overviewStages = useMemo(() => summarizeStages(all, now), [all, now]);
-
-	const enrichedAll = useMemo(() => all.map((card) => {
-		const loc = findLessonLocation(catalog.data ?? null, card.mediaId);
-		return {
-			front: card.front,
-			back: card.back,
-			tags: loc ? [loc.courseTitle, loc.lesson.title] : undefined,
-			deckName: loc?.courseTitle ?? tr('Library', 'Biblioteca'),
-			lessonTitle: loc?.lesson.title
-		};
-	}), [all, catalog.data]);
-
-	// Export files live only while the links are shown.
-	const exportTsvUrl = useBlobUrl(all.length > 0 ? cardsToTsv(enrichedAll, { includeTags: true }) : null, 'text/tab-separated-values');
-	const exportMdUrl = useBlobUrl(all.length > 0 ? cardsToMarkdown(enrichedAll, tr('LearnVault flashcards', 'Cartões do LearnVault')) : null, 'text/markdown');
 
 	if (!studySyncSupported) return <PageHeader icon={Layers} title={tr('Review', 'Revisão')} description={tr('Study tracking is off on this server.', 'O acompanhamento de estudo está desligado neste servidor.')} />;
 	if (cards.isPending || catalog.isPending) return <p role="status" className="text-muted-foreground">{tr('Loading cards…', 'Carregando cartões…')}</p>;
 	if ((cards.isError && !cards.data) || (catalog.isError && !catalog.data)) {
 		const failed = cards.isError && !cards.data ? cards : catalog;
-		return <QueryFailure message={tr('Could not load your review cards.', 'Não foi possível carregar seus cartões de revisão.')} retry={() => void failed.refetch()} />;
+		return <QueryFailure page message={tr('Could not load your review cards.', 'Não foi possível carregar seus cartões de revisão.')} retry={() => void failed.refetch()} />;
 	}
-	if (courseId === ALL) return <Deck courseId={ALL} title={tr('All courses', 'Todos os cursos')} cards={all} now={now} onSyncNow={syncNow} />;
+	if (courseId === ALL) return <Deck courseId={ALL} title={tr('All courses', 'Todos os cursos')} cards={all} now={now} lessonLocations={lessonLocations} onSyncNow={syncNow} />;
 	if (courseId) {
 		const title = courseId === GONE ? tr('Lessons no longer in the library', 'Aulas que não estão mais na biblioteca') : (catalog.data?.nodes ?? []).find((node) => node.courseId === courseId)?.title ?? courseId;
-		return <Deck courseId={courseId} title={title} cards={all.filter((card) => courseOf(card) === courseId)} now={now} onSyncNow={syncNow} />;
+		return <Deck courseId={courseId} title={title} cards={all.filter((card) => courseOf(card) === courseId)} now={now} lessonLocations={lessonLocations} onSyncNow={syncNow} />;
 	}
 	if (all.length === 0 || emptyImportOpen) {
 		return (
 			<div className="space-y-8">
 				<PageHeader icon={Layers} title={tr('Cards to review', 'Cartões para revisar')} actions={all.length > 0 && (
-					<Button variant="outline" aria-expanded={emptyImportOpen} onClick={() => setEmptyImportOpen((open) => !open)}>
+					<Button variant="outline" aria-haspopup="dialog" onClick={() => setEmptyImportOpen((open) => !open)}>
 						<Upload aria-hidden="true" />
 						{tr('Import from Anki', 'Importar do Anki')}
 					</Button>
@@ -632,7 +246,7 @@ export function ReviewPage() {
 							<>
 								<ResumeOrBrowse />
 								{coursesWithLessons.length > 0 && (
-									<Button variant="outline" aria-expanded={emptyImportOpen} onClick={() => setEmptyImportOpen((open) => !open)}>
+									<Button variant="outline" aria-haspopup="dialog" onClick={() => setEmptyImportOpen((open) => !open)}>
 										<Upload aria-hidden="true" />
 										{tr('Import from Anki', 'Importar do Anki')}
 									</Button>
@@ -643,78 +257,81 @@ export function ReviewPage() {
 						{tr('Create a card in any lesson’s Cards tab. When a card is due, you can review it here.', 'Crie um cartão na aba Cartões de qualquer aula. Quando chegar a hora de revisar, ele aparecerá aqui.')}
 					</EmptyState>
 				)}
-				{emptyImportOpen && coursesWithLessons.length > 0 && (
-					<AnkiImportPanel courses={coursesWithLessons} existingCards={all} onImported={() => { syncNow(); setEmptyImportOpen(false); }} />
-				)}
+				{coursesWithLessons.length > 0 && <CardImportDialog open={emptyImportOpen} onOpenChange={setEmptyImportOpen} courses={coursesWithLessons} existingCards={all} onImported={syncNow} />}
 			</div>
 		);
 	}
 	// The server count matches the queue; the deck sum is the offline/failed fallback.
 	const due = dueCount.data ?? [...decks.values()].reduce((sum, deck) => sum + deck.due, 0);
+	const deckCount = [...decks.keys()].filter((id) => id !== GONE).length || decks.size;
+	const nextDue = all.reduce<number | null>((soonest, card) => (!card.suspended && card.nextDue > now && (soonest === null || card.nextDue < soonest) ? card.nextDue : soonest), null);
 	return (
-		<div className="space-y-8">
-			<div className="space-y-3">
-				<PageHeader
-					title={tr('Review', 'Revisão')}
-					description={due === 0 ? tr('Nothing is due right now. Cards come back when they are due.', 'Nada vence agora. Os cartões voltam quando vencerem.') : formatCount(due, tr('card is due', 'cartão vence agora'), tr('cards are due', 'cartões vencem agora'))}
-					actions={(
-						<div className="flex flex-wrap items-center gap-2">
-							{coursesWithLessons.length > 0 && (
-								<Button type="button" variant={hubImportOpen ? 'secondary' : 'outline'} size="lg" aria-expanded={hubImportOpen} onClick={() => setHubImportOpen((open) => !open)}>
-									<Upload className="size-4" aria-hidden="true" />
-									{tr('Import from Anki', 'Importar do Anki')}
-								</Button>
-							)}
-							{due > 0 && <Link to={`/review?course=${ALL}&start=1`} className={cn(buttonVariants({ size: 'lg' }), 'px-8')}>{tr('Start review', 'Começar revisão')}</Link>}
-						</div>
-					)}
-				/>
-				<StageSummaryBar counts={overviewStages} />
-			</div>
-			{hubImportOpen && coursesWithLessons.length > 0 && (
-				<AnkiImportPanel
-					courses={coursesWithLessons}
-					existingCards={all}
-					onImported={() => { syncNow(); setHubImportOpen(false); }}
-				/>
-			)}
-			<CoursePicker stats={decks} to={(id) => `/review?course=${encodeURIComponent(id)}`} />
-			{(exportTsvUrl || exportMdUrl) && (
-				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--study-rule)] pt-4 text-sm text-muted-foreground">
-					<p className="mr-auto">{tr('Create cards in a lesson’s Cards tab, inside any deck, or import an Anki export above.', 'Crie cartões na aba Cartões de uma aula, dentro de qualquer baralho, ou importe um arquivo do Anki acima.')}</p>
-					{exportTsvUrl && (
-						<a href={exportTsvUrl} download="learnvault-cards.tsv" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-							<Download className="size-4" aria-hidden="true" />{tr('Export for Anki', 'Exportar para o Anki')}
-						</a>
-					)}
-					{exportMdUrl && (
-						<a href={exportMdUrl} download="learnvault-cards.md" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-							<Download className="size-4" aria-hidden="true" />{tr('Export Markdown', 'Exportar Markdown')}
-						</a>
-					)}
-				</div>
-			)}
+		<div className="space-y-6">
+			<PageHeader
+				title={tr('Review', 'Revisão')}
+				description={`${tr(`${formatCount(due, 'card', 'cards')} for today in ${formatCount(deckCount, 'deck', 'decks')}`, `${formatCount(due, 'cartão', 'cartões')} para hoje em ${formatCount(deckCount, 'baralho', 'baralhos')}`)}${due > 0 ? ` · ${tr(`about ${Math.max(1, Math.round(due / 3))} min`, `cerca de ${Math.max(1, Math.round(due / 3))} min`)}` : ''}`}
+				actions={(
+					<div className="flex flex-wrap items-center gap-2">
+						{coursesWithLessons.length > 0 && (
+							<Button type="button" variant="outline" size="lg" aria-haspopup="dialog" onClick={() => setHubImportOpen((open) => !open)}>
+								{tr('Import', 'Importar')}
+							</Button>
+						)}
+						{all.length > 0 && (
+							<Button type="button" variant="outline" size="lg" aria-haspopup="dialog" onClick={() => setHubExportOpen(true)}>
+								{tr('Export', 'Exportar')}
+							</Button>
+						)}
+						{due > 0 && <Link to={`/review?course=${ALL}&start=1`} className={cn(buttonVariants({ size: 'lg' }), 'px-5')}>{tr(`Review all ${due}`, `Revisar os ${due}`)}</Link>}
+					</div>
+				)}
+			/>
+			{coursesWithLessons.length > 0 && <CardImportDialog open={hubImportOpen} onOpenChange={setHubImportOpen} courses={coursesWithLessons} existingCards={all} onImported={syncNow} />}
+			<CardExportDialog open={hubExportOpen} onOpenChange={setHubExportOpen} cards={all} catalog={catalog.data ?? null} now={now} />
+			{due === 0 && <NothingDue next={nextDue ? nextLabel({ due: 0, next: nextDue }, now) : null} />}
+			<CoursePicker stats={decks} now={now} to={(id, mode) => `/review?course=${encodeURIComponent(id)}${mode ? `&${mode}=1` : ''}`} />
+			<CardTable cards={all} now={now} lessonLocations={lessonLocations} />
 		</div>
 	);
 }
 
+/** Empty state of the queue (Review board, "Nada para hoje"): when the next card returns and where to go from here. */
+function NothingDue({ next }: { next: string | null }) {
+	return (
+		<section aria-labelledby="nothing-due-heading" className="flex max-w-md flex-col gap-3 rounded-[14px] border border-border bg-card p-7">
+			<h2 id="nothing-due-heading" className="font-reading text-[22px] font-medium">{tr('No card is due right now', 'Nenhum cartão devido agora')}</h2>
+			<p className="text-[13px] text-secondary-foreground">{next ? tr(`The next one is due ${next}. `, `O próximo vence ${next}. `) : ''}{tr('You can practice without affecting the intervals.', 'Você pode praticar sem afetar os intervalos.')}</p>
+			<div className="mt-3 flex flex-col gap-2">
+				<Link to={`/review?course=${ALL}&practice=1`} className={buttonVariants({ variant: 'outline' })}>{tr('Practice all decks', 'Praticar todos os baralhos')}</Link>
+				<Link to="/notes" className={buttonVariants({ variant: 'ghost' })}>{tr('Create cards from your notes', 'Criar cartões a partir das notas')}</Link>
+			</div>
+		</section>
+	);
+}
+
 /** One deck: due SRS review, cram/practice mode, and card browser/editor. */
-function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; title: string; cards: Flashcard[]; now: number; onSyncNow?: () => void }) {
+function Deck({ courseId, title, cards, now, lessonLocations, onSyncNow }: { courseId: string; title: string; cards: Flashcard[]; now: number; lessonLocations: ReadonlyMap<string, LessonLocation>; onSyncNow?: () => void }) {
 	const client = useQueryClient();
 	const catalog = useCatalog();
-	const due = useMemo(() => cards.filter((card) => card.nextDue <= now), [cards, now]);
+	const due = useMemo(() => cards.filter((card) => !card.suspended && card.nextDue <= now), [cards, now]);
 	// The session works through the queued cards when it started, so its count stays put.
 	const [params] = useSearchParams();
-	const [queue, setQueue] = useState<string[] | null>(() => (params.get('start') && due.length > 0 ? due.map((card) => card.cardId) : null));
+	// `?start=1` queues what is due; `?practice=1` (a deck's "Praticar") queues every card without touching the schedule.
+	const autoStart = params.get('start') && due.length > 0 ? 'review' : params.get('practice') && cards.length > 0 ? 'practice' : null;
+	const [queue, setQueue] = useState<string[] | null>(() => (autoStart ? (autoStart === 'review' ? due : cards).map((card) => card.cardId) : null));
 	const [tally, setTally] = useState<Partial<Record<ReviewRating, number>>>({});
 	const [missedIds, setMissedIds] = useState<string[]>([]);
-	const [practice, setPractice] = useState(false);
+	const [undoStack, setUndoStack] = useState<{ card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean }[]>([]);
+	const [practice, setPractice] = useState(autoStart === 'practice');
 	const [reverse, setReverse] = useState(false);
 	const [done, setDone] = useState(0);
+	const [startedAt, setStartedAt] = useState(nowMs);
+	const [endedAt, setEndedAt] = useState<number | null>(null);
+	const notes = useNotes();
 	const [revealed, setRevealed] = useState(false);
 	const [showShortcuts, setShowShortcuts] = useState(false);
 	const [sessionEditing, setSessionEditing] = useState<{ cardId: string; front: string; back: string } | null>(null);
-	const [filter, setFilter] = useState<'all' | 'due' | 'scheduled' | 'new' | 'mastered'>('all');
+	const [filter, setFilter] = useState<'all' | 'due' | 'scheduled' | 'new' | 'mastered' | 'suspended' | 'lapses'>('all');
 	const [query, setQuery] = useState('');
 	const [creating, setCreating] = useState<{ mediaId: string; front: string; back: string } | null>(null);
 	const [createPreviewRevealed, setCreatePreviewRevealed] = useState(false);
@@ -734,7 +351,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 	const slug = useMemo(() => slugify(courseId === ALL ? 'all-courses' : title), [courseId, title]);
 
 	const enrichedCards = useMemo(() => cards.map((card) => {
-		const loc = findLessonLocation(catalog.data ?? null, card.mediaId);
+		const loc = lessonLocations.get(card.mediaId) ?? null;
 		return {
 			front: card.front,
 			back: card.back,
@@ -742,7 +359,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 			deckName: courseId === ALL ? (loc?.courseTitle ?? title) : title,
 			lessonTitle: loc?.lesson.title
 		};
-	}), [cards, catalog.data, courseId, title]);
+	}), [cards, lessonLocations, courseId, title]);
 	const clozeCards = useMemo(() => enrichedCards.filter((card) => hasCloze(card.front)), [enrichedCards]);
 
 	const deckAnkiUrl = useBlobUrl(cards.length > 0 ? cardsToTsv(enrichedCards, { deckName: title, includeTags: true }) : null, 'text/tab-separated-values');
@@ -751,21 +368,71 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 
 	const retryRef = useRef<HTMLButtonElement>(null);
 	const review = useMutation({
-		mutationFn: ({ cardId, rating }: { cardId: string; rating: ReviewRating }) => transport.reviewFlashcard(cardId, rating),
-		onSuccess: (card, { rating }) => {
+		mutationFn: ({ card, rating }: { card: Flashcard; rating: ReviewRating; prevDone: number }) => transport.reviewFlashcard(card.cardId, rating),
+		onSuccess: (card, { card: prevCard, rating, prevDone }) => {
 			setTally((value) => ({ ...value, [rating]: (value[rating] ?? 0) + 1 }));
 			if (rating === 'again') {
 				setMissedIds((ids) => (ids.includes(card.cardId) ? ids : [...ids, card.cardId]));
 			}
+			setUndoStack((stack) => [...stack, { card: prevCard, rating, previousDone: prevDone, queuedAgain: false }]);
 			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === card.cardId ? card : item)));
 			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 			void client.invalidateQueries({ queryKey: ['flashcard-reviews', card.cardId] });
+			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
 			setRevealed(false);
 			setSessionEditing(null);
 			setDone((value) => value + 1);
+			setEndedAt(nowMs());
 		},
 		onError: () => {
 			requestAnimationFrame(() => retryRef.current?.focus());
+		}
+	});
+	const undoReview = useMutation({
+		mutationFn: async (entry: { card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean }) => {
+			if (practice || !transport.undoFlashcardReview) return entry.card;
+			return transport.undoFlashcardReview(entry.card.cardId);
+		},
+		onSuccess: (restored, entry) => {
+			if (!practice) {
+				client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === restored.cardId ? restored : item)));
+				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+				void client.invalidateQueries({ queryKey: ['flashcard-reviews', restored.cardId] });
+				void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
+			} else if (entry.queuedAgain) {
+				setQueue((q) => (q && q.length > 0 ? q.slice(0, -1) : q));
+			}
+			setUndoStack((stack) => stack.slice(0, -1));
+			setTally((value) => {
+				const next = { ...value };
+				const count = next[entry.rating] ?? 0;
+				if (count <= 1) delete next[entry.rating];
+				else next[entry.rating] = count - 1;
+				return next;
+			});
+			if (entry.rating === 'again' && !practice) {
+				setMissedIds((ids) => ids.filter((id) => id !== entry.card.cardId));
+			}
+			setSessionEditing(null);
+			setRevealed(false);
+			setDone(entry.previousDone);
+		}
+	});
+	const toggleSuspend = useMutation({
+		mutationFn: ({ cardId, suspended }: { cardId: string; suspended: boolean }) => transport.suspendFlashcard!(cardId, suspended),
+		onSuccess: (updated) => {
+			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === updated.cardId ? updated : item)));
+			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
+		}
+	});
+	const resetCard = useMutation({
+		mutationFn: (cardId: string) => transport.resetFlashcard!(cardId),
+		onSuccess: (updated) => {
+			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === updated.cardId ? updated : item)));
+			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+			void client.invalidateQueries({ queryKey: ['flashcard-reviews', updated.cardId] });
+			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
 		}
 	});
 	const createCard = useMutation({
@@ -795,6 +462,16 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 			setDeleting(null);
 		}
 	});
+	const suspendSessionCard = useMutation({
+		mutationFn: (cardId: string) => transport.suspendFlashcard!(cardId, true),
+		onSuccess: (updated) => {
+			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === updated.cardId ? updated : item)));
+			setQueue((q) => (q ? q.filter((id) => id !== updated.cardId) : q));
+			setRevealed(false);
+			setSessionEditing(null);
+			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+		}
+	});
 
 	// A card deleted elsewhere while the session runs is skipped instead of ending the session early.
 	const live = useMemo(() => (queue ?? []).filter((id) => cards.some((card) => card.cardId === id)), [queue, cards]);
@@ -802,37 +479,60 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 	const wrapper = useRef<HTMLDivElement>(null);
 	// The button that was focused disappears when the answer shows, so focus moves to the session itself and 1-4 keep working.
 	useEffect(() => { if (revealed) wrapper.current?.focus(); }, [revealed]);
-	const location = current ? findLessonLocation(catalog.data ?? null, current.mediaId) : null;
+	// While a session runs the shell hides the rail and the top bar (Review board).
+	const inSession = queue !== null;
+	useEffect(() => {
+		reviewSessionActive.set(inSession);
+		return () => reviewSessionActive.set(false);
+	}, [inSession]);
+	const location = current ? (lessonLocations.get(current.mediaId) ?? null) : null;
 	const leave = () => {
 		review.reset();
+		undoReview.reset();
 		setQueue(null);
 		setPractice(false);
 		setDone(0);
 		setRevealed(false);
 		setTally({});
 		setMissedIds([]);
+		setUndoStack([]);
 		setSessionEditing(null);
 	};
 	const startSession = (list: Flashcard[], isPractice: boolean) => {
 		onSyncNow?.();
 		review.reset();
+		undoReview.reset();
 		setPractice(isPractice);
 		setQueue(list.map((card) => card.cardId));
+		setStartedAt(nowMs());
+		setEndedAt(null);
 		setDone(0);
 		setRevealed(false);
 		setTally({});
 		setMissedIds([]);
+		setUndoStack([]);
 		setSessionEditing(null);
 	};
+	const lastUndo = undoStack.at(-1) ?? null;
+	const canUndo = Boolean(lastUndo) && !review.isPending && !undoReview.isPending && (practice || typeof transport.undoFlashcardReview === 'function');
+	const handleUndo = () => {
+		if (!lastUndo || review.isPending || undoReview.isPending) return;
+		if (!practice && typeof transport.undoFlashcardReview !== 'function') return;
+		undoReview.mutate(lastUndo);
+	};
 	const rate = (rating: ReviewRating) => {
-		if (!current || review.isPending || sessionEditing) return;
+		if (!current || review.isPending || undoReview.isPending || sessionEditing) return;
 		if (practice) {
-			if (rating === 'again') setQueue((q) => (q ? [...q, current.cardId] : q));
+			const queuedAgain = rating === 'again';
+			if (queuedAgain) setQueue((q) => (q ? [...q, current.cardId] : q));
+			setUndoStack((stack) => [...stack, { card: current, rating, previousDone: done, queuedAgain }]);
+			setTally((value) => ({ ...value, [rating]: (value[rating] ?? 0) + 1 }));
 			setRevealed(false);
 			setDone((value) => value + 1);
+			setEndedAt(nowMs());
 			return;
 		}
-		review.mutate({ cardId: current.cardId, rating });
+		review.mutate({ card: current, rating, prevDone: done });
 	};
 	const applyClozeToField = (
 		ref: { current: HTMLTextAreaElement | null },
@@ -877,7 +577,12 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 			setShowShortcuts((value) => !value);
 			return;
 		}
-		if (!current || review.isPending) return;
+		if (((event.key === 'z' || event.key === 'Z') && !event.altKey && (!event.shiftKey || event.ctrlKey || event.metaKey)) && canUndo) {
+			event.preventDefault();
+			handleUndo();
+			return;
+		}
+		if (!current || review.isPending || undoReview.isPending) return;
 		if ((event.key === 'e' || event.key === 'E') && !event.ctrlKey && !event.metaKey && !event.altKey) {
 			event.preventDefault();
 			setSessionEditing({ cardId: current.cardId, front: current.front, back: current.back });
@@ -887,6 +592,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 			event.preventDefault();
 			setRevealed(true);
 		}
+		else if (revealed && event.key === ' ' && !targetEl?.closest('button, a')) { event.preventDefault(); rate('good'); }
 		else if (revealed && event.key === '1') { event.preventDefault(); rate('again'); }
 		else if (revealed && event.key === '2') { event.preventDefault(); rate('hard'); }
 		else if (revealed && event.key === '3') { event.preventDefault(); rate('good'); }
@@ -895,10 +601,12 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 
 	const needle = normalizeForSearch(query);
 	const visibleCards = useMemo(() => cards.filter((card) => {
-		if (filter === 'due' && card.nextDue > now) return false;
-		if (filter === 'scheduled' && card.nextDue <= now) return false;
-		if (filter === 'new' && cardStage(card, now) !== 'new') return false;
-		if (filter === 'mastered' && cardStage(card, now) !== 'mastered') return false;
+		if (filter === 'due' && (card.suspended || card.nextDue > now)) return false;
+		if (filter === 'scheduled' && (card.suspended || card.nextDue <= now)) return false;
+		if (filter === 'new' && (card.suspended || cardStage(card, now) !== 'new')) return false;
+		if (filter === 'mastered' && (card.suspended || cardStage(card, now) !== 'mastered')) return false;
+		if (filter === 'suspended' && !card.suspended) return false;
+		if (filter === 'lapses' && (card.lapses ?? 0) <= 0) return false;
 		if (needle && !normalizeForSearch(`${card.front} ${card.back}`).includes(needle)) return false;
 		return true;
 	}), [cards, filter, needle, now]);
@@ -936,186 +644,264 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 		const effectiveReverse = reverse && !isCloze;
 		const displayedFront = current ? (effectiveReverse ? current.back : current.front) : '';
 		const displayedBack = current ? (effectiveReverse ? current.front : current.back) : '';
+		// The counters are what is still ahead. shortcut: there is no learning-step data, so a due card with an interval under a week counts as "learning".
+		const ahead = live.slice(done).map((id) => cards.find((card) => card.cardId === id)).filter((card): card is Flashcard => Boolean(card));
+		const aheadNew = ahead.filter((card) => cardStage(card, now) === 'new').length;
+		const aheadLearning = ahead.filter((card) => cardStage(card, now) !== 'new' && card.intervalDays < 7).length;
+		const deckTitle = courseId === ALL ? tr('All decks', 'Todos os baralhos') : title;
+		const lessonNote = current ? (notes.data ?? []).filter((note) => note.mediaId === current.mediaId && note.content.trim()).sort((a, b) => Math.abs(a.positionSeconds - (current.positionSeconds ?? 0)) - Math.abs(b.positionSeconds - (current.positionSeconds ?? 0)) || b.updatedAt - a.updatedAt)[0] : undefined;
+		const lastCard = cards.find((card) => card.cardId === live[live.length - 1]);
+		const lastLocation = lastCard ? (lessonLocations.get(lastCard.mediaId) ?? null) : null;
+		const missed = tally.again ?? 0;
+		const minutes = Math.max(1, Math.round(((endedAt ?? startedAt) - startedAt) / 60_000));
+		const tomorrow = cards.filter((card) => !card.suspended && card.nextDue <= now + 86_400).length;
 
 		return (
 			// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- keyboard shortcuts for the review controls inside
-			<div ref={wrapper} tabIndex={-1} className="mx-auto max-w-2xl space-y-4 outline-none sm:space-y-5" onKeyDown={onKeyDown}>
-				<div className="flex items-center gap-2 sm:gap-3">
-					<Button variant="ghost" size="icon" className="size-11 shrink-0" onClick={leave} aria-label={tr('Close', 'Fechar')}><ArrowLeft /></Button>
-					<div className="min-w-0 flex-1">
-						<p className="truncate text-sm font-medium">{title}{practice && <span className="font-normal text-muted-foreground"> · {tr('Practice, schedule unchanged', 'Prática, agenda mantida')}</span>}</p>
-						<div role="progressbar" aria-label={tr(`${done} of ${total} cards reviewed`, `${done} de ${total} cartões revisados`)} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border-strong/45">
-							<div className="h-full rounded-full bg-primary transition-[width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
-						</div>
-					</div>
-					<p className="shrink-0 text-sm tabular-nums text-muted-foreground">{current ? tr(`${done + 1} of ${total}`, `${done + 1} de ${total}`) : tr(`${total} of ${total}`, `${total} de ${total}`)}</p>
-					{current && (
+			<div ref={wrapper} tabIndex={-1} className="flex min-h-full flex-col outline-none" onKeyDown={onKeyDown}>
+				<header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-card px-3 sm:px-6">
+					<Button variant="ghost" onClick={leave}><ChevronLeft aria-hidden="true" />{tr('Leave review', 'Sair da revisão')}</Button>
+					<span aria-hidden="true" className="hidden h-5 w-px bg-border sm:block" />
+					<p className="hidden min-w-0 truncate text-sm sm:block"><span className="font-medium">{deckTitle}</span><span className="text-muted-foreground"> · {practice ? tr('practice, schedule unchanged', 'prática, agenda mantida') : tr('due today', 'devidos hoje')}</span></p>
+					<div className="ml-auto flex items-center gap-3.5">
+						<span className="font-mono text-[13px] whitespace-nowrap text-secondary-foreground">{current ? tr(`${done + 1} of ${total}`, `${done + 1} de ${total}`) : tr(`${total} of ${total}`, `${total} de ${total}`)}</span>
+						{current && (
+							<span className="hidden gap-2.5 text-xs whitespace-nowrap text-muted-foreground md:flex">
+								<span><b className="font-mono font-medium text-ink-blue-text">{aheadNew}</b> {tr('new', 'novos')}</span>
+								<span><b className="font-mono font-medium text-due-text">{aheadLearning}</b> {tr('learning', 'aprendendo')}</span>
+								<span><b className="font-mono font-medium text-foreground">{ahead.length - aheadNew - aheadLearning}</b> {tr('to review', 'a revisar')}</span>
+							</span>
+						)}
+						{canUndo && (
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								className="h-9 gap-1.5"
+								disabled={undoReview.isPending}
+								aria-label={tr('Undo last review', 'Desfazer última revisão')}
+								aria-keyshortcuts="Z"
+								title={tr('Undo last review (Z)', 'Desfazer última revisão (Z)')}
+								onClick={handleUndo}
+							>
+								<Undo2 className="size-4" aria-hidden="true" />
+								<span className="hidden sm:inline">{tr('Undo', 'Desfazer')}</span>
+							</Button>
+						)}
 						<Button
 							type="button"
-							variant="ghost"
+							variant={showShortcuts ? 'secondary' : 'ghost'}
 							size="icon"
 							className="size-11 shrink-0"
-							aria-label={tr('Edit card', 'Editar cartão')}
-							aria-expanded={Boolean(sessionEditing)}
-							title={tr('Edit card (E)', 'Editar cartão (E)')}
-							onClick={() => setSessionEditing((prev) => (prev ? null : { cardId: current.cardId, front: current.front, back: current.back }))}
+							aria-label={tr('Keyboard shortcuts', 'Atalhos de teclado')}
+							aria-expanded={showShortcuts}
+							title={tr('Keyboard shortcuts (?)', 'Atalhos de teclado (?)')}
+							onClick={() => setShowShortcuts((value) => !value)}
 						>
-							<Pencil className="size-4" aria-hidden="true" />
+							<CircleHelp className="size-4" aria-hidden="true" />
 						</Button>
-					)}
-					<Button
-						type="button"
-						variant={showShortcuts ? 'secondary' : 'ghost'}
-						size="icon"
-						className="size-11 shrink-0"
-						aria-label={tr('Keyboard shortcuts', 'Atalhos de teclado')}
-						aria-expanded={showShortcuts}
-						title={tr('Keyboard shortcuts (?)', 'Atalhos de teclado (?)')}
-						onClick={() => setShowShortcuts((value) => !value)}
-					>
-						<CircleHelp className="size-4" aria-hidden="true" />
-					</Button>
-				</div>
-				{showShortcuts && (
-					<div role="region" aria-label={tr('Keyboard shortcuts', 'Atalhos de teclado')} className="rounded-lg border border-[var(--study-rule)] bg-panel/70 px-4 py-3 text-xs text-muted-foreground">
-						<ul className="flex flex-wrap gap-x-5 gap-y-2">
-							<li className="inline-flex items-center gap-1.5"><kbd className="rounded border border-[var(--study-rule)] bg-card px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">Space</kbd> {tr('Show answer', 'Mostrar resposta')}</li>
-							<li className="inline-flex items-center gap-1.5"><kbd className="rounded border border-[var(--study-rule)] bg-card px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">1–4</kbd> {tr('Rate Again / Hard / Good / Easy', 'Avaliar De novo / Difícil / Bom / Fácil')}</li>
-							<li className="inline-flex items-center gap-1.5"><kbd className="rounded border border-[var(--study-rule)] bg-card px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">E</kbd> {tr('Edit card', 'Editar cartão')}</li>
-							<li className="inline-flex items-center gap-1.5"><kbd className="rounded border border-[var(--study-rule)] bg-card px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">?</kbd> {tr('Toggle shortcuts', 'Mostrar/ocultar atalhos')}</li>
-						</ul>
 					</div>
-				)}
-				{current ? (
-					<>
-						<div className="study-surface flex min-h-[15rem] flex-col p-5 sm:p-8" aria-live="polite">
-							<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-								<span className="inline-flex items-center gap-1.5">
-									<span aria-hidden="true" className={cn('size-2 rounded-full', STAGE_DOT_CLASS[currentStage])} />
-									<span>{stageLabel(currentStage)}</span>
-									{current.intervalDays > 0 && <span className="tabular-nums">· {tr(`${current.intervalDays}d interval`, `intervalo de ${current.intervalDays}d`)}</span>}
-								</span>
-								{location && <p className="min-w-0 truncate">{courseId === ALL && `${location.courseTitle} · `}{location.lesson.title}{current.positionSeconds == null ? '' : ` · ${formatDuration(current.positionSeconds)}`}</p>}
-								<div className="flex items-center gap-1.5">
-									{isCloze && <span className="rounded bg-warning-tint px-1.5 py-0.5 text-[11px] font-medium text-warning">{tr('Cloze', 'Cloze')}</span>}
-									{effectiveReverse && <span className="rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium text-foreground">{tr('Reversed', 'Invertido')}</span>}
-								</div>
+				</header>
+				<div role="progressbar" aria-label={tr(`${done} of ${total} cards reviewed`, `${done} de ${total} cartões revisados`)} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} className="h-0.5 shrink-0 bg-border">
+					<div className="h-full bg-primary transition-[width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+				</div>
+				<div className="flex flex-1 flex-col items-center px-4 pt-6 pb-6 sm:px-6 sm:pt-10 sm:pb-7">
+					<div className="flex w-full max-w-[720px] flex-1 flex-col gap-4">
+						{showShortcuts && (
+							<div role="region" aria-label={tr('Keyboard shortcuts', 'Atalhos de teclado')} className="rounded-lg border border-[var(--study-rule)] bg-panel/70 px-4 py-3 text-xs text-muted-foreground">
+								<ul className="flex flex-wrap gap-x-5 gap-y-2">
+									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>Space</kbd> {tr('Show answer', 'Mostrar resposta')}</li>
+									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>1–4</kbd> {tr('Rate Again / Hard / Good / Easy', 'Avaliar De novo / Difícil / Bom / Fácil')}</li>
+									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>E</kbd> {tr('Edit card', 'Editar cartão')}</li>
+									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>Z</kbd> {tr('Undo last review', 'Desfazer última revisão')}</li>
+									<li className="inline-flex items-center gap-1.5"><kbd className={KBD}>?</kbd> {tr('Toggle shortcuts', 'Mostrar/ocultar atalhos')}</li>
+								</ul>
 							</div>
-							{sessionEditing && sessionEditing.cardId === current.cardId ? (
-								<form onSubmit={submitSessionEdit} className="my-auto space-y-3 pt-4" aria-label={tr('Edit card', 'Editar cartão')}>
-									<div className="space-y-1.5">
-										<div className="flex flex-wrap items-center justify-between gap-2">
-											<Label htmlFor="session-edit-front">{tr('Front', 'Frente')}</Label>
+						)}
+						{current ? (
+							<>
+								<div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-muted-foreground">
+									<span className={cn('inline-flex h-6 items-center rounded-md px-2 text-xs font-medium', STAGE_CHIP[currentStage])}>{stageLabel(currentStage)}</span>
+									{isCloze && <span className="inline-flex h-6 items-center rounded-md bg-ink-blue-soft px-2 text-xs font-medium text-ink-blue-text">{tr('Cloze', 'Lacuna')}</span>}
+									{effectiveReverse && <span className="inline-flex h-6 items-center rounded-md bg-panel px-2 text-xs font-medium text-foreground">{tr('Reversed', 'Invertido')}</span>}
+									{location && (
+										<Link to={href('course', location.courseId, location.lesson.path, current.positionSeconds).replace(/^#/, '')} className="inline-flex min-h-6 min-w-0 items-center gap-1.5 rounded text-secondary-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+											<Play className="size-[15px] shrink-0" aria-hidden="true" />
+											<span className="truncate">{courseId === ALL && `${location.courseTitle} · `}{location.lesson.title}{current.positionSeconds == null ? '' : <> {tr('at', 'em')} <span className="font-mono">{formatDuration(current.positionSeconds)}</span></>}</span>
+										</Link>
+									)}
+									<div className="ml-auto flex items-center gap-1">
+										<Button
+											type="button"
+											variant="ghost"
+											size="sm"
+											aria-expanded={Boolean(sessionEditing)}
+											aria-keyshortcuts="E"
+											title={tr('Edit card (E)', 'Editar cartão (E)')}
+											onClick={() => setSessionEditing((prev) => (prev ? null : { cardId: current.cardId, front: current.front, back: current.back }))}
+										>
+											{tr('Edit', 'Editar')} <kbd aria-hidden="true" className={KBD}>E</kbd>
+										</Button>
+										{typeof transport.suspendFlashcard === 'function' && (
 											<Button
 												type="button"
-												variant="outline"
-												size="xs"
-												onClick={() => applyClozeToField(sessionFrontRef, sessionEditing.front, (nextFront) => setSessionEditing({ ...sessionEditing, front: nextFront }))}
-												aria-keyshortcuts="Control+Shift+C"
-												title={tr('Wrap selected text as Cloze (Ctrl+Shift+C)', 'Transformar seleção em Cloze (Ctrl+Shift+C)')}
+												variant="ghost"
+												size="sm"
+												disabled={suspendSessionCard.isPending}
+												onClick={() => suspendSessionCard.mutate(current.cardId)}
 											>
-												{tr('Cloze', 'Cloze')} <span className="font-mono text-xs opacity-75">{'{{c1::…}}'}</span>
+												{tr('Suspend', 'Suspender')}
 											</Button>
-										</div>
-										{/* eslint-disable-next-line jsx-a11y/no-autofocus -- quick edit requested by the learner */}
-										<textarea ref={sessionFrontRef} id="session-edit-front" autoFocus rows={2} maxLength={4000} required value={sessionEditing.front} onChange={(event) => setSessionEditing({ ...sessionEditing, front: event.target.value })} className="w-full rounded-lg border border-input bg-background p-2.5 text-sm leading-relaxed" />
+										)}
+										<DropdownMenu>
+											<DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={tr('More card actions', 'Mais ações do cartão')} />}><MoreHorizontal className="size-4" aria-hidden="true" /></DropdownMenuTrigger>
+											<DropdownMenuContent align="end">
+												{typeof transport.resetFlashcard === 'function' && (
+													<DropdownMenuItem disabled={resetCard.isPending} onClick={() => resetCard.mutate(current.cardId)}>
+														<RotateCcw className="size-4" aria-hidden="true" />{tr('Reset', 'Zerar')}
+													</DropdownMenuItem>
+												)}
+												<DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => setDeleting(current)}>
+													<Trash2 className="size-4" aria-hidden="true" />{tr('Delete', 'Excluir')}
+												</DropdownMenuItem>
+											</DropdownMenuContent>
+										</DropdownMenu>
 									</div>
-									<div className="space-y-1.5">
-										<Label htmlFor="session-edit-back">{tr('Back', 'Verso')}</Label>
-										<textarea id="session-edit-back" rows={3} maxLength={4000} required value={sessionEditing.back} onChange={(event) => setSessionEditing({ ...sessionEditing, back: event.target.value })} className="w-full rounded-lg border border-input bg-background p-2.5 text-sm leading-relaxed" />
-									</div>
-									{saveEdit.error && <p role="alert" className="text-sm text-destructive">{saveEdit.error.message}</p>}
-									<div className="flex items-center justify-between gap-2">
-										<span className="hidden text-xs text-muted-foreground sm:inline">{tr('Ctrl+Enter saves · Esc cancels', 'Ctrl+Enter salva · Esc cancela')}</span>
-										<div className="ml-auto flex gap-2">
-											<Button type="button" variant="outline" size="sm" onClick={() => setSessionEditing(null)}>{tr('Cancel', 'Cancelar')}</Button>
-											<Button type="submit" size="sm" disabled={saveEdit.isPending || !sessionEditing.front.trim() || !sessionEditing.back.trim()}>{saveEdit.isPending ? tr('Saving…', 'Salvando…') : tr('Save card', 'Salvar cartão')}</Button>
-										</div>
-									</div>
-								</form>
-							) : (
-								<div className="my-auto space-y-5 py-4 text-center sm:py-5">
-									<h1 className="font-heading text-xl leading-snug font-semibold sm:text-2xl [&_pre]:text-sm [&_pre]:font-normal">
-										<CardFace text={displayedFront} revealed={revealed || effectiveReverse} />
-									</h1>
-									{revealed && (
-										<>
-											{shouldShowBack(current.front, current.back, effectiveReverse) && (
-												<div className="mx-auto max-w-prose border-t border-[var(--study-rule)] pt-5 text-lg leading-relaxed">
-													<CardFace text={displayedBack} revealed />
+								</div>
+								<article className="flex min-h-[max(18rem,48dvh)] flex-1 flex-col rounded-[14px] border border-border bg-card p-5 shadow-[0_1px_0_var(--border),0_18px_36px_-28px_rgba(25,29,26,.35)] sm:px-14 sm:py-12" aria-live="polite">
+									{sessionEditing && sessionEditing.cardId === current.cardId ? (
+										<form onSubmit={submitSessionEdit} className="my-auto space-y-3" aria-label={tr('Edit card', 'Editar cartão')}>
+											<div className="space-y-1.5">
+												<div className="flex flex-wrap items-center justify-between gap-2">
+													<Label htmlFor="session-edit-front">{tr('Front', 'Frente')}</Label>
+													<Button
+														type="button"
+														variant="outline"
+														size="xs"
+														onClick={() => applyClozeToField(sessionFrontRef, sessionEditing.front, (nextFront) => setSessionEditing({ ...sessionEditing, front: nextFront }))}
+														aria-keyshortcuts="Control+Shift+C"
+														title={tr('Wrap selected text as Cloze (Ctrl+Shift+C)', 'Transformar seleção em Cloze (Ctrl+Shift+C)')}
+													>
+														{tr('Cloze', 'Cloze')} <span className="font-mono text-xs opacity-75">{'{{c1::…}}'}</span>
+													</Button>
 												</div>
+												{/* eslint-disable-next-line jsx-a11y/no-autofocus -- quick edit requested by the learner */}
+												<textarea ref={sessionFrontRef} id="session-edit-front" autoFocus rows={2} maxLength={4000} required value={sessionEditing.front} onChange={(event) => setSessionEditing({ ...sessionEditing, front: event.target.value })} className="w-full rounded-lg border border-input bg-background p-2.5 text-sm leading-relaxed" />
+											</div>
+											<div className="space-y-1.5">
+												<Label htmlFor="session-edit-back">{tr('Back', 'Verso')}</Label>
+												<textarea id="session-edit-back" rows={3} maxLength={4000} required value={sessionEditing.back} onChange={(event) => setSessionEditing({ ...sessionEditing, back: event.target.value })} className="w-full rounded-lg border border-input bg-background p-2.5 text-sm leading-relaxed" />
+											</div>
+											{saveEdit.error && <p role="alert" className="text-sm text-destructive">{saveEdit.error.message}</p>}
+											<div className="flex items-center justify-between gap-2">
+												<span className="hidden text-xs text-muted-foreground sm:inline">{tr('Ctrl+Enter saves · Esc cancels', 'Ctrl+Enter salva · Esc cancela')}</span>
+												<div className="ml-auto flex gap-2">
+													<Button type="button" variant="outline" size="sm" onClick={() => setSessionEditing(null)}>{tr('Cancel', 'Cancelar')}</Button>
+													<Button type="submit" size="sm" disabled={saveEdit.isPending || !sessionEditing.front.trim() || !sessionEditing.back.trim()}>{saveEdit.isPending ? tr('Saving…', 'Salvando…') : tr('Save card', 'Salvar cartão')}</Button>
+												</div>
+											</div>
+										</form>
+									) : (
+										<>
+											<h1 className="font-reading text-2xl leading-[1.4] font-normal text-pretty sm:text-[30px] [&_pre]:text-sm [&_pre]:font-normal">
+												<CardFace text={displayedFront} revealed={revealed || effectiveReverse} />
+											</h1>
+											{revealed && (
+												<>
+													{shouldShowBack(current.front, current.back, effectiveReverse) && (
+														<div className="mt-8 max-w-prose border-t border-[var(--study-rule)] pt-8 text-lg leading-relaxed">
+															<CardFace text={displayedBack} revealed />
+														</div>
+													)}
+													{lessonNote && (
+														<div className={cn('border-t border-[var(--study-rule)] pt-6', shouldShowBack(current.front, current.back, effectiveReverse) ? 'mt-6' : 'mt-8')}>
+															<p className="mb-2.5 text-xs text-muted-foreground">{tr('Your note on this lesson', 'Sua nota nesta aula')}</p>
+															<p className="font-reading text-[17px] leading-[1.65] text-ink-blue-text">{lessonNote.content}</p>
+														</div>
+													)}
+												</>
 											)}
-											{location && <Link to={href('course', location.courseId, location.lesson.path, current.positionSeconds).replace(/^#/, '')} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{current.positionSeconds === null ? tr('Open the lesson', 'Abrir a aula') : tr(`Open the lesson at ${formatDuration(current.positionSeconds)}`, `Abrir a aula em ${formatDuration(current.positionSeconds)}`)}<ArrowUpRight aria-hidden="true" /></Link>}
+											<div className="mt-auto flex flex-col gap-4 pt-8">
+												{!revealed && (
+													/* eslint-disable-next-line jsx-a11y/no-autofocus -- the session is keyboard-first; focus starts on its one action */
+													<Button size="lg" className="h-11 w-full" autoFocus onClick={() => setRevealed(true)} aria-keyshortcuts="Space Enter">{tr('Show answer', 'Mostrar resposta')} <kbd aria-hidden="true" className="inline-flex h-5 items-center rounded-[5px] border border-current/35 px-1.5 font-mono text-[11px] font-medium">{tr('Space', 'Espaço')}</kbd></Button>
+												)}
+												{!practice && <SeenFooter cardId={current.cardId} nextDue={current.nextDue} now={now} />}
+											</div>
 										</>
 									)}
-								</div>
-							)}
-						</div>
-						{!sessionEditing && (revealed ? (
-							practice ? (
-								<div className="mx-auto grid max-w-md grid-cols-2 gap-3">
-									<Button variant="outline" size="lg" className="min-h-12 transition-none active:scale-[0.98]" onClick={() => rate('again')} aria-keyshortcuts="1">{tr('Review again', 'Revisar de novo')}</Button>
-									<Button size="lg" className="min-h-12 transition-none active:scale-[0.98]" onClick={() => rate('good')} aria-keyshortcuts="3">{tr('Got it', 'Acertei')}</Button>
-								</div>
-							) : (
-								<div className="space-y-3">
-									<div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-										{REVIEW_RATINGS.map((rating, index) => (
-											<Button
-												key={rating}
-												variant={rating === 'good' ? 'default' : 'outline'}
-												size="lg"
-												className="h-auto min-h-14 flex-col gap-0.5 py-2 transition-none active:scale-[0.98]"
-												disabled={review.isPending}
-												onClick={() => rate(rating)}
-												aria-keyshortcuts={String(index + 1)}
-											>
-												<span>{ratingLabel(rating)}<kbd aria-hidden="true" className="ml-1.5 hidden font-sans text-xs font-normal opacity-60 sm:inline">{index + 1}</kbd></span>
-												<span className="text-xs font-normal opacity-80">{previewIntervalLabel(current.intervalDays, rating)}</span>
-											</Button>
-										))}
-									</div>
-									{review.error && (
-										<div role="alert" className="flex flex-col gap-3 rounded-lg border border-destructive/40 bg-card px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
-											<p className="min-w-0 flex-1 text-destructive">{tr('Could not save the rating. This card is still in the session; try again or pick another rating.', 'Não foi possível salvar a avaliação. O cartão ainda está nesta sessão; tente novamente ou escolha outra avaliação.')}</p>
-											{review.variables && review.variables.cardId === current.cardId && (
-												<Button ref={retryRef} type="button" variant="outline" size="sm" className="shrink-0 self-start sm:self-center" disabled={review.isPending} onClick={() => rate(review.variables!.rating)}>
-													{tr('Try again', 'Tentar novamente')}
-												</Button>
+								</article>
+								{!sessionEditing && revealed && (
+									practice ? (
+										<div className="mx-auto grid w-full max-w-md grid-cols-2 gap-3">
+											<Button variant="outline" size="lg" className="min-h-12 transition-none active:scale-[0.98]" onClick={() => rate('again')} aria-keyshortcuts="1">{tr('Review again', 'Revisar de novo')}</Button>
+											<Button size="lg" className="min-h-12 transition-none active:scale-[0.98]" onClick={() => rate('good')} aria-keyshortcuts="3">{tr('Got it', 'Acertei')}</Button>
+										</div>
+									) : (
+										<div className="space-y-3">
+											<div role="group" aria-label={tr('How well did you remember?', 'Como foi lembrar?')} className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+												{REVIEW_RATINGS.map((rating, index) => (
+													<Button
+														key={rating}
+														variant="outline"
+														size="lg"
+														className={cn('h-auto min-h-16 flex-col gap-0.5 rounded-[10px] py-2 transition-none active:scale-[0.98]', rating === 'good' && 'border-foreground ring-1 ring-foreground')}
+														disabled={review.isPending}
+														onClick={() => rate(rating)}
+														aria-keyshortcuts={String(index + 1)}
+													>
+														<span>{ratingLabel(rating)}<kbd aria-hidden="true" className={cn(KBD, 'ml-2 hidden sm:inline-flex')}>{index + 1}</kbd></span>
+														<span className="font-mono text-xs font-normal text-muted-foreground">{previewIntervalLabel(current.intervalDays, rating)}</span>
+													</Button>
+												))}
+											</div>
+											<p className="hidden text-center text-xs text-muted-foreground sm:block">{tr('Space or 3 for Good · the interval shows before you choose', 'Espaço ou 3 para Bom · o intervalo aparece antes de você escolher')}</p>
+											{review.error && (
+												<div role="alert" className="flex flex-col gap-3 rounded-lg border border-destructive/40 bg-card px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
+													<p className="min-w-0 flex-1 text-destructive">{tr('Could not save the rating. This card is still in the session; try again or pick another rating.', 'Não foi possível salvar a avaliação. O cartão ainda está nesta sessão; tente novamente ou escolha outra avaliação.')}</p>
+													{review.variables && review.variables.card.cardId === current.cardId && (
+														<Button ref={retryRef} type="button" variant="outline" size="sm" className="shrink-0 self-start sm:self-center" disabled={review.isPending} onClick={() => rate(review.variables!.rating)}>
+															{tr('Try again', 'Tentar novamente')}
+														</Button>
+													)}
+												</div>
 											)}
 										</div>
-									)}
-								</div>
-							)
+									)
+								)}
+							</>
 						) : (
-							<div className="flex flex-col items-center gap-2">
-								{/* eslint-disable-next-line jsx-a11y/no-autofocus -- the session is keyboard-first; focus starts on its one action */}
-								<Button size="lg" className="min-h-12 px-10" autoFocus onClick={() => setRevealed(true)} aria-keyshortcuts="Space Enter">{tr('Show answer', 'Mostrar resposta')}</Button>
-								<p className="hidden text-sm text-muted-foreground sm:block">{tr('or press Space', 'ou aperte Espaço')}</p>
+							<div className="flex flex-col gap-3.5 rounded-[14px] border border-border bg-card p-6 sm:p-8">
+								<h1 className="font-reading text-[22px] font-medium">{practice ? tr('Session done', 'Sessão concluída') : tr('Session done', 'Revisão de hoje feita')}</h1>
+								<div className="grid grid-cols-3 gap-3">
+									<div><p className="font-mono text-[22px]">{done}</p><p className="text-xs text-muted-foreground">{done === 1 ? tr('card reviewed', 'cartão revisado') : tr('cards reviewed', 'cartões revisados')}</p></div>
+									<div><p className="font-mono text-[22px]">{done > 0 ? Math.round(((done - missed) / done) * 100) : 0}%</p><p className="text-xs text-muted-foreground">{tr('correct', 'acertos')}</p></div>
+									<div><p className="font-mono text-[22px]">{minutes} min</p><p className="text-xs text-muted-foreground">{tr('time', 'tempo')}</p></div>
+								</div>
+								{done > 0 && (
+									<ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
+										{REVIEW_RATINGS.filter((rating) => tally[rating]).map((rating) => <li key={rating}>{ratingLabel(rating)} <span className="font-medium text-foreground tabular-nums">{tally[rating]}</span></li>)}
+									</ul>
+								)}
+								{!practice && tomorrow > 0 && <p className="text-[13px] text-secondary-foreground">{tr('Tomorrow: ', 'Amanhã: ')}<span className="font-mono">{tomorrow}</span> {tomorrow === 1 ? tr('card.', 'cartão.') : tr('cards.', 'cartões.')}</p>}
+								<div className="mt-3 flex flex-wrap gap-2">
+									{lastLocation ? (
+										<Link to={href('course', lastLocation.courseId, lastLocation.lesson.path, null).replace(/^#/, '')} className={cn(buttonVariants({ size: 'lg' }), 'max-w-full')}><span className="truncate">{tr(`Back to ${lastLocation.lesson.title}`, `Voltar para ${lastLocation.lesson.title}`)}</span></Link>
+									) : (
+										<Button size="lg" onClick={leave}>{tr('Back to the deck', 'Voltar ao baralho')}</Button>
+									)}
+									{!practice && missedCards.length > 0 && (
+										<Button size="lg" variant="outline" onClick={() => startSession(missedCards, true)}>
+											{tr(`Practice the ${missedCards.length} I missed`, `Praticar os ${missedCards.length} que errei`)}
+										</Button>
+									)}
+									{cards.length > 0 && <Button size="lg" variant="outline" onClick={() => startSession(cards, true)}>{tr('Practice all cards', 'Praticar todos')}</Button>}
+									{lastLocation && <Button size="lg" variant="ghost" onClick={leave}>{tr('Back to the deck', 'Voltar ao baralho')}</Button>}
+								</div>
 							</div>
-						))}
-						{!practice && <ReviewHistory cardId={current.cardId} nextDue={current.nextDue} now={now} />}
-					</>
-				) : (
-					<div className="study-surface space-y-5 px-6 py-10 text-center">
-						<h1 className="font-heading text-3xl font-semibold">{tr('Session done', 'Sessão concluída')}</h1>
-						<p className="text-muted-foreground">{formatCount(done, tr('card reviewed.', 'cartão revisado.'), tr('cards reviewed.', 'cartões revisados.'))}</p>
-						{!practice && done > 0 && (
-							<ul className="flex flex-wrap justify-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
-								{REVIEW_RATINGS.filter((rating) => tally[rating]).map((rating) => <li key={rating}>{ratingLabel(rating)} <span className="font-medium text-foreground tabular-nums">{tally[rating]}</span></li>)}
-							</ul>
 						)}
-						<div className="flex flex-wrap justify-center gap-2">
-							<Button size="lg" onClick={leave}>{tr('Back to the deck', 'Voltar ao baralho')}</Button>
-							{!practice && missedCards.length > 0 && (
-								<Button size="lg" variant="secondary" onClick={() => startSession(missedCards, true)}>
-									{tr(`Re-study missed (${missedCards.length})`, `Revisar errados (${missedCards.length})`)}
-								</Button>
-							)}
-							{cards.length > 0 && <Button size="lg" variant="outline" onClick={() => startSession(cards, true)}>{tr('Practice all cards', 'Praticar todos')}</Button>}
-						</div>
 					</div>
-				)}
+				</div>
 			</div>
 		);
 	}
@@ -1126,7 +912,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 			<PageHeader icon={Layers} title={courseId === ALL ? tr('All due cards', 'Todos os cartões a vencer') : tr(`${title} cards`, `Cartões de ${title}`)} description={formatCount(cards.length, courseId === ALL ? tr('card across all courses.', 'cartão em todos os cursos.') : tr('card in this deck.', 'cartão neste baralho.'), courseId === ALL ? tr('cards across all courses.', 'cartões em todos os cursos.') : tr('cards in this deck.', 'cartões neste baralho.'))} />
 
 			<Tabs defaultValue="study">
-				<TabsList variant="line" aria-label={tr('Deck sections', 'Seções do baralho')}>
+				<TabsList aria-label={tr('Deck sections', 'Seções do baralho')}>
 					<TabsTrigger value="study">{tr('Study', 'Estudar')}</TabsTrigger>
 					<TabsTrigger value="browse">{tr('Browse cards', 'Gerenciar cartões')} ({cards.length})</TabsTrigger>
 				</TabsList>
@@ -1201,7 +987,9 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 									['due', tr('Due', 'A vencer')],
 									['scheduled', tr('Scheduled', 'Agendados')],
 									['new', tr('New', 'Novos')],
-									['mastered', tr('Mastered', 'Dominados')]
+									['mastered', tr('Mastered', 'Dominados')],
+									['suspended', tr('Suspended', 'Suspensos')],
+									['lapses', tr('Lapses', 'Lapsos')]
 								] as const).map(([value, label]) => (
 									<button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={cn('min-h-11 min-w-11 rounded-[calc(var(--radius)-2px)] px-2.5 text-xs font-medium transition-colors', filter === value ? 'bg-card font-semibold text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
 								))}
@@ -1267,7 +1055,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 						</form>
 					)}
 					{courseLessons.length > 0 && (
-						<AnkiImportPanel fixedCourse={{ title, lessons: courseLessons }} existingCards={cards} onImported={onSyncNow} compact />
+						<CardImportButton fixedCourse={{ title, lessons: courseLessons }} existingCards={cards} onImported={onSyncNow} />
 					)}
 					{(saveEdit.error || remove.error) && (
 						<p role="alert" className="text-sm text-destructive">{saveEdit.error?.message || remove.error?.message}</p>
@@ -1303,7 +1091,7 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 					) : (
 						<ul className="divide-y divide-[var(--study-rule)] rounded-xl border border-[var(--study-rule)] bg-card">
 							{visibleCards.map((card) => {
-								const loc = findLessonLocation(catalog.data ?? null, card.mediaId);
+								const loc = lessonLocations.get(card.mediaId) ?? null;
 								const isDue = card.nextDue <= now;
 								const stage = cardStage(card, now);
 								const isCloze = hasCloze(card.front);
@@ -1321,6 +1109,16 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 													<span aria-hidden="true" className={cn('size-2 rounded-full', STAGE_DOT_CLASS[stage])} />
 													{stageLabel(stage)}
 												</span>
+												{card.suspended && (
+													<span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+														{tr('Suspended', 'Suspenso')}
+													</span>
+												)}
+												{(card.lapses ?? 0) > 0 && (
+													<span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive tabular-nums">
+														{tr(`${card.lapses} lapses`, `${card.lapses} lapsos`)}
+													</span>
+												)}
 												{isCloze && (
 													<span className="rounded bg-warning-tint px-1.5 py-0.5 text-[11px] font-medium text-warning">
 														{tr('Cloze', 'Cloze')}
@@ -1329,10 +1127,38 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 												{card.intervalDays > 0 && (
 													<span className="tabular-nums">{tr(`Interval: ${card.intervalDays}d`, `Intervalo: ${card.intervalDays}d`)}</span>
 												)}
-												<span className={isDue ? 'font-medium text-primary' : undefined}>{isDue ? tr('Due now', 'Vence agora') : tr(`Due ${new Date(card.nextDue * 1000).toLocaleDateString(getLocale(), { dateStyle: 'medium' })}`, `Vence em ${new Date(card.nextDue * 1000).toLocaleDateString(getLocale(), { dateStyle: 'medium' })}`)}</span>
+												{!card.suspended && (
+													<span className={isDue ? 'font-medium text-primary' : undefined}>{isDue ? tr('Due now', 'Vence agora') : tr(`Due ${new Date(card.nextDue * 1000).toLocaleDateString(getLocale(), { dateStyle: 'medium' })}`, `Vence em ${new Date(card.nextDue * 1000).toLocaleDateString(getLocale(), { dateStyle: 'medium' })}`)}</span>
+												)}
 												{loc && <Link to={href('course', loc.courseId, loc.lesson.path, card.positionSeconds).replace(/^#/, '')} className="hover:text-foreground hover:underline">{loc.lesson.title}{card.positionSeconds !== null ? ` · ${formatDuration(card.positionSeconds)}` : ''}</Link>}
 											</div>
 										</div>
+										{typeof transport.suspendFlashcard === 'function' && (
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon"
+												disabled={toggleSuspend.isPending}
+												onClick={() => toggleSuspend.mutate({ cardId: card.cardId, suspended: !card.suspended })}
+												title={card.suspended ? tr('Unsuspend card', 'Reativar cartão') : tr('Suspend card', 'Suspender cartão')}
+												aria-label={card.suspended ? tr(`Unsuspend card: ${card.front}`, `Reativar cartão: ${card.front}`) : tr(`Suspend card: ${card.front}`, `Suspender cartão: ${card.front}`)}
+											>
+												{card.suspended ? <Play className="size-4" aria-hidden="true" /> : <Pause className="size-4" aria-hidden="true" />}
+											</Button>
+										)}
+										{typeof transport.resetFlashcard === 'function' && (card.intervalDays > 0 || (card.lapses ?? 0) > 0) && (
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon"
+												disabled={resetCard.isPending}
+												onClick={() => resetCard.mutate(card.cardId)}
+												title={tr('Reset schedule', 'Resetar agenda')}
+												aria-label={tr(`Reset schedule: ${card.front}`, `Resetar agenda: ${card.front}`)}
+											>
+												<RotateCcw className="size-4" aria-hidden="true" />
+											</Button>
+										)}
 										<Button type="button" variant="ghost" size="icon" onClick={() => setEditing({ cardId: card.cardId, front: card.front, back: card.back })} aria-label={tr(`Edit card: ${card.front}`, `Editar cartão: ${card.front}`)}><Pencil className="size-4" aria-hidden="true" /></Button>
 										<Button type="button" variant="ghost" size="icon" disabled={remove.isPending} onClick={() => setDeleting(card)} aria-label={tr(`Delete card: ${card.front}`, `Excluir cartão: ${card.front}`)}><Trash2 className="size-4" aria-hidden="true" /></Button>
 									</li>
@@ -1355,34 +1181,24 @@ function Deck({ courseId, title, cards, now, onSyncNow }: { courseId: string; ti
 	);
 }
 
-/** Compact history for the card on screen: rating, interval before it, when it happened. */
-function ReviewHistory({ cardId, nextDue, now }: { cardId: string; nextDue: number; now: number }) {
+/** What the card has been through, as the sheet's footer: how many times it was seen and how the last review went. */
+function SeenFooter({ cardId, nextDue, now }: { cardId: string; nextDue: number; now: number }) {
 	const history = useQuery({ queryKey: ['flashcard-reviews', cardId], queryFn: () => transport.listFlashcardReviews(cardId, 8) });
 	const date = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(getLocale(), { dateStyle: 'medium' });
 
-	if (history.isPending) return <p role="status" className="text-sm text-muted-foreground">{tr('Loading review history…', 'Carregando histórico de revisões…')}</p>;
-	if (history.error) return <p role="alert" className="text-sm text-destructive">{history.error.message}</p>;
-	const reviews = history.data?.items ?? [];
+	if (history.isPending) return <p role="status" className="text-xs text-muted-foreground">{tr('Loading review history…', 'Carregando histórico de revisões…')}</p>;
+	if (history.error) return <p role="alert" className="text-xs text-destructive">{history.error.message}</p>;
+	const last = history.data?.items[0];
 	const total = history.data?.total ?? 0;
-	if (total === 0) return <p className="text-sm text-muted-foreground">{tr('This card has not been reviewed yet.', 'Este cartão ainda não foi revisado.')}</p>;
+	if (total === 0 || !last) return <p className="text-xs text-muted-foreground">{tr('This card has not been reviewed yet.', 'Este cartão ainda não foi revisado.')}</p>;
 
 	return (
-		<section aria-labelledby={`reviews-${cardId}`} className="border-t border-[var(--study-rule)] pt-3 text-sm">
-			<div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-				<h2 id={`reviews-${cardId}`} className="font-semibold">{formatCount(total, tr('review', 'revisão'), tr('reviews', 'revisões'))}</h2>
-				<p className="text-xs text-muted-foreground">
-					{tr(`Last ${date(reviews[0]?.reviewedAt ?? 0)} · next ${nextDue <= now ? 'now' : date(nextDue)}`, `Última em ${date(reviews[0]?.reviewedAt ?? 0)} · próxima ${nextDue <= now ? 'agora' : date(nextDue)}`)}
-				</p>
-			</div>
-			<ol className="mt-2 space-y-1">
-				{reviews.map((review) => (
-					<li key={review.reviewId} className="flex flex-wrap items-baseline gap-x-2 text-xs">
-						<span className="font-medium">{ratingLabel(review.rating)}</span>
-						<span className="text-muted-foreground">{tr(`${review.previousIntervalDays} d before`, `${review.previousIntervalDays} d antes`)}</span>
-						<time dateTime={new Date(review.reviewedAt * 1000).toISOString()} className="ml-auto text-muted-foreground">{date(review.reviewedAt)}</time>
-					</li>
-				))}
-			</ol>
-		</section>
+		<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+			<span>{total === 1 ? tr('Seen 1 time', 'Visto 1 vez') : tr(`Seen ${total} times`, `Visto ${total} vezes`)}</span>
+			<span aria-hidden="true">·</span>
+			<span>{tr(`last time ${date(last.reviewedAt)}, rated ${ratingLabel(last.rating)}`, `última vez em ${date(last.reviewedAt)}, nota ${ratingLabel(last.rating)}`)}</span>
+			<span aria-hidden="true">·</span>
+			<span>{nextDue <= now ? tr('due now', 'vence agora') : tr(`next ${date(nextDue)}`, `próxima ${date(nextDue)}`)}</span>
+		</p>
 	);
 }

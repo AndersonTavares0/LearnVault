@@ -33,9 +33,11 @@ test('shows the installed version and text-only branding in About', async ({ pag
 
 			await expect(about.getByText('LearnVault', { exact: true })).toBeVisible();
 			await expect(about.getByRole('img')).toHaveCount(0);
-			const home = page.getByRole('link', { name: 'LearnVault home' });
-			await expect(home).toHaveText('LearnVault');
-			await expect(home.locator('svg, img')).toHaveCount(0);
+			if (width >= 1024) {
+				const home = page.getByRole('link', { name: 'LearnVault home' });
+				await expect(home).toHaveText('LearnVault');
+				await expect(home.locator('svg, img')).toHaveCount(0);
+			}
 			expect(await page.locator('#main').evaluate((main) => main.scrollWidth <= main.clientWidth)).toBe(true);
 			await expectNoAxeViolations(page, `settings/about/${theme}/${width}`);
 			await page.screenshot({ path: testInfo.outputPath(`about-${theme.toLowerCase()}-${width}.png`) });
@@ -43,7 +45,8 @@ test('shows the installed version and text-only branding in About', async ({ pag
 	}
 
 	await page.getByLabel('Settings section', { exact: true }).selectOption('appearance');
-	await page.getByRole('button', { name: /Português/ }).click();
+	await page.getByRole('combobox', { name: 'Language' }).click();
+	await page.getByRole('option', { name: 'Português (Brasil)' }).click();
 	await page.getByLabel('Seção dos ajustes', { exact: true }).selectOption('about');
 	const sobre = page.getByRole('region', { name: 'Sobre', exact: true });
 	await expect(sobre.getByText(`Versão ${version}`, { exact: true })).toBeVisible();

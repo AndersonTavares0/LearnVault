@@ -33,6 +33,7 @@ const MEDIA_OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 const FFMPEG_INPUT_PROTOCOL_WHITELIST: &str = "pipe,crypto,data";
 
 static FFMPEG_AVAILABLE: OnceLock<bool> = OnceLock::new();
+static FFPROBE_AVAILABLE: OnceLock<bool> = OnceLock::new();
 
 /// Returns the ffmpeg executable to be used.
 pub(crate) fn ffmpeg_path() -> PathBuf {
@@ -41,6 +42,25 @@ pub(crate) fn ffmpeg_path() -> PathBuf {
     } else {
         PathBuf::from("ffmpeg")
     }
+}
+
+/// Returns the ffprobe executable to be used, reusing `FFMPEG_PATH` directory when set.
+pub(crate) fn ffprobe_path() -> PathBuf {
+    if let Ok(path) = std::env::var("FFPROBE_PATH") {
+        return PathBuf::from(path);
+    }
+    if let Ok(ffmpeg) = std::env::var("FFMPEG_PATH") {
+        let path = PathBuf::from(&ffmpeg);
+        let probe_name = if cfg!(windows) {
+            "ffprobe.exe"
+        } else {
+            "ffprobe"
+        };
+        if path.parent().is_some_and(|p| !p.as_os_str().is_empty()) {
+            return path.with_file_name(probe_name);
+        }
+    }
+    PathBuf::from("ffprobe")
 }
 
 /// Checks whether FFmpeg is installed and reachable in the environment.
@@ -55,6 +75,102 @@ pub(crate) fn is_ffmpeg_available() -> bool {
             .map(|s| s.success())
             .unwrap_or(false)
     })
+}
+
+/// Checks whether ffprobe is installed and reachable in the environment.
+pub(crate) fn is_ffprobe_available() -> bool {
+    *FFPROBE_AVAILABLE.get_or_init(|| {
+        let binary = ffprobe_path();
+        std::process::Command::new(binary)
+            .arg("-version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    })
+}
+
+const FFPROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Probes a confined media file's duration in seconds using `ffprobe` with `-protocol_whitelist file`.
+///
+/// Completely optional: returns `None` when `ffprobe` is unavailable, the file escapes `course_root`,
+/// is a symlink, has a disallowed extension, or does not report a valid finite positive duration.
+pub(crate) fn probe_media_duration(
+    course_root: &std::path::Path,
+    relative_path: &str,
+) -> Option<f64> {
+    if !is_ffprobe_available() || !learnvault_core::is_probable_av_extension(relative_path) {
+        return None;
+    }
+    // Confine first: confirms regular file inside `course_root` with no symlinks/reparse points.
+    let _confined = learnvault_core::media::open_confined_file(course_root, relative_path).ok()?;
+    let canonical_root = std::fs::canonicalize(course_root).ok()?;
+    let mut target = canonical_root.clone();
+    for component in std::path::Path::new(relative_path).components() {
+        match component {
+            std::path::Component::Normal(part) => target.push(part),
+            _ => return None,
+        }
+    }
+    let meta = std::fs::symlink_metadata(&target).ok()?;
+    if learnvault_core::media::is_link_or_reparse_point(&meta) || !meta.is_file() {
+        return None;
+    }
+    let canonical_target = std::fs::canonicalize(&target).ok()?;
+    if !canonical_target.starts_with(&canonical_root) {
+        return None;
+    }
+
+    let mut child = std::process::Command::new(ffprobe_path())
+        .args([
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            "-i",
+        ])
+        .arg(&canonical_target)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+
+    let mut stdout = child.stdout.take()?;
+    let output = std::thread::scope(|scope| {
+        let reader = scope.spawn(move || {
+            use std::io::Read;
+            let mut buf = Vec::new();
+            let _ = stdout.by_ref().take(1024).read_to_end(&mut buf);
+            buf
+        });
+        let deadline = std::time::Instant::now() + FFPROBE_TIMEOUT;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+            }
+        };
+        let bytes = reader.join().ok()?;
+        status.filter(|s| s.success()).map(|_| bytes)
+    })?;
+
+    let text = std::str::from_utf8(&output).ok()?.trim();
+    let seconds: f64 = text.parse().ok()?;
+    (seconds.is_finite() && seconds > 0.0 && seconds <= 864_000.0).then_some(seconds)
 }
 
 #[derive(Debug, Deserialize)]

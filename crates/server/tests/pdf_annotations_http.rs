@@ -377,11 +377,12 @@ async fn annotations_need_a_session_and_the_same_origin() {
         .unwrap();
     assert_eq!(cross_origin.status(), StatusCode::FORBIDDEN);
 
-    let malformed = app
+    // Without media_id, the endpoint lists all of the user's accessible PDF annotations.
+    let all = app
         .oneshot(get_with_cookie("/api/study/pdf-annotations", &cookie))
         .await
         .unwrap();
-    assert_eq!(malformed.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(all.status(), StatusCode::OK);
 }
 
 fn seed_course_media(temp: &TempDir, library_id: &str, media: &[&str]) {
@@ -679,4 +680,85 @@ async fn annotations_become_inaccessible_after_course_revocation() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["annotation_id"], annotation_id);
     assert_eq!(items[0]["color"], "yellow");
+}
+
+#[tokio::test]
+async fn global_pdf_annotations_filter_revoked_unregistered_and_removed_before_limit() {
+    let temp = tempfile::tempdir().unwrap();
+    let course_allowed = temp.path().join("Course Allowed");
+    let course_revoked = temp.path().join("Course Revoked");
+    std::fs::create_dir(&course_allowed).unwrap();
+    std::fs::create_dir(&course_revoked).unwrap();
+    let allowed_id = learnvault_core::course_id_from_path(&course_allowed.canonicalize().unwrap());
+    let revoked_id = learnvault_core::course_id_from_path(&course_revoked.canonicalize().unwrap());
+    let registry = serde_json::json!({
+        "version": 1,
+        "courses": [
+            { "id": allowed_id, "path": course_allowed },
+            { "id": revoked_id, "path": course_revoked }
+        ]
+    });
+    std::fs::write(temp.path().join("courses.json"), registry.to_string()).unwrap();
+
+    seed_user(&temp, READER_ID, READER, READER_PASSWORD);
+    seed_course_media(&temp, &allowed_id, &["m-allowed", "m-removed"]);
+    seed_course_media(&temp, &revoked_id, &["m-revoked"]);
+    seed_course_media(&temp, "unregistered-lib", &["m-unreg"]);
+
+    let db = Database::open(database_path(&temp)).unwrap();
+    db.connection()
+        .execute(
+            "INSERT INTO media_removal (library_id, media_id, removed_at)
+             VALUES (?1, 'm-removed', 1760000100)",
+            [&allowed_id],
+        )
+        .unwrap();
+    db.connection()
+        .execute(
+            "INSERT INTO user_course_access (user_id, course_id) VALUES (?1, ?2)",
+            (READER_ID, &allowed_id),
+        )
+        .unwrap();
+
+    // Seed 1 older visible annotation and 105 newer hidden annotations (revoked, unregistered, removed)
+    // so post-LIMIT filtering would have returned 0 items.
+    db.connection()
+        .execute(
+            "INSERT INTO pdf_annotation (annotation_id, owner_id, media_id, page, kind, color, rects, quote, content, created_at, updated_at)
+             VALUES ('ann-visible', ?1, 'm-allowed', 1, 'highlight', 'yellow', '0.10000,0.20000,0.50000,0.03000', 'Visible', '', 1000, 1000)",
+            [READER_ID],
+        )
+        .unwrap();
+    for i in 0..105 {
+        let media_id = match i % 3 {
+            0 => "m-revoked",
+            1 => "m-unreg",
+            _ => "m-removed",
+        };
+        let ts = 2000 + i;
+        db.connection()
+            .execute(
+                "INSERT INTO pdf_annotation (annotation_id, owner_id, media_id, page, kind, color, rects, quote, content, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, 1, 'highlight', 'yellow', '0.10000,0.20000,0.50000,0.03000', 'Hidden', '', ?4, ?4)",
+                (format!("ann-hidden-{i:03}"), READER_ID, media_id, ts),
+            )
+            .unwrap();
+    }
+    drop(db);
+
+    let app = build_router(AppState::initialize(config(&temp)).await.unwrap());
+    let reader = login(&app, READER, READER_PASSWORD).await;
+
+    let response = app
+        .oneshot(get_with_cookie("/api/study/pdf-annotations", &reader))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let items = json_body(response).await["items"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["annotation_id"], "ann-visible");
+    assert_eq!(items[0]["media_id"], "m-allowed");
 }

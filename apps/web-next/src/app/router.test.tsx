@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setLocale } from '@/lib/i18n';
 import { renderApp } from '@/test/render-app';
 
+// The home heading is a greeting with the time of day; the tab title keeps the route name.
+const homeHeading = { name: /^Good (morning|afternoon|evening), admin$/ };
+
 afterEach(() => {
 	cleanup();
 	setLocale('en');
@@ -12,23 +15,23 @@ afterEach(() => {
 describe('routes', () => {
 	it('updates the tab title when navigating, going back or changing language', async () => {
 		const { router } = renderApp('/');
-		await screen.findByRole('heading', { name: 'My learning' });
+		await screen.findByRole('heading', homeHeading);
 		expect(document.title).toBe('My learning · LearnVault');
 
 		const nav = screen.getByRole('navigation', { name: 'Main' });
 		fireEvent.click(within(nav).getByRole('link', { name: 'Progress' }));
-		await screen.findByRole('heading', { name: 'Your progress', level: 1 });
+		await screen.findByRole('heading', { name: 'Progress', level: 1 });
 		expect(document.title).toBe('Your progress · LearnVault');
 
 		await act(() => router.navigate(-1));
 		expect(document.title).toBe('My learning · LearnVault');
 		act(() => setLocale('pt-BR'));
-		expect(document.title).toBe('Meu aprendizado · LearnVault');
+		expect(document.title).toBe('Início · LearnVault');
 	});
 
 	it('renders the shell with a skip link, landmarks and both navigations', async () => {
 		renderApp('/');
-		expect(await screen.findByRole('heading', { name: 'My learning' })).toBeTruthy();
+		expect(await screen.findByRole('heading', homeHeading)).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'Skip to content' })).toBeTruthy();
 		expect(screen.getByRole('main')).toBeTruthy();
 		expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy();
@@ -47,7 +50,7 @@ describe('routes', () => {
 	it('maps legacy statistics and focus links to progress', async () => {
 		for (const path of ['/statistics', '/focus']) {
 			const { router } = renderApp(path);
-			expect(await screen.findByRole('heading', { name: 'Your progress' })).toBeTruthy();
+			expect(await screen.findByRole('heading', { name: 'Progress' })).toBeTruthy();
 			expect(router.state.location.pathname).toBe('/progress');
 			cleanup();
 		}
@@ -64,7 +67,7 @@ describe('routes', () => {
 	it('follows the selected language', async () => {
 		setLocale('pt-BR');
 		renderApp('/progress');
-		expect(await screen.findByRole('heading', { name: 'Seu progresso' })).toBeTruthy();
+		expect(await screen.findByRole('heading', { name: 'Progresso' })).toBeTruthy();
 	});
 });
 

@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { basicLibrary, collectCspViolations, createTest, expectNoAxeViolations, PASSWORD, signIn } from './web-next-support';
+import { basicLibrary, collectCspViolations, createTest, expectNoAxeViolations, HOME_GREETING, PASSWORD, signIn } from './web-next-support';
 
 // Runs the React app (apps/web-next, epic #347) behind the real Rust server and its CSP.
 // Folded into server.spec.ts at cutover (#340).
@@ -10,7 +10,8 @@ const test = createTest(basicLibrary);
 test('wraps library status filters for mobile and keeps them keyboard accessible', async ({ page, origin }) => {
 	await signIn(page, origin);
 	await page.setViewportSize({ width: 320, height: 800 });
-	await page.getByRole('button', { name: 'More library actions' }).click();
+	await page.goto(`${origin}/#/library`);
+	await page.getByRole('button', { name: 'Library options' }).click();
 	await page.getByRole('menuitem', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 
@@ -80,6 +81,8 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 	await expect(page.getByRole('heading', { name: 'Notes', level: 1 })).toBeVisible();
 
 	await page.getByRole('link', { name: 'My learning' }).first().click();
+	await page.goto(`${origin}/#/library`);
+	await expect.poll(async () => (await (await page.request.get(`${origin}/api/indexing`)).json()).status).not.toBe('running');
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	// A top-level folder registers as one course; its folders become modules.
@@ -90,6 +93,7 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 	const mediaId = JSON.stringify(catalog).match(/"media_id":"([^"]+)"/)?.[1];
 	expect(mediaId).toBeTruthy();
 	await expect(await page.request.post(`${origin}/api/study/position`, { headers: { Origin: origin }, data: { media_id: mediaId, position_seconds: 5 } })).toBeOK();
+	await page.goto(`${origin}/#/`);
 	await page.reload();
 	const resume = page.getByRole('region', { name: 'Continue learning' });
 	await expect(resume.getByRole('link', { name: 'Resume' })).toHaveAttribute('href', /#\/course\/.+\?t=5$/);
@@ -101,15 +105,14 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 	await expect(page.getByRole('alert').filter({ hasText: /media/i })).toBeVisible();
 	await expect(page.getByRole('complementary', { name: 'Course outline' })).toBeVisible();
 	await page.getByRole('tab', { name: /^Notes/ }).click();
-	await page.getByRole('button', { name: /Write a note at/ }).click();
 	await page.getByLabel(/Note at/).fill('Ownership moves values.');
 	await page.getByRole('button', { name: 'Save note' }).click();
 	await expect(page.getByText('Ownership moves values.')).toBeVisible();
 	await expectNoAxeViolations(page, 'lesson');
 
 	await page.goto(`${origin}/#/progress`);
-	await expect(page.getByRole('region', { name: 'This week' }).getByText(/^\d+ of \d+ days$/)).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Badges' })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Summary' }).getByText(/weekly goal \d+ of \d+ days/)).toBeVisible();
+	await expect(page.getByRole('heading', { name: /^Badges/ })).toBeVisible();
 	await expectNoAxeViolations(page, 'progress');
 
 	await page.goto(`${origin}/#/notes`);
@@ -124,9 +127,9 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 	await timer.getByRole('button', { name: 'Reset' }).click();
 	await page.keyboard.press('Escape');
 	await expect(timer).toBeHidden();
-	await page.goto(`${origin}/#/`);
+	await page.goto(`${origin}/#/library`);
 
-	// The rail also lists courses in progress, so the click stays in the library.
+	// The shelf on home also lists courses, so the click stays in the library.
 	await page.getByRole('region', { name: 'Your library' }).getByRole('link', { name: 'Course', exact: true }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Course' })).toBeVisible();
 	// The module holding the lesson to continue starts expanded.
@@ -156,6 +159,8 @@ test('opens a lesson from a search hit on a file inside its folder', async ({ pa
 	await writeFile(join(libraryDir, 'Course', 'Rust from zero', '01 Ownership', 'Supplement.mp4'), 'video-fixture');
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
+	await expect.poll(async () => (await (await page.request.get(`${origin}/api/indexing`)).json()).status).not.toBe('running');
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 
@@ -163,7 +168,7 @@ test('opens a lesson from a search hit on a file inside its folder', async ({ pa
 	await page.getByRole('group', { name: 'Lessons' }).getByRole('option').click();
 
 	await expect(page.getByRole('heading', { level: 1, name: 'Ownership' })).toBeVisible();
-	await expect(page.getByRole('button', { name: /^Up next:/ })).toBeEnabled();
+	await expect(page.getByRole('button', { name: /^Next:/ })).toBeEnabled();
 	const source = page.getByLabel('Video', { exact: true });
 	await expect(source.locator('option:checked')).toHaveText('Supplement.mp4');
 	await source.selectOption({ label: 'Lesson.mp4' });
@@ -186,6 +191,8 @@ test('Escape closes the desktop search and keeps focus in its field (issue #756)
 
 test('Space activates the focused Close button during flashcard review', async ({ page, origin }) => {
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
+	await expect.poll(async () => (await (await page.request.get(`${origin}/api/indexing`)).json()).status).not.toBe('running');
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	const catalog = await (await page.request.get(`${origin}/api/catalog`)).json();
@@ -202,11 +209,11 @@ test('Space activates the focused Close button during flashcard review', async (
 	await expect(showAnswer).toBeFocused();
 	await page.keyboard.press('Space');
 	await expect(page.getByText('Test answer')).toBeVisible();
-	await page.getByRole('button', { name: 'Close' }).click();
+	await page.getByRole('button', { name: 'Leave review' }).click();
 
 	const startReview = page.getByRole('button', { name: 'Start review' });
 	await startReview.click();
-	const close = page.getByRole('button', { name: 'Close' });
+	const close = page.getByRole('button', { name: 'Leave review' });
 	await close.focus();
 	await page.keyboard.press('Space');
 	await expect(startReview).toBeVisible();
@@ -225,21 +232,23 @@ test('customizing the look passes axe for every accent and breaks no CSP rule', 
 	for (const theme of ['Light', 'Dark']) {
 		await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: theme }).click();
 		await expect(page.locator('html')).toHaveAttribute('data-theme', theme.toLowerCase());
-		for (const accent of ['Ink', 'Cobalt', 'Petrol', 'Forest', 'Terracotta', 'Plum']) {
+		for (const accent of ['Ink', 'Cobalt', 'Terracotta', 'Plum']) {
 			await page.getByRole('group', { name: 'Accent color' }).getByRole('button', { name: accent }).click();
 			brand.add(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()));
 			await expectNoAxeViolations(page, `settings/${theme}/${accent}`);
 		}
 	}
-	expect(brand.size).toBe(12);
+	expect(brand.size).toBe(8);
 	await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light' }).click();
 	await page.getByText('Advanced', { exact: true }).click();
-	for (const choice of [['Corners', 'Round'], ['Density', 'Compact'], ['Text size', 'Large'], ['Font', 'System font']]) {
-		await page.getByRole('group', { name: choice[0] }).getByRole('button', { name: choice[1] }).click();
+	for (const choice of [['Corners', 'Round'], ['Density', 'Compact'], ['Text size', 'Large']]) {
+		await page.getByRole('group', { name: choice[0] }).getByRole('button', { name: choice[1], exact: true }).click();
 	}
+	await page.getByRole('combobox', { name: 'Font' }).click();
+	await page.getByRole('option', { name: 'System font' }).click();
 	await expectNoAxeViolations(page, 'settings/customized');
 	await page.goto(`${origin}/#/`);
-	await expect(page.getByRole('heading', { name: 'My learning' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: HOME_GREETING })).toBeVisible();
 	await expectNoAxeViolations(page, 'home/customized');
 
 	await page.reload();
@@ -305,7 +314,7 @@ test('pins the side rail or top bar and scrolls the content region beside or bel
 	const railBox = (await bar.boundingBox())!;
 	const mainBox = (await scroller.boundingBox())!;
 	expect(railBox.x).toBe(0);
-	expect(railBox.width).toBeCloseTo(236, 0);
+	expect(railBox.width).toBeCloseTo(232, 0);
 	expect(mainBox.x).toBeGreaterThanOrEqual(railBox.x + railBox.width);
 
 	await scroller.evaluate((main) => { main.scrollTop = main.scrollHeight; });
@@ -334,12 +343,15 @@ test('admin settings pass axe and new accounts start with no course access', asy
 	const violations = collectCspViolations(page);
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
+	await expect.poll(async () => (await (await page.request.get(`${origin}/api/indexing`)).json()).status).not.toBe('running');
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.goto(`${origin}/#/settings#users`);
 	await expect(page.getByRole('heading', { name: 'Accounts and course access' })).toBeVisible();
 	await expectNoAxeViolations(page, 'settings');
 
+	await page.getByRole('button', { name: 'Invite person' }).click();
 	const form = page.locator('form', { has: page.getByRole('heading', { name: 'New account' }) });
 	await expect(form.getByRole('checkbox', { name: /All courses/ })).not.toBeChecked();
 	await form.getByLabel('Username', { exact: true }).fill('ana');
@@ -353,7 +365,7 @@ test('admin settings pass axe and new accounts start with no course access', asy
 	await page.getByLabel('Username', { exact: true }).fill('ana');
 	await page.getByLabel('Password', { exact: true }).fill('a long student passphrase');
 	await page.getByRole('button', { name: 'Sign in' }).click();
-	await expect(page.getByText('Bring in the courses you already have')).toBeVisible();
+	await expect(page.getByText('Your shelf is empty')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Import course' })).toHaveCount(0);
 	await page.goto(`${origin}/#/settings`);
 	await expect(page.getByRole('heading', { name: 'Accounts and course access' })).toHaveCount(0);
@@ -387,8 +399,8 @@ test('the account menu opens appearance after sign-in and keeps the chosen palet
 	await expect(root).toHaveAttribute('data-surface', 'paper');
 
 	await signIn(page, origin);
-	await page.getByRole('button', { name: 'Account: admin' }).click();
-	const appearance = page.getByRole('menuitem', { name: 'Appearance' });
+	await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'You' }).click();
+	const appearance = page.getByRole('main').getByRole('link', { name: 'Appearance' });
 	await expect(appearance).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('account-appearance-375.png') });
 	await appearance.click();
@@ -396,8 +408,8 @@ test('the account menu opens appearance after sign-in and keeps the chosen palet
 
 	await page.emulateMedia({ colorScheme: 'dark' });
 	await expect(root).toHaveAttribute('data-theme', 'dark');
-	await expect(root).toHaveCSS('--background', /^#17181b$/i);
-	await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#17181B');
+	await expect(root).toHaveCSS('--background', /^#141516$/i);
+	await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#141516');
 	await page.screenshot({ path: testInfo.outputPath('account-graphite-default-375.png') });
 	await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark', exact: true }).click();
 	await page.getByRole('group', { name: 'Surface palette' }).getByRole('button', { name: 'Kindle sepia' }).click();
@@ -468,7 +480,10 @@ test('library grid aligns course status under single- and two-line titles', asyn
 	await basicLibrary(join(libraryDir, longTitle));
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
+	await expect.poll(async () => (await (await page.request.get(`${origin}/api/indexing`)).json()).status).not.toBe('running');
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
+	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.getByRole('region', { name: 'New course folders found' }).getByRole('button', { name: 'Import', exact: true }).click();
 	const library = page.getByRole('region', { name: 'Your library' });
 	const card = (name: string) => library.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) });
@@ -483,6 +498,8 @@ test('library grid aligns course status under single- and two-line titles', asyn
 
 test('imports a course folder from the interface and refuses a folder outside the library', async ({ page, origin, libraryDir }) => {
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
+	await expect.poll(async () => (await (await page.request.get(`${origin}/api/indexing`)).json()).status).not.toBe('running');
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Course', level: 3, exact: true })).toHaveCount(1);

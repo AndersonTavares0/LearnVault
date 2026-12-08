@@ -696,6 +696,8 @@ fn catalog_file(media_id: &str, path: &str, kind: MediaKind) -> CatalogFile {
         kind,
         availability: Availability::Available,
         unverified: false,
+        duration_seconds: None,
+        page_count: None,
     }
 }
 

@@ -805,3 +805,100 @@ async fn local_users_course_permissions_enforce_catalog_and_media_access() {
         .unwrap();
     assert_eq!(ana_after_delete.status(), StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn course_description_is_admin_and_csrf_gated_validated_and_exposed_in_catalog() {
+    let temp = tempfile::tempdir().unwrap();
+    let course_dir = temp.path().join("01 - Compilers");
+    std::fs::create_dir_all(course_dir.join("01 - Intro")).unwrap();
+    std::fs::write(course_dir.join("01 - Intro/video.mp4"), b"video").unwrap();
+
+    let state = AppState::initialize(config(&temp)).await.unwrap();
+    let app = build_router(state);
+    let admin_cookie = login(&app).await;
+
+    let imported = json_body(import(&app, &admin_cookie, &course_dir).await).await;
+    let course_id = imported["course"]["id"].as_str().unwrap().to_owned();
+
+    // Missing Origin header is rejected by CSRF check
+    let no_origin = app
+        .clone()
+        .oneshot(
+            Request::put(format!("/api/admin/courses/{course_id}/description"))
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"description":"Notas do curso"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(no_origin.status(), StatusCode::FORBIDDEN);
+
+    // Over 2000 characters is rejected with 422
+    let too_long = "a".repeat(2001);
+    let invalid = app
+        .clone()
+        .oneshot(
+            Request::put(format!("/api/admin/courses/{course_id}/description"))
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "description": too_long }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Saving a valid description persists and shows up on /api/catalog
+    let saved = app
+        .clone()
+        .oneshot(
+            Request::put(format!("/api/admin/courses/{course_id}/description"))
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"description":"Curso sobre compiladores."}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+    assert_eq!(
+        json_body(saved).await["description"],
+        "Curso sobre compiladores."
+    );
+
+    let catalog = app
+        .clone()
+        .oneshot(
+            Request::get("/api/catalog")
+                .header("cookie", &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(catalog.status(), StatusCode::OK);
+    assert_eq!(
+        json_body(catalog).await["nodes"][0]["description"],
+        "Curso sobre compiladores."
+    );
+
+    // Clearing the description removes it cleanly
+    let cleared = app
+        .oneshot(
+            Request::put(format!("/api/admin/courses/{course_id}/description"))
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"description":"   "}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cleared.status(), StatusCode::OK);
+    assert!(json_body(cleared).await["description"].is_null());
+}

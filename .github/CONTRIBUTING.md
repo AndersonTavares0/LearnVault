@@ -21,11 +21,11 @@ Install dependencies once and use the provided scripts:
 
 ```sh
 pnpm install --frozen-lockfile   # Once per checkout
-pnpm dev                         # Rust API (8090) + live reload SPA (5173)
+pnpm dev                         # Rust API (8090) + live reload SPA (5174)
 pnpm verify                      # Run all PR checks (--fast skips builds and audit)
 ```
 
-- `pnpm dev` starts the Rust API at `http://127.0.0.1:8090` and the Vite SPA at `http://localhost:5173`.
+- `pnpm dev` starts the Rust API at `http://127.0.0.1:8090` and the Vite SPA at `http://localhost:5174`.
 - `pnpm verify` executes:
   1. `pnpm run check` (SPA type and lint checks)
   2. `pnpm run build` (production SPA build)

@@ -15,14 +15,15 @@ const test = createTest(async (course) => {
 	}
 });
 
-async function refreshCourses(page: Page) {
+async function refreshCourses(page: Page, origin: string) {
+	await page.goto(`${origin}/#/library`);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 }
 
 async function openLessonWithStudyData(page: Page, origin: string) {
 	await signIn(page, origin);
-	await refreshCourses(page);
+	await refreshCourses(page, origin);
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
 	await page.getByRole('link', { name: 'Start course' }).click();
 	await expect(page.getByRole('slider', { name: 'Seek' })).toBeVisible();
@@ -34,15 +35,15 @@ async function openLessonWithStudyData(page: Page, origin: string) {
 	expect(saved.ok()).toBe(true);
 	await expect(page.getByRole('button', { name: 'Completed', exact: true, pressed: true })).toBeVisible();
 	await page.getByRole('tab', { name: /^Notes/ }).click();
-	await page.getByRole('button', { name: /Write a note at/ }).click();
 	await page.getByLabel(/Note at/).fill(note);
 	await page.getByRole('button', { name: 'Save note' }).click();
 	await expect(page.getByRole('tabpanel', { name: /^Notes/ }).getByText(note, { exact: true })).toBeVisible();
 }
 
-async function refreshFromLesson(page: Page) {
-	await page.getByRole('link', { name: 'My learning', exact: true }).first().click();
-	await refreshCourses(page);
+async function refreshFromLesson(page: Page, origin: string) {
+	// The lesson view has no app navigation (focus mode), so go home by address.
+	await page.goto(`${origin}/#/`);
+	await refreshCourses(page, origin);
 }
 
 test('a missing video leaves saved progress and notes visible on the lesson', async ({ page, origin, libraryDir }) => {
@@ -50,9 +51,9 @@ test('a missing video leaves saved progress and notes visible on the lesson', as
 	const lessonUrl = page.url();
 
 	await unlink(join(libraryDir, 'Course', lessonFile));
-	await refreshFromLesson(page);
+	await refreshFromLesson(page, origin);
 	await page.goto(lessonUrl);
-	await expect(page.getByText('Media unavailable', { exact: true })).toBeVisible();
+	await expect(page.getByText('The file for “Lesson” is not in the folder', { exact: true })).toBeVisible();
 	await expect(page.locator('video')).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Play', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Completed', exact: true, pressed: true })).toBeVisible();

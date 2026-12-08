@@ -1,7 +1,8 @@
 import { Bold, Code, Heading2, Heading3, Italic, List, ListOrdered, Underline } from 'lucide-react';
-import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { tr } from '@/lib/i18n';
+import { insertCloze } from '@/lib/cards';
 import { applyFormat, type Format } from '@/lib/markdown';
 
 const TOOLS = (): { format: Format; label: string; icon: typeof Bold }[] => [
@@ -15,10 +16,13 @@ const TOOLS = (): { format: Format; label: string; icon: typeof Bold }[] => [
 	{ format: 'numbered', label: tr('Numbered list', 'Lista numerada'), icon: ListOrdered }
 ];
 
-type Props = { /** Focus the field when it appears: the editor opens from a click, so focus follows the person's action. */ focusOnOpen?: boolean; id: string; value: string; onChange: (value: string) => void; onKeyDown?: (event: KeyboardEvent) => void; describedBy?: string; rows?: number; label?: string };
+// The lesson panel's compact bar, as on the board: B I <> H • and the cloze bracket.
+const COMPACT: Format[] = ['bold', 'italic', 'code', 'h2', 'bullets'];
+
+type Props = { /** A time chip at the start of the bar and a footer row under the field: the lesson's inline note editor. */ chip?: ReactNode; footer?: ReactNode; /** Only the board's short tool set plus the cloze bracket. */ compact?: boolean; /** Focus the field when it appears: the editor opens from a click, so focus follows the person's action. */ focusOnOpen?: boolean; id: string; value: string; onChange: (value: string) => void; onKeyDown?: (event: KeyboardEvent) => void; describedBy?: string; rows?: number; label?: string };
 
 /** A text box with a small formatting bar. The note stays plain text with Markdown marks. */
-export function NoteEditor({ id, value, onChange, onKeyDown, describedBy, rows = 4, label, focusOnOpen = false }: Props) {
+export function NoteEditor({ id, value, onChange, onKeyDown, describedBy, rows = 4, label, focusOnOpen = false, chip, footer, compact = false }: Props) {
 	const field = useRef<HTMLTextAreaElement>(null);
 	useEffect(() => { if (focusOnOpen) field.current?.focus(); }, [focusOnOpen]);
 	const format = (kind: Format) => {
@@ -27,6 +31,13 @@ export function NoteEditor({ id, value, onChange, onKeyDown, describedBy, rows =
 		const next = applyFormat(value, element.selectionStart, element.selectionEnd, kind);
 		onChange(next.value);
 		// The field keeps the selection on the formatted text once React has written the new value.
+		requestAnimationFrame(() => { element.focus(); element.setSelectionRange(next.start, next.end); });
+	};
+	const cloze = () => {
+		const element = field.current;
+		if (!element) return;
+		const next = insertCloze(value, element.selectionStart, element.selectionEnd);
+		onChange(next.value);
 		requestAnimationFrame(() => { element.focus(); element.setSelectionRange(next.start, next.end); });
 	};
 	const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -38,14 +49,17 @@ export function NoteEditor({ id, value, onChange, onKeyDown, describedBy, rows =
 		onKeyDown?.(event);
 	};
 	return (
-		<div className="overflow-hidden rounded-lg border border-input bg-background focus-within:ring-3 focus-within:ring-ring/50">
-			<textarea ref={field} id={id} aria-label={label} aria-describedby={describedBy} rows={rows} maxLength={10_000} value={value} onChange={(event) => onChange(event.target.value)} onKeyDown={handleKeyDown} className="block w-full resize-y bg-transparent px-3 py-2.5 text-sm leading-relaxed outline-none" />
-			<div role="toolbar" aria-label={tr('Formatting', 'Formatação')} aria-controls={id} className="flex flex-wrap gap-0.5 px-1 pb-1 text-muted-foreground">
-				{TOOLS().map(({ format: kind, label: text, icon: Icon }) => (
+		<div className="overflow-hidden rounded-[10px] border border-border-strong bg-card focus-within:ring-3 focus-within:ring-ink-blue-soft">
+			<div role="toolbar" aria-label={tr('Formatting', 'Formatação')} aria-controls={id} className="flex flex-wrap gap-0.5 border-b border-[var(--study-rule)] bg-[var(--sheet-soft)] px-1.5 py-1 text-muted-foreground">
+				{chip}
+				{TOOLS().filter(({ format: kind }) => !compact || COMPACT.includes(kind)).map(({ format: kind, label: text, icon: Icon }) => (
 					// Mouse-down is cancelled so pressing a tool keeps the selection in the field.
-					<Button key={kind} type="button" variant="ghost" size="icon" className="size-11 lg:size-9" aria-label={text} onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => format(kind)}><Icon /></Button>
+					<Button key={kind} type="button" variant="ghost" size="icon" className="size-11 lg:size-7" aria-label={text} onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => format(kind)}><Icon /></Button>
 				))}
+				{compact && <Button type="button" variant="ghost" size="icon" className="size-11 font-mono text-[13px] lg:size-7" aria-label={tr('Cloze', 'Lacuna')} title={tr('Wrap the selection as a blank for a card', 'Transformar a seleção em lacuna de um cartão')} onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={cloze}>[…]</Button>}
 			</div>
+			<textarea ref={field} id={id} aria-label={label} aria-describedby={describedBy} rows={rows} maxLength={10_000} value={value} onChange={(event) => onChange(event.target.value)} onKeyDown={handleKeyDown} className="block min-h-[92px] w-full resize-y bg-transparent bg-[radial-gradient(var(--border),transparent_1.2px)] bg-[length:16px_16px] bg-[position:6px_6px] px-3 py-2.5 font-reading text-[15px] leading-[1.6] text-ink-blue-text outline-none" />
+			{footer && <div className="flex flex-wrap items-center gap-2 border-t border-[var(--study-rule)] px-2 py-1.5">{footer}</div>}
 		</div>
 	);
 }

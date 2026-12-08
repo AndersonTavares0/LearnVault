@@ -369,6 +369,89 @@ struct RemoveResponse {
     removed: bool,
 }
 
+#[derive(Deserialize)]
+pub(crate) struct CourseDescriptionRequest {
+    description: Option<String>,
+}
+
+#[derive(Serialize)]
+struct CourseDescriptionResponse {
+    course_id: String,
+    description: Option<String>,
+}
+
+/// `PUT /api/admin/courses/{id}/description` — sets or clears a course's description.
+pub(crate) async fn set_description(
+    State(state): State<AppState>,
+    AxumPath(course_id): AxumPath<String>,
+    headers: HeaderMap,
+    Json(request): Json<CourseDescriptionRequest>,
+) -> Response {
+    let user = match authenticated_user(&state, &headers).await {
+        Ok(Some(user)) => user,
+        Err(crate::StateError::Capacity) => return service_unavailable(),
+        Ok(None) | Err(_) => return status_private_no_store(StatusCode::UNAUTHORIZED),
+    };
+    if !same_origin(&headers) {
+        return csrf_failed();
+    }
+    if !user.is_admin {
+        return status_private_no_store(StatusCode::FORBIDDEN);
+    }
+    if user.must_change_credentials {
+        return credentials_required();
+    }
+    if !state.has_blocking_capacity() {
+        return service_unavailable();
+    }
+
+    let database = state.database.clone().lock_owned().await;
+    let Some(blocking_task) = state.try_acquire_blocking_task() else {
+        return service_unavailable();
+    };
+    let state_snapshot = state.clone();
+    let target_id = course_id.clone();
+    let description = request.description;
+    match tokio::task::spawn_blocking(move || {
+        let _blocking_task = blocking_task;
+        let registered = crate::study::registered_library_ids(&database, &state_snapshot)
+            .map_err(|_| DescriptionFailure::Internal)?;
+        if !registered.contains(&target_id) {
+            return Err(DescriptionFailure::NotFound);
+        }
+        learnvault_core::set_course_description(&database, &target_id, description.as_deref())
+            .map_err(|error| match error {
+                learnvault_core::Error::InvalidCourseDescription => DescriptionFailure::Invalid,
+                _ => DescriptionFailure::Internal,
+            })
+    })
+    .await
+    {
+        Ok(Ok(saved)) => private_no_store(
+            Json(CourseDescriptionResponse {
+                course_id,
+                description: saved,
+            })
+            .into_response(),
+        ),
+        Ok(Err(DescriptionFailure::NotFound)) => {
+            json_error(StatusCode::NOT_FOUND, "course_not_found")
+        }
+        Ok(Err(DescriptionFailure::Invalid)) => {
+            json_error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_description")
+        }
+        Ok(Err(DescriptionFailure::Internal)) | Err(_) => {
+            internal_error("course_description_failed")
+        }
+    }
+}
+
+enum DescriptionFailure {
+    NotFound,
+    Invalid,
+    Internal,
+}
+
 /// `POST /api/admin/courses` — registers a folder as a course.
 ///
 /// The folder must exist, be a readable directory and not be a link/junction. The

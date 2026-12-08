@@ -32,17 +32,42 @@ afterEach(() => {
 });
 
 describe('global search', () => {
+	it('lists client-side actions for ">" and runs one', async () => {
+		const { router } = renderApp('/', {});
+		fireEvent.change(searchbox(), { target: { value: '> prog' } });
+		expect(await screen.findByRole('group', { name: 'Actions' })).toBeTruthy();
+		expect(screen.queryByRole('group', { name: 'Your notes' })).toBeNull();
+		fireEvent.keyDown(searchbox(), { key: 'Enter' });
+		await waitFor(() => expect(router.state.location.pathname).toBe('/progress'));
+	});
+
+	it('narrows the results to a tab and counts the notes', async () => {
+		renderApp('/', {});
+		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
+		await screen.findByRole('group', { name: 'Your notes' });
+		const notesTab = screen.getByRole('tab', { name: /^Notes/ });
+		expect(notesTab.textContent).toContain('1');
+		fireEvent.click(notesTab);
+		expect(screen.queryByRole('group', { name: 'Lessons' })).toBeNull();
+		expect(screen.getByRole('group', { name: 'Your notes' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('tab', { name: /^Transcripts/ }));
+		expect(screen.queryByRole('group', { name: 'Your notes' })).toBeNull();
+		expect(await screen.findByText(/No results for/)).toBeTruthy();
+	});
+
 	it('groups notes, courses and lessons and opens a note at its timestamp', async () => {
 		const { router } = renderApp('/', {});
 		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
 
-		expect(await screen.findByRole('group', { name: 'Notes' })).toBeTruthy();
+		expect(await screen.findByRole('group', { name: 'Your notes' })).toBeTruthy();
 		expect(screen.getByRole('group', { name: 'Courses' })).toBeTruthy();
 		expect(screen.getByRole('group', { name: 'Lessons' })).toBeTruthy();
 		const highlighted = screen.getByText('borrow');
 		expect(highlighted.tagName).toBe('MARK');
 		expect(screen.getByText(/checker rules/)).toBeTruthy();
 
+		// Lessons come first, then courses; the first row is already the active one.
+		fireEvent.keyDown(searchbox(), { key: 'ArrowDown' });
 		fireEvent.keyDown(searchbox(), { key: 'ArrowDown' });
 		fireEvent.keyDown(searchbox(), { key: 'Enter' });
 
@@ -50,16 +75,40 @@ describe('global search', () => {
 		expect(router.state.location.search).toBe('?t=75');
 	});
 
+	it('walks the scope tabs with Tab and Shift+Tab while results show', async () => {
+		renderApp('/', {});
+		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
+		await screen.findByRole('group', { name: 'Your notes' });
+		const selected = () => screen.getByRole('tab', { selected: true }).textContent;
+		expect(selected()).toContain('All');
+		fireEvent.keyDown(searchbox(), { key: 'Tab' });
+		expect(selected()).toContain('Courses and lessons');
+		fireEvent.keyDown(searchbox(), { key: 'Tab', shiftKey: true });
+		fireEvent.keyDown(searchbox(), { key: 'Tab', shiftKey: true });
+		expect(selected()).toContain('Transcripts');
+		expect(document.activeElement).toBe(searchbox());
+	});
+
+	it('opens the active result in a new tab with Ctrl+Enter', async () => {
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		const { router } = renderApp('/', {});
+		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
+		await screen.findByRole('group', { name: 'Lessons' });
+		fireEvent.keyDown(searchbox(), { key: 'Enter', ctrlKey: true });
+		expect(open).toHaveBeenCalledWith(expect.stringContaining('#/course/rust/r%2Fown.mp4'), '_blank', 'noopener');
+		expect(router.state.location.pathname).toBe('/');
+	});
+
 	it('opens course and lesson results from their options', async () => {
 		const { router } = renderApp('/', {});
 		fireEvent.change(searchbox(), { target: { value: 'own' } });
 		const options = await screen.findAllByRole('option');
-		fireEvent.click(options.find((option) => option.textContent === 'RustCourse')!);
+		fireEvent.click(options.find((option) => option.textContent?.startsWith('RustCourse'))!);
 		await waitFor(() => expect(router.state.location.pathname).toBe('/course/rust'));
 
 		fireEvent.change(searchbox(), { target: { value: 'own' } });
 		const lessons = await screen.findAllByRole('option');
-		fireEvent.click(lessons.find((option) => option.textContent === 'OwnershipRust · r')!);
+		fireEvent.click(lessons.find((option) => option.textContent?.startsWith('OwnershipRust · r'))!);
 		await waitFor(() => expect(router.state.location.pathname).toBe('/course/rust/r%2Fown.mp4'));
 	});
 
@@ -94,8 +143,8 @@ describe('global search', () => {
 		expect(screen.getByRole('dialog', { name: 'Search library and study tools' })).toBeTruthy();
 		expect(document.activeElement).toBe(searchbox());
 		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
-		expect(await screen.findByRole('group', { name: 'Notes' })).toBeTruthy();
-		fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
+		expect(await screen.findByRole('group', { name: 'Your notes' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: /Close search/ }));
 		expect(document.activeElement).toBe(trigger);
 		expect((searchbox() as HTMLInputElement).value).toBe('');
 	});
@@ -138,15 +187,15 @@ describe('global search', () => {
 		tab.focus();
 		fireEvent.click(tab);
 		expect(document.activeElement).toBe(searchbox());
-		fireEvent.keyDown(screen.getByRole('button', { name: 'Close search' }), { key: 'Escape' });
+		fireEvent.keyDown(screen.getByRole('button', { name: /Close search/ }), { key: 'Escape' });
 		expect(document.activeElement).toBe(tab);
-		expect(searchbox().getAttribute('placeholder')).toBe('Search all');
+		expect(searchbox().getAttribute('placeholder')).toBe('Search lessons, notes, cards…');
 	});
 
 	it('keeps Tab inside the phone palette', async () => {
 		renderApp('/', {});
 		fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-		const close = screen.getByRole('button', { name: 'Close search' });
+		const close = screen.getByRole('button', { name: /Close search/ });
 		close.focus();
 		fireEvent.keyDown(close, { key: 'Tab' });
 		expect(document.activeElement).toBe(searchbox());
@@ -185,7 +234,7 @@ describe('global search', () => {
 		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
 		expect(await screen.findByRole('group', { name: 'Flashcards' })).toBeTruthy();
 		expect(screen.getByRole('group', { name: 'Marks' })).toBeTruthy();
-		expect(screen.getByText('Rust · Page 7')).toBeTruthy();
+		expect(screen.getByText('Handbook · Rust · Page 7')).toBeTruthy();
 		fireEvent.keyDown(searchbox(), { key: 'ArrowDown' });
 		expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
 	});

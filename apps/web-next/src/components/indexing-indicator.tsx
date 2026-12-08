@@ -3,6 +3,7 @@ import { CircleAlert, RefreshCw } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { keys } from '@/app/data';
+import { Banner, bannerButton } from '@/components/banner';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { tr } from '@/lib/i18n';
 import { transport, transportKind } from '@/lib/transport';
@@ -52,24 +53,18 @@ export function IndexingIndicator({ isAdmin }: { isAdmin: boolean }) {
 		? tr(`${data.coursesCompleted} of ${data.coursesTotal} courses indexed.`, `${data.coursesCompleted} de ${data.coursesTotal} cursos indexados.`)
 		: '';
 
+	const running = data.status === 'running';
+	const percent = running && data.coursesTotal > 0 ? Math.min(100, Math.round((data.coursesCompleted / data.coursesTotal) * 100)) : null;
 	return (
-		<section aria-label={tr('Library indexing', 'Indexação da biblioteca')} className="border-b bg-panel print:hidden">
-			<div className="mx-auto flex max-w-[88rem] flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2 sm:px-10">
-				{data.status === 'running'
-					? <RefreshCw className="size-5 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
-					: <CircleAlert className="size-5 shrink-0 text-warning" aria-hidden="true" />}
-				<p role="status" className="min-w-0 flex-1 text-sm">{message} {coverage}{isAdmin && data.status === 'error' && (
-					<> {tr('Use Refresh courses in the library to try again.', 'Use Atualizar cursos na biblioteca para tentar novamente.')}</>
-				)}</p>
-				{isAdmin && data.status === 'error' && (
-					<Link to="/" className={buttonVariants({ variant: 'outline', size: 'sm' })}>{tr('Open library', 'Abrir biblioteca')}</Link>
-				)}
-				{isAdmin && data.status === 'running' && (
-					<Button variant="ghost" size="sm" onClick={() => { void transport.cancelIndexing().then(() => status.refetch()); }}>
-						{tr('Cancel indexing', 'Cancelar indexação')}
-					</Button>
-				)}
-			</div>
-		</section>
+		<Banner tone={running ? 'plain' : 'warn'} icon={running ? RefreshCw : CircleAlert} label={tr('Library indexing', 'Indexação da biblioteca')}
+			actions={<>
+				{percent !== null && <span aria-hidden="true" className="mr-2 hidden h-0.5 w-40 bg-border sm:block"><i className="block h-full bg-primary" style={{ width: `${percent}%` }} /></span>}
+				{isAdmin && data.status === 'error' && <Link to="/" className={buttonVariants({ variant: 'outline', className: bannerButton })}>{tr('Open library', 'Abrir biblioteca')}</Link>}
+				{isAdmin && running && <Button variant="ghost" className={bannerButton} onClick={() => { void transport.cancelIndexing().then(() => status.refetch()); }}>{tr('Cancel indexing', 'Cancelar indexação')}</Button>}
+			</>}>
+			<span>{message} {coverage}{isAdmin && data.status === 'error' && (
+				<> {tr('Use Refresh courses in the library to try again.', 'Use Atualizar cursos na biblioteca para tentar novamente.')}</>
+			)}</span>
+		</Banner>
 	);
 }

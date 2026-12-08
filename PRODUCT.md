@@ -56,7 +56,7 @@ The learner can customise the accent colour, surface palette, corners, density, 
 ## Brand Commitments
 
 - Name **LearnVault**, set as a text wordmark in the display serif. The interface shows no logo, seal or motto. The app icon is the letters Lv (Literata, upright v) in cream on a warm-ink tile, and the favicon is the same letters with no background (`docs/design/branding/`); see `DESIGN.md`.
-- **Reading room, light and dark**: a warm paper page, cream cards and warm-ink actions; a graphite dark theme with brass actions. The system theme is the default, with a manual switch in the header. Literata page titles and Geist text (both bundled). The learner can change the palette and accent; see `DESIGN.md`.
+- **Caderno de estudo, light and dark**: neutral paper, white sheets and graphite actions; a charcoal dark theme. Blue ink is the only accent hue and marks what is yours. The system theme is the default, with a manual switch in the header. Literata page titles and Geist text (both bundled). The learner can change the palette and accent; see `DESIGN.md`.
 - Udemy, Coursera and similar platforms are a **structural reference only**. No code, assets, brand, text or pixel-level layout is copied.
 - The language switch lives in Settings, not in the navigation bar.
 - Use warm neutral surfaces, serif headings and compact study statistics.

@@ -45,8 +45,8 @@ describe('CardFace', () => {
 		const ellipsis = screen.getByText('[…]');
 		const hintPill = screen.getByText('[energy]');
 		expect(ellipsis.parentElement?.className).toContain('border-dashed');
-		expect(ellipsis.parentElement?.className).toContain('bg-warning-tint/75');
-		expect(hintPill.parentElement?.className).toContain('border-warning/75');
+		expect(ellipsis.parentElement?.className).toContain('border-border-strong');
+		expect(hintPill.parentElement?.className).toContain('border-b-2');
 		expect(screen.getByText('Blank 1')).toBeTruthy();
 		expect(screen.getByText('Blank 2, hint: energy')).toBeTruthy();
 		expect(screen.queryByText('mitochondria')).toBeNull();
@@ -70,11 +70,10 @@ describe('CardFace', () => {
 		const boldAnswer = screen.getByText('mitochondria');
 		expect(boldAnswer.className).toContain('font-bold');
 		const mark = boldAnswer.closest('mark');
-		expect(mark?.className).toContain('font-semibold');
-		expect(mark?.className).toContain('border-warning/60');
-		expect(mark?.className).toContain('bg-warning-tint');
-		expect(mark?.className).toContain('px-1.5');
-		expect(mark?.className).toContain('rounded-[3px]');
+		expect(mark?.className).toContain('italic');
+		expect(mark?.className).toContain('border-b-2');
+		expect(mark?.className).toContain('border-ink-blue');
+		expect(mark?.className).toContain('text-ink-blue-text');
 
 		expect(screen.getByText('{{c2::literal}}').tagName).toBe('CODE');
 		expect(screen.getByText('a * b')).toBeTruthy();

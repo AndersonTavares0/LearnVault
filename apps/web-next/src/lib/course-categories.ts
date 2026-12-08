@@ -1,3 +1,4 @@
+import { tr } from '@/lib/i18n';
 import { createStore } from '@/lib/store';
 import type { CatalogNode } from '@/lib/transport';
 
@@ -80,4 +81,9 @@ export function resolveCourseCategory(course: Pick<CatalogNode, 'courseId' | 'pa
 	if (assigned) return assigned;
 	const folder = course.sourceFolder?.trim();
 	return folder || null;
+}
+
+/** Friendly display label for a category (maps the default raw "library" source folder to pt-BR/EN). */
+export function categoryDisplayName(name: string): string {
+	return name.trim().toLowerCase() === 'library' ? tr('Main library', 'Biblioteca principal') : name;
 }

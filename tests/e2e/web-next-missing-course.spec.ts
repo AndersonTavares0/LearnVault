@@ -13,6 +13,7 @@ const test = createTest(async (course) => {
 
 test('renaming a course folder marks the old course media missing', async ({ page, origin, libraryDir }) => {
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	const refresh = page.getByRole('button', { name: 'Refresh courses' });
 	const updated = page.getByText('Catalog updated.', { exact: true });
 	await refresh.click();
@@ -26,5 +27,6 @@ test('renaming a course folder marks the old course media missing', async ({ pag
 	expect((await rescan).ok()).toBe(true);
 	await expect(updated).toBeVisible();
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
-	await expect(page.getByText('Missing media', { exact: true })).toHaveCount(2);
+	await page.getByRole('button', { name: 'Expand all' }).click();
+	await expect(page.getByText('Missing media: the file is no longer in the folder', { exact: true })).toHaveCount(2);
 });

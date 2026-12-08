@@ -1,5 +1,5 @@
 import { createHashRouter, Navigate, useLocation, type RouteObject } from 'react-router';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { useLocale } from '@/hooks/use-locale';
 import { usePageTitle } from '@/hooks/use-page-title';
 import { tr } from '@/lib/i18n';
@@ -9,13 +9,15 @@ import { transportKind } from '@/lib/transport';
 import { AppShell } from './shell';
 import { RouteError } from './route-error';
 import { HomePage } from '@/pages/home';
-import { LoginPage } from '@/pages/login';
 import { CourseRoute } from '@/pages/course';
-import { ProgressPage } from '@/pages/progress';
+import { LoginPage } from '@/pages/login';
 import { NotesPage } from '@/pages/notes';
 import { HistoryPage } from '@/pages/history';
-import { ReviewPage } from '@/pages/review';
 import { SettingsPage } from '@/pages/settings';
+import { YouPage } from '@/pages/you';
+
+const ProgressPage = lazy(() => import('@/pages/progress').then((module) => ({ default: module.ProgressPage })));
+const ReviewPage = lazy(() => import('@/pages/review').then((module) => ({ default: module.ReviewPage })));
 
 /** Strips the leading `#` so a legacy hash can be used as a router path. */
 const toPath = (hash: string) => hash.replace(/^#/, '');
@@ -37,7 +39,11 @@ function LegacyRedirect() {
 function TitledPage({ en, ptBr, children }: { en: string; ptBr: string; children: ReactNode }) {
 	useLocale();
 	usePageTitle(tr(en, ptBr));
-	return children;
+	return (
+		<Suspense fallback={<p role="status" className="text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>}>
+			{children}
+		</Suspense>
+	);
 }
 
 export const routes: RouteObject[] = [
@@ -46,14 +52,16 @@ export const routes: RouteObject[] = [
 		element: <AppShell />,
 		errorElement: <RouteError />,
 		children: [
-			{ index: true, element: <TitledPage en="My learning" ptBr="Meu aprendizado"><HomePage /></TitledPage> },
+			{ index: true, element: <TitledPage en="My learning" ptBr="Início"><HomePage /></TitledPage> },
+			{ path: 'library', element: <TitledPage en="Library" ptBr="Biblioteca"><HomePage mode="library" /></TitledPage> },
 			{ path: 'home', element: <Navigate to="/" replace /> },
 			{ path: 'course/:courseId/*', element: <CourseRoute /> },
 			{ path: 'progress', element: <TitledPage en="Your progress" ptBr="Seu progresso"><ProgressPage /></TitledPage> },
 			{ path: 'review', element: <TitledPage en="Review" ptBr="Revisão"><ReviewPage /></TitledPage> },
 			{ path: 'notes', element: <TitledPage en="Notes" ptBr="Notas"><NotesPage /></TitledPage> },
 			{ path: 'history', element: <TitledPage en="Watch history" ptBr="Histórico de aulas"><HistoryPage /></TitledPage> },
-			{ path: 'settings', element: <TitledPage en="Settings" ptBr="Ajustes"><SettingsPage /></TitledPage> }
+			{ path: 'you', element: <TitledPage en="You" ptBr="Você"><YouPage /></TitledPage> },
+			{ path: 'settings', element: <TitledPage en="Settings" ptBr="Configurações"><SettingsPage /></TitledPage> }
 		]
 	},
 	{ path: '*', element: <LegacyRedirect /> }

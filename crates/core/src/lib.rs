@@ -42,15 +42,17 @@ mod migrations;
 
 pub use annotations::{
     MAX_PDF_PAGE, MAX_PDF_RECTS, NewPdfAnnotation, PdfAnnotation, PdfAnnotationColor,
-    PdfAnnotationKind, PdfRect, create_pdf_annotation, delete_pdf_annotation, list_pdf_annotations,
-    pdf_annotation_media_id, update_pdf_annotation,
+    PdfAnnotationKind, PdfRect, create_pdf_annotation, delete_pdf_annotation,
+    list_all_pdf_annotations, list_pdf_annotations, pdf_annotation_media_id, update_pdf_annotation,
 };
 pub use auth::{
-    AuthSession, AuthUser, LocalUserSummary, bootstrap_admin, bootstrap_admin_with_change_required,
-    can_user_access_course, create_session, create_session_for_verified_password, create_user,
-    delete_session, delete_user, find_user_by_username, has_admin, list_user_course_access,
-    list_users, prune_expired_sessions, session_user, set_user_course_access, touch_session,
-    update_credentials, update_credentials_and_session,
+    AuthSession, AuthUser, LocalUserSummary, MAX_DISPLAY_NAME_CHARS, SessionSummary,
+    bootstrap_admin, bootstrap_admin_with_change_required, can_user_access_course, create_session,
+    create_session_for_verified_password, create_user, delete_session, delete_user,
+    find_user_by_username, has_admin, list_user_course_access, list_user_sessions, list_users,
+    prune_expired_sessions, record_session_activity, revoke_user_session, session_user,
+    set_user_course_access, touch_session, update_credentials, update_credentials_and_session,
+    update_user_admin, update_user_display_name,
 };
 pub use catalog::{
     Availability, Catalog, CatalogFile, CatalogNode, NodeRole, build_catalog, build_catalog_below,
@@ -61,8 +63,9 @@ pub use course_detect::{
     restore_root_prefix,
 };
 pub use courses::{
-    CourseRoot, CourseRootError, LEGACY_LIBRARY_ID, course_id_from_path, course_source_folder,
-    course_title,
+    CourseRoot, CourseRootError, LEGACY_LIBRARY_ID, MAX_COURSE_DESCRIPTION_CHARS,
+    course_id_from_path, course_source_folder, course_title, list_course_descriptions,
+    set_course_description,
 };
 pub use db::{
     CURRENT_SCHEMA_VERSION, Database, PrivateTempDir, file_has_current_schema, file_schema_version,
@@ -81,15 +84,17 @@ pub use player::{
     MIN_PLAYBACK_SPEED_PERCENT, PlayerPreference, player_preference, set_player_preference,
 };
 pub use pomodoro::{
-    DailyMission, FocusDay, FocusKind, FocusSession, FocusSessionInput, FocusSummary,
-    RewardSummary, claim_daily_mission, claim_daily_mission_today, focus_summary, focus_summary_on,
-    list_focus_sessions, record_focus_session, reward_summary, reward_summary_on, set_weekly_goal,
-    weekly_goal,
+    DEFAULT_DAILY_FOCUS_MINUTES, DailyMission, FocusDay, FocusKind, FocusSession,
+    FocusSessionInput, FocusSummary, MAX_DAILY_FOCUS_MINUTES, MIN_DAILY_FOCUS_MINUTES,
+    RewardSummary, claim_daily_mission, claim_daily_mission_today, daily_focus_goal, focus_summary,
+    focus_summary_on, list_focus_sessions, record_focus_session, reward_summary, reward_summary_on,
+    set_daily_focus_goal, set_weekly_goal, weekly_goal,
 };
 pub use removal::{MediaRemovalImpact, MediaRemovalOutcome, media_removal_impact, remove_media};
 pub use rescan::{
-    RescanSummary, apply_incremental_scan, apply_rescan_result, apply_scan, apply_source_scan,
-    rescan,
+    MediaMetadataUpdate, RescanSummary, UnprobedMedia, apply_incremental_scan, apply_rescan_result,
+    apply_scan, apply_source_scan, is_pdf_path, is_probable_av_extension, list_unprobed_media,
+    probe_pdf_page_count, rescan, update_media_metadata,
 };
 pub use roots::{
     Partition, RootError, SourceRoot, demote_root, list_roots, partition_scan, promote_root,
@@ -105,17 +110,19 @@ pub use source::{
     CourseSource, LocalSource, MAX_SOURCE_READ, SourceEntry, SourceError, SourceResult, scan_source,
 };
 pub use study::{
-    Flashcard, FlashcardReview, GlobalStudyNote, MAX_BOOKMARK_LABEL_CHARS, MAX_FLASHCARD_REVIEWS,
-    MAX_RECENT_STUDY, MAX_STUDY_PAGE, MediaBookmark, ReviewRating, StudyCursor, StudyDay,
-    StudyFavorites, StudyNote, StudyPage, StudyProgress, StudySummary, count_due_flashcards,
-    count_flashcard_reviews, create_flashcard, create_media_bookmark, create_study_note,
-    delete_flashcard, delete_media_bookmark, delete_study_note, flashcard_media_id,
-    flashcard_media_id_for_owner, list_all_flashcards, list_all_study_notes, list_favorites,
-    list_flashcard_reviews, list_flashcards, list_media_bookmarks, list_study_notes,
-    media_bookmark_media_id, media_bookmark_media_id_for_owner, recent_study, record_position,
-    review_flashcard, set_completed, set_course_favorite, set_lesson_favorite, study_note_media_id,
-    study_note_media_id_for_owner, study_page, study_progress, study_summary, study_summary_on,
-    update_flashcard, update_study_note,
+    Flashcard, FlashcardReview, FlashcardReviewStats, GlobalStudyNote, MAX_BOOKMARK_LABEL_CHARS,
+    MAX_FLASHCARD_REVIEWS, MAX_RECENT_STUDY, MAX_STUDY_PAGE, MediaBookmark, ReviewRating,
+    StudyCursor, StudyDay, StudyFavorites, StudyNote, StudyPage, StudyProgress, StudySummary,
+    count_due_flashcards, count_flashcard_reviews, create_flashcard, create_media_bookmark,
+    create_study_note, delete_flashcard, delete_media_bookmark, delete_study_note,
+    flashcard_media_id, flashcard_media_id_for_owner, flashcard_review_stats, list_all_flashcards,
+    list_all_media_bookmarks, list_all_study_notes, list_favorites, list_flashcard_reviews,
+    list_flashcards, list_media_bookmarks, list_study_notes, media_bookmark_media_id,
+    media_bookmark_media_id_for_owner, recent_study, record_position, reset_flashcard,
+    review_flashcard, set_completed, set_course_favorite, set_flashcard_suspended,
+    set_lesson_favorite, study_note_media_id, study_note_media_id_for_owner, study_page,
+    study_progress, study_summary, study_summary_on, undo_flashcard_review, update_flashcard,
+    update_study_note,
 };
 pub use sync::{
     DEFAULT_RETENTION_SECS, MAX_PULL_BATCH, MAX_SYNC_BATCH, MAX_SYNC_ID_CHARS,

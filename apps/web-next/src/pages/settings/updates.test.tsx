@@ -24,7 +24,8 @@ describe('update settings', () => {
 		vi.spyOn(transport, 'checkUpdate').mockResolvedValue({ ...status, enabled: false });
 		renderUpdates();
 
-		expect(await screen.findByText('Installed version: 0.3.0')).toBeTruthy();
+		expect(await screen.findByText('Installed version')).toBeTruthy();
+		expect(await screen.findByText('0.3.0')).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
 	});
 

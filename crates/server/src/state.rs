@@ -456,6 +456,9 @@ impl AppState {
                     now + SESSION_LIFETIME_SECONDS,
                 )?;
             }
+            if session.is_some() {
+                learnvault_core::record_session_activity(&database, &token_hash, now)?;
+            }
             Ok(session)
         })
         .await
@@ -468,6 +471,7 @@ impl AppState {
         token_hash: String,
         user_id: String,
         verified_password_hash: String,
+        user_agent: Option<String>,
     ) -> Result<bool, StateError> {
         let database = self.database.clone().lock_owned().await;
         let blocking_task = self
@@ -484,6 +488,8 @@ impl AppState {
                 &user_id,
                 &verified_password_hash,
                 now + SESSION_LIFETIME_SECONDS,
+                now,
+                user_agent.as_deref(),
             )
         })
         .await
@@ -922,7 +928,12 @@ mod tests {
         ));
         assert!(matches!(
             state
-                .create_session("token".to_owned(), "user".to_owned(), "hash".to_owned())
+                .create_session(
+                    "token".to_owned(),
+                    "user".to_owned(),
+                    "hash".to_owned(),
+                    None
+                )
                 .await,
             Err(StateError::Capacity)
         ));

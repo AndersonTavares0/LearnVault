@@ -125,12 +125,12 @@ export function formatFileSize(bytes: number): string {
 	return `${value.toLocaleString(getLocale(), { maximumFractionDigits: value < 10 ? 1 : 0 })} ${units[unit]}`;
 }
 
-/** Marker colors as CSS backgrounds: warm amber, brass, steel and clay inks, never neon. */
+/** Marker colors as CSS backgrounds, as on the board. The stored key `green` is kept for saved marks and the server; it is the neutral gray. */
 export const PDF_MARK_COLORS = {
-	yellow: '#E8C06A',
-	green: '#BCC58C',
-	blue: '#A8BFD2',
-	pink: '#DCA997'
+	yellow: '#F2D55C',
+	green: '#C4C4C0',
+	blue: '#8FA8EE',
+	pink: '#E9A0B8'
 } as const;
 
 const unit = (value: number) => Math.min(1, Math.max(0, value));

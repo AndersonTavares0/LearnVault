@@ -335,7 +335,17 @@ export function skipTimer(): void {
 	recordSession(state, false);
 	const next = nextMode(state);
 	const total = modeTotal(next.mode, state.settings);
-	setState({ ...state, mode: next.mode, cycle: next.cycle, status: 'idle', remainingSeconds: total, totalSeconds: total, startedAt: null, endAt: null });
+	// Skipping a focus block to its break also raises the break screen, like a block that ran out.
+	setState({ ...state, mode: next.mode, cycle: next.cycle, status: 'idle', remainingSeconds: total, totalSeconds: total, startedAt: null, endAt: null, lastCompleted: state.mode === 'focus' ? { mode: 'focus', at: Date.now() } : state.lastCompleted });
+}
+
+/** Adds minutes to the break in progress (the break screen's "+5 min"); a focus block is left alone. */
+export function extendBreak(minutes: number): void {
+	const state = pomodoro.get();
+	if (state.mode === 'focus') return;
+	const extra = Math.max(0, Math.round(minutes * 60));
+	const running = state.status === 'running' && state.endAt !== null;
+	setState({ ...state, remainingSeconds: state.remainingSeconds + extra, totalSeconds: state.totalSeconds + extra, endAt: running ? state.endAt! + extra * 1000 : state.endAt });
 }
 
 export function setMode(mode: PomodoroMode): void {

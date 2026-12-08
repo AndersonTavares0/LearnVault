@@ -10,6 +10,10 @@ const media = (id: string): FileEntry => ({ name: `${id}.mp4`, path: `${id}.mp4`
 const lesson = (id: string, title: string): CatalogNode => ({ title, path: `m/${id}`, role: 'lesson', files: [media(id)], looseFiles: [], children: [] });
 const course = (id: string, title: string, lessons: CatalogNode[]): CatalogNode => ({ title, path: id, role: 'course', courseId: id, files: [], looseFiles: [], children: lessons });
 const catalog: Catalog = { complete: true, looseFiles: [], nodes: [course('rust', 'Rust from zero', [lesson('r1', 'Ownership'), lesson('r2', 'Borrowing')])] };
+// The home heading is a greeting with the time of day. The shell's own <header> is the top bar; home also
+// renders <header> elements, which testing-library reports as banners too, so the bar is selected by its attribute.
+const homeHeading = { level: 1, name: /^Good (morning|afternoon|evening), admin$/ };
+const bannerOf = () => document.querySelector<HTMLElement>('header[data-app-chrome]')!;
 
 afterEach(() => {
 	cleanup();
@@ -26,12 +30,24 @@ describe('app shell', () => {
 		expect(document.activeElement).toBe(document.body);
 		link.focus();
 		fireEvent.click(link);
-		const heading = await screen.findByRole('heading', { level: 1, name: 'Your progress' });
+		const heading = await screen.findByRole('heading', { level: 1, name: 'Progress' });
 		expect(document.activeElement).toBe(heading);
 		expect(heading.tabIndex).toBe(-1);
 
 		await act(() => router.navigate(-1));
-		expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'My learning' }));
+		expect(document.activeElement).toBe(screen.getByRole('heading', homeHeading));
+	});
+
+	it('puts the library back where the learner stopped after a visit to a course', async () => {
+		const { router } = renderApp('/library', { catalog });
+		const main = await screen.findByRole('main');
+		await screen.findByRole('heading', { level: 1, name: 'Library' });
+		main.scrollTop = 480;
+		fireEvent.scroll(main);
+		await act(() => router.navigate('/course/rust'));
+		expect(main.scrollTop).toBe(0);
+		await act(() => router.navigate(-1));
+		await waitFor(() => expect(main.scrollTop).toBe(480));
 	});
 
 	it('keeps the current focus on search and hash changes within a page', async () => {
@@ -61,7 +77,7 @@ describe('app shell', () => {
 
 	it('scrolls the content region instead of the document', () => {
 		renderApp('/');
-		const bar = screen.getByRole('banner');
+		const bar = bannerOf();
 		const main = screen.getByRole('main');
 		const shell = bar.closest('.h-dvh')!;
 
@@ -85,30 +101,36 @@ describe('app shell', () => {
 
 	it('turns the top bar into a left rail from lg with the destinations, search and account controls', () => {
 		renderApp('/');
-		const bar = screen.getByRole('banner');
-		expect(bar.className).toContain('lg:w-[236px]');
+		const bar = bannerOf();
+		expect(bar.className).toContain('lg:w-[232px]');
 		expect(bar.className).toContain('lg:bg-sidebar');
 		const rail = within(bar);
 		const nav = rail.getByRole('navigation', { name: 'Main' });
 		expect(within(nav).getByRole('link', { name: 'My learning' }).getAttribute('aria-current')).toBe('page');
 		expect(within(nav).getByRole('link', { name: 'Progress' }).className).not.toContain('font-semibold');
-		expect(rail.getByRole('combobox', { name: 'Search notes, courses and lessons' })).toBeTruthy();
+		// Search, the focus timer, the theme toggle and the shortcut list live in the desktop top bar, not the rail.
+		expect(rail.queryByRole('combobox')).toBeNull();
+		const top = document.querySelector<HTMLElement>('[data-app-topbar]')!;
+		expect(within(top).getByRole('combobox', { name: 'Search notes, courses and lessons' })).toBeTruthy();
+		expect(within(top).getByRole('button', { name: 'Keyboard shortcuts' })).toBeTruthy();
+		expect(within(top).getByRole('button', { name: /theme/ })).toBeTruthy();
 		expect(rail.getByRole('button', { name: 'Account: admin' })).toBeTruthy();
+		expect(rail.getByRole('link', { name: 'Settings' })).toBeTruthy();
 		expect(rail.getByRole('link', { name: 'LearnVault home' })).toBeTruthy();
 	});
 
 	it('lets the user collapse and expand the desktop left rail', () => {
 		renderApp('/');
-		const bar = screen.getByRole('banner');
+		const bar = bannerOf();
 		const toggle = within(bar).getByRole('button', { name: 'Collapse sidebar' });
 		expect(toggle.getAttribute('aria-expanded')).toBe('true');
-		expect(bar.className).toContain('lg:w-[236px]');
+		expect(bar.className).toContain('lg:w-[232px]');
 		fireEvent.click(toggle);
 		expect(bar.className).toContain('lg:w-[68px]');
 		expect(within(bar).getByRole('button', { name: 'Expand sidebar' }).getAttribute('aria-expanded')).toBe('false');
 		expect(localStorage.getItem('learnvault-sidebar-collapsed')).toBe('1');
 		fireEvent.click(within(bar).getByRole('button', { name: 'Expand sidebar' }));
-		expect(bar.className).toContain('lg:w-[236px]');
+		expect(bar.className).toContain('lg:w-[232px]');
 		expect(localStorage.getItem('learnvault-sidebar-collapsed')).toBe('0');
 		localStorage.removeItem('learnvault-sidebar-collapsed');
 	});
@@ -124,7 +146,7 @@ describe('app shell', () => {
 
 	it('lists courses in progress in the rail and hides the group when none is started', () => {
 		renderApp('/', { catalog, recent: [{ mediaId: 'r1', positionSeconds: 95, completed: false, updatedAt: 2, recorded: true }] });
-		const rail = within(screen.getByRole('banner'));
+		const rail = within(bannerOf());
 		expect(rail.getByRole('heading', { level: 2, name: 'In progress' })).toBeTruthy();
 		expect(rail.getByRole('link', { name: 'Rust from zero' }).getAttribute('href')).toContain('rust');
 	});

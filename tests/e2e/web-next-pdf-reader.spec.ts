@@ -61,17 +61,17 @@ const pageField = (page: Page) => page.getByLabel('Page', { exact: true });
 
 async function openReader(page: Page, origin: string, name = 'Continuous') {
 	await signIn(page, origin);
+	await page.goto(`${origin}/#/library`);
 	const refreshButton = page.getByRole('button', { name: 'Refresh courses' });
 	if (await refreshButton.isVisible()) {
 		await refreshButton.click();
 	} else {
-		await page.getByRole('button', { name: 'More library actions' }).click();
+		await page.getByRole('button', { name: 'Library options' }).click();
 		await page.getByRole('menuitem', { name: 'Refresh courses' }).click();
 	}
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.getByRole('link', { name: 'Course' }).first().click();
-	await page.getByRole('button', { name: 'Module actions' }).click();
-	await page.getByRole('menuitem', { name: 'Expand all' }).click();
+	await page.getByRole('button', { name: 'Expand all' }).click();
 	await page.getByRole('link', { name: new RegExp(name) }).first().click();
 	await expect(reader(page)).toBeVisible();
 	await expect(page.locator('[data-page="1"] .pdf-text-layer')).toContainText('Page one: ownership.', { timeout: 15_000 });
@@ -82,9 +82,8 @@ test('phone PDF keeps page, search and annotation visible and moves theme into M
 	await openReader(page, origin);
 	const toolbar = page.getByRole('toolbar', { name: 'PDF controls' });
 	await expect(toolbar.getByLabel('Page', { exact: true })).toBeVisible();
-	await expect(toolbar.getByRole('button', { name: 'Find in the document' })).toBeVisible();
-	await expect(toolbar.getByRole('button', { name: 'Annotate' })).toBeVisible();
-	const more = toolbar.getByRole('button', { name: 'More reading controls' });
+	await expect(toolbar.getByRole('searchbox', { name: 'Search in the document' })).toBeVisible();
+	const more = toolbar.getByRole('button', { name: 'More reader options' });
 	await more.focus();
 	await more.press('Enter');
 	await page.getByRole('menuitemradio', { name: 'Night theme' }).click();
@@ -95,9 +94,7 @@ test('continuous mode scrolls through the document and reports the page as progr
 	const violations = collectCspViolations(page);
 	await openReader(page, origin);
 	// Continuous is the default reading mode.
-	await page.getByRole('button', { name: 'Reading mode' }).click();
-	await expect(page.getByRole('menuitemradio', { name: 'Continuous scrolling' })).toHaveAttribute('aria-checked', 'true');
-	await page.keyboard.press('Escape');
+	await expect(page.getByRole('radiogroup', { name: 'Reading mode' }).getByRole('radio', { name: 'Continuous', exact: true })).toHaveAttribute('aria-checked', 'true');
 	await reader(page).focus();
 	await page.keyboard.press('j');
 	await page.keyboard.press('j');
@@ -109,8 +106,8 @@ test('continuous mode scrolls through the document and reports the page as progr
 	await page.reload();
 	await expect(pageField(page)).toHaveValue('3');
 	await expect(reader(page)).toBeVisible();
-	await page.getByRole('link', { name: 'LearnVault home' }).click();
-	const resume = page.getByRole('link', { name: 'Resume on page 3' });
+	await page.goto(`${origin}/#/`);
+	const resume = page.getByRole('link', { name: /^Resume.* on page 3$/ });
 	await expect(resume).toBeVisible();
 	await resume.click();
 	await expect(pageField(page)).toHaveValue('3');
@@ -123,9 +120,7 @@ test('switching to single page keeps the page the reader was on', async ({ page,
 	await page.keyboard.press('j');
 	await page.keyboard.press('j');
 	await expect(pageField(page)).toHaveValue('3');
-	await page.getByRole('button', { name: 'Reading mode' }).click();
-	await page.getByRole('menuitemradio', { name: 'One page at a time' }).click();
-	await page.keyboard.press('Escape');
+	await page.getByRole('radiogroup', { name: 'Reading mode' }).getByRole('radio', { name: 'Single page', exact: true }).click();
 	await expect(pageField(page)).toHaveValue('3');
 	await expect(page.locator('.pdf-text-layer')).toHaveCount(1);
 	await expect(page.locator('.pdf-text-layer')).toContainText('Page three: lifetimes.');
@@ -143,8 +138,7 @@ test('marks the selected text while reading continuously', async ({ page, origin
 		selection?.addRange(range);
 	});
 	await expect(layer).toContainText('Page one: ownership.');
-	await page.getByRole('button', { name: 'Annotate' }).click();
-	await page.getByRole('button', { name: 'Highlight' }).click();
+	await page.getByRole('button', { name: 'Highlight in yellow' }).click();
 	await expect(page.getByRole('list').getByText('Page one: ownership.')).toBeVisible({ timeout: 10_000 });
 	await expect(page.locator('[data-page="1"] .mix-blend-multiply').first()).toBeVisible();
 });
@@ -166,16 +160,16 @@ test('? opens the visible shortcut sheet, which traps focus and closes with Esca
 
 test('the night theme dims the pages, persists per user, and passes axe in the dark app theme', async ({ page, origin }) => {
 	await openReader(page, origin);
-	await page.getByRole('button', { name: 'Reading theme' }).click();
-	await page.getByRole('menuitemradio', { name: 'Night' }).click();
-	await page.keyboard.press('Escape');
+	await page.getByRole('radiogroup', { name: 'Reading theme' }).getByRole('radio', { name: 'Night', exact: true }).click();
 	expect(await page.locator('[data-page="1"] canvas').evaluate((element) => getComputedStyle(element).filter)).toContain('invert');
+	// The lesson view has no app header, so the app theme is switched from the course page.
+	await page.getByRole('link', { name: 'Back to course' }).click();
 	await setTheme(page, 'dark');
 	await expectNoAxeViolations(page, 'pdf reader dark');
+	await page.goBack();
 	await page.reload();
 	await expect(page.locator('[data-page="1"] canvas')).toBeVisible();
-	await page.getByRole('button', { name: 'Reading theme' }).click();
-	await expect(page.getByRole('menuitemradio', { name: 'Night' })).toHaveAttribute('aria-checked', 'true');
+	await expect(page.getByRole('radiogroup', { name: 'Reading theme' }).getByRole('radio', { name: 'Night', exact: true })).toHaveAttribute('aria-checked', 'true');
 });
 
 const selectFirstLine = (page: Page, pageNumber = 1) => page.evaluate((number) => {
@@ -203,15 +197,14 @@ test('Ctrl+F finds inside the document, marks the hits on the page and Escape cl
 	await expect(field).toHaveValue('BORROWING');
 
 	await field.press('Escape');
-	await expect(page.getByRole('searchbox', { name: 'Search in the document' })).toHaveCount(0);
+	await expect(field).toHaveValue('');
 	await expect(page.locator('.pdf-text-layer span.pdf-hit')).toHaveCount(0);
 });
 
 test('a mark is deleted only after confirming, and the deletion can be undone', async ({ page, origin }) => {
 	await openReader(page, origin);
 	await selectFirstLine(page);
-	await page.getByRole('button', { name: 'Annotate' }).click();
-	await page.getByRole('button', { name: 'Highlight' }).click();
+	await page.getByRole('button', { name: 'Highlight in yellow' }).click();
 	const listed = page.getByRole('list').getByText('Page one: ownership.');
 	await expect(listed).toBeVisible({ timeout: 10_000 });
 
@@ -234,8 +227,7 @@ test('a mark is deleted only after confirming, and the deletion can be undone', 
 test('jumping to a mark flashes it on its page', async ({ page, origin }) => {
 	await openReader(page, origin);
 	await selectFirstLine(page);
-	await page.getByRole('button', { name: 'Annotate' }).click();
-	await page.getByRole('button', { name: 'Highlight' }).click();
+	await page.getByRole('button', { name: 'Highlight in yellow' }).click();
 	await expect(page.getByRole('list').getByText('Page one: ownership.')).toBeVisible({ timeout: 10_000 });
 	await page.getByRole('button', { name: 'Page 1', exact: true }).last().click();
 	await expect(page.locator('[data-page="1"] .ring-foreground').first()).toBeVisible();
@@ -246,22 +238,20 @@ test('the selection is copied as plain text or as a quote with its page', async 
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	await openReader(page, origin);
 	await selectFirstLine(page);
-	await page.getByRole('button', { name: 'Annotate' }).click();
 
-	await page.getByRole('button', { name: 'Copy text' }).click();
+	await page.getByRole('button', { name: 'Copy', exact: true }).click();
 	await expect(page.getByText('Copied.')).toBeVisible();
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Page one: ownership.');
 
 	await selectFirstLine(page);
-	await page.getByRole('button', { name: 'Copy as quote' }).click();
+	await page.getByRole('button', { name: 'Quote', exact: true }).click();
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^“Page one: ownership\.” — .+, p\. 1$/);
 });
 
 test('a mark is exported as an annotated PDF and sent to the lesson notes', async ({ page, origin }) => {
 	await openReader(page, origin);
 	await selectFirstLine(page);
-	await page.getByRole('button', { name: 'Annotate' }).click();
-	await page.getByRole('button', { name: 'Highlight' }).click();
+	await page.getByRole('button', { name: 'Highlight in yellow' }).click();
 	await expect(page.getByRole('list').getByText('Page one: ownership.')).toBeVisible({ timeout: 10_000 });
 
 	const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save PDF with marks' }).click()]);
@@ -272,7 +262,7 @@ test('a mark is exported as an annotated PDF and sent to the lesson notes', asyn
 
 	await page.getByRole('button', { name: 'Send mark on page 1 to notes' }).click();
 	await expect(page.getByText('Saved to the lesson notes.')).toBeVisible();
-	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Notes' }).click();
+	await page.goto(`${origin}/#/notes`);
 	const noteSource = page.getByRole('link', { name: 'Continuous · Page 1' });
 	await expect(noteSource).toHaveAttribute('href', /\?t=1$/);
 	await noteSource.click();
@@ -282,8 +272,8 @@ test('a mark is exported as an annotated PDF and sent to the lesson notes', asyn
 
 test('the table of contents jumps to a heading and follows the page, and the thumbnails jump to a page', async ({ page, origin }) => {
 	await openReader(page, origin, 'Outlined');
-	await page.getByRole('button', { name: 'Contents', exact: true }).click();
 	const contents = page.getByRole('region', { name: 'Contents' });
+	if (!(await contents.isVisible())) await page.getByRole('button', { name: 'Contents panel', exact: true }).click();
 	await expect(contents.getByRole('button', { name: /^Ownership/ })).toBeVisible();
 	await expect(contents.getByRole('button', { name: /^Lifetimes/ })).toBeVisible();
 	await expect(contents.getByRole('button', { name: /^Ownership/ })).toHaveAttribute('aria-current', 'location');
@@ -298,7 +288,7 @@ test('the table of contents jumps to a heading and follows the page, and the thu
 	await expect(contents.getByRole('button', { name: /^Lifetimes/ })).toHaveAttribute('aria-current', 'location');
 	await expectNoAxeViolations(page, 'pdf outline');
 
-	await contents.getByRole('button', { name: 'Pages', exact: true }).click();
+	await contents.getByRole('tab', { name: 'Pages', exact: true }).click();
 	await expect(contents.getByRole('button', { name: /^Go to page/ })).toHaveCount(5);
 	await expect(contents.getByRole('button', { name: 'Go to page 3' })).toHaveAttribute('aria-current', 'page');
 	await contents.getByRole('button', { name: 'Go to page 5' }).click();
@@ -309,10 +299,11 @@ test('the table of contents jumps to a heading and follows the page, and the thu
 
 test('a document without a table of contents falls back to the page list', async ({ page, origin }) => {
 	await openReader(page, origin);
-	await page.getByRole('button', { name: 'Contents', exact: true }).click();
 	const contents = page.getByRole('region', { name: 'Contents' });
-	await expect(contents.getByText('This document has no table of contents, so here are its pages.')).toBeVisible();
-	await expect(contents.getByRole('button', { name: 'Outline' })).toHaveCount(0);
-	await contents.getByRole('button', { name: 'Go to page 4' }).click();
-	await expect(pageField(page)).toHaveValue('4');
+	if (!(await contents.isVisible())) await page.getByRole('button', { name: 'Contents panel', exact: true }).click();
+	await expect(contents.getByRole('tab', { name: 'Pages', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await contents.getByRole('button', { name: 'Go to page 3' }).click();
+	await expect(pageField(page)).toHaveValue('3');
+	await contents.getByRole('tab', { name: 'Outline', exact: true }).click();
+	await expect(contents.getByText('This document has no table of contents. Use the Pages tab.')).toBeVisible();
 });

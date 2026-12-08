@@ -9,7 +9,7 @@ test('progress heatmap scroll region is keyboard-accessible at 390 px', async ({
 
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/progress`);
-	await expect(page.getByRole('heading', { level: 1, name: 'Your progress' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible();
 	await expect(page.getByRole('heading', { level: 2, name: 'Study days' })).toBeVisible();
 
 	await expectNoAxeViolations(page, 'progress-390');

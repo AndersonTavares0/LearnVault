@@ -3,8 +3,9 @@
 use learnvault_core::{
     AuthSession, AuthUser, Database, Error, bootstrap_admin, can_user_access_course,
     create_session, create_session_for_verified_password, create_user, delete_session, delete_user,
-    find_user_by_username, list_users, prune_expired_sessions, session_user,
-    set_user_course_access, touch_session, update_credentials, update_credentials_and_session,
+    find_user_by_username, list_users, prune_expired_sessions, record_session_activity,
+    session_user, set_user_course_access, touch_session, update_credentials,
+    update_credentials_and_session,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -74,6 +75,8 @@ fn login_session_creation_requires_the_current_password_hash() -> TestResult {
         USER_ID,
         PASSWORD_HASH,
         2_000,
+        1_000,
+        None,
     )?);
 
     update_credentials(&mut db, USER_ID, USERNAME, "new-hash")?;
@@ -84,12 +87,78 @@ fn login_session_creation_requires_the_current_password_hash() -> TestResult {
         USER_ID,
         PASSWORD_HASH,
         2_000,
+        1_000,
+        None,
     )?);
     assert!(session_user(&db, TOKEN_HASH, 1_100)?.is_none());
     assert!(session_user(&db, "obsolete", 1_100)?.is_none());
     assert!(create_session_for_verified_password(
-        &db, "current", USER_ID, "new-hash", 2_000,
+        &db, "current", USER_ID, "new-hash", 2_000, 1_000, None,
     )?);
+    Ok(())
+}
+
+#[test]
+fn disabled_users_cannot_log_in_and_their_sessions_are_rejected() -> TestResult {
+    let mut db = Database::open_in_memory()?;
+    bootstrap_admin(&mut db, USER_ID, USERNAME, PASSWORD_HASH, 1_000)?;
+    assert!(create_session_for_verified_password(
+        &db,
+        TOKEN_HASH,
+        USER_ID,
+        PASSWORD_HASH,
+        2_000,
+        1_000,
+        Some("test-agent"),
+    )?);
+    assert!(session_user(&db, TOKEN_HASH, 1_100)?.is_some());
+
+    db.connection()
+        .execute("UPDATE user SET disabled = 1 WHERE user_id = ?1", [USER_ID])?;
+
+    assert!(session_user(&db, TOKEN_HASH, 1_100)?.is_none());
+    assert!(!create_session_for_verified_password(
+        &db,
+        "new-token",
+        USER_ID,
+        PASSWORD_HASH,
+        2_000,
+        1_000,
+        None,
+    )?);
+
+    db.connection()
+        .execute("UPDATE user SET disabled = 0 WHERE user_id = ?1", [USER_ID])?;
+    assert!(session_user(&db, TOKEN_HASH, 1_100)?.is_some());
+    let agent: Option<String> = db.connection().query_row(
+        "SELECT user_agent FROM session WHERE token_hash = ?1",
+        [TOKEN_HASH],
+        |row| row.get(0),
+    )?;
+    assert_eq!(agent.as_deref(), Some("test-agent"));
+    Ok(())
+}
+
+#[test]
+fn last_seen_is_written_at_most_once_per_minute() -> TestResult {
+    let mut db = Database::open_in_memory()?;
+    bootstrap_admin(&mut db, USER_ID, USERNAME, PASSWORD_HASH, 1_000)?;
+    create_session(&mut db, TOKEN_HASH, USER_ID, 100_000)?;
+    let seen = |db: &Database| -> rusqlite::Result<(Option<i64>, Option<i64>)> {
+        db.connection().query_row(
+            "SELECT s.last_seen_at, u.last_seen_at FROM session s JOIN user u USING (user_id)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    };
+
+    assert!(record_session_activity(&db, TOKEN_HASH, 5_000)?);
+    assert_eq!(seen(&db)?, (Some(5_000), Some(5_000)));
+    assert!(!record_session_activity(&db, TOKEN_HASH, 5_059)?);
+    assert_eq!(seen(&db)?, (Some(5_000), Some(5_000)));
+    assert!(record_session_activity(&db, TOKEN_HASH, 5_060)?);
+    assert_eq!(seen(&db)?, (Some(5_060), Some(5_060)));
+    assert!(!record_session_activity(&db, "unknown", 9_999)?);
     Ok(())
 }
 

@@ -240,6 +240,33 @@ pub(crate) struct UpdateHistoryResponse {
     pub(crate) items: Vec<UpdateHistoryEntry>,
 }
 
+/// Maximum size of `update-history.json` read into memory (1 MiB).
+const MAX_UPDATE_HISTORY_BYTES: usize = 1024 * 1024;
+
+fn read_update_history(path: &std::path::Path) -> Vec<UpdateHistoryEntry> {
+    use std::io::Read as _;
+
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return Vec::new();
+    };
+    if !metadata.is_file() || metadata.len() > MAX_UPDATE_HISTORY_BYTES as u64 {
+        return Vec::new();
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return Vec::new();
+    };
+    let mut bytes = Vec::with_capacity((metadata.len() as usize).min(MAX_UPDATE_HISTORY_BYTES));
+    if file
+        .take(MAX_UPDATE_HISTORY_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.len() > MAX_UPDATE_HISTORY_BYTES
+    {
+        return Vec::new();
+    }
+    serde_json::from_slice::<Vec<UpdateHistoryEntry>>(&bytes).unwrap_or_default()
+}
+
 /// Authenticated query (administrator only) of the update history on the data volume.
 pub(crate) async fn update_history(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let user = match crate::study::user_or_response(&state, &headers).await {
@@ -256,16 +283,15 @@ pub(crate) async fn update_history(State(state): State<AppState>, headers: Heade
         .map(std::path::Path::to_path_buf)
         .unwrap_or_else(|| std::path::PathBuf::from("."));
     let history_file = data_dir.join("update-history.json");
-    let items = if history_file.is_file() {
-        match std::fs::read_to_string(&history_file) {
-            Ok(content) => {
-                serde_json::from_str::<Vec<UpdateHistoryEntry>>(&content).unwrap_or_default()
-            }
-            Err(_) => Vec::new(),
-        }
-    } else {
-        Vec::new()
+    let Some(permit) = state.try_acquire_blocking_task() else {
+        return crate::catalog::service_unavailable();
     };
+    let items = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        read_update_history(&history_file)
+    })
+    .await
+    .unwrap_or_default();
     private_no_store(Json(UpdateHistoryResponse { items }).into_response())
 }
 
@@ -1150,6 +1176,15 @@ mod tests {
             }
             .force()
         );
+    }
+
+    #[test]
+    fn read_update_history_rejects_oversized_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("update-history.json");
+        let oversized = vec![b' '; MAX_UPDATE_HISTORY_BYTES + 1];
+        std::fs::write(&path, oversized).unwrap();
+        assert!(read_update_history(&path).is_empty());
     }
 
     /// Minimal `async` block for the synchronous test of the success path.

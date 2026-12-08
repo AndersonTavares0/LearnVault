@@ -2,13 +2,22 @@ import { MoreHorizontal } from 'lucide-react';
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { CourseCategoryDialog } from '@/components/course-category-dialog';
+import { CourseCover } from '@/components/course-cover';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { useStore } from '@/hooks/use-store';
 import { formatCount } from '@/lib/catalog';
+import { coverColorsStore, coverIndex, setCourseCoverColor } from '@/lib/cover';
 import { tr } from '@/lib/i18n';
 import { COVER_ACCEPT, MAX_COVER_BYTES, isCredentialsChange, transportKind, type CatalogNode } from '@/lib/transport';
+import { cn } from '@/lib/utils';
 import { useCourseCover, useRemoveCourse, useResetCourseOrder } from '@/app/data';
+
+const COVER_SWATCHES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 type Props = {
 	course: CatalogNode;
@@ -33,7 +42,11 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 	const navigate = useNavigate();
 	const [confirming, setConfirming] = useState(false);
 	const [categorizing, setCategorizing] = useState(false);
+	const [coverOpen, setCoverOpen] = useState(false);
+	useStore(coverColorsStore);
+	const activeSwatch = coverIndex(courseId, course.title);
 	const [message, setMessage] = useState('');
+	const [typed, setTyped] = useState('');
 	const cover = useCourseCover();
 	const fileInput = useRef<HTMLInputElement>(null);
 	const report = { onError: (error: Error) => setMessage(actionError(error, tr('Could not update the course.', 'Não foi possível atualizar o curso.'))) };
@@ -62,7 +75,7 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 				}>
 					{compact ? <MoreHorizontal aria-hidden="true" /> : tr('Manage course', 'Gerenciar curso')}
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end">
+				<DropdownMenuContent align="end" className="min-w-60">
 					<DropdownMenuItem onClick={() => setCategorizing(true)}>
 						{tr('Set category', 'Definir categoria')}
 					</DropdownMenuItem>
@@ -72,7 +85,7 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 					})}>
 						{tr('Restore lesson order', 'Restaurar ordem das aulas')}
 					</DropdownMenuItem>
-					<DropdownMenuItem disabled={cover.change.isPending} onClick={() => (transportKind === 'desktop' ? changeCover() : fileInput.current?.click())}>
+					<DropdownMenuItem disabled={cover.change.isPending} onClick={() => setCoverOpen(true)}>
 						{course.coverVersion ? tr('Change cover', 'Trocar capa') : tr('Add cover', 'Adicionar capa')}
 					</DropdownMenuItem>
 					{Boolean(course.coverVersion) && (
@@ -87,7 +100,7 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<p role="status" aria-live="polite" className="basis-full text-sm text-muted-foreground empty:hidden">{message}</p>
-			<AlertDialog open={confirming} onOpenChange={setConfirming}>
+			<AlertDialog open={confirming} onOpenChange={(open) => { setConfirming(open); if (!open) setTyped(''); }}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
 						<AlertDialogTitle>{tr(`Remove “${course.title}” from the library?`, `Remover “${course.title}” da biblioteca?`)}</AlertDialogTitle>
@@ -98,16 +111,62 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 							)}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
+					<div className="space-y-1.5">
+						<Label htmlFor={`remove-confirm-${courseId}`} className="block leading-snug font-medium">{tr('Type ', 'Digite ')}<span className="font-mono text-xs">{course.title}</span>{tr(' to confirm', ' para confirmar')}</Label>
+						<Input id={`remove-confirm-${courseId}`} value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" spellCheck={false} />
+					</div>
 					{remove.error && <p role="alert" className="text-sm text-destructive">{actionError(remove.error, tr('Could not remove the course.', 'Não foi possível remover o curso.'))}</p>}
 					<AlertDialogFooter>
 						<AlertDialogCancel>{tr('Cancel', 'Cancelar')}</AlertDialogCancel>
-						<AlertDialogAction variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(courseId, { onSuccess: finishRemoval })}>
+						<AlertDialogAction variant="destructive" disabled={remove.isPending || typed.trim() !== course.title.trim()} onClick={() => remove.mutate(courseId, { onSuccess: finishRemoval })}>
 							{remove.isPending ? tr('Removing…', 'Removendo…') : tr('Remove course', 'Remover curso')}
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>
 			</AlertDialog>
 			<CourseCategoryDialog course={course} courseId={courseId} open={categorizing} onOpenChange={setCategorizing} />
+			<Dialog open={coverOpen} onOpenChange={setCoverOpen}>
+				<DialogContent className="sm:max-w-[480px]">
+					<DialogHeader>
+						<DialogTitle className="font-heading text-lg font-medium">{tr(`Cover for “${course.title}”`, `Capa de “${course.title}”`)}</DialogTitle>
+					</DialogHeader>
+					<div className="flex flex-col gap-5 sm:flex-row">
+						<CourseCover course={course} profile="preview" total={lessons} className="book-cover mx-auto w-32 shrink-0 self-start sm:mx-0" />
+						<div className="flex min-w-0 flex-1 flex-col gap-3">
+							<div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong bg-[var(--sheet-soft)] px-4 py-5 text-center">
+								<p className="text-xs text-muted-foreground">{tr('Choose an image for this course', 'Escolha uma imagem para este curso')}</p>
+								<Button type="button" variant="outline" size="sm" disabled={cover.change.isPending} onClick={() => (transportKind === 'desktop' ? changeCover() : fileInput.current?.click())}>
+									{tr('Choose file', 'Escolher arquivo')}
+								</Button>
+								<p className="text-[11px] text-muted-foreground">{tr('3:4 · JPG, PNG or WebP up to 4 MB', '3:4 · JPG, PNG ou WebP até 4 MB')}</p>
+							</div>
+							<div role="group" aria-label={tr('Generated cover colors', 'Cores da capa gerada')} className="flex flex-wrap items-center gap-1.5">
+								{COVER_SWATCHES.map((slot) => (
+									<button
+										key={slot}
+										type="button"
+										aria-label={tr(`Cover color ${slot + 1}`, `Cor da capa ${slot + 1}`)}
+										aria-pressed={activeSwatch === slot}
+										onClick={() => setCourseCoverColor(courseId, slot)}
+										className={cn(
+											`cover-plate cover-g${slot} size-7 pointer-coarse:size-11 rounded-md shadow-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`,
+											activeSwatch === slot && 'ring-2 ring-foreground ring-offset-2 ring-offset-background'
+										)}
+									/>
+								))}
+							</div>
+						</div>
+					</div>
+					<div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+						{course.coverVersion ? (
+							<Button type="button" variant="ghost" size="sm" disabled={cover.remove.isPending} onClick={() => cover.remove.mutate(courseId, { ...report, onSuccess: () => setMessage(tr('Cover removed.', 'Capa removida.')) })}>
+								{tr('Use generated cover', 'Usar capa gerada')}
+							</Button>
+						) : <span />}
+						<Button type="button" onClick={() => setCoverOpen(false)}>{tr('Done', 'Concluir')}</Button>
+					</div>
+				</DialogContent>
+			</Dialog>
 		</>
 	);
 }

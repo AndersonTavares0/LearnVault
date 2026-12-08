@@ -41,6 +41,8 @@ pub enum IpcErrorCode {
     MissionNotComplete,
     /// The weekly goal is outside the range of 1 to 7 days.
     InvalidWeeklyGoal,
+    /// The daily focus goal is outside the range of 5 to 600 minutes.
+    InvalidDailyFocusGoal,
     /// The removal requires confirmation because there is associated progress.
     MediaRemovalNeedsConfirmation,
     /// The media removal could not be completed.
@@ -216,6 +218,14 @@ impl IpcError {
         Self {
             code: IpcErrorCode::InvalidWeeklyGoal,
             message: "meta semanal inválida",
+        }
+    }
+
+    /// Daily focus goal outside the accepted range.
+    pub fn invalid_daily_focus_goal() -> Self {
+        Self {
+            code: IpcErrorCode::InvalidDailyFocusGoal,
+            message: "meta diária de foco inválida",
         }
     }
 

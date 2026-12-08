@@ -468,3 +468,36 @@ fn flashcard_position_above_a_day_is_rejected() -> TestResult {
     assert!(matches!(result, Err(Error::InvalidStudyPosition { .. })));
     Ok(())
 }
+
+#[test]
+fn reviews_count_lapses_and_save_the_scheduler_state_needed_to_undo() -> TestResult {
+    let db = library_db()?;
+    let card = create_flashcard(&db, OWNER, MEDIA_A, "Q", "A", None)?;
+    let card_id = card.card_id.as_str();
+    let state = |sql: &str| -> rusqlite::Result<Vec<(i64, i64)>> {
+        db.connection()
+            .prepare(sql)?
+            .query_map([card_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    };
+
+    review_flashcard(&db, OWNER, card_id, ReviewRating::Good)?;
+    make_due(&db, card_id)?;
+    review_flashcard(&db, OWNER, card_id, ReviewRating::Again)?;
+
+    let (lapses, suspended): (i64, i64) = db.connection().query_row(
+        "SELECT lapses, suspended FROM flashcard WHERE card_id = ?1",
+        [card_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!((lapses, suspended), (1, 0), "only `again` is a lapse");
+    // Each log row keeps the card's due date and lapses from before that review.
+    let log = state(
+        "SELECT previous_next_due, previous_lapses FROM flashcard_review
+          WHERE card_id = ?1 ORDER BY review_id",
+    )?;
+    assert_eq!(log.len(), 2);
+    assert_eq!(log[0], (card.next_due, 0));
+    assert_eq!(log[1].1, 0);
+    Ok(())
+}

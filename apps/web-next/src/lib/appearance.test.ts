@@ -64,28 +64,28 @@ describe('appearance', () => {
 });
 
 describe('brand palette', () => {
-	it('defaults to the warm-ink accent: ink on warm paper and brass on the warm black', () => {
-		expect(DEFAULT_APPEARANCE).toMatchObject({ theme: 'system', surface: 'paper', accent: '#1C1815', reward: 'accent' });
-		expect(ACCENT_PRESETS[0]).toMatchObject({ id: 'ink', hex: '#1C1815', dark: '#C9B594' });
-		expect(darkAccent('#1C1815')).toBe('#C9B594');
+	it('defaults to the graphite accent: graphite on neutral paper and near-white on graphite', () => {
+		expect(DEFAULT_APPEARANCE).toMatchObject({ theme: 'system', surface: 'paper', accent: '#2A2B2E', reward: 'accent' });
+		expect(ACCENT_PRESETS[0]).toMatchObject({ id: 'ink', hex: '#2A2B2E', dark: '#E9EAEB' });
+		expect(darkAccent('#2A2B2E')).toBe('#E9EAEB');
 		expect(darkAccent('#2353B8')).toBe('#7AA2F7');
-		expect(darkAccent('#115E59')).toBe('#4EC0B3');
+		expect(darkAccent('#B2472D')).toBe('#F08A6B');
 		expect(contrast('#FFFFFF', readableAccent('#2353B8'))).toBeGreaterThanOrEqual(4.5);
-		expect(contrast('#FFFFFF', readableAccent('#115E59'))).toBeGreaterThanOrEqual(4.5);
+		expect(contrast('#FFFFFF', readableAccent('#B2472D'))).toBeGreaterThanOrEqual(4.5);
 	});
 
 	it('keeps white text on ink and the brass accent on graphite above 4.5:1', () => {
-		expect(contrast('#FFFFFF', readableAccent('#1C1815'))).toBeGreaterThanOrEqual(4.5);
+		expect(contrast('#FFFFFF', readableAccent('#2A2B2E'))).toBeGreaterThanOrEqual(4.5);
 		const accent = darkAccent(DEFAULT_APPEARANCE.accent);
-		expect(contrast('#292C31', accent)).toBeGreaterThanOrEqual(4.5);
-		expect(contrast('#17120C', accent)).toBeGreaterThanOrEqual(4.5);
-		expect(contrast('#292C31', darkAccent('#222222'))).toBeGreaterThanOrEqual(4.5);
+		expect(contrast('#26282B', accent)).toBeGreaterThanOrEqual(4.5);
+		expect(contrast('#1B1C1D', accent)).toBeGreaterThanOrEqual(4.5);
+		expect(contrast('#26282B', darkAccent('#222222'))).toBeGreaterThanOrEqual(4.5);
 	});
 
 	it('gives the reward colour at least 3:1 as a graphic on every surface, light and dark', () => {
 		for (const surface of SURFACES) {
-			expect(contrast('#A8761F', SURFACE_SWATCHES[surface].light), `${surface} light`).toBeGreaterThanOrEqual(3);
-			expect(contrast('#C9B594', SURFACE_SWATCHES[surface].dark), `${surface} dark`).toBeGreaterThanOrEqual(3);
+			expect(contrast('#8A5A00', SURFACE_SWATCHES[surface].light), `${surface} light`).toBeGreaterThanOrEqual(3);
+			expect(contrast('#E0AD4A', SURFACE_SWATCHES[surface].dark), `${surface} dark`).toBeGreaterThanOrEqual(3);
 		}
 	});
 
@@ -99,17 +99,16 @@ describe('brand palette', () => {
 		// The text colour on the fill is not used by any component today. On the light page the gold is
 		// only 4.4:1 under ink, which is enough for large text and UI parts but not for body text, so it
 		// must not carry small text; it still beats white (4.0:1).
-		expect(contrast('#1C1815', '#A8761F')).toBeGreaterThan(contrast('#FFFFFF', '#A8761F'));
-		expect(contrast('#1C1815', '#A8761F')).toBeGreaterThanOrEqual(3);
-		expect(contrast('#1C1815', '#C9B594')).toBeGreaterThanOrEqual(4.5);
+		expect(contrast('#1B1C1D', '#E0AD4A')).toBeGreaterThanOrEqual(4.5);
+		expect(contrast('#FFFFFF', '#8A5A00')).toBeGreaterThanOrEqual(4.5);
 	});
 
-	it('tints the light page from brown for the ink accent, and from the accent itself for every other colour', () => {
+	it('tints the light page from graphite for the ink accent, and from the accent itself for every other colour', () => {
 		const root = document.createElement('html');
-		applyAppearance(parseAppearance({ accent: '#1C1815', theme: 'light' }), root);
-		expect(root.style.getPropertyValue('--brand')).toBe('#1C1815');
-		expect(root.style.getPropertyValue('--brand-tone')).toBe('#5C4229');
-		applyAppearance(parseAppearance({ accent: '#1C1815', theme: 'dark' }), root);
+		applyAppearance(parseAppearance({ accent: '#2A2B2E', theme: 'light' }), root);
+		expect(root.style.getPropertyValue('--brand')).toBe('#2A2B2E');
+		expect(root.style.getPropertyValue('--brand-tone')).toBe('#2A2B2E');
+		applyAppearance(parseAppearance({ accent: '#2A2B2E', theme: 'dark' }), root);
 		expect(root.style.getPropertyValue('--brand-tone')).toBe(root.style.getPropertyValue('--brand'));
 		applyAppearance(parseAppearance({ accent: '#27508F', theme: 'light' }), root);
 		expect(root.style.getPropertyValue('--brand-tone')).toBe('#27508F');
@@ -117,9 +116,13 @@ describe('brand palette', () => {
 });
 
 describe('trimmed palettes', () => {
-	it('offers exactly five surfaces and six accents, ink first', () => {
+	it('maps a saved green or petrol accent preset to the default accent', () => {
+		for (const hex of ['#2F6B3F', '#6FBF86', '#115E59', '#4EC0B3']) expect(readAppearance({ getItem: () => JSON.stringify({ accent: hex }) }).accent, hex).toBe(DEFAULT_APPEARANCE.accent);
+	});
+
+	it('offers exactly five surfaces and four accents, ink first', () => {
 		expect([...SURFACES]).toEqual(['paper', 'warm', 'stone', 'crisp', 'sepia']);
-		expect(ACCENT_PRESETS.map((preset) => preset.id)).toEqual(['ink', 'cobalt', 'petrol', 'forest', 'terracotta', 'plum']);
+		expect(ACCENT_PRESETS.map((preset) => preset.id)).toEqual(['ink', 'cobalt', 'terracotta', 'plum']);
 	});
 
 	it('falls back to the default surface when a removed one was saved', () => {
@@ -136,11 +139,11 @@ describe('trimmed palettes', () => {
 			applyAppearance({ ...saved, theme: 'light' }, root);
 			expect(contrast('#FFFFFF', root.style.getPropertyValue('--brand')), hex).toBeGreaterThanOrEqual(4.5);
 			applyAppearance({ ...saved, theme: 'dark' }, root);
-			expect(contrast('#292C31', root.style.getPropertyValue('--brand')), hex).toBeGreaterThanOrEqual(4.5);
+			expect(contrast('#26282B', root.style.getPropertyValue('--brand')), hex).toBeGreaterThanOrEqual(4.5);
 		}
 	});
 
 	it('keeps every remaining preset readable on the raised dark panel', () => {
-		for (const preset of ACCENT_PRESETS) expect(contrast('#292C31', darkAccent(preset.hex)), preset.id).toBeGreaterThanOrEqual(4.5);
+		for (const preset of ACCENT_PRESETS) expect(contrast('#26282B', darkAccent(preset.hex)), preset.id).toBeGreaterThanOrEqual(4.5);
 	});
 });

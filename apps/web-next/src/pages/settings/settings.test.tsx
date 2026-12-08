@@ -16,6 +16,7 @@ beforeEach(() => {
 	vi.spyOn(transport, 'checkUpdate').mockResolvedValue({ current: '0.9.0', enabled: true, available: false, latest: '0.9.0', releasedAt: null, url: null, changelog: null, checkedAt: null, error: null });
 	vi.spyOn(transport, 'updateHistory').mockResolvedValue([]);
 	vi.spyOn(transport, 'listUsers').mockResolvedValue(users);
+	vi.spyOn(transport, 'listSessions').mockResolvedValue([]);
 });
 afterEach(() => {
 	cleanup();
@@ -36,7 +37,7 @@ describe('settings', () => {
 		fireEvent.click(screen.getByRole('switch', { name: 'Streak' }));
 		expect(JSON.parse(localStorage.getItem('learnvault-appearance')!)).toMatchObject({ accent: '#7A3B7B', radius: 'round', sidebar: 'left', showStreak: false });
 		fireEvent.click(screen.getByRole('button', { name: 'Reset to the default look' }));
-		expect(document.documentElement.style.getPropertyValue('--brand')).toBe(dark ? '#C9B594' : '#1C1815');
+		expect(document.documentElement.style.getPropertyValue('--brand')).toBe(dark ? '#E9EAEB' : '#2A2B2E');
 		expect(document.documentElement.dataset.radius).toBe('soft');
 	});
 
@@ -52,7 +53,7 @@ describe('settings', () => {
 		expect(await screen.findByText('Weekly goal set to 5 study days.')).toBeTruthy();
 
 		fireEvent.click(within(group).getByRole('button', { name: '6' }));
-		expect((await screen.findByRole('alert')).textContent).toContain('Could not save weekly goal.');
+		expect((await within(document.getElementById('study')!).findByRole('alert')).textContent).toContain('Could not save weekly goal.');
 	});
 
 
@@ -73,6 +74,19 @@ describe('settings', () => {
 		expect(await screen.findByText('You are using the latest version.')).toBeTruthy();
 	});
 
+	it('stacks every section on one page and scrolls to the one picked in the nav or the link', async () => {
+		const scroll = vi.fn();
+		Element.prototype.scrollIntoView = scroll;
+		renderApp('/settings#updates', { catalog, user: admin });
+		for (const name of ['Appearance', 'Profile', 'Updates', 'Accounts and course access', 'Backup']) expect(await screen.findByRole('heading', { name })).toBeTruthy();
+		// The link's hash scrolls to that section on arrival.
+		await waitFor(() => expect(scroll.mock.contexts.some((el) => (el as HTMLElement).id === 'updates')).toBe(true));
+		fireEvent.click(screen.getByRole('button', { name: 'Backup' }));
+		expect(scroll.mock.contexts.at(-1)).toBe(document.getElementById('backup'));
+		expect(screen.getByRole('button', { name: 'Backup' }).getAttribute('aria-current')).toBe('page');
+		delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+	});
+
 	it('falls back to Appearance for a section the account cannot access', async () => {
 		renderApp('/settings#users', { catalog, user: student });
 		expect(await screen.findByRole('heading', { name: 'Appearance' })).toBeTruthy();
@@ -91,6 +105,8 @@ describe('settings', () => {
 	it('creates accounts with no course access by default', async () => {
 		const create = vi.spyOn(transport, 'createUser').mockResolvedValue({ userId: 'u3', username: 'bia', isAdmin: false, createdAt: 2, allowedCourseIds: [] });
 		renderApp('/settings#users', { catalog, user: admin });
+		expect(screen.queryByRole('heading', { name: 'New account' })).toBeNull();
+		fireEvent.click(await screen.findByRole('button', { name: 'Invite person' }));
 		const form = (await screen.findByRole('heading', { name: 'New account' })).closest('form')!;
 		expect((within(form).getByRole('checkbox', { name: /All courses/ }) as HTMLInputElement).checked).toBe(false);
 		fireEvent.change(within(form).getByLabelText('Username'), { target: { value: 'bia' } });
@@ -122,8 +138,9 @@ describe('settings', () => {
 
 describe('course covers', () => {
 	it('offers cover actions in the course admin menu', async () => {
-		renderApp('/course/rust', { catalog: { ...catalog, nodes: [{ ...catalog.nodes[0], coverVersion: 3 }] } });
-		fireEvent.click(await screen.findByRole('button', { name: 'Manage course' }));
+		// Course management moved from the course page to its library card.
+		renderApp('/library', { catalog: { ...catalog, nodes: [{ ...catalog.nodes[0], coverVersion: 3 }] } });
+		fireEvent.click(await screen.findByRole('button', { name: 'Manage Rust' }));
 		expect(await screen.findByRole('menuitem', { name: 'Change cover' })).toBeTruthy();
 		expect(screen.getByRole('menuitem', { name: 'Remove cover' })).toBeTruthy();
 	});

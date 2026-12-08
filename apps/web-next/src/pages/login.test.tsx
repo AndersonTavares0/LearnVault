@@ -44,7 +44,7 @@ describe('Login page', () => {
 		await screen.findByRole('heading', { name: 'Sign in' });
 		expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
 		expect(document.body.textContent).not.toContain('Study what you already own');
-		expect(document.body.textContent).toContain("Use the account created by this server's administrator.");
+		expect(document.body.textContent).toContain('Home server · ');
 		expect(document.querySelector('label[for="username"]')!.textContent).toBe('Username');
 		expect(document.body.textContent).not.toMatch(/\bv?\d+\.\d+\.\d+\b/);
 	});

@@ -85,8 +85,8 @@ The workspace is `crates/core`, `crates/server` (Axum), `crates/desktop` (Tauri 
 
 ### SPA
 
-Routes (hash router): `/` (My learning), `/course/:courseId/*` (course and lesson), `/progress`,
-`/review`, `/notes`, `/history`, `/settings`, and `/login` (server build only). `#/home` redirects to `#/`.
+Routes (hash router): `/` (My learning), `/library` (course shelf), `/course/:courseId/*` (course and lesson), `/progress`,
+`/review`, `/notes`, `/history`, `/you` (mobile hub), `/settings`, and `/login` (server build only). `#/home` redirects to `#/`.
 Legacy `#/player/<course>/<lesson>` links resolve to the course route, and `#/statistics` and `#/focus` redirect
 to Progress. The transport is chosen at compile time: HTTP for the
 server, Tauri IPC for the desktop. Tailwind 4 and shadcn/ui primitives on Base UI provide the

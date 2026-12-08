@@ -163,6 +163,8 @@ mod tests {
             kind,
             availability: Availability::Available,
             unverified: false,
+            duration_seconds: None,
+            page_count: None,
         }
     }
 

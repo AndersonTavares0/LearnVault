@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { getVersion } from '@tauri-apps/api/app';
+import { buttonVariants } from '@/components/ui/button';
 import { tr } from '@/lib/i18n';
+import { SettingsGroup, SettingsRow } from './rows';
 
 const loadVersion = __LEARNVAULT_TRANSPORT__ === 'desktop'
 	? getVersion
@@ -15,21 +17,22 @@ export function AboutSettings() {
 	const version = useQuery({ queryKey: ['app-version'], queryFn: loadVersion, staleTime: Infinity, retry: false });
 
 	return (
-		<div className="space-y-6">
-			<div className="space-y-1">
-				<p className="text-lg font-semibold tracking-tight">LearnVault</p>
-				<p className="text-sm text-muted-foreground" role="status">
-					{version.data
-						? tr(`Version ${version.data}`, `Versão ${version.data}`)
-						: version.isPending
-							? tr('Loading version…', 'Carregando versão…')
-							: tr('Version unavailable.', 'Versão indisponível.')}
-				</p>
-			</div>
-			<p className="text-sm">{tr('LearnVault only reads your course folders.', 'O LearnVault apenas lê suas pastas de cursos.')}</p>
-			<a href="https://github.com/AndersonTavares0/LearnVault" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">
-				{tr('Project repository', 'Repositório do projeto')}
-			</a>
-		</div>
+		<SettingsGroup>
+			<SettingsRow
+				label="LearnVault"
+				help={<span role="status">{version.data
+					? tr(`Version ${version.data}`, `Versão ${version.data}`)
+					: version.isPending
+						? tr('Loading version…', 'Carregando versão…')
+						: tr('Version unavailable.', 'Versão indisponível.')}</span>}
+			>
+				{null}
+			</SettingsRow>
+			<SettingsRow label={tr('Project repository', 'Repositório do projeto')} help={tr('LearnVault only reads your course folders.', 'O LearnVault apenas lê suas pastas de cursos.')}>
+				<a href="https://github.com/AndersonTavares0/LearnVault" target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'outline' })}>
+					{tr('Open', 'Abrir')}<span className="sr-only"> {tr('Project repository', 'Repositório do projeto')}</span>
+				</a>
+			</SettingsRow>
+		</SettingsGroup>
 	);
 }

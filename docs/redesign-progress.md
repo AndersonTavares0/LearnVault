@@ -1,5 +1,7 @@
 # Premium interface refinement
 
+> **Historical log.** This file records earlier visual redesign iterations (`redesign/premium-ui`, Lamplight, and Paper & Petrol). The current design system is **Caderno de estudo** in [`DESIGN.md`](../DESIGN.md), which supersedes the palettes and layouts below.
+
 Working tree: `redesign/premium-ui`, based on `8a28dcf4`. The before state is the existing premium working tree, not `main`. This is a presentation-only pass. Preserve course discovery, ordering, progress, authentication, theme preferences, API and routes.
 
 ## Lamplight follow-up

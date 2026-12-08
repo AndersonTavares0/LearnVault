@@ -65,6 +65,9 @@ struct CatalogNodeResponse {
     /// Name of the course's immediate source folder on disk (parent directory), without exposing absolute paths.
     #[serde(skip_serializing_if = "Option::is_none")]
     source_folder: Option<String>,
+    /// Admin-written description of the course (`course_metadata`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
     /// Assessment of the course's organization. Present only on course nodes.
     #[serde(skip_serializing_if = "Option::is_none")]
     structure: Option<StructureResponse>,
@@ -118,6 +121,10 @@ struct CatalogFileResponse {
     kind: &'static str,
     availability: &'static str,
     unverified: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_seconds: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page_count: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -250,6 +257,7 @@ fn build_course_catalog(
     covers_dir: &Path,
 ) -> Result<CatalogResponse, learnvault_core::Error> {
     let empty = learnvault_core::CatalogOrder::new();
+    let descriptions = learnvault_core::list_course_descriptions(database)?;
     let mut complete = true;
     let mut nodes = Vec::with_capacity(courses.len());
     let mut courses: Vec<_> = courses.iter().collect();
@@ -285,6 +293,7 @@ fn build_course_catalog(
             course_id: Some(course.id.clone()),
             cover_version: crate::covers::cover_version(covers_dir, &course.id),
             source_folder,
+            description: descriptions.get(&course.id).cloned(),
             structure: Some(structure),
             remote: false,
             files: Vec::new(),
@@ -319,16 +328,30 @@ fn build_course_catalog(
         });
         for (root, title) in chosen {
             let skip = root.prefix.split('/').count();
-            let (node, node_complete) =
-                remote_node(database, orders, &empty, title, &root.library_id, skip)?;
+            let (node, node_complete) = remote_node(
+                database,
+                orders,
+                &empty,
+                title,
+                &root.library_id,
+                skip,
+                descriptions.get(&root.library_id).cloned(),
+            )?;
             complete = complete && node_complete;
             nodes.push(node);
         }
         if !is_allowed(&source.id) {
             continue;
         }
-        let (node, node_complete) =
-            remote_node(database, orders, &empty, source.name.clone(), &source.id, 0)?;
+        let (node, node_complete) = remote_node(
+            database,
+            orders,
+            &empty,
+            source.name.clone(),
+            &source.id,
+            0,
+            descriptions.get(&source.id).cloned(),
+        )?;
         // An unreadable area outside every root still makes the answer incomplete, even when
         // the rest of the source has nothing to show.
         complete = complete && node_complete;
@@ -354,6 +377,7 @@ fn remote_node(
     title: String,
     library_id: &str,
     skip: usize,
+    description: Option<String>,
 ) -> Result<(CatalogNodeResponse, bool), learnvault_core::Error> {
     let catalog = learnvault_core::build_catalog_below(database, library_id, skip)?;
     let complete = catalog.complete;
@@ -370,6 +394,7 @@ fn remote_node(
         course_id: Some(library_id.to_owned()),
         cover_version: None,
         source_folder: None,
+        description,
         structure: Some(structure),
         remote: true,
         files: Vec::new(),
@@ -561,20 +586,23 @@ async fn run_rescan_courses(
                 root.as_ref().unwrap_or(&registered_root).as_path(),
             );
             drop(database);
-            if let (Ok(_), Some(root)) = (&result, root) {
+            if let (Ok(_), Some(root)) = (&result, &root) {
                 let _ = crate::covers::auto_detect_course_cover(
                     &covers_dir,
                     &course_id,
                     root.as_path(),
                 );
             }
-            result
+            result.map(|summary| (summary, root))
         })
         .await
         .map_err(|_| RescanFailure::Failed)?;
 
         match applied {
-            Ok(summary) => {
+            Ok((summary, resolved_root)) => {
+                if let Some(root) = resolved_root {
+                    crate::indexing::probe_course_media(state, &course.id, root.as_path()).await;
+                }
                 aggregate.scan_id = aggregate.scan_id.max(summary.scan_id);
                 aggregate.complete = aggregate.complete && summary.complete;
                 aggregate.inserted += summary.inserted;
@@ -726,6 +754,7 @@ impl From<CatalogNode> for CatalogNodeResponse {
             course_id: None,
             cover_version: None,
             source_folder: None,
+            description: None,
             structure: None,
             remote: false,
             files: node.files.into_iter().map(Into::into).collect(),
@@ -746,6 +775,8 @@ impl From<CatalogFile> for CatalogFileResponse {
             kind: media_kind(file.kind),
             availability: availability(file.availability),
             unverified: file.unverified,
+            duration_seconds: file.duration_seconds,
+            page_count: file.page_count,
         }
     }
 }
@@ -830,6 +861,7 @@ mod tests {
             course_id: Some("c1".to_owned()),
             cover_version: None,
             source_folder: Some("Cursos 2026".to_owned()),
+            description: None,
             structure: None,
             remote: false,
             files: Vec::new(),
@@ -847,6 +879,7 @@ mod tests {
             course_id: Some("c2".to_owned()),
             cover_version: None,
             source_folder: None,
+            description: None,
             structure: None,
             remote: false,
             files: Vec::new(),
@@ -870,6 +903,7 @@ mod tests {
             course_id: Some("r1".to_owned()),
             cover_version: None,
             source_folder: None,
+            description: None,
             structure: None,
             remote: true,
             files: Vec::new(),

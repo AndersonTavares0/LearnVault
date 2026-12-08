@@ -27,8 +27,9 @@ export const credentialsChangeMessage = () => tr('Change your temporary password
 /** True for the localized message and for the raw code, so a caller never has to know which one it holds. */
 export const isCredentialsChange = (error: unknown): boolean => error instanceof Error && (error.message === CREDENTIALS_CHANGE_CODE || error.message === credentialsChangeMessage());
 
-export type User = { userId: string; username: string; role: string; isAdmin: boolean; mustChangeCredentials: boolean };
-export type LocalUser = { userId: string; username: string; isAdmin: boolean; createdAt: number; allowedCourseIds: string[] | null };
+export type User = { userId: string; username: string; displayName?: string | null; role: string; isAdmin: boolean; mustChangeCredentials: boolean };
+export type LocalUser = { userId: string; username: string; displayName?: string | null; isAdmin: boolean; createdAt: number; lastSeenAt?: number | null; disabled?: boolean; allowedCourseIds: string[] | null };
+export type UserSession = { sessionId: number; createdAt: number | null; lastSeenAt: number | null; expiresAt: number; userAgent: string | null; isCurrent: boolean };
 /** A remote WebDAV source as the API reports it: never the secret, only whether one is stored. */
 export type RemoteSource = { id: string; name: string; url: string; username: string | null; hasPassword: boolean; credentialError: boolean };
 export type SourceConnectionTest = { ok: boolean; entries: number | null; error: string | null };
@@ -38,13 +39,13 @@ export type SourceListing = { path: string; folders: SourceFolder[]; mediaFiles:
 export type SourceRootEntry = { id: string; name: string; path: string };
 export type SourceRootsResult = { created: SourceRootEntry[]; skipped: { path: string; reason: string }[] };
 export type SourceScanSummary = { complete: boolean; inserted: number };
-export type FileEntry = { name: string; path: string; size: number; mediaId?: string; mtimeSeconds?: number; kind?: string; availability?: string; unverified?: boolean };
+export type FileEntry = { name: string; path: string; size: number; mediaId?: string; mtimeSeconds?: number; kind?: string; availability?: string; unverified?: boolean; durationSeconds?: number; pageCount?: number };
 export type Lesson = { title: string; path: string; media: FileEntry[]; subtitles: FileEntry[]; materials: FileEntry[]; availability?: string; unverified?: boolean };
 // Each top-level catalog node is a course with an opaque identity (`courseId`). Inner nodes
 // do not carry the identity: the whole tree belongs to the top-level course.
 /** How clear the course folder's organization is, and the facts that lowered it. */
 export type CourseStructure = { confidence: 'high' | 'medium' | 'low'; concerns: string[] };
-export type CatalogNode = { title: string; path: string; role: string; courseId?: string; coverVersion?: number; sourceFolder?: string; remote?: boolean; structure?: CourseStructure; files: FileEntry[]; looseFiles: FileEntry[]; children: CatalogNode[] };
+export type CatalogNode = { title: string; path: string; role: string; courseId?: string; coverVersion?: number; sourceFolder?: string; description?: string; remote?: boolean; structure?: CourseStructure; files: FileEntry[]; looseFiles: FileEntry[]; children: CatalogNode[] };
 export type Catalog = { complete: boolean; looseFiles: FileEntry[]; nodes: CatalogNode[] };
 // Native selection of a course folder is desktop-specific: over HTTP the server
 // registers courses by path and no path crosses the frontend.
@@ -72,10 +73,10 @@ export type FocusKind = 'focus' | 'short' | 'long';
 export type FocusSessionInput = { id: string; kind: FocusKind; plannedSeconds: number; actualSeconds: number; completed: boolean; startedAt: number; endedAt: number };
 export type FocusSessionRecord = FocusSessionInput;
 export type FocusDaySummary = { day: string; minutes: number; sessions: number };
-export type FocusSummary = { todayMinutes: number; weekMinutes: number; weekSessions: number; totalMinutes: number; totalSessions: number; completionRate: number; bestDay: string | null; days: FocusDaySummary[] };
+export type FocusSummary = { todayMinutes: number; weekMinutes: number; weekSessions: number; totalMinutes: number; totalSessions: number; completionRate: number; bestDay: string | null; days: FocusDaySummary[]; yearDays?: FocusDaySummary[] };
 export type MissionId = 'lesson' | 'focus-two' | 'focus-fifty';
 export type DailyMission = { id: MissionId; progress: number; target: number; claimed: boolean };
-export type RewardSummary = { xp: number; completedLessons: number; weeklyGoal: number; missions: DailyMission[]; study: StudySummary };
+export type RewardSummary = { xp: number; completedLessons: number; weeklyGoal: number; dailyFocusMinutes?: number; missions: DailyMission[]; study: StudySummary };
 // State of the update check, as the local server returns it from `/api/update`.
 // A network failure on the server never becomes an HTTP error: it arrives as a filled-in `error` and
 // `available: false`. `enabled: false` means the check is turned off by
@@ -166,6 +167,15 @@ export type Flashcard = {
 	nextDue: number;
 	createdAt: number;
 	updatedAt: number;
+	suspended?: boolean;
+	lapses?: number;
+};
+export type FlashcardReviewStats = {
+	today: number;
+	week: number;
+	month: number;
+	year: number;
+	total: number;
 };
 /** A labelled moment in one lesson, private to its owner. */
 export type MediaBookmark = {
@@ -260,14 +270,19 @@ export interface Transport {
 	importCoursePath(path: string, folder?: string): Promise<void>;
 	// Removes a course from the registry, without touching the files.
 	removeCourse(courseId: string): Promise<void>;
+	setCourseDescription?(courseId: string, description: string | null): Promise<string | null>;
 	rescan(): Promise<RescanResult | void>;
 	/** State of the automatic indexing job; the desktop returns `idle`. */
 	indexingStatus(): Promise<IndexingSnapshot>;
 	/** Requests cancellation of the running job; `false` when there was no active job. */
 	cancelIndexing(): Promise<boolean>;
 	updateCredentials(username: string, password: string, currentPassword?: string): Promise<User>;
+	updateProfile?(displayName: string | null): Promise<User>;
+	listSessions?(): Promise<UserSession[]>;
+	revokeSession?(sessionId: number): Promise<boolean>;
 	listUsers?(): Promise<LocalUser[]>;
 	createUser?(username: string, password: string, allowedCourseIds?: string[] | null): Promise<LocalUser>;
+	updateUser?(userId: string, patch: { displayName?: string | null; disabled?: boolean }): Promise<LocalUser>;
 	setUserCourseAccess?(userId: string, allowedCourseIds: string[] | null): Promise<string[] | null>;
 	deleteUser?(userId: string): Promise<boolean>;
 	listSources?(): Promise<RemoteSource[]>;
@@ -298,10 +313,10 @@ export interface Transport {
 	search(query: string, limit?: number): Promise<SearchResults>;
 	createNote(mediaId: string, positionSeconds: number, content: string): Promise<StudyNote>;
 	updateNote(noteId: string, content: string): Promise<StudyNote>;
-	listBookmarks(mediaId: string): Promise<MediaBookmark[]>;
+	listBookmarks(mediaId?: string): Promise<MediaBookmark[]>;
 	createBookmark(mediaId: string, positionSeconds: number, label: string): Promise<MediaBookmark>;
 	deleteBookmark(bookmarkId: string): Promise<void>;
-	listPdfAnnotations(mediaId: string): Promise<PdfAnnotation[]>;
+	listPdfAnnotations(mediaId?: string): Promise<PdfAnnotation[]>;
 	createPdfAnnotation(mediaId: string, input: NewPdfAnnotation): Promise<PdfAnnotation>;
 	updatePdfAnnotation(annotationId: string, change: { color?: PdfAnnotationColor; content?: string }): Promise<PdfAnnotation>;
 	deletePdfAnnotation(annotationId: string): Promise<void>;
@@ -312,10 +327,14 @@ export interface Transport {
 	updateFlashcard(cardId: string, front: string, back: string): Promise<Flashcard>;
 	deleteFlashcard(cardId: string): Promise<void>;
 	reviewFlashcard(cardId: string, rating: ReviewRating): Promise<Flashcard>;
+	suspendFlashcard?(cardId: string, suspended: boolean): Promise<Flashcard>;
+	resetFlashcard?(cardId: string): Promise<Flashcard>;
+	undoFlashcardReview?(cardId: string): Promise<Flashcard>;
 	/** Newest reviews first, capped by the server; `total` counts the whole log. */
 	listFlashcardReviews(cardId: string, limit?: number): Promise<FlashcardReviews>;
 	/** Cards due now for the whole user, so the review hub does not have to count them. */
 	dueFlashcardCount(): Promise<number>;
+	flashcardStats?(): Promise<FlashcardReviewStats>;
 	listFavorites(): Promise<StudyFavorites>;
 	setCourseFavorite(courseId: string, favorite: boolean): Promise<boolean>;
 	setLessonFavorite(mediaId: string, favorite: boolean): Promise<boolean>;
@@ -325,6 +344,7 @@ export interface Transport {
 	rewardSummary(): Promise<RewardSummary>;
 	claimDailyMission(missionId: MissionId): Promise<boolean>;
 	setWeeklyGoal(goal: number): Promise<number>;
+	setDailyFocusGoal?(minutes: number): Promise<number>;
 	// Desktop only: offline study sync against a configured LearnVault server.
 	syncState?(): Promise<SyncState>;
 	syncConfigure?(serverUrl: string): Promise<SyncState>;
@@ -361,8 +381,8 @@ export interface Transport {
 	resetCourseOrder(courseId: string, parent?: string): Promise<boolean>;
 }
 
-type RustFile = { media_id?: string; name?: string; path?: string; size?: number; mtime_seconds?: number; kind?: string; availability?: string; unverified?: boolean };
-type RustNode = { title?: string; path?: string; role?: string; course_id?: string; cover_version?: number; source_folder?: string; remote?: unknown; structure?: { confidence?: unknown; concerns?: unknown }; files?: RustFile[]; loose_files?: RustFile[]; children?: RustNode[] };
+type RustFile = { media_id?: string; name?: string; path?: string; size?: number; mtime_seconds?: number; kind?: string; availability?: string; unverified?: boolean; duration_seconds?: unknown; page_count?: unknown };
+type RustNode = { title?: string; path?: string; role?: string; course_id?: string; cover_version?: number; source_folder?: string; description?: unknown; remote?: unknown; structure?: { confidence?: unknown; concerns?: unknown }; files?: RustFile[]; loose_files?: RustFile[]; children?: RustNode[] };
 type RustCatalog = { complete?: boolean; categories?: RustNode[]; nodes?: RustNode[]; loose_files?: RustFile[]; looseFiles?: RustFile[] };
 
 // The detail is technical and stays as written; only the prefix follows the locale. The
@@ -440,6 +460,22 @@ function optionalMtimeSeconds(value: unknown): number | undefined {
 	return value;
 }
 
+function optionalDurationSeconds(value: unknown): number | undefined {
+	if (value === undefined || value === null) return undefined;
+	if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+		throw invalidPayload('file has an invalid duration.', 'arquivo com duração inválida.');
+	}
+	return value;
+}
+
+function optionalPageCount(value: unknown): number | undefined {
+	if (value === undefined || value === null) return undefined;
+	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+		throw invalidPayload('file has an invalid page count.', 'arquivo com contagem de páginas inválida.');
+	}
+	return value;
+}
+
 // File of the canonical Rust/desktop contract: requires a non-empty `media_id` identity so that
 // the file is addressable.
 function normalizeFile(value: unknown): FileEntry {
@@ -450,6 +486,8 @@ function normalizeFile(value: unknown): FileEntry {
 	if (typeof name !== 'string' || typeof path !== 'string') throw invalidPayload('file without a name or path.', 'arquivo sem nome ou caminho.');
 	const mediaId = optionalFileString(file.media_id, 'media_id');
 	if (!mediaId) throw invalidPayload('file without media_id.', 'arquivo sem media_id.');
+	const durationSeconds = optionalDurationSeconds(file.duration_seconds);
+	const pageCount = optionalPageCount(file.page_count);
 	return {
 		name,
 		path,
@@ -458,7 +496,9 @@ function normalizeFile(value: unknown): FileEntry {
 		mediaId,
 		kind: optionalFileString(file.kind, 'kind'),
 		availability: optionalFileString(file.availability, 'availability'),
-		unverified: optionalFileBoolean(file.unverified, 'unverified')
+		unverified: optionalFileBoolean(file.unverified, 'unverified'),
+		...(durationSeconds !== undefined ? { durationSeconds } : {}),
+		...(pageCount !== undefined ? { pageCount } : {})
 	};
 }
 
@@ -536,6 +576,7 @@ function normalizeRustNode(value: unknown, depth: number, budget: CatalogBudget)
 	const node = value as RustNode;
 	if (typeof node.title !== 'string' || typeof node.path !== 'string' || typeof node.role !== 'string') throw invalidPayload('incomplete Rust node.', 'node Rust incompleto.');
 	if (node.course_id !== undefined && typeof node.course_id !== 'string') throw invalidPayload('Rust node with an invalid course identity.', 'node Rust com identidade de curso inválida.');
+	const description = node.description === null ? undefined : optionalFileString(node.description, 'description');
 	return {
 		title: node.title,
 		path: node.path,
@@ -543,6 +584,7 @@ function normalizeRustNode(value: unknown, depth: number, budget: CatalogBudget)
 		courseId: node.course_id,
 		coverVersion: optionalCoverVersion(node.cover_version),
 		sourceFolder: optionalFileString(node.source_folder, 'source_folder'),
+		...(description !== undefined ? { description } : {}),
 		// Only remote courses carry the flag, so the normalized local node is unchanged.
 		...(node.remote === true ? { remote: true } : {}),
 		structure: parseStructure(node.structure),
@@ -580,13 +622,20 @@ function normalizeRustCatalog(value: RustCatalog): Catalog {
 
 export function normalizeUser(value: unknown): User {
 	if (!value || typeof value !== 'object' || typeof (value as { username?: unknown }).username !== 'string') throw invalidPayload('user without a username.', 'usuário sem username.');
-	const user = value as { user_id?: unknown; username: string; role?: unknown; is_admin?: unknown; must_change_credentials?: unknown };
-	return { userId: typeof user.user_id === 'string' || typeof user.user_id === 'number' ? String(user.user_id) : '', username: user.username, isAdmin: user.is_admin === true || user.role === 'admin', role: user.is_admin === true || user.role === 'admin' ? 'admin' : 'user', mustChangeCredentials: user.must_change_credentials === true };
+	const user = value as { user_id?: unknown; username: string; display_name?: unknown; role?: unknown; is_admin?: unknown; must_change_credentials?: unknown };
+	return {
+		userId: typeof user.user_id === 'string' || typeof user.user_id === 'number' ? String(user.user_id) : '',
+		username: user.username,
+		...(user.display_name !== undefined ? { displayName: typeof user.display_name === 'string' ? user.display_name : null } : {}),
+		isAdmin: user.is_admin === true || user.role === 'admin',
+		role: user.is_admin === true || user.role === 'admin' ? 'admin' : 'user',
+		mustChangeCredentials: user.must_change_credentials === true
+	};
 }
 
 export function normalizeLocalUser(value: unknown): LocalUser {
 	if (!value || typeof value !== 'object') throw invalidPayload('missing local user.', 'usuário local ausente.');
-	const raw = value as { user_id?: unknown; username?: unknown; is_admin?: unknown; created_at?: unknown; allowed_course_ids?: unknown };
+	const raw = value as { user_id?: unknown; username?: unknown; display_name?: unknown; is_admin?: unknown; created_at?: unknown; last_seen_at?: unknown; disabled?: unknown; allowed_course_ids?: unknown };
 	if (typeof raw.user_id !== 'string' || typeof raw.username !== 'string') throw invalidPayload('invalid local user.', 'usuário local inválido.');
 	const allowed = Array.isArray(raw.allowed_course_ids)
 		? raw.allowed_course_ids.filter((id): id is string => typeof id === 'string')
@@ -594,9 +643,26 @@ export function normalizeLocalUser(value: unknown): LocalUser {
 	return {
 		userId: raw.user_id,
 		username: raw.username,
+		...(raw.display_name !== undefined ? { displayName: typeof raw.display_name === 'string' ? raw.display_name : null } : {}),
 		isAdmin: raw.is_admin === true,
 		createdAt: typeof raw.created_at === 'number' ? raw.created_at : 0,
+		...(raw.last_seen_at !== undefined ? { lastSeenAt: typeof raw.last_seen_at === 'number' ? raw.last_seen_at : null } : {}),
+		...(raw.disabled !== undefined ? { disabled: raw.disabled === true } : {}),
 		allowedCourseIds: allowed
+	};
+}
+
+export function normalizeUserSession(value: unknown): UserSession {
+	if (!value || typeof value !== 'object') throw invalidPayload('missing session.', 'sessão ausente.');
+	const raw = value as Record<string, unknown>;
+	if (typeof raw.session_id !== 'number' || !Number.isInteger(raw.session_id) || typeof raw.expires_at !== 'number') throw invalidPayload('invalid session.', 'sessão inválida.');
+	return {
+		sessionId: raw.session_id,
+		createdAt: typeof raw.created_at === 'number' ? raw.created_at : null,
+		lastSeenAt: typeof raw.last_seen_at === 'number' ? raw.last_seen_at : null,
+		expiresAt: raw.expires_at,
+		userAgent: typeof raw.user_agent === 'string' ? raw.user_agent : null,
+		isCurrent: raw.is_current === true
 	};
 }
 
@@ -761,19 +827,26 @@ export function normalizeFocusSummary(value: unknown): FocusSummary {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalidPayload('missing focus summary.', 'resumo de foco ausente.');
 	const summary = value as Record<string, unknown>;
 	if (!safeInteger(summary.today_minutes) || !safeInteger(summary.week_minutes) || !safeInteger(summary.week_sessions) || !safeInteger(summary.total_minutes) || !safeInteger(summary.total_sessions) || !safeInteger(summary.completion_rate) || summary.completion_rate > 100 || !(summary.best_day === null || typeof summary.best_day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(summary.best_day)) || !Array.isArray(summary.days) || summary.days.length !== 7) throw invalidPayload('incomplete focus summary.', 'resumo de foco incompleto.');
-	const days = summary.days.map((value) => {
-		if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalidPayload('invalid focus day.', 'dia de foco inválido.');
-		const day = value as Record<string, unknown>;
+	const parseDay = (entry: unknown): FocusDaySummary => {
+		if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw invalidPayload('invalid focus day.', 'dia de foco inválido.');
+		const day = entry as Record<string, unknown>;
 		if (typeof day.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day.day) || !safeInteger(day.minutes) || !safeInteger(day.sessions)) throw invalidPayload('invalid focus day.', 'dia de foco inválido.');
 		return { day: day.day, minutes: day.minutes, sessions: day.sessions };
-	});
-	return { todayMinutes: summary.today_minutes, weekMinutes: summary.week_minutes, weekSessions: summary.week_sessions, totalMinutes: summary.total_minutes, totalSessions: summary.total_sessions, completionRate: summary.completion_rate, bestDay: summary.best_day as string | null, days };
+	};
+	const days = summary.days.map(parseDay);
+	const yearDays = summary.year_days === undefined
+		? undefined
+		: Array.isArray(summary.year_days)
+			? summary.year_days.map(parseDay)
+			: (() => { throw invalidPayload('incomplete focus summary.', 'resumo de foco incompleto.'); })();
+	return { todayMinutes: summary.today_minutes, weekMinutes: summary.week_minutes, weekSessions: summary.week_sessions, totalMinutes: summary.total_minutes, totalSessions: summary.total_sessions, completionRate: summary.completion_rate, bestDay: summary.best_day as string | null, days, ...(yearDays !== undefined ? { yearDays } : {}) };
 }
 
 export function normalizeRewardSummary(value: unknown): RewardSummary {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalidPayload('missing rewards summary.', 'resumo de recompensas ausente.');
 	const summary = value as Record<string, unknown>;
 	if (!safeInteger(summary.xp) || !safeInteger(summary.completed_lessons) || !Number.isInteger(summary.weekly_goal) || (summary.weekly_goal as number) < 1 || (summary.weekly_goal as number) > 7 || !Array.isArray(summary.missions)) throw invalidPayload('incomplete rewards summary.', 'resumo de recompensas incompleto.');
+	if (summary.daily_focus_minutes !== undefined && (!Number.isInteger(summary.daily_focus_minutes) || (summary.daily_focus_minutes as number) < 5 || (summary.daily_focus_minutes as number) > 600)) throw invalidPayload('invalid daily focus goal.', 'meta diária de foco inválida.');
 	const missions = summary.missions.map((value) => {
 		if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalidPayload('invalid mission.', 'missão inválida.');
 		const mission = value as Record<string, unknown>;
@@ -781,12 +854,17 @@ export function normalizeRewardSummary(value: unknown): RewardSummary {
 		return { id: mission.id as MissionId, progress: mission.progress, target: mission.target, claimed: mission.claimed };
 	});
 	if (!summary.study) throw invalidPayload('missing activity summary.', 'resumo de atividade ausente.');
-	return { xp: summary.xp, completedLessons: summary.completed_lessons, weeklyGoal: summary.weekly_goal as number, missions, study: normalizeStudySummary(summary.study) };
+	return { xp: summary.xp, completedLessons: summary.completed_lessons, weeklyGoal: summary.weekly_goal as number, ...(summary.daily_focus_minutes !== undefined ? { dailyFocusMinutes: summary.daily_focus_minutes as number } : {}), missions, study: normalizeStudySummary(summary.study) };
 }
 
 function normalizeWeeklyGoal(value: unknown): number {
 	if (!value || typeof value !== 'object' || !Number.isInteger((value as { weekly_goal?: unknown }).weekly_goal) || ((value as { weekly_goal: number }).weekly_goal < 1 || (value as { weekly_goal: number }).weekly_goal > 7)) throw invalidPayload('invalid weekly goal.', 'meta semanal inválida.');
 	return (value as { weekly_goal: number }).weekly_goal;
+}
+
+function normalizeDailyFocusGoal(value: unknown): number {
+	if (!value || typeof value !== 'object' || !Number.isInteger((value as { daily_focus_minutes?: unknown }).daily_focus_minutes) || ((value as { daily_focus_minutes: number }).daily_focus_minutes < 5 || (value as { daily_focus_minutes: number }).daily_focus_minutes > 600)) throw invalidPayload('invalid daily focus goal.', 'meta diária de foco inválida.');
+	return (value as { daily_focus_minutes: number }).daily_focus_minutes;
 }
 
 function normalizeClaim(value: unknown): boolean {
@@ -1059,7 +1137,20 @@ export function normalizeFlashcard(raw: unknown): Flashcard {	if (!raw || typeof
 		intervalDays: Number(card.interval_days ?? card.intervalDays ?? 0),
 		nextDue: Number(card.next_due ?? card.nextDue ?? 0),
 		createdAt: Number(card.created_at ?? card.createdAt ?? 0),
-		updatedAt: Number(card.updated_at ?? card.updatedAt ?? 0)
+		updatedAt: Number(card.updated_at ?? card.updatedAt ?? 0),
+		...(card.suspended !== undefined ? { suspended: Boolean(card.suspended) } : {}),
+		...(card.lapses !== undefined ? { lapses: Number(card.lapses) } : {})
+	};
+}
+
+export function normalizeFlashcardReviewStats(raw: unknown): FlashcardReviewStats {
+	const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+	return {
+		today: Number(obj.today ?? 0),
+		week: Number(obj.week ?? 0),
+		month: Number(obj.month ?? 0),
+		year: Number(obj.year ?? 0),
+		total: Number(obj.total ?? 0)
 	};
 }
 
@@ -1276,6 +1367,24 @@ export class HttpTransport implements Transport {
 		const response = await fetch(`/api/admin/courses/${encodeURIComponent(courseId)}`, { method: 'DELETE' });
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not remove course.', 'Não foi possível remover o curso.'));
 	}
+	async setCourseDescription(courseId: string, description: string | null): Promise<string | null> {
+		const response = await fetch(`/api/admin/courses/${encodeURIComponent(courseId)}/description`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ description })
+		});
+		if (!response.ok) {
+			throw new Error(
+				response.status === 403
+					? credentialsChangeMessage()
+					: response.status === 422
+						? tr('Description must be at most 2000 characters.', 'A descrição deve ter no máximo 2000 caracteres.')
+						: tr('Could not save course description.', 'Não foi possível salvar a descrição do curso.')
+			);
+		}
+		const payload = await response.json() as { description?: unknown };
+		return typeof payload?.description === 'string' && payload.description.trim() ? payload.description : null;
+	}
 	async catalog() { const response = await fetch('/api/catalog'); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load catalog.', 'Não foi possível carregar o catálogo.')); return normalizeCatalog(await response.json()); }
 	async rescan(): Promise<RescanResult> {
 		const response = await fetch('/api/admin/catalog/rescan', { method: 'POST' });
@@ -1307,6 +1416,27 @@ export class HttpTransport implements Transport {
 		return payload?.cancelled === true;
 	}
 	async updateCredentials(username: string, password: string, currentPassword = password) { const response = await fetch('/api/account/credentials', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ current_password: currentPassword, username, password }) }); if (!response.ok) throw new Error(response.status === 422 ? tr('Invalid username or password.', 'Usuário ou senha inválidos.') : response.status === 401 ? tr('Current password incorrect.', 'Senha atual incorreta.') : tr('Could not update credentials.', 'Não foi possível atualizar as credenciais.')); return normalizeUser(await response.json()); }
+	async updateProfile(displayName: string | null): Promise<User> {
+		const response = await fetch('/api/account/profile', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ display_name: displayName })
+		});
+		if (!response.ok) throw new Error(response.status === 422 ? tr('Display name is invalid or exceeds 80 characters.', 'Nome de exibição inválido ou maior que 80 caracteres.') : response.status === 403 ? credentialsChangeMessage() : tr('Could not update profile.', 'Não foi possível atualizar o perfil.'));
+		return normalizeUser(await response.json());
+	}
+	async listSessions(): Promise<UserSession[]> {
+		const response = await fetch('/api/account/sessions');
+		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load active sessions.', 'Não foi possível carregar as sessões ativas.'));
+		const data = await response.json();
+		return (Array.isArray(data?.items) ? data.items : []).map(normalizeUserSession);
+	}
+	async revokeSession(sessionId: number): Promise<boolean> {
+		const response = await fetch(`/api/account/sessions/${sessionId}`, { method: 'DELETE' });
+		if (!response.ok) throw new Error(response.status === 404 ? tr('Session not found.', 'Sessão não encontrada.') : tr('Could not sign out session.', 'Não foi possível encerrar a sessão.'));
+		const data = await response.json();
+		return data?.revoked === true;
+	}
 	async listUsers(): Promise<LocalUser[]> {
 		const response = await fetch('/api/admin/users');
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load local users.', 'Não foi possível carregar os usuários locais.'));
@@ -1327,6 +1457,23 @@ export class HttpTransport implements Transport {
 						? tr('Invalid username (2–64 characters) or password (minimum 12 characters).', 'Nome de usuário (2–64 caracteres) ou senha (mínimo 12 caracteres) inválidos.')
 						: tr('Could not create user.', 'Não foi possível criar o usuário.')
 			);
+		}
+		return normalizeLocalUser(await response.json());
+	}
+	async updateUser(userId: string, patch: { displayName?: string | null; disabled?: boolean }): Promise<LocalUser> {
+		const body: Record<string, unknown> = {};
+		if (patch.displayName !== undefined) body.display_name = patch.displayName;
+		if (patch.disabled !== undefined) body.disabled = patch.disabled;
+		const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body)
+		});
+		if (!response.ok) {
+			const payload = await response.json().catch(() => null) as { error?: unknown } | null;
+			if (payload?.error === 'cannot_disable_self') throw new Error(tr('You cannot disable your own administrator account.', 'Você não pode desativar sua própria conta de administrador.'));
+			if (payload?.error === 'invalid_display_name') throw new Error(tr('Display name is invalid or exceeds 80 characters.', 'Nome de exibição inválido ou maior que 80 caracteres.'));
+			throw new Error(tr('Could not update account.', 'Não foi possível atualizar a conta.'));
 		}
 		return normalizeLocalUser(await response.json());
 	}
@@ -1490,8 +1637,9 @@ export class HttpTransport implements Transport {
 		});
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not delete note.', 'Não foi possível excluir a anotação.'));
 	}
-	async listBookmarks(mediaId: string): Promise<MediaBookmark[]> {
-		const response = await fetch(`/api/study/bookmarks?media_id=${encodeURIComponent(mediaId)}`);
+	async listBookmarks(mediaId?: string): Promise<MediaBookmark[]> {
+		const url = mediaId ? `/api/study/bookmarks?media_id=${encodeURIComponent(mediaId)}` : '/api/study/bookmarks';
+		const response = await fetch(url);
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load timestamps.', 'Não foi possível carregar os marcadores.'));
 		const data = await response.json();
 		return (Array.isArray(data.items) ? data.items : []).map(normalizeBookmark);
@@ -1509,8 +1657,9 @@ export class HttpTransport implements Transport {
 		const response = await fetch(`/api/study/bookmarks/${encodeURIComponent(bookmarkId)}`, { method: 'DELETE' });
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not delete timestamp.', 'Não foi possível excluir o marcador.'));
 	}
-	async listPdfAnnotations(mediaId: string): Promise<PdfAnnotation[]> {
-		const response = await fetch(`/api/study/pdf-annotations?media_id=${encodeURIComponent(mediaId)}`);
+	async listPdfAnnotations(mediaId?: string): Promise<PdfAnnotation[]> {
+		const url = mediaId ? `/api/study/pdf-annotations?media_id=${encodeURIComponent(mediaId)}` : '/api/study/pdf-annotations';
+		const response = await fetch(url);
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load annotations.', 'Não foi possível carregar as anotações do PDF.'));
 		const data = await response.json();
 		return (Array.isArray(data.items) ? data.items : []).map(normalizePdfAnnotation);
@@ -1576,6 +1725,25 @@ export class HttpTransport implements Transport {
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Invalid review rating.', 'Avaliação inválida.') : tr('Could not record review.', 'Não foi possível registrar a revisão.'));
 		return normalizeFlashcard(await response.json());
 	}
+	async suspendFlashcard(cardId: string, suspended: boolean): Promise<Flashcard> {
+		const response = await fetch(`/api/study/flashcards/${encodeURIComponent(cardId)}/suspend`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ suspended })
+		});
+		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not update card suspension.', 'Não foi possível atualizar a suspensão do cartão.'));
+		return normalizeFlashcard(await response.json());
+	}
+	async resetFlashcard(cardId: string): Promise<Flashcard> {
+		const response = await fetch(`/api/study/flashcards/${encodeURIComponent(cardId)}/reset`, { method: 'POST' });
+		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not reset card schedule.', 'Não foi possível reiniciar a agenda do cartão.'));
+		return normalizeFlashcard(await response.json());
+	}
+	async undoFlashcardReview(cardId: string): Promise<Flashcard> {
+		const response = await fetch(`/api/study/flashcards/${encodeURIComponent(cardId)}/undo`, { method: 'POST' });
+		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 409 ? tr('No review to undo for this card.', 'Nenhuma revisão para desfazer neste cartão.') : tr('Could not undo review.', 'Não foi possível desfazer a revisão.'));
+		return normalizeFlashcard(await response.json());
+	}
 	async listFlashcardReviews(cardId: string, limit?: number): Promise<FlashcardReviews> {
 		const query = limit ? `?limit=${limit}` : '';
 		const response = await fetch(`/api/study/flashcards/${encodeURIComponent(cardId)}/reviews${query}`);
@@ -1587,6 +1755,11 @@ export class HttpTransport implements Transport {
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not count due cards.', 'Não foi possível contar os cartões vencidos.'));
 		const data = (await response.json()) as { due?: unknown };
 		return Number(data?.due ?? 0);
+	}
+	async flashcardStats(): Promise<FlashcardReviewStats> {
+		const response = await fetch('/api/study/flashcards/stats');
+		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load review statistics.', 'Não foi possível carregar as estatísticas de revisão.'));
+		return normalizeFlashcardReviewStats(await response.json());
 	}
 	async listFavorites(): Promise<StudyFavorites> {
 		const response = await fetch('/api/study/favorites');
@@ -1660,6 +1833,7 @@ export class HttpTransport implements Transport {
 	async rewardSummary() { const response = await fetch('/api/rewards/summary'); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load your rewards.', 'Não foi possível carregar suas recompensas.')); return normalizeRewardSummary(await response.json()); }
 	async claimDailyMission(missionId: MissionId) { const response = await fetch(`/api/rewards/missions/${encodeURIComponent(missionId)}/claim`, { method: 'POST' }); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 409 ? tr('Complete the mission before claiming it.', 'Conclua a missão antes de resgatá-la.') : tr('Could not claim mission.', 'Não foi possível resgatar a missão.')); return normalizeClaim(await response.json()); }
 	async setWeeklyGoal(goal: number) { if (!Number.isInteger(goal) || goal < 1 || goal > 7) throw new Error(tr('Weekly goal must be between 1 and 7 days.', 'A meta semanal precisa ser de 1 a 7 dias.')); const response = await fetch('/api/rewards/weekly-goal', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ weekly_goal: goal }) }); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Weekly goal must be between 1 and 7 days.', 'A meta semanal precisa ser de 1 a 7 dias.') : tr('Could not save weekly goal.', 'Não foi possível salvar a meta semanal.')); return normalizeWeeklyGoal(await response.json()); }
+	async setDailyFocusGoal(minutes: number) { if (!Number.isInteger(minutes) || minutes < 5 || minutes > 600) throw new Error(tr('Daily focus goal must be between 5 and 600 minutes.', 'A meta diária de foco precisa ser de 5 a 600 minutos.')); const response = await fetch('/api/rewards/daily-focus-goal', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ daily_focus_minutes: minutes }) }); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Daily focus goal must be between 5 and 600 minutes.', 'A meta diária de foco precisa ser de 5 a 600 minutos.') : tr('Could not save daily focus goal.', 'Não foi possível salvar a meta diária de foco.')); return normalizeDailyFocusGoal(await response.json()); }
 	// The local server does the check over HTTPS and returns the state; the browser only displays it.
 	// `force=1` (manual check) ignores the server's minimum cache interval.
 	async checkUpdate(force = false) { const response = await fetch(force ? '/api/update?force=1' : '/api/update'); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not check for updates.', 'Não foi possível verificar a atualização.')); return normalizeUpdateStatus(await response.json()); }
@@ -1890,9 +2064,9 @@ export class DesktopTransport implements Transport {
 			throw desktopError(cause, tr('Could not delete note.', 'Não foi possível excluir a anotação.'));
 		}
 	}
-	async listBookmarks(mediaId: string): Promise<MediaBookmark[]> {
+	async listBookmarks(mediaId?: string): Promise<MediaBookmark[]> {
 		try {
-			const res = await invoke<unknown>('desktop_list_bookmarks', { mediaId });
+			const res = await invoke<unknown>('desktop_list_bookmarks', mediaId ? { mediaId } : {});
 			return (Array.isArray(res) ? res : []).map(normalizeBookmark);
 		} catch (cause) {
 			throw desktopError(cause, tr('Could not load timestamps.', 'Não foi possível carregar os marcadores.'));
@@ -1913,9 +2087,9 @@ export class DesktopTransport implements Transport {
 			throw desktopError(cause, tr('Could not delete timestamp.', 'Não foi possível excluir o marcador.'));
 		}
 	}
-	async listPdfAnnotations(mediaId: string): Promise<PdfAnnotation[]> {
+	async listPdfAnnotations(mediaId?: string): Promise<PdfAnnotation[]> {
 		try {
-			const res = await invoke<unknown>('desktop_list_pdf_annotations', { mediaId });
+			const res = await invoke<unknown>('desktop_list_pdf_annotations', mediaId ? { mediaId } : {});
 			return (Array.isArray(res) ? res : []).map(normalizePdfAnnotation);
 		} catch (cause) {
 			throw desktopError(cause, tr('Could not load annotations.', 'Não foi possível carregar as anotações do PDF.'));
@@ -1983,6 +2157,30 @@ export class DesktopTransport implements Transport {
 			throw desktopError(cause, tr('Could not record review.', 'Não foi possível registrar a revisão.'));
 		}
 	}
+	async suspendFlashcard(cardId: string, suspended: boolean): Promise<Flashcard> {
+		try {
+			const res = await invoke<unknown>('desktop_suspend_flashcard', { cardId, suspended });
+			return normalizeFlashcard(res);
+		} catch (cause) {
+			throw desktopError(cause, tr('Could not update card suspension.', 'Não foi possível atualizar a suspensão do cartão.'));
+		}
+	}
+	async resetFlashcard(cardId: string): Promise<Flashcard> {
+		try {
+			const res = await invoke<unknown>('desktop_reset_flashcard', { cardId });
+			return normalizeFlashcard(res);
+		} catch (cause) {
+			throw desktopError(cause, tr('Could not reset card schedule.', 'Não foi possível reiniciar a agenda do cartão.'));
+		}
+	}
+	async undoFlashcardReview(cardId: string): Promise<Flashcard> {
+		try {
+			const res = await invoke<unknown>('desktop_undo_flashcard_review', { cardId });
+			return normalizeFlashcard(res);
+		} catch (cause) {
+			throw desktopError(cause, tr('Could not undo review.', 'Não foi possível desfazer a revisão.'));
+		}
+	}
 	async listFlashcardReviews(cardId: string, limit?: number): Promise<FlashcardReviews> {
 		try {
 			return normalizeFlashcardReviews(await invoke<unknown>('desktop_list_flashcard_reviews', { cardId, limit: limit ?? null }));
@@ -1995,6 +2193,13 @@ export class DesktopTransport implements Transport {
 			return Number(await invoke<number>('desktop_due_flashcard_count'));
 		} catch (cause) {
 			throw desktopError(cause, tr('Could not count due cards.', 'Não foi possível contar os cartões vencidos.'));
+		}
+	}
+	async flashcardStats(): Promise<FlashcardReviewStats> {
+		try {
+			return normalizeFlashcardReviewStats(await invoke<unknown>('desktop_flashcard_stats'));
+		} catch (cause) {
+			throw desktopError(cause, tr('Could not load review statistics.', 'Não foi possível carregar as estatísticas de revisão.'));
 		}
 	}
 	async listFavorites(): Promise<StudyFavorites> {
@@ -2031,6 +2236,7 @@ export class DesktopTransport implements Transport {
 	async rewardSummary() { try { return normalizeRewardSummary(await invoke<unknown>('desktop_reward_summary')); } catch (cause) { throw desktopError(cause, tr('Could not load your rewards.', 'Não foi possível carregar suas recompensas.')); } }
 	async claimDailyMission(missionId: MissionId) { try { return await invoke<boolean>('desktop_claim_daily_mission', { missionId }); } catch (cause) { throw desktopError(cause, tr('Could not claim mission.', 'Não foi possível resgatar a missão.')); } }
 	async setWeeklyGoal(goal: number) { try { if (!Number.isInteger(goal) || goal < 1 || goal > 7) throw new Error(); const saved = await invoke<unknown>('desktop_set_weekly_goal', { weeklyGoal: goal }); if (!Number.isInteger(saved) || (saved as number) < 1 || (saved as number) > 7) throw invalidPayload('invalid weekly goal.', 'meta semanal inválida.'); return saved as number; } catch (cause) { if (cause instanceof Error && cause.name === 'InvalidPayloadError') throw cause; throw desktopError(cause, tr('Could not save weekly goal.', 'Não foi possível salvar a meta semanal.')); } }
+	async setDailyFocusGoal(minutes: number) { try { if (!Number.isInteger(minutes) || minutes < 5 || minutes > 600) throw new Error(); const saved = await invoke<unknown>('desktop_set_daily_focus_goal', { dailyFocusMinutes: minutes }); if (!Number.isInteger(saved) || (saved as number) < 5 || (saved as number) > 600) throw invalidPayload('invalid daily focus goal.', 'meta diária de foco inválida.'); return saved as number; } catch (cause) { if (cause instanceof Error && cause.name === 'InvalidPayloadError') throw cause; throw desktopError(cause, tr('Could not save daily focus goal.', 'Não foi possível salvar a meta diária de foco.')); } }
 	// The password exists only in the login call: no state or secret returns to the webview.
 	async syncState() { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_state')); } catch (cause) { throw desktopError(cause, tr('Could not read sync state.', 'Não foi possível ler o estado da sincronização.')); } }
 	async syncConfigure(serverUrl: string) { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_configure', { serverUrl })); } catch (cause) { throw desktopError(cause, tr('Could not save the server address.', 'Não foi possível salvar o endereço do servidor.')); } }

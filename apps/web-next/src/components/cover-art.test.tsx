@@ -8,8 +8,9 @@ const slot = (el: Element | null) => el?.className.match(/cover-g\d+/)?.[0];
 describe('CoverArt', () => {
 	it('sets the course title and lesson count in the serif, with no monogram', () => {
 		const { container } = render(<CoverArt title="Rust from Zero" total={4} />);
-		expect(container.textContent).toBe('Rust from Zero4 lessons');
-		expect(container.querySelector('p')?.className).toContain('--font-reading');
+		// The lesson count sits above the title; the title is the serif line.
+		expect(container.textContent).toBe('4 lessonsRust from Zero');
+		expect(container.querySelectorAll('p')[1]?.className).toContain('--font-reading');
 	});
 
 	it('uses the singular for one lesson and omits the count for none', () => {
@@ -33,8 +34,8 @@ describe('CoverArt', () => {
 
 	it('clamps and safely wraps very long titles', () => {
 		const title = 'Supercalifragilisticexpialidocious'.repeat(6) + ' ' + 'palavra '.repeat(40);
-		const p = render(<CoverArt title={title} total={9} />).container.querySelector('p');
-		expect(p?.className).toContain('line-clamp-4');
+		const p = render(<CoverArt title={title} total={9} />).container.querySelectorAll('p')[1];
+		expect(p?.className).toContain('line-clamp-5');
 		expect(p?.className).toContain('break-words');
 		expect(p?.style.overflowWrap).toBe('anywhere');
 	});

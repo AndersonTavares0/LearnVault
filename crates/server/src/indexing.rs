@@ -305,31 +305,102 @@ async fn apply_course(
 ) -> Option<RescanSummary> {
     let database = app.database.clone().lock_owned().await;
     let permit = app.try_acquire_blocking_task()?;
-    let library_id = library_id.to_owned();
+    let library_id_owned = library_id.to_owned();
     let registered_root = registered_root.clone();
     let covers_dir = crate::covers::covers_dir(&app.config.database_path);
-    tokio::task::spawn_blocking(move || {
+    let (summary, resolved_root) = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let mut database = database;
         // The mode comes from the host, the same one the scan's scanner uses.
         let summary = learnvault_core::apply_incremental_scan(
             &mut database,
-            &library_id,
+            &library_id_owned,
             &outcome,
             KeyMode::for_host(),
             root.as_ref().unwrap_or(&registered_root).as_path(),
         )
         .ok()?;
         drop(database);
-        if let Some(root) = root {
-            let _ =
-                crate::covers::auto_detect_course_cover(&covers_dir, &library_id, root.as_path());
+        if let Some(ref root) = root {
+            let _ = crate::covers::auto_detect_course_cover(
+                &covers_dir,
+                &library_id_owned,
+                root.as_path(),
+            );
         }
-        Some(summary)
+        Some((summary, root))
     })
     .await
     .ok()
-    .flatten()
+    .flatten()?;
+    if let Some(root) = resolved_root {
+        probe_course_media(app, library_id, root.as_path()).await;
+    }
+    Some(summary)
+}
+
+/// Probes missing media durations (`ffprobe`) and PDF page counts outside the database lock.
+pub(crate) async fn probe_course_media(app: &AppState, library_id: &str, course_root: &Path) {
+    let pending = {
+        let database = app.database.clone().lock_owned().await;
+        let Some(permit) = app.try_acquire_blocking_task() else {
+            return;
+        };
+        let library_id = library_id.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            learnvault_core::list_unprobed_media(&database, &library_id).unwrap_or_default()
+        })
+        .await
+        .unwrap_or_default()
+    };
+    if pending.is_empty() {
+        return;
+    }
+    let Some(permit) = app.try_acquire_blocking_task() else {
+        return;
+    };
+    let root = course_root.to_path_buf();
+    let updates: Vec<learnvault_core::MediaMetadataUpdate> =
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            pending
+                .into_iter()
+                .filter_map(|item| {
+                    let duration_seconds = if item.needs_duration {
+                        crate::transcode::probe_media_duration(&root, &item.relative_path)
+                    } else {
+                        None
+                    };
+                    let page_count = if item.needs_page_count {
+                        learnvault_core::probe_pdf_page_count(&root, &item.relative_path)
+                    } else {
+                        None
+                    };
+                    (duration_seconds.is_some() || page_count.is_some()).then_some(
+                        learnvault_core::MediaMetadataUpdate {
+                            media_id: item.media_id,
+                            duration_seconds,
+                            page_count,
+                        },
+                    )
+                })
+                .collect()
+        })
+        .await
+        .unwrap_or_default();
+    if updates.is_empty() {
+        return;
+    }
+    let mut database = app.database.clone().lock_owned().await;
+    let Some(permit) = app.try_acquire_blocking_task() else {
+        return;
+    };
+    let _ = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let _ = learnvault_core::update_media_metadata(&mut database, &updates);
+    })
+    .await;
 }
 
 /// `GET /api/indexing` — state of the job for any authenticated session.

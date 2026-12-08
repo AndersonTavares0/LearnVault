@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '@/lib/i18n';
 import { transport, type Catalog, type Flashcard } from '@/lib/transport';
+import { reviewSessionActive } from '@/lib/review-session';
 import { renderApp } from '@/test/render-app';
 
 const lesson = (id: string, title: string) => ({ title, path: `c/${id}`, role: 'lesson' as const, files: [{ name: `${id}.mp4`, path: `c/${id}.mp4`, size: 1, mediaId: id, kind: 'media', availability: 'available' }], looseFiles: [], children: [] });
@@ -28,19 +29,23 @@ describe('review', () => {
 		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1), card('b', 'own', 2), card('c', 'chan', future)]);
 		vi.mocked(transport.dueFlashcardCount).mockResolvedValue(2);
 		renderApp('/review', { catalog });
-		expect(await screen.findByText('2 cards are due')).toBeTruthy();
-		await screen.findByRole('link', { name: /^Rust/ });
-		const links = screen.getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/review?course=') && !link.getAttribute('href')?.includes('__all'));
-		// Most due first.
-		expect(links.map((link) => link.textContent)).toEqual(['Rust2 cards2 due', 'Go1 cardNothing due']);
-		expect(screen.getByRole('link', { name: 'Start review' }).getAttribute('href')).toBe('/review?course=__all&start=1');
+		expect(await screen.findByText('2 cards for today in 2 decks · about 1 min')).toBeTruthy();
+		await screen.findByRole('link', { name: 'Rust' });
+		const deckTable = screen.getByRole('table', { name: 'Decks' });
+		const rows = within(deckTable).getAllByRole('row').slice(1);
+		// Most due first: name, card count, due count, next return.
+		expect(rows.map((row) => row.textContent)).toEqual([expect.stringMatching(/^Rust2 cards.*2now/), expect.stringMatching(/^Go1 card.*0/)]);
+		expect(within(rows[0]).getByRole('link', { name: 'Review 2 from Rust' }).getAttribute('href')).toBe('/review?course=rust&start=1');
+		expect(within(rows[0]).getByRole('link', { name: 'Practice Rust' }).getAttribute('href')).toBe('/review?course=rust&practice=1');
+		expect(within(rows[1]).getByRole('link', { name: 'View cards in Go' }).getAttribute('href')).toBe('/review?course=go');
+		expect(screen.getByRole('link', { name: 'Review all 2' }).getAttribute('href')).toBe('/review?course=__all&start=1');
 		expect(transport.listFlashcards).toHaveBeenCalledWith();
 		cleanup();
 		setLocale('pt-BR');
 		renderApp('/review', { catalog });
-		expect(await screen.findByText('2 cartões vencem agora')).toBeTruthy();
-		expect(screen.getByRole('link', { name: 'Começar revisão' })).toBeTruthy();
-		expect(screen.getByText('Nada vence')).toBeTruthy();
+		expect(await screen.findByText('2 cartões para hoje em 2 baralhos · cerca de 1 min')).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Revisar os 2' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Ver cartões de Go' })).toBeTruthy();
 		cleanup();
 		setLocale('en');
 		renderApp('/review?course=rust', { catalog });
@@ -52,7 +57,7 @@ describe('review', () => {
 		vi.mocked(transport.dueFlashcardCount).mockResolvedValue(2);
 		vi.spyOn(transport, 'reviewFlashcard').mockImplementation(async (id) => card(id, id === 'a' ? 'own' : 'chan', future));
 		const { router } = renderApp('/review', { catalog });
-		fireEvent.click(await screen.findByRole('link', { name: 'Start review' }));
+		fireEvent.click(await screen.findByRole('link', { name: 'Review all 2' }));
 		await waitFor(() => expect(router.state.location.search).toBe('?course=__all&start=1'));
 		expect(screen.getByRole('heading', { name: 'front a' })).toBeTruthy();
 		expect(screen.getByText(/Rust · Ownership/)).toBeTruthy();
@@ -88,7 +93,8 @@ describe('review', () => {
 		fireEvent.click(screen.getByRole('button', { name: /^Again/ }));
 		await waitFor(() => expect(review).toHaveBeenCalledWith('d', 'again'));
 		expect(await screen.findByRole('heading', { name: 'Session done' })).toBeTruthy();
-		expect(screen.getByText('4 cards reviewed.')).toBeTruthy();
+		expect(screen.getByText('cards reviewed')).toBeTruthy();
+		expect(screen.getByText('75%')).toBeTruthy();
 		expect(screen.getByText('Again', { selector: 'li' }).textContent).toBe('Again 1');
 		expect(screen.getByText('Easy', { selector: 'li' }).textContent).toBe('Easy 1');
 	});
@@ -117,7 +123,7 @@ describe('review', () => {
 		renderApp('/review?course=rust', { catalog });
 		fireEvent.click(await screen.findByRole('button', { name: 'Start review' }));
 		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
-		const link = await screen.findByRole('link', { name: 'Open the lesson at 2:05' });
+		const link = await screen.findByRole('link', { name: /Ownership at 2:05/ });
 		expect(link.getAttribute('href')).toBe('/course/rust/c%2Fown?t=125');
 	});
 
@@ -141,7 +147,8 @@ describe('review', () => {
 		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1)]);
 		vi.mocked(transport.dueFlashcardCount).mockResolvedValue(4);
 		renderApp('/review', { catalog });
-		expect(await screen.findByText('4 cards are due')).toBeTruthy();
+		expect(await screen.findByText('4 cards for today in 1 deck · about 1 min')).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Review all 4' })).toBeTruthy();
 	});
 
 	it('shows the compact review history of the card on screen', async () => {
@@ -155,10 +162,8 @@ describe('review', () => {
 		});
 		renderApp('/review?course=rust', { catalog });
 		fireEvent.click(await screen.findByRole('button', { name: 'Start review' }));
-		expect(await screen.findByText('3 reviews')).toBeTruthy();
-		expect(screen.getByText('Again')).toBeTruthy();
-		expect(screen.getByText('Good')).toBeTruthy();
-		expect(screen.getByText('1 d before')).toBeTruthy();
+		expect(await screen.findByText('Seen 3 times')).toBeTruthy();
+		expect(screen.getByText(/last time .*, rated Again/)).toBeTruthy();
 		expect(transport.listFlashcardReviews).toHaveBeenCalledWith('a', 8);
 	});
 
@@ -255,16 +260,19 @@ describe('review', () => {
 		}));
 		renderApp('/review', { catalog });
 		fireEvent.click(await screen.findByRole('button', { name: /Import from Anki/ }));
-		fireEvent.change(screen.getByLabelText('Course for imported cards'), { target: { value: 'rust' } });
 		fireEvent.click(screen.getByRole('button', { name: 'Paste from Anki' }));
 		fireEvent.change(screen.getByLabelText('Paste Anki export or delimited lines'), {
 			target: { value: '#separator:comma\n"Line 1\nLine 2","Back 1"\n"Question 2","Back 2"' }
 		});
-		expect(screen.getByText('Anki TSV')).toBeTruthy();
-		expect(screen.getByText('2 new cards ready')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		expect(screen.getByText(/Anki TSV/)).toBeTruthy();
+		fireEvent.change(screen.getByLabelText('Course for imported cards'), { target: { value: 'rust' } });
+		expect(screen.getByLabelText('Import preview')).toBeTruthy();
 		fireEvent.click(screen.getByRole('button', { name: 'Import 2 cards' }));
 		await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
-		expect(await screen.findByText('2 cards are due')).toBeTruthy();
+		expect(await screen.findByText('2 cards imported.')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+		expect(await screen.findByText('2 cards for today in 1 deck · about 1 min')).toBeTruthy();
 	});
 
 	it('detects duplicates in deck Browse import and supports Stage filters and Cloze badges', async () => {
@@ -289,12 +297,14 @@ describe('review', () => {
 		expect(screen.getByText('What is RAII?')).toBeTruthy();
 		fireEvent.click(screen.getByRole('button', { name: 'All' }));
 
+		fireEvent.click(screen.getByRole('button', { name: 'Import cards' }));
 		fireEvent.click(screen.getByRole('button', { name: 'Paste from Anki' }));
 		fireEvent.change(screen.getByLabelText('Paste Anki export or delimited lines'), {
 			target: { value: 'What is   RAII?\tResource Acquisition\nBorrow checker\tEnforces aliasing XOR mutability' }
 		});
-		expect(screen.getByText('1 new card ready')).toBeTruthy();
-		expect(screen.getByText('1 duplicate skipped')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		expect(screen.getByText('Already exists')).toBeTruthy();
+		expect(document.body.textContent).toContain('1 already exist');
 		fireEvent.click(screen.getByRole('button', { name: 'Import 1 card' }));
 		await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
 		expect(create).toHaveBeenCalledWith('own', 'Borrow checker', 'Enforces aliasing XOR mutability', null);
@@ -322,7 +332,7 @@ describe('review', () => {
 		expect(screen.getByRole('heading', { name: 'back a' })).toBeTruthy();
 
 		// Press Space while Close button is focused -> closes instead of revealing.
-		const closeBtn = screen.getByRole('button', { name: 'Close' });
+		const closeBtn = screen.getByRole('button', { name: 'Leave review' });
 		closeBtn.focus();
 		fireEvent.keyDown(closeBtn, { key: ' ' });
 		fireEvent.click(closeBtn);
@@ -357,9 +367,47 @@ describe('review', () => {
 		fireEvent.click(screen.getByRole('button', { name: /^Good/ }));
 
 		expect(await screen.findByRole('heading', { name: 'Session done' })).toBeTruthy();
-		const restudy = screen.getByRole('button', { name: 'Re-study missed (1)' });
+		const restudy = screen.getByRole('button', { name: 'Practice the 1 I missed' });
 		fireEvent.click(restudy);
 		expect(await screen.findByRole('heading', { name: 'front a fixed' })).toBeTruthy();
+	});
+
+	it('runs a session as a focus layout: counters, the lesson note after revealing, and the shell chrome hidden', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1), card('b', 'own', 2)]);
+		vi.spyOn(transport, 'listNotes').mockResolvedValue([{ noteId: 'n1', mediaId: 'own', positionSeconds: 5, content: 'One writer or many readers', createdAt: 1, updatedAt: 1 }]);
+		renderApp('/review?course=rust', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'Start review' }));
+		expect(reviewSessionActive.get()).toBe(true);
+		expect(screen.getByText('1 of 2')).toBeTruthy();
+		expect(screen.getByText('new').textContent).toBe('2 new');
+		expect(screen.getByText('to review').textContent).toBe('0 to review');
+		expect(screen.queryByText('One writer or many readers')).toBeNull();
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		expect(await screen.findByText('Your note on this lesson')).toBeTruthy();
+		expect(screen.getByText('One writer or many readers')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Leave review' }));
+		expect(reviewSessionActive.get()).toBe(false);
+	});
+
+	it('starts a practice session from a deck link without touching the schedule', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', future)]);
+		const review = vi.spyOn(transport, 'reviewFlashcard');
+		renderApp('/review?course=rust&practice=1', { catalog });
+		expect(await screen.findByRole('heading', { name: 'front a' })).toBeTruthy();
+		expect(screen.getByText(/practice, schedule unchanged/)).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
+		expect(await screen.findByRole('heading', { name: 'Session done' })).toBeTruthy();
+		expect(review).not.toHaveBeenCalled();
+	});
+
+	it('explains an empty queue with when the next card returns', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', future)]);
+		renderApp('/review', { catalog });
+		expect(await screen.findByRole('heading', { name: 'No card is due right now' })).toBeTruthy();
+		expect(screen.getByText(/The next one is due tomorrow/)).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Practice all decks' }).getAttribute('href')).toBe('/review?course=__all&practice=1');
+		expect(screen.queryByRole('link', { name: /^Review all/ })).toBeNull();
 	});
 
 	it('creates a card inline in Browse cards and splits multi-cloze Anki imports with preview', async () => {
@@ -387,12 +435,14 @@ describe('review', () => {
 		await waitFor(() => expect(create).toHaveBeenCalledWith('own', 'What is **Drop**?', 'Deterministic cleanup', null));
 
 		// Multi-cloze paste preview expands into two cards automatically.
+		fireEvent.click(screen.getByRole('button', { name: 'Import cards' }));
 		fireEvent.click(screen.getByRole('button', { name: 'Paste from Anki' }));
 		fireEvent.change(screen.getByLabelText('Paste Anki export or delimited lines'), {
 			target: { value: 'The {{c1::stack}} grows fast and the {{c2::heap}} is dynamic.' }
 		});
+		fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 		expect(screen.getByLabelText('Import preview')).toBeTruthy();
-		expect(screen.getByText('2 new cards ready')).toBeTruthy();
+		expect(screen.getAllByLabelText('Include row')).toHaveLength(2);
 		fireEvent.click(screen.getByRole('button', { name: 'Import 2 cards' }));
 		await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
 	});

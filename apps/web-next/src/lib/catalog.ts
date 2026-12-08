@@ -1,6 +1,6 @@
 import { tr } from './i18n';
 import { mediaPlaybackKind, selectPlayableMedia } from './player';
-import type { CatalogNode, FileEntry } from './transport';
+import type { CatalogNode, FileEntry, Lesson } from './transport';
 
 export type FileCounts = { videos: number; audios?: number; materials: number };
 export type CatalogCounts = FileCounts & { modules: number; lessons: number; missingLessons: number };
@@ -266,4 +266,50 @@ export function formatCategoryName(folder: string): string {
 	const trimmed = folder.trim();
 	const cleaned = trimmed.replace(/^\d+[\s._-]+/, '').trim();
 	return cleaned || trimmed;
+}
+
+/** Total probed playback duration (in seconds) across all available media files in a node subtree. */
+export function nodeDurationSeconds(node: CatalogNode): number {
+	let total = 0;
+	function walk(current: CatalogNode): void {
+		for (const file of [...current.files, ...current.looseFiles]) {
+			if (file.kind === 'media' && isFileAvailable(file) && typeof file.durationSeconds === 'number' && file.durationSeconds > 0) {
+				total += file.durationSeconds;
+			}
+		}
+		for (const child of current.children) walk(child);
+	}
+	walk(node);
+	return total;
+}
+
+function nodeOrLessonFiles(node: CatalogNode | Lesson): FileEntry[] {
+	return 'files' in node ? [...node.files, ...node.looseFiles] : [...node.media, ...node.materials];
+}
+
+/** Probed playback duration (in seconds) of a lesson's primary/available media, or `null` if unknown. */
+export function lessonDurationSeconds(node: CatalogNode | Lesson): number | null {
+	const total = nodeOrLessonFiles(node)
+		.filter((file) => file.kind === 'media' && isFileAvailable(file) && typeof file.durationSeconds === 'number' && file.durationSeconds > 0)
+		.reduce((sum, file) => sum + (file.durationSeconds ?? 0), 0);
+	return total > 0 ? total : null;
+}
+
+/** Probed PDF page count for a lesson or file list, when available. */
+export function lessonPageCount(node: CatalogNode | Lesson): number | null {
+	for (const file of nodeOrLessonFiles(node)) {
+		if (/\.pdf$/i.test(file.name) && isFileAvailable(file) && typeof file.pageCount === 'number' && file.pageCount > 0) {
+			return file.pageCount;
+		}
+	}
+	return null;
+}
+
+/** Concise total duration label such as "1h 24m" or "12 min". */
+export function formatTotalDuration(seconds: number): string {
+	const mins = Math.max(1, Math.round(seconds / 60));
+	const hours = Math.floor(mins / 60);
+	const rem = mins % 60;
+	if (hours > 0) return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`;
+	return `${mins} min`;
 }

@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpCircle, X } from 'lucide-react';
+import { CircleAlert, Download } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Button } from '@/components/ui/button';
+import { Banner, bannerButton } from '@/components/banner';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { tr } from '@/lib/i18n';
 import { transport, transportKind, type Transport, type UpdateStatus } from '@/lib/transport';
 import { markUpdateChecked, readUpdateCheckAt, shouldCheckForUpdate, UPDATE_CHECK_INTERVAL_MS, updateOutcome, updateReleaseUrl } from '@/lib/update';
@@ -59,15 +60,14 @@ export function UpdateNotice({ isAdmin }: { isAdmin: boolean }) {
 		}
 	};
 	return (
-		<section aria-label={tr('Update available', 'Atualização disponível')} className="border-b bg-panel print:hidden">
-			<div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2 sm:px-10">
-				<ArrowUpCircle className="size-5 shrink-0 text-primary" aria-hidden="true" />
-				<p role="status" className="min-w-0 flex-1 text-sm"><span className="font-semibold">{tr(`Version ${data.latest} is available`, `A versão ${data.latest} está disponível`)}</span> <span className="text-muted-foreground">{tr(`(you have ${data.current}).`, `(você tem a ${data.current}).`)}</span></p>
-				{releaseUrl && <a href={releaseUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline">{tr('What’s new', 'Novidades')}</a>}
-				<Link to="/settings#updates" className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline">{tr('How to update', 'Como atualizar')}</Link>
-				<Button variant="ghost" size="icon" onClick={dismiss} aria-label={tr('Dismiss until the next version', 'Dispensar até a próxima versão')}><X /></Button>
-			</div>
-		</section>
+		<Banner tone="info" icon={Download} label={tr('Update available', 'Atualização disponível')}
+			actions={<>
+				{releaseUrl && <a href={releaseUrl} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'outline', className: bannerButton })}>{tr('What’s new', 'Novidades')}</a>}
+				<Link to="/settings#updates" className={buttonVariants({ variant: 'outline', className: bannerButton })}>{tr('How to update', 'Como atualizar')}</Link>
+				<Button variant="ghost" className={bannerButton} onClick={dismiss}>{tr('Later', 'Depois')}<span className="sr-only"> {tr('(dismiss until the next version)', '(dispensar até a próxima versão)')}</span></Button>
+			</>}>
+			<span className="font-semibold">{tr(`Version ${data.latest} is available`, `A versão ${data.latest} está disponível`)}</span> <span className="text-muted-foreground">{tr(`(you have ${data.current}).`, `(você tem a ${data.current}).`)}</span>
+		</Banner>
 	);
 }
 
@@ -102,30 +102,27 @@ export function DesktopUpdatePrompt({ status, client = transport }: { status: Up
 
 	const version = status.latest ?? tr('unknown', 'desconhecida');
 	return (
-		<section aria-label={tr('Update available', 'Atualização disponível')} className="border-b bg-panel print:hidden">
-			<div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2 sm:px-10">
-				<ArrowUpCircle className="size-5 shrink-0 text-primary" aria-hidden="true" />
-				<p role={state === 'error' ? 'alert' : 'status'} className="min-w-0 flex-1 text-sm">
-					{state === 'error'
-						? <span className="text-destructive">{tr('Could not prepare the update. Try again.', 'Não foi possível preparar a atualização. Tente novamente.')}</span>
-						: state === 'downloading'
-							? <span className="font-semibold">{tr(`Downloading version ${version}…`, `Baixando a versão ${version}…`)}</span>
-							: state === 'ready'
-								? <span className="font-semibold">{tr(`Version ${version} is ready`, `A versão ${version} está pronta`)} <span className="font-normal text-muted-foreground">{tr('— restart to finish.', '— reinicie para concluir.')}</span></span>
-								: <span className="font-semibold">{tr(`Version ${version} is available`, `A versão ${version} está disponível`)} <span className="font-normal text-muted-foreground">{tr(`(you have ${status.current}).`, `(você tem a ${status.current}).`)}</span></span>}
-				</p>
-				{state === 'available' && <Button variant="outline" onClick={download}>{tr('Download update', 'Baixar atualização')}</Button>}
-				{state === 'downloading' && <Button variant="outline" disabled>{tr('Downloading…', 'Baixando…')}</Button>}
-				{state === 'ready' && <Button onClick={restart}>{tr('Restart to update', 'Reiniciar para atualizar')}</Button>}
-				{state === 'error' && <Button variant="outline" onClick={download}>{tr('Try again', 'Tentar novamente')}</Button>}
-			</div>
+		<Banner tone={state === 'error' ? 'danger' : 'info'} icon={state === 'error' ? CircleAlert : Download} label={tr('Update available', 'Atualização disponível')}
+			actions={<>
+				{state === 'available' && <Button variant="outline" className={bannerButton} onClick={download}>{tr('Download update', 'Baixar atualização')}</Button>}
+				{state === 'downloading' && <Button variant="outline" className={bannerButton} disabled>{tr('Downloading…', 'Baixando…')}</Button>}
+				{state === 'ready' && <Button className={bannerButton} onClick={restart}>{tr('Restart to update', 'Reiniciar para atualizar')}</Button>}
+				{state === 'error' && <Button variant="outline" className={bannerButton} onClick={download}>{tr('Try again', 'Tentar novamente')}</Button>}
+			</>}>
+			{state === 'error'
+				? <span>{tr('Could not prepare the update. Try again.', 'Não foi possível preparar a atualização. Tente novamente.')}</span>
+				: state === 'downloading'
+					? <span className="font-semibold">{tr(`Downloading version ${version}…`, `Baixando a versão ${version}…`)}</span>
+					: state === 'ready'
+						? <span className="font-semibold">{tr(`Version ${version} is ready`, `A versão ${version} está pronta`)} <span className="font-normal text-muted-foreground">{tr('— restart to finish.', '— reinicie para concluir.')}</span></span>
+						: <span className="font-semibold">{tr(`Version ${version} is available`, `A versão ${version} está disponível`)} <span className="font-normal text-muted-foreground">{tr(`(you have ${status.current}).`, `(você tem a ${status.current}).`)}</span></span>}
 			{status.changelog && state !== 'error' && (
-				<details className="mx-auto max-w-7xl px-5 pb-2 sm:px-10">
-					<summary className="min-h-11 cursor-pointer content-center text-sm font-medium">{tr('What’s new', 'Novidades')}</summary>
+				<details className="mt-1">
+					<summary className="cursor-pointer text-xs font-medium">{tr('What’s new', 'Novidades')}</summary>
 					{/* Text only: the release notes come from the network and are never rendered as HTML. */}
-					<pre className="mt-2 text-sm whitespace-pre-wrap">{status.changelog}</pre>
+					<pre className="mt-1 text-xs whitespace-pre-wrap">{status.changelog}</pre>
 				</details>
 			)}
-		</section>
+		</Banner>
 	);
 }

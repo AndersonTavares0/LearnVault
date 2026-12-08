@@ -1,6 +1,6 @@
 # Accessibility requirements
 
-> **Superseded in part (2026-11-11).** [`DESIGN.md`](../../DESIGN.md) and [`PRODUCT.md`](../../PRODUCT.md) replaced the palette, themes, navigation and gamification described here (light and dark themes, Playfair Display and DM Sans, top navigation, no forest). Where they disagree with this file, they win. The file stays as history; its accessibility and security rules still apply.
+> **Superseded in part (2026-11-11).** [`DESIGN.md`](../../DESIGN.md) and [`PRODUCT.md`](../../PRODUCT.md) own the palette, themes, typography, navigation, and gamification (Caderno de estudo light and dark themes, Literata and Geist, collapsible desktop rail, no forest). Where they disagree with this file, they win. The file stays as history; its accessibility and security rules still apply.
 
 LearnVault targets **WCAG 2.2 Level AA**. This checklist applies to the React app. A PR that changes
 the UI checks the items it touches. Automated checks find only part of the problems, so a manual
@@ -23,7 +23,7 @@ keyboard and screen reader pass is still owed (see the end of this file).
 - [x] On navigation between signed-in pages, focus moves to the new heading or falls back to
   `main` while the heading is unavailable. In-page filter and fragment changes preserve focus (2.4.3).
 - [ ] Focus order follows the visual order (2.4.3).
-- [ ] The bottom tab bar on mobile and the topbar on desktop expose the same destinations.
+- [ ] The bottom tab bar on mobile and the desktop rail expose the same destinations (mobile groups Notes, Watch history, and Settings under You).
 
 ## Keyboard
 

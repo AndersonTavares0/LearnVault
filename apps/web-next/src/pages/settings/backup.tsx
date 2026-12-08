@@ -130,7 +130,7 @@ function Restore() {
 				<p id="backup-file-name" role="status" className="min-w-0 truncate text-sm text-muted-foreground">{file?.name ?? tr('No file chosen', 'Nenhum arquivo escolhido')}</p>
 			</div>
 			{encrypted && <PasswordField id="backup-restore-password" label={tr('Backup password', 'Senha do backup')} autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} />}
-			<Button variant="destructive" disabled={!ready || (encrypted && password === '') || restore.isPending} onClick={() => { if (ready) setConfirming(true); }}>{restore.isPending ? tr('Restoring…', 'Restaurando…') : tr('Restore from this backup…', 'Restaurar deste backup…')}</Button>
+			<Button variant="destructive" className="disabled:border disabled:border-[var(--study-rule)] disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100" disabled={!ready || (encrypted && password === '') || restore.isPending} onClick={() => { if (ready) setConfirming(true); }}>{restore.isPending ? tr('Restoring…', 'Restaurando…') : tr('Restore from this backup…', 'Restaurar deste backup…')}</Button>
 			{(fileError || restore.error) && <p role="alert" className="text-sm text-destructive">{fileError || restore.error?.message}</p>}
 			<AlertDialog open={confirming} onOpenChange={(open) => !open && !restore.isPending && setConfirming(false)}>
 				<AlertDialogContent>

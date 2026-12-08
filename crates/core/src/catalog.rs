@@ -65,7 +65,7 @@ pub enum NodeRole {
 }
 
 /// File of the catalog.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CatalogFile {
     /// Stable identity of the file, independent of its location.
     pub media_id: String,
@@ -84,10 +84,14 @@ pub struct CatalogFile {
     /// True when the file is under an area that the last scan could not
     /// verify.
     pub unverified: bool,
+    /// Probed playback duration in seconds for audio/video media, when available.
+    pub duration_seconds: Option<f64>,
+    /// Probed page count for PDF documents, when available.
+    pub page_count: Option<i64>,
 }
 
 /// Node of the catalog tree.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CatalogNode {
     /// Displayed title, with numeric prefixes and separators removed.
     pub title: String,
@@ -105,7 +109,7 @@ pub struct CatalogNode {
 }
 
 /// Catalog derived from a library.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Catalog {
     /// True when the last scan covered the whole library. With no scan
     /// recorded, nothing is pending and the value is true. A failed attempt
@@ -156,6 +160,8 @@ pub fn build_catalog_below(db: &Database, library_id: &str, skip: usize) -> Resu
             mtime_seconds: row.mtime,
             availability: availability_of(&row.availability),
             unverified: scan.failed || is_under_unverified(&row.relative_path_key, &scan.areas),
+            duration_seconds: row.duration_seconds,
+            page_count: row.page_count,
         };
 
         let mut segments: Vec<&str> = row.relative_path.split('/').collect();
@@ -611,6 +617,8 @@ struct MediaRow {
     size: i64,
     mtime: i64,
     availability: String,
+    duration_seconds: Option<f64>,
+    page_count: Option<i64>,
 }
 
 /// State of the last scan recorded for the library.
@@ -673,7 +681,8 @@ fn last_scan(db: &Database, library_id: &str, mode: KeyMode) -> Result<LastScan>
 /// row itself.
 fn media_rows(db: &Database, library_id: &str) -> Result<Vec<MediaRow>> {
     let mut statement = db.connection().prepare(
-        "SELECT media_id, relative_path, relative_path_key, size, mtime, availability
+        "SELECT media_id, relative_path, relative_path_key, size, mtime, availability,
+                duration_seconds, page_count
          FROM media
          WHERE library_id = ?1
            AND NOT EXISTS (SELECT 1
@@ -690,6 +699,8 @@ fn media_rows(db: &Database, library_id: &str) -> Result<Vec<MediaRow>> {
             size: row.get(3)?,
             mtime: row.get(4)?,
             availability: row.get(5)?,
+            duration_seconds: row.get(6)?,
+            page_count: row.get(7)?,
         })
     })?;
     let mut result = Vec::new();

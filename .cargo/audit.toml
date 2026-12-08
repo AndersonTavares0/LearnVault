@@ -21,10 +21,9 @@ ignore = [
     #
     # Why it is accepted today (2026-11-13):
     # - Cargo.lock resolves rsa 0.10.0-rc.18 through
-    #   learnvault-server -> smb 0.12.1 -> sspi 0.21.3.
+    #   learnvault-server -> smb 0.12.2 -> sspi 0.23.1.
     # - `sspi` requires exactly `rsa = "=0.10.0-rc.18"`, and `smb` requires
-    #   exactly `sspi = "=0.21.3"`. Even the newest `sspi` (0.23.1) pins the same
-    #   release candidate, so there is no upgrade path on crates.io today.
+    #   exactly `sspi = "=0.23.1"`. There is no upgrade path on crates.io today.
     # - The advisory covers RSA private-key decryption timing. LearnVault only
     #   authenticates outbound SMB sessions with NTLM; Kerberos is disabled and
     #   no RSA private-key operation runs anywhere in the product.

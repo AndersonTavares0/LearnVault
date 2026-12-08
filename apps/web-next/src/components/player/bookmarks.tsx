@@ -1,71 +1,62 @@
-import { Play, Plus, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { QueryFailure } from '@/components/query-failure';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { useBookmarkMutations, useBookmarks } from '@/app/data';
 import { tr } from '@/lib/i18n';
 import { formatDuration } from '@/lib/player';
 import { MAX_BOOKMARK_LABEL, type MediaBookmark } from '@/lib/transport';
 
-/** Labelled moments in one lesson. A marker seeks the player; the list is keyboard-first. */
+/** Labelled moments in one lesson. A marker seeks the player; a name is optional and Enter marks the current time. */
 export function Bookmarks({ mediaId, currentTime, onSeek }: { mediaId: string; currentTime: number; onSeek: (seconds: number) => void }) {
 	const bookmarks = useBookmarks(mediaId);
 	const { create, remove } = useBookmarkMutations(mediaId);
-	const [draft, setDraft] = useState<{ position: number; label: string } | null>(null);
+	const [name, setName] = useState('');
 	const [deleting, setDeleting] = useState<MediaBookmark | null>(null);
+	const at = Math.floor(currentTime);
 	const save = (event: FormEvent) => {
 		event.preventDefault();
-		if (draft?.label.trim() && !create.isPending) create.mutate({ positionSeconds: draft.position, label: draft.label.trim() }, { onSuccess: () => setDraft(null) });
+		if (!create.isPending) create.mutate({ positionSeconds: at, label: name.trim() || tr(`Marker at ${formatDuration(at)}`, `Marcador em ${formatDuration(at)}`) }, { onSuccess: () => setName('') });
 	};
 	const error = create.error?.message || remove.error?.message;
-	const items = bookmarks.data ?? [];
+	// In time order, with the one the playhead is in marked.
+	const items = [...(bookmarks.data ?? [])].sort((x, y) => x.positionSeconds - y.positionSeconds);
+	const activeId = [...items].reverse().find((item) => item.positionSeconds <= currentTime)?.bookmarkId;
 
 	return (
-		<div className="space-y-4">
-			{!draft && !bookmarks.isPending && !bookmarks.isError && (
-				<Button variant="ghost" size="sm" className="-mx-2 text-muted-foreground" onClick={() => setDraft({ position: Math.floor(currentTime), label: '' })}>
-					<Plus />{tr(`Add timestamp at ${formatDuration(currentTime)}`, `Marcar em ${formatDuration(currentTime)}`)}
-				</Button>
-			)}
-			{draft && (
-				<form onSubmit={save} className="space-y-3" aria-label={tr('New timestamp', 'Novo marcador')}>
-					<div className="space-y-2">
-						<Label htmlFor="bookmark-label">{tr(`Label at ${formatDuration(draft.position)}`, `Rótulo em ${formatDuration(draft.position)}`)}</Label>
-						{/* eslint-disable-next-line jsx-a11y/no-autofocus -- the form opens on request */}
-						<Input id="bookmark-label" autoFocus required maxLength={MAX_BOOKMARK_LABEL} value={draft.label} onChange={(event) => setDraft({ ...draft, label: event.target.value })} placeholder={tr('Key idea, example, question…', 'Ideia-chave, exemplo, pergunta…')} />
-					</div>
-					<div className="flex justify-end gap-2">
-						<Button type="button" variant="ghost" onClick={() => setDraft(null)} disabled={create.isPending}>{tr('Cancel', 'Cancelar')}</Button>
-						<Button type="submit" disabled={create.isPending || !draft.label.trim()}>{create.isPending ? tr('Saving…', 'Salvando…') : tr('Save timestamp', 'Salvar marcador')}</Button>
-					</div>
-				</form>
-			)}
+		<div className="space-y-3">
+			<form onSubmit={save} className="flex gap-1.5" aria-label={tr('New timestamp', 'Novo marcador')}>
+				<Input aria-label={tr('Timestamp name', 'Nome do marcador')} maxLength={MAX_BOOKMARK_LABEL} value={name} onChange={(event) => setName(event.target.value)} placeholder={tr('Name (optional)', 'Nome (opcional)')} className="min-w-0 flex-1" />
+				<Button type="submit" disabled={create.isPending || bookmarks.isPending}>{tr('Mark', 'Marcar')} <span className="font-mono text-[11px] tabular-nums">{formatDuration(at)}</span></Button>
+			</form>
 			{bookmarks.isRefetchError && <QueryFailure message={bookmarks.error.message} retry={() => void bookmarks.refetch()} />}
 			{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 			{bookmarks.isPending ? (
 				<p role="status" className="text-sm text-muted-foreground">{tr('Loading timestamps…', 'Carregando marcadores…')}</p>
 			) : bookmarks.isError && !bookmarks.data ? (
 				<QueryFailure message={bookmarks.error.message} retry={() => void bookmarks.refetch()} />
-			) : items.length === 0 && !draft ? (
+			) : items.length === 0 ? (
 				<p className="text-sm text-muted-foreground">{tr('No timestamps yet.', 'Ainda não há marcadores.')}</p>
 			) : (
-				<ul className="divide-y divide-[var(--study-rule)]">
+				<ol className="m-0 list-none p-0">
 					{items.map((bookmark) => (
-						<li key={bookmark.bookmarkId} className="flex items-center gap-1">
-							<Button variant="ghost" size="sm" onClick={() => onSeek(bookmark.positionSeconds)} aria-label={tr(`Play from ${formatDuration(bookmark.positionSeconds)}`, `Reproduzir de ${formatDuration(bookmark.positionSeconds)}`)} className="-ml-3 font-mono tabular-nums text-primary">
-								<Play />{formatDuration(bookmark.positionSeconds)}
-							</Button>
-							<span className="min-w-0 flex-1 py-2 text-sm [overflow-wrap:anywhere]">{bookmark.label}</span>
-							<Button variant="ghost" size="icon" className="-mr-2 text-muted-foreground" onClick={() => setDeleting(bookmark)} disabled={remove.isPending} aria-label={tr(`Delete timestamp: ${bookmark.label}`, `Excluir marcador: ${bookmark.label}`)}>
+						<li key={bookmark.bookmarkId} className="flex min-h-11 items-center gap-2.5 border-t border-[var(--study-rule)]">
+							<button type="button" onClick={() => onSeek(bookmark.positionSeconds)} aria-current={bookmark.bookmarkId === activeId ? 'location' : undefined} aria-label={tr(`Play from ${formatDuration(bookmark.positionSeconds)}: ${bookmark.label}`, `Reproduzir de ${formatDuration(bookmark.positionSeconds)}: ${bookmark.label}`)}
+								className={cn('flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-md text-left text-[13px] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', bookmark.bookmarkId === activeId && 'font-medium')}>
+								<span className="inline-flex h-5 shrink-0 items-center rounded-[5px] bg-ink-blue-soft px-1.5 font-mono text-[11px] font-medium tabular-nums text-ink-blue-text">{formatDuration(bookmark.positionSeconds)}</span>
+								<span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{bookmark.label}</span>
+							</button>
+							<Button variant="ghost" size="icon" className="size-11 text-muted-foreground lg:size-7" onClick={() => setDeleting(bookmark)} disabled={remove.isPending} aria-label={tr(`Delete timestamp: ${bookmark.label}`, `Excluir marcador: ${bookmark.label}`)}>
 								<Trash2 />
 							</Button>
 						</li>
 					))}
-				</ul>
+				</ol>
 			)}
+			<p className="text-xs text-muted-foreground">{tr('Timestamps show as ticks on the timeline and are searchable. Shortcut', 'Marcadores aparecem como traços na linha do tempo e entram na busca. Atalho')} <kbd className="rounded border border-border-strong px-1 font-mono">B</kbd>.</p>
 			<ConfirmDelete
 				open={deleting !== null}
 				onOpenChange={(open) => !open && setDeleting(null)}

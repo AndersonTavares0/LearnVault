@@ -13,7 +13,7 @@
   [![React 19](https://img.shields.io/badge/react-19-149eca?logo=react)](https://react.dev)
   [![Tauri 2](https://img.shields.io/badge/tauri-2-24c8db?logo=tauri)](https://tauri.app)
 
-  [Why](#why-learnvault) • [Features](#features) • [Get it](#get-it) • [Quickstart](#quickstart) • [Name and mark](#the-name-and-the-mark) • [Development](#development) • [Documentation](docs/README.md)
+  [Why](#why-learnvault) • [Features](#features) • [Get it](#get-it) • [Quickstart](#quickstart) • [Name and icon](#the-name-and-the-icon) • [Development](#development) • [Documentation](docs/README.md)
 
 </div>
 
@@ -52,7 +52,7 @@ Both ship the same React interface, in English (`en`, default) and Brazilian Por
 
 - **Timestamped notes:** capture Markdown notes anchored to an exact moment. Clicking a note seeks the player to that instant.
 - **Search:** query lesson titles, module folders and notes across the whole catalog.
-- **Flashcards:** create flashcards for a lesson. Again schedules the card in 10 minutes. Good schedules it in one day when its interval is zero, then doubles the interval on later Good reviews, up to 365 days.
+- **Flashcards:** create flashcards for a lesson with four-grade spaced repetition. Again schedules the card in 10 minutes, Hard schedules 12 hours (or 1.2× the current interval), Good schedules 1 day then 2×, and Easy schedules 4 days then 3×, capped at 365 days.
 
 ### Focus and habit
 
@@ -71,7 +71,11 @@ Both ship the same React interface, in English (`en`, default) and Brazilian Por
 Release assets are built automatically by GitHub Actions.
 
 | Platform | Target | Format | Status | Notes |
-| :
+| :--- | :--- | :--- | :--- | :--- |
+| **Container** | `linux/amd64`, `linux/arm64` | GHCR OCI image | Supported | Self-hosted server (`ghcr.io/andersontavares0/learnvault`) |
+| **Linux server** | `x86_64`, `aarch64` | Tarball (`learnvault-server`) | Supported | Signed checksums on GitHub Releases |
+| **Linux desktop** | `x86_64`, `aarch64` | Flatpak bundle | Supported | Offline Tauri 2 desktop app |
+| **Windows desktop** | `x86_64` | NSIS installer (`.exe`) | Supported | Offline Tauri 2 desktop app with updater |
 
 ---
 
@@ -152,14 +156,6 @@ LearnVault finds the courses inside the folder by itself (categories, sub-catego
 ## The name and the icon
 
 The interface shows the name **LearnVault** as text, with no logo. The app icon is the letters Lv in cream on a warm-ink tile, and the favicon is the same letters with no background. The icon sources are vector files in [`docs/design/branding/`](docs/design/branding/), with the usage rules in its [README](docs/design/branding/README.md). The design record is [`DESIGN.md`](DESIGN.md) and the product record is [`PRODUCT.md`](PRODUCT.md).
-
---- | :--- | :--- |
-| About settings | *Sapere aude* | Dare to know |
-| Progress | *Nulla dies sine linea* | Not a day without a line |
-| Importing a course | *Ad fontes* | Back to the sources |
-| An empty library | *ἀρχὴ ἥμισυ παντός* | The beginning is half of the whole |
-
-Logos, the seal, the banner and the icon sources are vector files in [`docs/design/branding/`](docs/design/branding/), with the usage rules in its [README](docs/design/branding/README.md). The design record is [`DESIGN.md`](DESIGN.md) and the product record is [`PRODUCT.md`](PRODUCT.md).
 
 ---
 

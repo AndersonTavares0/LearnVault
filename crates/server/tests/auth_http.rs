@@ -743,3 +743,252 @@ async fn login_rejects_passwords_over_1024_characters() {
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(body(response).await["error"], "invalid credentials");
 }
+
+#[tokio::test]
+async fn disabled_accounts_cannot_log_in_and_lose_their_open_sessions() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = AppState::initialize(config(&temp, true)).await.unwrap();
+    let app = build_router(state);
+    let password = "uma senha local muito segura";
+    let me = |cookie: String| {
+        let app = app.clone();
+        async move {
+            app.oneshot(
+                Request::get("/api/me")
+                    .header("cookie", cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .status()
+        }
+    };
+
+    let (status, cookie) = login(&app, "admin", password).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me(cookie.clone()).await, StatusCode::OK);
+
+    // The session row feeds the "open sessions" list and the user shows activity.
+    let db = learnvault_core::Database::open(temp.path().join("learnvault.sqlite")).unwrap();
+    let (created, seen, user_seen): (Option<i64>, Option<i64>, Option<i64>) = db
+        .connection()
+        .query_row(
+            "SELECT s.created_at, s.last_seen_at, u.last_seen_at FROM session s JOIN user u USING (user_id)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert!(created.is_some() && seen.is_some() && user_seen.is_some());
+
+    db.connection()
+        .execute("UPDATE user SET disabled = 1 WHERE username = 'admin'", [])
+        .unwrap();
+    assert_eq!(me(cookie).await, StatusCode::UNAUTHORIZED);
+    let (status, _) = login(&app, "admin", password).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn profile_display_name_sessions_and_admin_disable_controls_work() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = AppState::initialize(config(&temp, true)).await.unwrap();
+    let app = build_router(state);
+    let password = "uma senha local muito segura";
+
+    let (status, admin_cookie) = login(&app, "admin", password).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Admin updates their own display_name via PUT /api/account/profile
+    let profile = app
+        .clone()
+        .oneshot(
+            Request::put("/api/account/profile")
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"display_name":"Prof. Admin"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(profile.status(), StatusCode::OK);
+    assert_eq!(body(profile).await["display_name"], "Prof. Admin");
+
+    // Admin cannot disable their own account
+    let list_users = app
+        .clone()
+        .oneshot(
+            Request::get("/api/admin/users")
+                .header("cookie", &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_users.status(), StatusCode::OK);
+    let users_json = body(list_users).await;
+    let admin_id = users_json["items"][0]["user_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(users_json["items"][0]["display_name"], "Prof. Admin");
+
+    let self_disable = app
+        .clone()
+        .oneshot(
+            Request::patch(format!("/api/admin/users/{admin_id}"))
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"disabled":true}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(self_disable.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Admin creates a student, student logs in twice, lists sessions and revokes the older one
+    let create_student = app
+        .clone()
+        .oneshot(
+            Request::post("/api/admin/users")
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"username":"carla","password":"senha-da-carla-muito-segura"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(create_student.status(), StatusCode::CREATED);
+    let carla_id = body(create_student).await["user_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let (s1, cookie_1) = login(&app, "carla", "senha-da-carla-muito-segura").await;
+    let (s2, cookie_2) = login(&app, "carla", "senha-da-carla-muito-segura").await;
+    assert_eq!((s1, s2), (StatusCode::OK, StatusCode::OK));
+
+    let sessions_res = app
+        .clone()
+        .oneshot(
+            Request::get("/api/account/sessions")
+                .header("cookie", &cookie_2)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sessions_res.status(), StatusCode::OK);
+    let sessions_json = body(sessions_res).await;
+    let items = sessions_json["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    let other_id = items
+        .iter()
+        .find(|item| item["is_current"] == false)
+        .unwrap()["session_id"]
+        .as_i64()
+        .unwrap();
+
+    let revoke = app
+        .clone()
+        .oneshot(
+            Request::delete(format!("/api/account/sessions/{other_id}"))
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie_2)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(revoke.status(), StatusCode::OK);
+
+    let me_1 = app
+        .clone()
+        .oneshot(
+            Request::get("/api/me")
+                .header("cookie", &cookie_1)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(me_1.status(), StatusCode::UNAUTHORIZED);
+
+    // Admin updates Carla's display name and disables her account -> revokes cookie_2 too
+    let disable_carla = app
+        .clone()
+        .oneshot(
+            Request::patch(format!("/api/admin/users/{carla_id}"))
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"display_name":"Carla Silva","disabled":true}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(disable_carla.status(), StatusCode::OK);
+    let carla_updated = body(disable_carla).await;
+    assert_eq!(carla_updated["display_name"], "Carla Silva");
+    assert_eq!(carla_updated["disabled"], true);
+
+    let me_2 = app
+        .oneshot(
+            Request::get("/api/me")
+                .header("cookie", &cookie_2)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(me_2.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn untrusted_x_forwarded_host_is_ignored_for_csrf() {
+    let temp = TempDir::new().unwrap();
+    let state = AppState::initialize(config(&temp, true)).await.unwrap();
+    let app = build_router(state);
+
+    // Auth route (checks same_origin_for_peer directly + router middleware)
+    let spoofed_login = app
+        .clone()
+        .oneshot(
+            Request::post("/api/login")
+                .header("host", "learnvault:8090")
+                .header("x-forwarded-host", "attacker.example")
+                .header("origin", "https://attacker.example")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"username":"admin","password":"uma senha local muito segura"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(spoofed_login.status(), StatusCode::FORBIDDEN);
+    assert_eq!(body(spoofed_login).await["error"], "csrf_failed");
+
+    // Non-auth mutating route (relies on strip_untrusted_forwarded_host middleware + same_origin)
+    let spoofed_pref = app
+        .oneshot(
+            Request::put("/api/player/preferences")
+                .header("host", "learnvault:8090")
+                .header("x-forwarded-host", "attacker.example")
+                .header("origin", "https://attacker.example")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"video_speed":100,"audio_speed":100}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(spoofed_pref.status(), StatusCode::FORBIDDEN);
+    assert_eq!(body(spoofed_pref).await["error"], "csrf_failed");
+}

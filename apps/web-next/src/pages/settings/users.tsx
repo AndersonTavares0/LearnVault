@@ -1,14 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
+import { useSession } from '@/app/data';
 import { PasswordField } from '@/components/password-field';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { tr } from '@/lib/i18n';
+import { getLocale, tr } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import { courseIdOf, transport, type CatalogNode, type LocalUser } from '@/lib/transport';
 
+/** Opens the inline form with the first field ready to type in. */
+const focusOnMount = (node: HTMLInputElement | null) => { node?.focus(); node?.scrollIntoView?.({ block: 'center' }); };
+
 const usersKey = ['admin-users'] as const;
+const ROW_GRID = 'grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.3fr)_4.5rem] items-center gap-x-4 px-5';
 
 /** Course access for one account: everything, or exactly the ticked courses. */
 function AccessPicker({ id, courses, unrestricted, selected, onChange }: { id: string; courses: CatalogNode[]; unrestricted: boolean; selected: string[]; onChange: (next: { unrestricted: boolean; selected: string[] }) => void }) {
@@ -57,8 +63,10 @@ function AccessPicker({ id, courses, unrestricted, selected, onChange }: { id: s
  * Local accounts and per-course access (server only). New accounts start with no course
  * access, so nothing is shared by accident (docs/design/security.md).
  */
-export function UserSettings({ courses }: { courses: CatalogNode[] }) {
+export function UserSettings({ courses, creating = false, onCreatingChange }: { courses: CatalogNode[]; creating?: boolean; onCreatingChange?: (open: boolean) => void }) {
 	const client = useQueryClient();
+	const session = useSession();
+	const currentUserId = session.data?.user?.userId ?? '';
 	const users = useQuery({ queryKey: usersKey, queryFn: () => transport.listUsers?.() ?? Promise.resolve([]) });
 	const [message, setMessage] = useState('');
 	const [username, setUsername] = useState('');
@@ -69,7 +77,7 @@ export function UserSettings({ courses }: { courses: CatalogNode[] }) {
 
 	const create = useMutation({
 		mutationFn: () => transport.createUser!(username.trim(), password, access.unrestricted ? null : access.selected),
-		onSuccess: (created) => { setUsername(''); setPassword(''); setAccess({ unrestricted: false, selected: [] }); setMessage(tr(`Account “${created.username}” created.`, `Conta “${created.username}” criada.`)); return refresh(); }
+		onSuccess: (created) => { setUsername(''); setPassword(''); setAccess({ unrestricted: false, selected: [] }); setMessage(tr(`Account “${created.username}” created.`, `Conta “${created.username}” criada.`)); onCreatingChange?.(false); return refresh(); }
 	});
 	const remove = useMutation({
 		mutationFn: (user: LocalUser) => transport.deleteUser!(user.userId),
@@ -85,22 +93,32 @@ export function UserSettings({ courses }: { courses: CatalogNode[] }) {
 		<div className="space-y-6">
 			{error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
 			<p role="status" aria-live="polite" className="text-sm empty:hidden">{message}</p>
-			<ul className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">
-				{(users.data ?? []).map((user) => <UserRow key={user.userId} user={user} courses={courses} onSaved={(text) => { setMessage(text); void refresh(); }} onRemove={() => setRemoving(user)} />)}
-			</ul>
-
-			<form onSubmit={submit} className="max-w-xl space-y-4 pt-2">
-				<h3 className="text-base font-semibold">{tr('New account', 'Nova conta')}</h3>
-				<div className="grid gap-4 sm:grid-cols-2">
-					<div className="space-y-2">
-						<Label htmlFor="new-user-name">{tr('Username', 'Usuário')}</Label>
-						<Input id="new-user-name" autoComplete="off" autoCapitalize="none" spellCheck={false} required value={username} onChange={(event) => setUsername(event.target.value)} />
-					</div>
-					<PasswordField id="new-user-password" label={tr('Password (12+ characters)', 'Senha (12+ caracteres)')} autoComplete="new-password" required minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} />
+			<div className="overflow-hidden rounded-[14px] border border-[var(--study-rule)] bg-card">
+				<div aria-hidden="true" className={cn(ROW_GRID, 'hidden border-b border-[var(--study-rule)] py-3 text-xs text-muted-foreground sm:grid')}>
+					<span>{tr('Person', 'Pessoa')}</span><span>{tr('Role', 'Papel')}</span><span>{tr('Course access', 'Acesso a cursos')}</span><span />
 				</div>
-				<AccessPicker id="new-user-access" courses={courses} unrestricted={access.unrestricted} selected={access.selected} onChange={setAccess} />
-				<Button type="submit" disabled={create.isPending}>{create.isPending ? tr('Creating…', 'Criando…') : tr('Create account', 'Criar conta')}</Button>
-			</form>
+				<ul className="divide-y divide-[var(--study-rule)]">
+					{(users.data ?? []).map((user) => <UserRow key={user.userId} user={user} isSelf={user.userId === currentUserId} courses={courses} onSaved={(text) => { setMessage(text); void refresh(); }} onRemove={() => setRemoving(user)} />)}
+				</ul>
+			</div>
+
+			{creating && (
+			<form onSubmit={submit} aria-label={tr('New account', 'Nova conta')} className="space-y-4 rounded-[14px] border border-[var(--study-rule)] bg-card p-5">
+					<h3 className="text-[15px] font-semibold">{tr('New account', 'Nova conta')}</h3>
+					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+						<div className="space-y-2">
+							<Label htmlFor="new-user-name">{tr('Username', 'Usuário')}</Label>
+							<Input id="new-user-name" ref={focusOnMount} autoComplete="off" autoCapitalize="none" spellCheck={false} required value={username} onChange={(event) => setUsername(event.target.value)} />
+						</div>
+						<PasswordField id="new-user-password" label={tr('Password (12+ characters)', 'Senha (12+ caracteres)')} autoComplete="new-password" required minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} />
+					</div>
+					<AccessPicker id="new-user-access" courses={courses} unrestricted={access.unrestricted} selected={access.selected} onChange={setAccess} />
+					<div className="flex flex-wrap gap-2">
+						<Button type="submit" disabled={create.isPending}>{create.isPending ? tr('Creating…', 'Criando…') : tr('Create account', 'Criar conta')}</Button>
+						<Button type="button" variant="ghost" onClick={() => onCreatingChange?.(false)}>{tr('Cancel', 'Cancelar')}</Button>
+					</div>
+				</form>
+			)}
 
 			<AlertDialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
 				<AlertDialogContent>
@@ -118,30 +136,90 @@ export function UserSettings({ courses }: { courses: CatalogNode[] }) {
 	);
 }
 
-function UserRow({ user, courses, onSaved, onRemove }: { user: LocalUser; courses: CatalogNode[]; onSaved: (message: string) => void; onRemove: () => void }) {
+function UserRow({ user, isSelf, courses, onSaved, onRemove }: { user: LocalUser; isSelf: boolean; courses: CatalogNode[]; onSaved: (message: string) => void; onRemove: () => void }) {
 	const [access, setAccess] = useState({ unrestricted: user.allowedCourseIds === null, selected: user.allowedCourseIds ?? [] });
+	const [displayName, setDisplayName] = useState(user.displayName ?? '');
+	const [editing, setEditing] = useState(false);
 	const save = useMutation({
-		mutationFn: () => transport.setUserCourseAccess!(user.userId, access.unrestricted ? null : access.selected),
-		onSuccess: () => onSaved(tr(`Access for “${user.username}” saved.`, `Acesso de “${user.username}” salvo.`))
+		mutationFn: async () => {
+			if (!user.isAdmin) {
+				await transport.setUserCourseAccess!(user.userId, access.unrestricted ? null : access.selected);
+			}
+			const nextName = displayName.trim() || null;
+			if (typeof transport.updateUser === 'function' && nextName !== (user.displayName ?? null)) {
+				await transport.updateUser(user.userId, { displayName: nextName });
+			}
+		},
+		onSuccess: () => onSaved(tr(`Account “${user.username}” updated.`, `Conta “${user.username}” atualizada.`))
 	});
-	const summary = user.isAdmin
-		? tr('Administrator · all courses', 'Administrador · todos os cursos')
-		: user.allowedCourseIds === null ? tr('All courses', 'Todos os cursos') : tr(`${user.allowedCourseIds.length} of ${courses.length} courses`, `${user.allowedCourseIds.length} de ${courses.length} cursos`);
+	const toggleDisabled = useMutation({
+		mutationFn: (disabled: boolean) => transport.updateUser!(user.userId, { disabled }),
+		onSuccess: (updated) => onSaved(updated.disabled ? tr(`Account “${user.username}” disabled.`, `Conta “${user.username}” desativada.`) : tr(`Account “${user.username}” enabled.`, `Conta “${user.username}” reativada.`))
+	});
+	const summary = user.isAdmin || user.allowedCourseIds === null ? tr('All courses', 'Todos os cursos') : tr(`${user.allowedCourseIds.length} of ${courses.length} courses`, `${user.allowedCourseIds.length} de ${courses.length} cursos`);
+	const lastSeenText = user.lastSeenAt ? new Date(user.lastSeenAt * 1000).toLocaleDateString(getLocale(), { dateStyle: 'short' }) : null;
+	const canEdit = !user.isAdmin || typeof transport.updateUser === 'function';
 	return (
-		<li className="space-y-1 py-3">
-			<div className="flex flex-wrap items-center gap-2">
-				<p className="mr-auto min-w-0 break-words"><span className="font-medium">{user.username}</span> <span className="text-sm text-muted-foreground">· {summary}</span></p>
-				{!user.isAdmin && <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={onRemove}>{tr('Remove account', 'Remover conta')}</Button>}
+		<li>
+			<div className={cn(ROW_GRID, 'grid-cols-[minmax(0,1fr)_auto] gap-y-1 py-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.3fr)_4.5rem]')}>
+				<span className="flex min-w-0 items-center gap-3">
+					<span aria-hidden="true" className="grid size-[30px] shrink-0 place-items-center rounded-full bg-[#45505C] text-[11px] font-medium text-white">{(user.displayName?.trim() || user.username).slice(0, 2).toUpperCase()}</span>
+					<span className="min-w-0">
+						<span className="flex flex-wrap items-center gap-1.5">
+							<span className="break-words text-[13px] font-medium">{user.displayName?.trim() || user.username}</span>
+							{user.displayName?.trim() && <span className="font-mono text-xs text-muted-foreground">@{user.username}</span>}
+							{user.disabled && (
+								<span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive">
+									{tr('Disabled', 'Desativada')}
+								</span>
+							)}
+						</span>
+						{lastSeenText && (
+							<span className="block text-[11px] text-muted-foreground">{tr('Last seen', 'Último acesso')}: {lastSeenText}</span>
+						)}
+					</span>
+				</span>
+				<span className="order-last col-span-2 text-[13px] text-muted-foreground sm:order-none sm:col-span-1 sm:text-foreground">{user.isAdmin ? tr('Administrator', 'Administrador') : tr('Student', 'Aluno')}<span className="sm:hidden"> · {summary}</span></span>
+				<span className="hidden text-[13px] sm:block">{summary}</span>
+				{canEdit ? <Button variant="ghost" size="sm" className="justify-self-end" aria-expanded={editing} aria-label={tr(`Edit ${user.username}`, `Editar ${user.username}`)} onClick={() => setEditing((open) => !open)}>{tr('Edit', 'Editar')}</Button> : <span />}
 			</div>
-			{!user.isAdmin && (
-				<details>
-					<summary className="min-h-11 cursor-pointer content-center text-sm font-medium">{tr(`Change course access for ${user.username}`, `Alterar acesso de ${user.username}`)}</summary>
-					<div className="space-y-3 pt-2">
-						<AccessPicker id={`access-${user.userId}`} courses={courses} unrestricted={access.unrestricted} selected={access.selected} onChange={setAccess} />
-						{save.error && <p role="alert" className="text-sm text-destructive">{save.error.message}</p>}
-						<Button size="sm" disabled={save.isPending} onClick={() => save.mutate()}>{tr('Save access', 'Salvar acesso')}</Button>
+			{editing && canEdit && (
+				<div className="space-y-3 border-t border-[var(--study-rule)] bg-muted/30 px-5 py-4">
+					{typeof transport.updateUser === 'function' && (
+						<div className="space-y-1.5">
+							<Label htmlFor={`display-name-${user.userId}`}>{tr('Display name', 'Nome de exibição')}</Label>
+							<Input
+								id={`display-name-${user.userId}`}
+								maxLength={80}
+								placeholder={user.username}
+								value={displayName}
+								onChange={(event) => setDisplayName(event.target.value)}
+								className="max-w-xs"
+							/>
+						</div>
+					)}
+					{!user.isAdmin && (
+						<>
+							<p className="text-[13px] font-medium">{tr(`Access for ${user.username}`, `Acesso de ${user.username}`)}</p>
+							<AccessPicker id={`access-${user.userId}`} courses={courses} unrestricted={access.unrestricted} selected={access.selected} onChange={setAccess} />
+						</>
+					)}
+					{(save.error || toggleDisabled.error) && <p role="alert" className="text-sm text-destructive">{(save.error ?? toggleDisabled.error)!.message}</p>}
+					<div className="flex flex-wrap justify-end gap-2">
+						{!user.isAdmin && <Button variant="outline" className="border-destructive/40 text-destructive hover:text-destructive" onClick={onRemove}>{tr('Remove account', 'Remover conta')}</Button>}
+						{!isSelf && typeof transport.updateUser === 'function' && (
+							<Button
+								type="button"
+								variant="outline"
+								disabled={toggleDisabled.isPending}
+								onClick={() => toggleDisabled.mutate(!user.disabled)}
+							>
+								{user.disabled ? tr('Enable account', 'Reativar conta') : tr('Disable account', 'Desativar conta')}
+							</Button>
+						)}
+						<Button disabled={save.isPending} onClick={() => save.mutate()}>{tr('Save', 'Salvar')}</Button>
 					</div>
-				</details>
+				</div>
 			)}
 		</li>
 	);

@@ -1,6 +1,6 @@
 import { Bell } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Segmented, SettingsGroup, SettingsRow } from './rows';
+import { Segmented, SettingsGroup, SettingsRow, SettingsSelect } from './rows';
 import { SwitchCard } from './switch-card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -91,12 +91,8 @@ export function FocusSettings() {
 			</SettingsGroup>
 
 			<SettingsGroup title={tr('Alarm and sound', 'Alarme e som')}>
-				<SettingsRow label={tr('Alarm sound', 'Som do alarme')} htmlFor="timer-alarmSound">
-					<select id="timer-alarmSound" value={draft.alarmSound} onChange={(event) => set('alarmSound', event.target.value as AlarmSound)} className="h-11 rounded-lg border border-input bg-background px-3 text-sm">
-						<option value="sine">{tr('Soft', 'Suave')}</option>
-						<option value="triangle">{tr('Clear', 'Claro')}</option>
-						<option value="square">{tr('Bold', 'Marcante')}</option>
-					</select>
+				<SettingsRow label={tr('Alarm sound', 'Som do alarme')}>
+					<SettingsSelect label={tr('Alarm sound', 'Som do alarme')} options={[{ value: 'sine', label: tr('Soft', 'Suave') }, { value: 'triangle', label: tr('Clear', 'Claro') }, { value: 'square', label: tr('Bold', 'Marcante') }] as { value: AlarmSound; label: string }[]} value={draft.alarmSound} onChange={(value) => set('alarmSound', value)} />
 					<Button type="button" variant="outline" onClick={() => playPomodoroAlarm(draft.alarmSound, draft.alarmVolume, 1)}>{tr('Test alarm', 'Testar alarme')}</Button>
 				</SettingsRow>
 				<SettingsRow label={tr('Alarm repeats', 'Repetições do alarme')} htmlFor="timer-alarmRepeats">

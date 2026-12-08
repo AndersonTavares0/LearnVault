@@ -1,19 +1,15 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { Button } from '@/components/ui/button';
+import { ErrorCard } from '@/components/query-failure';
 import { tr } from '@/lib/i18n';
 
-/** Keeps one broken part of a screen from taking the whole route down; Retry remounts its children. */
-export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-	state = { failed: false };
-	static getDerivedStateFromError() { return { failed: true }; }
+/** Keeps one broken part of a screen from taking the whole route down; Try again remounts its children. */
+export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+	state: { error: Error | null } = { error: null };
+	static getDerivedStateFromError(error: Error) { return { error }; }
 	componentDidCatch(error: Error, info: ErrorInfo) { console.error(error, info.componentStack); }
 	render() {
-		if (!this.state.failed) return this.props.children;
-		return (
-			<div role="alert" className="space-y-3 rounded-lg border bg-card p-4">
-				<p>{tr('This part failed to load', 'Esta parte não carregou')}</p>
-				<Button variant="outline" onClick={() => this.setState({ failed: false })}>{tr('Retry', 'Tentar novamente')}</Button>
-			</div>
-		);
+		const { error } = this.state;
+		if (!error) return this.props.children;
+		return <ErrorCard title={tr('This part failed to load', 'Esta parte não carregou')} message="" detail={error.message || String(error)} retry={() => this.setState({ error: null })} className="max-w-md min-h-0" />;
 	}
 }

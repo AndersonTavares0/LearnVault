@@ -32,7 +32,7 @@ use crate::db::{Database, now_unix_seconds};
 use crate::error::{Error, Result};
 use crate::ids::new_media_id;
 use crate::paths::{KeyMode, relative_path_key};
-use crate::scanner::{ScanOutcome, ScannedFile, scan};
+use crate::scanner::{MediaKind, ScanOutcome, ScannedFile, classify, scan};
 
 /// Bytes read at each end of the file for the sampled hash.
 const SAMPLE_BYTES: u64 = 64 * 1024;
@@ -198,7 +198,9 @@ fn apply(
                 tx.execute(
                     "UPDATE media
                      SET relative_path = ?1, size = ?2, mtime = ?3, availability = 'available',
-                         content_hash = ?4
+                         content_hash = ?4,
+                         duration_seconds = CASE WHEN size <> ?2 OR mtime <> ?3 THEN NULL ELSE duration_seconds END,
+                         page_count = CASE WHEN size <> ?2 OR mtime <> ?3 THEN NULL ELSE page_count END
                      WHERE media_id = ?5
                        AND (relative_path <> ?1 OR size <> ?2 OR mtime <> ?3
                             OR availability <> 'available' OR content_hash IS NOT ?4)",
@@ -558,6 +560,350 @@ fn is_covered_by_unverified(key: &str, unverified: &[String]) -> bool {
 /// saturate at the limit instead of failing or panicking.
 fn size_as_integer(size: u64) -> i64 {
     i64::try_from(size).unwrap_or(i64::MAX)
+}
+
+/// Media file that still lacks probed duration or PDF page count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnprobedMedia {
+    /// Stable media identifier.
+    pub media_id: String,
+    /// Relative path inside the library root.
+    pub relative_path: String,
+    /// Classified kind of the file.
+    pub kind: MediaKind,
+    /// True when audio/video duration has not been probed yet.
+    pub needs_duration: bool,
+    /// True when PDF page count has not been probed yet.
+    pub needs_page_count: bool,
+}
+
+/// Probed metadata to persist onto an existing `media` row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MediaMetadataUpdate {
+    /// Stable media identifier.
+    pub media_id: String,
+    /// Probed duration in seconds (for audio/video).
+    pub duration_seconds: Option<f64>,
+    /// Probed page count (for PDFs).
+    pub page_count: Option<i64>,
+}
+
+/// Safe single-file audio/video extensions eligible for `ffprobe` duration probing.
+///
+/// Playlists like `.m3u8` are deliberately excluded.
+#[must_use]
+pub fn is_probable_av_extension(relative_path: &str) -> bool {
+    let Some(ext) = relative_path.rsplit('.').next() else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "mp4"
+            | "m4v"
+            | "mov"
+            | "webm"
+            | "mkv"
+            | "ts"
+            | "ogv"
+            | "avi"
+            | "wmv"
+            | "flv"
+            | "mp3"
+            | "wav"
+            | "ogg"
+            | "oga"
+            | "m4a"
+            | "flac"
+            | "aac"
+            | "opus"
+            | "weba"
+            | "wma"
+    )
+}
+
+/// True when the relative path has a `.pdf` extension (case-insensitive).
+#[must_use]
+pub fn is_pdf_path(relative_path: &str) -> bool {
+    relative_path
+        .rsplit('.')
+        .next()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+}
+
+/// Lists available media in `library_id` that still need duration or PDF page count probing.
+pub fn list_unprobed_media(db: &Database, library_id: &str) -> Result<Vec<UnprobedMedia>> {
+    let mut statement = db.connection().prepare(
+        "SELECT media_id, relative_path, size, duration_seconds, page_count
+         FROM media
+         WHERE library_id = ?1
+           AND availability = 'available'
+           AND (duration_seconds IS NULL OR page_count IS NULL)
+           AND NOT EXISTS (SELECT 1
+                             FROM media_removal r
+                            WHERE r.library_id = media.library_id
+                              AND r.media_id = media.media_id)
+         ORDER BY relative_path_key",
+    )?;
+    let rows = statement.query_map([library_id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, Option<f64>>(3)?,
+            row.get::<_, Option<i64>>(4)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (media_id, relative_path, raw_size, duration_seconds, page_count) = row?;
+        let size = u64::try_from(raw_size).unwrap_or(0);
+        let name = relative_path.rsplit('/').next().unwrap_or(&relative_path);
+        let kind = classify(name, size);
+        let needs_duration = duration_seconds.is_none()
+            && kind == MediaKind::Media
+            && is_probable_av_extension(&relative_path);
+        let needs_page_count = page_count.is_none() && is_pdf_path(&relative_path);
+        if needs_duration || needs_page_count {
+            out.push(UnprobedMedia {
+                media_id,
+                relative_path,
+                kind,
+                needs_duration,
+                needs_page_count,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Persists probed `duration_seconds` / `page_count` values in one transaction.
+pub fn update_media_metadata(db: &mut Database, updates: &[MediaMetadataUpdate]) -> Result<usize> {
+    if updates.is_empty() {
+        return Ok(0);
+    }
+    let tx = db.conn.transaction()?;
+    let mut updated = 0usize;
+    {
+        let mut stmt = tx.prepare(
+            "UPDATE media
+                SET duration_seconds = COALESCE(?2, duration_seconds),
+                    page_count = COALESCE(?3, page_count)
+              WHERE media_id = ?1",
+        )?;
+        for item in updates {
+            let duration = item
+                .duration_seconds
+                .filter(|d| d.is_finite() && *d > 0.0 && *d <= 864_000.0);
+            let pages = item.page_count.filter(|p| *p > 0 && *p <= 100_000);
+            if duration.is_none() && pages.is_none() {
+                continue;
+            }
+            updated += stmt.execute(rusqlite::params![item.media_id, duration, pages])?;
+        }
+    }
+    tx.commit()?;
+    Ok(updated)
+}
+
+/// Maximum bytes read into memory when probing a PDF's page count.
+const MAX_PDF_PROBE_BYTES: u64 = 16 * 1024 * 1024;
+const PDF_HEAD_BYTES: usize = 512 * 1024;
+const PDF_TAIL_BYTES: usize = 2 * 1024 * 1024;
+
+/// Reads a confined PDF file under `root` and estimates its page count in pure Rust.
+///
+/// Never follows symlinks or escapes `root`. Returns `None` if the file cannot be read,
+/// is not a valid PDF header, or no page count marker can be parsed.
+#[must_use]
+pub fn probe_pdf_page_count(root: &Path, relative_path: &str) -> Option<i64> {
+    let mut file = crate::media::open_confined_file(root, relative_path).ok()?;
+    let len = file.metadata().ok()?.len();
+    if len < 8 {
+        return None;
+    }
+    if len <= MAX_PDF_PROBE_BYTES {
+        let mut buf = Vec::with_capacity(usize::try_from(len).ok()?);
+        file.read_to_end(&mut buf).ok()?;
+        return parse_pdf_page_count(&buf);
+    }
+    // Large PDF: read header (for linearized /N) and trailer/end (for root /Pages /Count).
+    let mut head = vec![0u8; PDF_HEAD_BYTES];
+    let n_head = file.read(&mut head).ok()?;
+    head.truncate(n_head);
+    if !has_pdf_header(&head) {
+        return None;
+    }
+    if let Some(linear) = parse_linearized_count(&head) {
+        return Some(linear);
+    }
+    let tail_offset = len.saturating_sub(PDF_TAIL_BYTES as u64);
+    file.seek(SeekFrom::Start(tail_offset)).ok()?;
+    let mut tail = Vec::with_capacity(PDF_TAIL_BYTES);
+    file.read_to_end(&mut tail).ok()?;
+    parse_pages_count(&tail).or_else(|| parse_pages_count(&head))
+}
+
+fn has_pdf_header(bytes: &[u8]) -> bool {
+    let window = &bytes[..bytes.len().min(1024)];
+    find_subslice(window, b"%PDF-").is_some()
+}
+
+fn parse_pdf_page_count(bytes: &[u8]) -> Option<i64> {
+    if !has_pdf_header(bytes) {
+        return None;
+    }
+    if let Some(n) = parse_linearized_count(bytes) {
+        return Some(n);
+    }
+    if let Some(n) = parse_pages_count(bytes) {
+        return Some(n);
+    }
+    count_leaf_page_objects(bytes)
+}
+
+fn parse_linearized_count(bytes: &[u8]) -> Option<i64> {
+    let head = &bytes[..bytes.len().min(4096)];
+    let pos = find_subslice(head, b"/Linearized")?;
+    let dict_end = find_subslice(&head[pos..], b">>").map(|off| pos + off)?;
+    let dict = &head[pos..dict_end];
+    let mut cursor = 0usize;
+    while let Some(rel) = find_subslice(&dict[cursor..], b"/N") {
+        let at = cursor + rel + 2;
+        if let Some(val) = parse_pdf_int_after(&dict[at..])
+            && (1..=100_000).contains(&val)
+        {
+            return Some(val);
+        }
+        cursor = at;
+    }
+    None
+}
+
+fn parse_pages_count(bytes: &[u8]) -> Option<i64> {
+    let mut best: Option<i64> = None;
+    let mut idx = 0usize;
+    while let Some(rel) = find_subslice(&bytes[idx..], b"/Type") {
+        let after_type = idx + rel + 5;
+        let rest = skip_pdf_ws(&bytes[after_type..]);
+        if let Some(after_pages) = rest.strip_prefix(b"/Pages")
+            && !after_pages
+                .first()
+                .is_some_and(|b| b.is_ascii_alphanumeric())
+        {
+            // Search backwards for `<<` (start of dict) and forwards for `>>` (end of dict).
+            let dict_start = bytes[..after_type]
+                .windows(2)
+                .rposition(|w| w == b"<<")
+                .unwrap_or_else(|| after_type.saturating_sub(512));
+            let dict_end = find_subslice(&bytes[after_type..], b">>")
+                .map(|off| (after_type + off).min(dict_start + 4096))
+                .unwrap_or_else(|| (after_type + 512).min(bytes.len()));
+            if dict_start < dict_end {
+                let dict = &bytes[dict_start..dict_end];
+                if let Some(count) = find_count_in_dict(dict) {
+                    best = Some(best.map_or(count, |prev| prev.max(count)));
+                }
+            }
+        }
+        idx = after_type;
+    }
+    best
+}
+
+fn find_count_in_dict(dict: &[u8]) -> Option<i64> {
+    let mut cursor = 0usize;
+    while let Some(rel) = find_subslice(&dict[cursor..], b"/Count") {
+        let at = cursor + rel + 6;
+        let next = dict.get(at).copied();
+        if !next.is_some_and(|b| b.is_ascii_alphanumeric())
+            && let Some(val) = parse_pdf_int_after(&dict[at..])
+            && (1..=100_000).contains(&val)
+        {
+            return Some(val);
+        }
+        cursor = at;
+    }
+    None
+}
+
+fn count_leaf_page_objects(bytes: &[u8]) -> Option<i64> {
+    let mut count = 0i64;
+    let mut idx = 0usize;
+    while let Some(rel) = find_subslice(&bytes[idx..], b"/Type") {
+        let after_type = idx + rel + 5;
+        let rest = skip_pdf_ws(&bytes[after_type..]);
+        if let Some(after_page) = rest.strip_prefix(b"/Page")
+            && !after_page
+                .first()
+                .is_some_and(|b| b.is_ascii_alphanumeric())
+        {
+            count += 1;
+        }
+        idx = after_type;
+    }
+    (count > 0).then_some(count)
+}
+
+fn skip_pdf_ws(mut slice: &[u8]) -> &[u8] {
+    while let Some(&b) = slice.first() {
+        if matches!(b, b' ' | b'\t' | b'\r' | b'\n' | 0x0C | 0x00) {
+            slice = &slice[1..];
+        } else {
+            break;
+        }
+    }
+    slice
+}
+
+fn parse_pdf_int_after(slice: &[u8]) -> Option<i64> {
+    let first = slice.first().copied()?;
+    if !matches!(first, b' ' | b'\t' | b'\r' | b'\n' | 0x0C | 0x00) {
+        return None;
+    }
+    let digits = skip_pdf_ws(slice);
+    let end = digits
+        .iter()
+        .position(|b| !b.is_ascii_digit())
+        .unwrap_or(digits.len());
+    if end == 0 {
+        return None;
+    }
+    std::str::from_utf8(&digits[..end]).ok()?.parse().ok()
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+#[cfg(test)]
+mod pdf_probe_tests {
+    use super::parse_pdf_page_count;
+
+    #[test]
+    fn parses_pages_count_from_standard_pdf() {
+        let pdf = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 12 >>\nendobj\n";
+        assert_eq!(parse_pdf_page_count(pdf), Some(12));
+    }
+
+    #[test]
+    fn parses_linearized_pdf_page_count() {
+        let pdf = b"%PDF-1.7\n1 0 obj\n<< /Linearized 1 /L 12345 /H [ 100 200 ] /O 5 /E 1000 /N 42 /T 12000 >>\nendobj\n";
+        assert_eq!(parse_pdf_page_count(pdf), Some(42));
+    }
+
+    #[test]
+    fn falls_back_to_counting_leaf_page_objects() {
+        let pdf = b"%PDF-1.4\n<< /Type /Page >>\n<< /Type/Page >>\n<< /Type /Pages >>\n";
+        assert_eq!(parse_pdf_page_count(pdf), Some(2));
+    }
+
+    #[test]
+    fn rejects_non_pdf_bytes() {
+        assert_eq!(parse_pdf_page_count(b"not a pdf /Count 5"), None);
+    }
 }
 
 #[cfg(all(test, unix))]

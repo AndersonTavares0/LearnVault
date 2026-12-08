@@ -13,7 +13,7 @@ use learnvault_core::{
 use serde::{Deserialize, Serialize};
 
 /// Desktop catalog derived from the local database.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CatalogDto {
     /// True when the last scan covered all the courses.
     pub complete: bool,
@@ -27,7 +27,7 @@ pub struct CatalogDto {
 }
 
 /// Node of the catalog tree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CatalogNodeDto {
     /// Displayed title, without numeric prefixes or ordering separators.
     pub title: String,
@@ -45,6 +45,9 @@ pub struct CatalogNodeDto {
     /// Name of the course's source folder on disk (parent directory), without exposing absolute paths.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_folder: Option<String>,
+    /// Optional course description stored in `course_metadata`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// Files of the lesson; empty outside `lesson` nodes.
     pub files: Vec<CatalogFileDto>,
     /// Files directly on the node, not belonging to a lesson.
@@ -54,7 +57,7 @@ pub struct CatalogNodeDto {
 }
 
 /// File of the catalog.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CatalogFileDto {
     /// Stable identity of the file, independent of its location.
     pub media_id: String,
@@ -72,6 +75,12 @@ pub struct CatalogFileDto {
     pub availability: &'static str,
     /// True when the file is under an unverified area.
     pub unverified: bool,
+    /// Probed playback duration in seconds for audio/video media, when available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_seconds: Option<f64>,
+    /// Probed page count for PDF documents, when available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_count: Option<i64>,
 }
 
 impl From<CatalogNode> for CatalogNodeDto {
@@ -83,6 +92,7 @@ impl From<CatalogNode> for CatalogNodeDto {
             course_id: None,
             cover_version: None,
             source_folder: None,
+            description: None,
             files: node.files.into_iter().map(CatalogFileDto::from).collect(),
             loose_files: node
                 .loose_files
@@ -115,6 +125,7 @@ impl CatalogNodeDto {
             course_id: Some(course_id.to_owned()),
             cover_version,
             source_folder,
+            description: None,
             files: Vec::new(),
             loose_files: catalog
                 .loose_files
@@ -141,6 +152,8 @@ impl From<CatalogFile> for CatalogFileDto {
             kind: media_kind(file.kind),
             availability: availability(file.availability),
             unverified: file.unverified,
+            duration_seconds: file.duration_seconds,
+            page_count: file.page_count,
         }
     }
 }
@@ -520,6 +533,10 @@ pub struct FlashcardDto {
     pub created_at: i64,
     /// Date of the last change in Unix seconds.
     pub updated_at: i64,
+    /// Whether the card is suspended from due review queues.
+    pub suspended: bool,
+    /// Number of lapses (`again` ratings).
+    pub lapses: i64,
 }
 
 impl From<learnvault_core::Flashcard> for FlashcardDto {
@@ -534,6 +551,35 @@ impl From<learnvault_core::Flashcard> for FlashcardDto {
             next_due: card.next_due,
             created_at: card.created_at,
             updated_at: card.updated_at,
+            suspended: card.suspended,
+            lapses: card.lapses,
+        }
+    }
+}
+
+/// Aggregated review counts across time periods for the local owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FlashcardReviewStatsDto {
+    /// Reviews recorded today.
+    pub today: i64,
+    /// Reviews recorded this week.
+    pub week: i64,
+    /// Reviews recorded in the last 30 days.
+    pub month: i64,
+    /// Reviews recorded in the last 365 days.
+    pub year: i64,
+    /// Total reviews recorded.
+    pub total: i64,
+}
+
+impl From<learnvault_core::FlashcardReviewStats> for FlashcardReviewStatsDto {
+    fn from(stats: learnvault_core::FlashcardReviewStats) -> Self {
+        Self {
+            today: stats.today,
+            week: stats.week,
+            month: stats.month,
+            year: stats.year,
+            total: stats.total,
         }
     }
 }
@@ -696,6 +742,8 @@ pub struct FocusSummaryDto {
     pub best_day: Option<String>,
     /// Monday to Sunday.
     pub days: Vec<FocusDayDto>,
+    /// Daily focus aggregates over the last 365 days ending today.
+    pub year_days: Vec<FocusDayDto>,
 }
 
 impl From<FocusSummary> for FocusSummaryDto {
@@ -710,6 +758,15 @@ impl From<FocusSummary> for FocusSummaryDto {
             best_day: summary.best_day,
             days: summary
                 .days
+                .into_iter()
+                .map(|day| FocusDayDto {
+                    day: day.day,
+                    minutes: day.minutes,
+                    sessions: day.sessions,
+                })
+                .collect(),
+            year_days: summary
+                .year_days
                 .into_iter()
                 .map(|day| FocusDayDto {
                     day: day.day,
@@ -743,6 +800,8 @@ pub struct RewardSummaryDto {
     pub completed_lessons: i64,
     /// Configured weekly goal.
     pub weekly_goal: i64,
+    /// Configured daily focus goal in minutes.
+    pub daily_focus_minutes: i64,
     /// Missions of the day.
     pub missions: Vec<DailyMissionDto>,
     /// Streak/activity shared with the study summary.
@@ -755,6 +814,7 @@ impl From<RewardSummary> for RewardSummaryDto {
             xp: summary.xp,
             completed_lessons: summary.completed_lessons,
             weekly_goal: summary.weekly_goal,
+            daily_focus_minutes: summary.daily_focus_minutes,
             missions: summary
                 .missions
                 .into_iter()

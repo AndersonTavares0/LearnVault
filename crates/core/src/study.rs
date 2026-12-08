@@ -849,6 +849,10 @@ pub struct Flashcard {
     pub created_at: i64,
     /// Instant of the last edit in Unix seconds.
     pub updated_at: i64,
+    /// Whether the card is suspended from due review queues (server-only).
+    pub suspended: bool,
+    /// Number of times this card lapsed (`again` rating).
+    pub lapses: i64,
 }
 
 /// Validates the text of the front or back of the card (1 to 4000 Unicode scalars, non-empty).
@@ -867,7 +871,7 @@ pub fn list_flashcards(db: &Database, owner_id: &str, media_id: &str) -> Result<
     require_media(conn, media_id)?;
 
     let mut statement = conn.prepare(
-        "SELECT card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at
+        "SELECT card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at, suspended, lapses
          FROM flashcard
          WHERE owner_id = ?1 AND media_id = ?2
          ORDER BY next_due ASC, created_at ASC",
@@ -911,7 +915,7 @@ pub fn flashcard_media_id_for_owner(
 pub fn list_all_flashcards(db: &Database, owner_id: &str) -> Result<Vec<Flashcard>> {
     validate_owner(owner_id)?;
     let mut statement = db.connection().prepare(
-        "SELECT card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at
+        "SELECT card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at, suspended, lapses
          FROM flashcard
          WHERE owner_id = ?1
            AND NOT EXISTS (
@@ -1009,6 +1013,8 @@ pub(crate) fn create_flashcard_on(
         next_due,
         created_at: now,
         updated_at: now,
+        suspended: false,
+        lapses: 0,
     })
 }
 
@@ -1055,9 +1061,9 @@ pub(crate) fn update_flashcard_versioned_on(
             "UPDATE flashcard
              SET front = ?1, back = ?2, updated_at = MAX(updated_at, ?3), text_updated_at = MAX(text_updated_at, ?3)
              WHERE owner_id = ?4 AND card_id = ?5
-             RETURNING card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at, text_updated_at",
+             RETURNING card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at, suspended, lapses, text_updated_at",
             rusqlite::params![front_trimmed, back_trimmed, now, owner_id, card_id],
-            |row| Ok((card_from_row(row)?, row.get::<_, i64>(10)?)),
+            |row| Ok((card_from_row(row)?, row.get::<_, i64>(12)?)),
         )
         .optional()?;
 
@@ -1191,15 +1197,15 @@ pub(crate) fn review_flashcard_timed_on(
     let now = now_unix_seconds();
 
     // Looks up the current card to get the previous interval_days
-    let current: Option<(i64, i64)> = conn
+    let current: Option<(i64, i64, i64)> = conn
         .query_row(
-            "SELECT interval_days, next_due FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
+            "SELECT interval_days, next_due, lapses FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
             rusqlite::params![owner_id, card_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
 
-    let Some((prev_interval, prev_due)) = current else {
+    let Some((prev_interval, prev_due, prev_lapses)) = current else {
         return Err(Error::FlashcardNotFound {
             card_id: card_id.to_owned(),
         });
@@ -1214,24 +1220,35 @@ pub(crate) fn review_flashcard_timed_on(
 
     let updated = conn.query_row(
         "UPDATE flashcard
-         SET interval_days = ?1, next_due = ?2, updated_at = MAX(updated_at, ?3)
+         SET interval_days = ?1, next_due = ?2, updated_at = MAX(updated_at, ?3),
+             lapses = lapses + ?6
          WHERE owner_id = ?4 AND card_id = ?5
-         RETURNING card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at",
-        rusqlite::params![new_interval, next_due, now, owner_id, card_id],
+         RETURNING card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at, suspended, lapses",
+        rusqlite::params![
+            new_interval,
+            next_due,
+            now,
+            owner_id,
+            card_id,
+            i64::from(rating == ReviewRating::Again)
+        ],
         card_from_row,
     )?;
 
     conn.execute(
         "INSERT INTO flashcard_review
-             (owner_id, card_id, rating, previous_interval_days, next_due, reviewed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+             (owner_id, card_id, rating, previous_interval_days, next_due, reviewed_at,
+              previous_next_due, previous_lapses)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         rusqlite::params![
             owner_id,
             card_id,
             rating.as_str(),
             prev_interval,
             next_due,
-            now
+            now,
+            prev_due,
+            prev_lapses
         ],
     )?;
 
@@ -1328,13 +1345,15 @@ pub fn count_flashcard_reviews(db: &Database, owner_id: &str, card_id: &str) -> 
 
 /// Counts the owner's cards that are due now, the same predicate as the review queue.
 ///
-/// Cards never reviewed and cards reviewed in the past count; a future `next_due` does not. The owner
-/// is the only boundary: filtering by course access is the adapter's job.
+/// Suspended cards are excluded. Cards never reviewed and cards reviewed in the past count;
+/// a future `next_due` does not. The owner is the only boundary: filtering by course access is
+/// the adapter's job.
 pub fn count_due_flashcards(db: &Database, owner_id: &str) -> Result<i64> {
     validate_owner(owner_id)?;
     Ok(db.connection().query_row(
         "SELECT COUNT(*) FROM flashcard
          WHERE owner_id = ?1
+           AND suspended = 0
            AND next_due <= ?2
            AND NOT EXISTS (
                SELECT 1
@@ -1349,6 +1368,212 @@ pub fn count_due_flashcards(db: &Database, owner_id: &str) -> Result<i64> {
     )?)
 }
 
+/// Suspends or unsuspends an owner's flashcard.
+///
+/// Suspended cards are omitted from due review queues without losing SRS history.
+/// Suspension is local/server-only and does not emit sync operations.
+pub fn set_flashcard_suspended(
+    db: &Database,
+    owner_id: &str,
+    card_id: &str,
+    suspended: bool,
+) -> Result<Flashcard> {
+    validate_owner(owner_id)?;
+    let now = now_unix_seconds();
+    let updated = db
+        .connection()
+        .query_row(
+            "UPDATE flashcard
+                SET suspended = ?1, updated_at = MAX(updated_at, ?2)
+              WHERE owner_id = ?3 AND card_id = ?4
+             RETURNING card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at, suspended, lapses",
+            rusqlite::params![i64::from(suspended), now, owner_id, card_id],
+            card_from_row,
+        )
+        .optional()?;
+    updated.ok_or_else(|| Error::FlashcardNotFound {
+        card_id: card_id.to_owned(),
+    })
+}
+
+/// Resets an owner's flashcard schedule back to a new card (`interval_days = 0`, due now, `lapses = 0`).
+pub fn reset_flashcard(db: &Database, owner_id: &str, card_id: &str) -> Result<Flashcard> {
+    validate_owner(owner_id)?;
+    let now = now_unix_seconds();
+    let updated = db
+        .connection()
+        .query_row(
+            "UPDATE flashcard
+                SET interval_days = 0, next_due = ?1, lapses = 0, updated_at = MAX(updated_at, ?1)
+              WHERE owner_id = ?2 AND card_id = ?3
+             RETURNING card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at, suspended, lapses",
+            rusqlite::params![now, owner_id, card_id],
+            card_from_row,
+        )
+        .optional()?;
+    updated.ok_or_else(|| Error::FlashcardNotFound {
+        card_id: card_id.to_owned(),
+    })
+}
+
+/// Undoes the latest recorded review for an owner's flashcard, restoring its previous SRS state.
+///
+/// Restores `previous_interval_days`, `previous_next_due` (falling back to `now` when NULL on
+/// pre-V25 rows), and `previous_lapses` (decrementing `lapses` if the undone review was `again`
+/// when NULL on pre-V25 rows).
+pub fn undo_flashcard_review(db: &Database, owner_id: &str, card_id: &str) -> Result<Flashcard> {
+    validate_owner(owner_id)?;
+    let conn = db.connection();
+    let tx = conn.unchecked_transaction()?;
+
+    let current_lapses: Option<i64> = tx
+        .query_row(
+            "SELECT lapses FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
+            rusqlite::params![owner_id, card_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(current_lapses) = current_lapses else {
+        return Err(Error::FlashcardNotFound {
+            card_id: card_id.to_owned(),
+        });
+    };
+
+    struct LatestReview {
+        review_id: i64,
+        rating: String,
+        previous_interval_days: i64,
+        previous_next_due: Option<i64>,
+        previous_lapses: Option<i64>,
+    }
+
+    let latest: Option<LatestReview> = tx
+        .query_row(
+            "SELECT review_id, rating, previous_interval_days, previous_next_due, previous_lapses
+               FROM flashcard_review
+              WHERE owner_id = ?1 AND card_id = ?2
+              ORDER BY reviewed_at DESC, review_id DESC
+              LIMIT 1",
+            rusqlite::params![owner_id, card_id],
+            |row| {
+                Ok(LatestReview {
+                    review_id: row.get(0)?,
+                    rating: row.get(1)?,
+                    previous_interval_days: row.get(2)?,
+                    previous_next_due: row.get(3)?,
+                    previous_lapses: row.get(4)?,
+                })
+            },
+        )
+        .optional()?;
+    let Some(LatestReview {
+        review_id,
+        rating,
+        previous_interval_days: prev_interval,
+        previous_next_due: prev_due,
+        previous_lapses: prev_lapses,
+    }) = latest
+    else {
+        return Err(Error::NoReviewToUndo);
+    };
+
+    let now = now_unix_seconds();
+    let restored_due = prev_due.unwrap_or(now);
+    let restored_lapses = prev_lapses.unwrap_or_else(|| {
+        if rating == "again" {
+            (current_lapses - 1).max(0)
+        } else {
+            current_lapses
+        }
+    });
+
+    tx.execute(
+        "DELETE FROM flashcard_review WHERE review_id = ?1 AND owner_id = ?2",
+        rusqlite::params![review_id, owner_id],
+    )?;
+
+    let updated = tx.query_row(
+        "UPDATE flashcard
+            SET interval_days = ?1,
+                next_due = ?2,
+                lapses = ?3,
+                updated_at = MAX(updated_at, ?4)
+          WHERE owner_id = ?5 AND card_id = ?6
+         RETURNING card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at, suspended, lapses",
+        rusqlite::params![
+            prev_interval,
+            restored_due,
+            restored_lapses,
+            now,
+            owner_id,
+            card_id
+        ],
+        card_from_row,
+    )?;
+
+    tx.commit()?;
+    Ok(updated)
+}
+
+/// Aggregated review counts for an owner across standard time periods.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlashcardReviewStats {
+    /// Reviews recorded on the current local day.
+    pub today: i64,
+    /// Reviews recorded in the current local week (Monday to Sunday).
+    pub week: i64,
+    /// Reviews recorded in the last 30 local days.
+    pub month: i64,
+    /// Reviews recorded in the last 365 local days.
+    pub year: i64,
+    /// Total reviews recorded for accessible cards.
+    pub total: i64,
+}
+
+/// Counts an owner's recorded reviews by period, optionally filtered to `allowed_libraries`.
+pub fn flashcard_review_stats(
+    db: &Database,
+    owner_id: &str,
+    allowed_libraries: Option<&[String]>,
+) -> Result<FlashcardReviewStats> {
+    validate_owner(owner_id)?;
+    let conn = db.connection();
+    let today: String = conn.query_row("SELECT date('now', 'localtime')", [], |row| row.get(0))?;
+    let monday: String = conn.query_row(
+        "SELECT date(CAST(julianday(?1) + 0.5 AS INTEGER) - (CAST(strftime('%w', ?1) AS INTEGER) + 6) % 7)",
+        [&today],
+        |row| row.get(0),
+    )?;
+    let allowed =
+        allowed_libraries.map(|ids| serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_owned()));
+    let (today_count, week, month, year, total): (i64, i64, i64, i64, i64) = conn.query_row(
+        "SELECT
+            COALESCE(SUM(CASE WHEN date(r.reviewed_at, 'unixepoch', 'localtime') = ?2 THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN date(r.reviewed_at, 'unixepoch', 'localtime') >= ?3 THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN date(r.reviewed_at, 'unixepoch', 'localtime') >= date(?2, '-29 days') THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN date(r.reviewed_at, 'unixepoch', 'localtime') >= date(?2, '-364 days') THEN 1 ELSE 0 END), 0),
+            COUNT(*)
+         FROM flashcard_review r
+         JOIN flashcard f ON f.owner_id = r.owner_id AND f.card_id = r.card_id
+         JOIN media m ON m.media_id = f.media_id
+         WHERE r.owner_id = ?1
+           AND (?4 IS NULL OR m.library_id IN (SELECT value FROM json_each(?4)))
+           AND NOT EXISTS (
+               SELECT 1 FROM media_removal mr
+                WHERE mr.library_id = m.library_id AND mr.media_id = m.media_id
+           )",
+        rusqlite::params![owner_id, today, monday, allowed],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+    )?;
+    Ok(FlashcardReviewStats {
+        today: today_count,
+        week,
+        month,
+        year,
+        total,
+    })
+}
+
 fn card_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Flashcard> {
     Ok(Flashcard {
         card_id: row.get(0)?,
@@ -1361,6 +1586,8 @@ fn card_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Flashcard> {
         next_due: row.get(7)?,
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
+        suspended: row.get::<_, i64>(10)? != 0,
+        lapses: row.get(11)?,
     })
 }
 
@@ -1399,6 +1626,43 @@ pub fn list_media_bookmarks(
          ORDER BY position_seconds ASC, created_at ASC",
     )?;
     let rows = statement.query_map(rusqlite::params![owner_id, media_id], bookmark_from_row)?;
+
+    let mut bookmarks = Vec::new();
+    for bookmark in rows {
+        bookmarks.push(bookmark?);
+    }
+    Ok(bookmarks)
+}
+
+/// Lists all of the owner's timestamp bookmarks across lessons, newest first.
+///
+/// `allowed_libraries` applies adapter authorization before the 100-item ceiling so hidden
+/// lessons never consume the window; `None` allows every library. Media removed from the
+/// catalog do not appear.
+pub fn list_all_media_bookmarks(
+    db: &Database,
+    owner_id: &str,
+    allowed_libraries: Option<&[String]>,
+) -> Result<Vec<MediaBookmark>> {
+    validate_owner(owner_id)?;
+    let conn = db.connection();
+    let allowed =
+        allowed_libraries.map(|ids| serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_owned()));
+
+    let mut statement = conn.prepare(
+        "SELECT b.bookmark_id, b.media_id, b.position_seconds, b.label, b.created_at
+         FROM media_bookmark b
+         JOIN media m ON m.media_id = b.media_id
+         WHERE b.owner_id = ?1
+           AND (?2 IS NULL OR m.library_id IN (SELECT value FROM json_each(?2)))
+           AND NOT EXISTS (SELECT 1
+                             FROM media_removal r
+                            WHERE r.library_id = m.library_id
+                              AND r.media_id = m.media_id)
+         ORDER BY b.created_at DESC, b.bookmark_id DESC
+         LIMIT 100",
+    )?;
+    let rows = statement.query_map(rusqlite::params![owner_id, allowed], bookmark_from_row)?;
 
     let mut bookmarks = Vec::new();
     for bookmark in rows {

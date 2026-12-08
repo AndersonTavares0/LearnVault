@@ -1,19 +1,21 @@
 import { Flame } from 'lucide-react';
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { useLocale } from '@/hooks/use-locale';
 import { cn } from '@/lib/utils';
 import { tr } from '@/lib/i18n';
 import { studySyncSupported } from '@/lib/player';
 import { MAX_WEEKLY_GOAL, MIN_WEEKLY_GOAL } from '@/lib/statistics';
-import { transportKind } from '@/lib/transport';
-import { useCatalog, useRewards, useSession, useSetWeeklyGoal } from '@/app/data';
+import { transport, transportKind } from '@/lib/transport';
+import { useCatalog, useRewards, useSession, useSetDailyFocusGoal, useSetWeeklyGoal } from '@/app/data';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/app/shell';
 import { AboutSettings } from './about';
 import { Segmented, SettingsGroup, SettingsRow } from './rows';
 import { AppearanceSettings } from './appearance';
 import { BackupSettings } from './backup';
-import { AvatarSettings, CredentialsForm } from './account';
+import { AvatarSettings, CredentialsForm, ProfileNameForm, SessionsList } from './account';
 import { FocusSettings } from './focus';
 import { SourceSettings } from './sources';
 import { SyncSettings } from './sync';
@@ -22,7 +24,7 @@ import { UserSettings } from './users';
 
 
 
-const ActiveSection = createContext('appearance');
+const serverIds = ['users', 'sources', 'backup', 'about'];
 
 export function SettingsPage() {
 	useLocale();
@@ -34,10 +36,9 @@ export function SettingsPage() {
 	// Until the temporary password is replaced every other request answers 403, so only the sign-in details stay open.
 	const locked = server && Boolean(user?.mustChangeCredentials);
 	const catalog = useCatalog(!locked);
-
-	// One section at a time keeps the page short. `#/settings#focus` (from the Pomodoro dialog) opens that section.
-	const [picked, setPicked] = useState({ hash: location.hash, id: '' });
-	const setActive = (id: string) => setPicked({ hash: location.hash, id });
+	// The account and source forms stay folded until their header button opens them.
+	const [newUser, setNewUser] = useState(false);
+	const [newSource, setNewSource] = useState(false);
 
 	const allSections = [
 		{ id: 'appearance', label: tr('Appearance', 'Aparência') },
@@ -50,49 +51,82 @@ export function SettingsPage() {
 		{ id: 'about', label: tr('About', 'Sobre') }
 	];
 	const sections = locked ? allSections.filter((section) => section.id === 'profile') : allSections;
-	const requested = picked.id && picked.hash === location.hash ? picked.id : location.hash.slice(1) || 'appearance';
-	const active = sections.some((section) => section.id === requested) ? requested : sections[0].id;
+	const [spied, setSpied] = useState('');
+	const active = sections.some((section) => section.id === spied) ? spied : sections[0].id;
+	const sectionKey = sections.map((section) => section.id).join();
+
+	// Every section sits on one page; the nav scrolls to it and follows the section under the top edge.
+	// `#/settings#focus` (Pomodoro dialog, update notice, avatar menu) scrolls to that section on arrival.
+	useEffect(() => {
+		const target = location.hash.slice(1);
+		if (!target) return;
+		const timer = setTimeout(() => document.getElementById(target)?.scrollIntoView?.({ block: 'start' }), 60);
+		return () => clearTimeout(timer);
+	}, [location.hash, sectionKey]);
+	useEffect(() => {
+		if (typeof IntersectionObserver === 'undefined') return;
+		const seen = new Set<string>();
+		const observer = new IntersectionObserver((entries) => {
+			for (const entry of entries) { if (entry.isIntersecting) seen.add(entry.target.id); else seen.delete(entry.target.id); }
+			const first = sectionKey.split(',').find((id) => seen.has(id));
+			if (first) setSpied(first);
+		}, { rootMargin: '-15% 0px -70% 0px' });
+		for (const id of sectionKey.split(',')) { const element = document.getElementById(id); if (element) observer.observe(element); }
+		return () => observer.disconnect();
+	}, [sectionKey]);
+	const goTo = (id: string) => {
+		setSpied(id);
+		document.getElementById(id)?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+	};
 
 	return (
-		<ActiveSection.Provider value={active}>
-		<div className="space-y-8">
-		<PageHeader title={tr('Settings', 'Ajustes')} />
-		<div className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-12">
+		<div className="space-y-6">
+		<PageHeader title={tr('Settings', 'Configurações')} />
+		<div className="lg:grid lg:grid-cols-[216px_minmax(0,1fr)] lg:gap-12">
 			{/* Buttons, not `#id` links: the hash belongs to the router. */}
 			<nav aria-label={tr('Settings sections', 'Seções dos ajustes')} className="mb-6 lg:sticky lg:top-6 lg:mb-0 lg:self-start">
 				<div className="space-y-2 lg:hidden">
 					<label htmlFor="settings-section" className="block text-sm font-medium">{tr('Settings section', 'Seção dos ajustes')}</label>
-					<select id="settings-section" value={active} onChange={(event) => setActive(event.target.value)} className="h-11 w-full rounded-[var(--radius)] border border-input bg-background px-3 pr-8 text-sm">
+					<select id="settings-section" value={active} onChange={(event) => goTo(event.target.value)} className="h-11 w-full rounded-lg border border-[var(--study-rule)] bg-card px-3 pr-8 text-sm hover:border-[var(--border-strong)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 						{sections.map((section) => <option key={section.id} value={section.id}>{section.label}</option>)}
 					</select>
 				</div>
-				<ul className="hidden lg:block lg:space-y-1">
-					{sections.map((section) => (
-						<li key={section.id}>
-							<button type="button" aria-current={active === section.id ? 'page' : undefined} onClick={() => setActive(section.id)} className={cn('flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm whitespace-nowrap transition-colors hover:bg-muted', active === section.id ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}>
-								{section.label}
-							</button>
-						</li>
+				<div className="hidden lg:block">
+					{[{ title: tr('You', 'Você'), items: sections.filter((section) => !serverIds.includes(section.id)) }, { title: tr('Server · administrator', 'Servidor · administrador'), items: sections.filter((section) => serverIds.includes(section.id)) }].map((group, index) => group.items.length > 0 && (
+						<ul key={group.title} className={cn('space-y-0.5', index > 0 && 'mt-5')} aria-label={group.title}>
+							<li aria-hidden="true" className="px-3 pb-1 text-xs text-muted-foreground">{group.title}</li>
+							{group.items.map((section) => (
+								<li key={section.id}>
+									<button type="button" aria-current={active === section.id ? 'page' : undefined} onClick={() => goTo(section.id)} className={cn('flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[13px] whitespace-nowrap transition-colors hover:bg-muted', active === section.id ? 'bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]' : 'text-secondary-foreground hover:text-foreground')}>
+										{section.label}
+									</button>
+								</li>
+							))}
+						</ul>
 					))}
-				</ul>
+				</div>
 			</nav>
-			<div className="min-w-0 max-w-3xl space-y-10">
-			<Section id="appearance" title={tr('Appearance', 'Aparência')} description={tr('Language, colour and what My learning shows. Kept in this browser only.', 'Idioma, cor e o que Meu aprendizado mostra. Guardado só neste navegador.')}>
-				<AppearanceSettings />
+			<div className="min-w-0 max-w-[720px] space-y-7">
+			<Section id="appearance" title={tr('Appearance', 'Aparência')} description={tr('Language, colour and what My learning shows. Kept in this browser only.', 'Idioma, cor e o que o Início mostra. Guardado só neste navegador.')}>
+				<AppearanceSettings userId={user?.userId} />
 			</Section>
 			{server && user && (
-				<Section id="profile" title={tr('Profile', 'Perfil')} description={tr(`Signed in as ${user.username}${admin ? ' (administrator)' : ''}.`, `Conectado como ${user.username}${admin ? ' (administrador)' : ''}.`)}>
-					{!locked && <AvatarSettings user={user} />}
-					<h3 className="pt-4 text-sm font-semibold">{tr('Sign-in details', 'Dados de acesso')}</h3>
-					<CredentialsForm user={user} />
+				<Section id="profile" title={tr('Profile', 'Perfil')} description={tr(`Signed in as ${user.displayName ? `${user.displayName} (@${user.username})` : user.username}${admin ? ' (administrator)' : ''}.`, `Conectado como ${user.displayName ? `${user.displayName} (@${user.username})` : user.username}${admin ? ' (administrador)' : ''}.`)}>
+					<SettingsGroup>
+						{!locked && <AvatarSettings user={user} />}
+						{!locked && typeof transport.updateProfile === 'function' && <ProfileNameForm user={user} />}
+						<CredentialsForm user={user} />
+					</SettingsGroup>
+					{!locked && <SessionsList />}
 				</Section>
 			)}
 			{!server && <Section id="profile" title={tr('Profile', 'Perfil')} description={tr('Local library on this device. There is no account to sign in to.', 'Biblioteca local neste dispositivo. Não há conta para entrar.')} />}
-			{studySyncSupported && (
+			{!locked && studySyncSupported && (
 				<Section id="study" title={tr('Study habits', 'Hábitos de estudo')} description={tr('Your weekly goal and streak are personal to your account. A missed week never resets your badges.', 'Sua meta semanal e sequência são pessoais da sua conta. Uma semana sem estudar nunca zera seus emblemas.')}>
 					<WeeklyGoal />
 				</Section>
 			)}
+			{!locked && (<>
 			<Section id="focus" title={tr('Focus timer', 'Timer de foco')} description={tr('Block lengths, alarm and automation for the Pomodoro timer.', 'Duração dos blocos, alarme e automação do timer Pomodoro.')}>
 				<FocusSettings />
 			</Section>
@@ -108,11 +142,11 @@ export function SettingsPage() {
 			)}
 			{server && admin && (
 				<>
-					<Section id="users" title={tr('Accounts and course access', 'Contas e acesso a cursos')} description={tr('Each account has its own progress, notes, flashcards and favourites.', 'Cada conta tem seu próprio progresso, notas, flashcards e favoritos.')}>
-						<UserSettings courses={catalog.data?.nodes ?? []} />
+					<Section id="users" title={tr('Accounts and course access', 'Contas e acesso a cursos')} actions={<Button aria-expanded={newUser} onClick={() => setNewUser(true)}>{tr('Invite person', 'Convidar pessoa')}</Button>} description={tr('Each account has its own progress, notes, flashcards and favourites.', 'Cada conta tem seu próprio progresso, notas, flashcards e favoritos.')}>
+						<UserSettings courses={catalog.data?.nodes ?? []} creating={newUser} onCreatingChange={setNewUser} />
 					</Section>
-					<Section id="sources" title={tr('Remote sources', 'Fontes remotas')} description={tr('Read-only WebDAV or SMB folders outside this machine.', 'Pastas WebDAV ou SMB somente leitura fora desta máquina.')}>
-						<SourceSettings />
+					<Section id="sources" title={tr('Remote sources', 'Fontes remotas')} actions={<Button variant="outline" aria-expanded={newSource} onClick={() => setNewSource(true)}>{tr('Add source', 'Adicionar fonte')}</Button>} description={tr('Read-only WebDAV or SMB folders outside this machine.', 'Pastas WebDAV ou SMB somente leitura fora desta máquina.')}>
+						<SourceSettings adding={newSource} onAddingChange={setNewSource} />
 					</Section>
 					<Section id="backup" title={tr('Backup', 'Backup')} description={tr('Download a consistent copy of the database (progress, notes, accounts), optionally encrypted, or restore one. Course files are not included.', 'Baixe uma cópia consistente do banco (progresso, notas, contas), com criptografia opcional, ou restaure uma. Os arquivos dos cursos não entram.')}>
 						<BackupSettings />
@@ -122,10 +156,10 @@ export function SettingsPage() {
 			<Section id="about" title={tr('About', 'Sobre')}>
 				<AboutSettings />
 			</Section>
+			</>)}
 			</div>
 		</div>
 		</div>
-		</ActiveSection.Provider>
 	);
 }
 
@@ -135,10 +169,16 @@ const GOAL_DAYS = Array.from({ length: MAX_WEEKLY_GOAL - MIN_WEEKLY_GOAL + 1 }, 
 function WeeklyGoal() {
 	const rewards = useRewards();
 	const setGoal = useSetWeeklyGoal();
+	const setDailyGoal = useSetDailyFocusGoal();
+	const [dailyDraft, setDailyDraft] = useState<string | null>(null);
 	if (rewards.isPending && !rewards.data) return <p role="status" className="text-sm text-muted-foreground">{tr('Loading weekly goal…', 'Carregando meta semanal…')}</p>;
 	if (rewards.error && !rewards.data) return <p role="alert" className="text-sm text-destructive">{rewards.error.message}</p>;
 	if (!rewards.data) return null;
 	const goal = rewards.data.weeklyGoal;
+	const dailyGoal = rewards.data.dailyFocusMinutes ?? rewards.data.missions.find((mission) => mission.id === 'focus-fifty')?.target ?? 50;
+	const dailyValue = dailyDraft ?? String(dailyGoal);
+	const parsedDaily = Number(dailyValue);
+	const dailyValid = Number.isInteger(parsedDaily) && parsedDaily >= 5 && parsedDaily <= 600;
 	const study = rewards.data.study;
 	const activeThisWeek = Math.min(study.weekActiveDays, goal);
 	const pace = goal <= 2
@@ -159,17 +199,46 @@ function WeeklyGoal() {
 				{setGoal.isError && <p role="alert" className="basis-full text-sm text-destructive">{setGoal.error instanceof Error ? setGoal.error.message : tr('Could not save weekly goal.', 'Não foi possível salvar a meta semanal.')}</p>}
 				{setGoal.isSuccess && <p role="status" className="basis-full text-sm font-medium">{tr(`Weekly goal set to ${setGoal.data} study days.`, `Meta semanal definida para ${setGoal.data} dias de estudo.`)}</p>}
 			</SettingsRow>
+			<SettingsRow label={tr('Daily focus goal', 'Meta diária de foco')} help={tr('Minutes per day shown on Progress and daily mission (5–600 min).', 'Minutos por dia exibidos em Progresso e na missão diária (5–600 min).')}>
+				<form
+					className="flex flex-wrap items-center gap-2"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (!dailyValid || setDailyGoal.isPending) return;
+						setDailyGoal.mutate(parsedDaily, { onSuccess: (saved) => setDailyDraft(String(saved)) });
+					}}
+				>
+					<Input
+						type="number"
+						min={5}
+						max={600}
+						step={5}
+						value={dailyValue}
+						aria-label={tr('Daily focus goal in minutes', 'Meta diária de foco em minutos')}
+						onChange={(event) => setDailyDraft(event.target.value)}
+						className="h-9 w-24 font-mono tabular-nums"
+					/>
+					<span className="text-xs text-muted-foreground">min</span>
+					<Button type="submit" size="sm" variant="outline" disabled={!dailyValid || parsedDaily === dailyGoal || setDailyGoal.isPending}>
+						{setDailyGoal.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}
+					</Button>
+				</form>
+				{setDailyGoal.isError && <p role="alert" className="basis-full text-sm text-destructive">{setDailyGoal.error instanceof Error ? setDailyGoal.error.message : tr('Could not save daily focus goal.', 'Não foi possível salvar a meta diária de foco.')}</p>}
+				{setDailyGoal.isSuccess && <p role="status" className="basis-full text-sm font-medium">{tr(`Daily focus goal set to ${setDailyGoal.data} min.`, `Meta diária de foco definida para ${setDailyGoal.data} min.`)}</p>}
+			</SettingsRow>
 		</SettingsGroup>
 	);
 }
 
-function Section({ id, title, description, children }: { id: string; title: string; description?: string; children?: ReactNode }) {
-	if (useContext(ActiveSection) !== id) return null;
+function Section({ id, title, description, actions, children }: { id: string; title: string; description?: string; actions?: ReactNode; children?: ReactNode }) {
 	return (
-		<section id={id} aria-labelledby={`${id}-heading`} className="space-y-6">
+		<section id={id} aria-labelledby={`${id}-heading`} className="scroll-mt-6 space-y-3">
 			<div className="space-y-1">
-				<h2 id={`${id}-heading`} className="text-xl font-semibold tracking-tight">{title}</h2>
-				{description && <p className="max-w-[65ch] text-sm text-muted-foreground">{description}</p>}
+				<div className="flex items-center justify-between gap-3">
+					<h2 id={`${id}-heading`} className="text-[15px] font-semibold">{title}</h2>
+					{actions}
+				</div>
+				{description && <p className="max-w-[65ch] text-[13px] text-muted-foreground">{description}</p>}
 			</div>
 			{children}
 		</section>

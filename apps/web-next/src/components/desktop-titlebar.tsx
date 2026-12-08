@@ -49,14 +49,15 @@ export function DesktopTitlebar() {
 	};
 
 	if (__LEARNVAULT_TRANSPORT__ !== 'desktop') return null;
+	const control = 'h-9 w-[46px] rounded-none text-[#E9EAEB] hover:bg-white/10 hover:text-white [&_svg:not([class*=size-])]:size-3.5';
 	return (
-		<div data-tauri-drag-region className="flex h-11 items-center gap-2 border-b bg-muted/40 pl-3 select-none">
-			<span data-tauri-drag-region className="text-sm font-medium">LearnVault</span>
-			{error && <span role="alert" className="truncate text-xs text-destructive">{error}</span>}
+		<div data-tauri-drag-region className="flex h-9 items-center gap-2.5 bg-[#1F2022] pl-3 text-xs text-[#E9EAEB] select-none">
+			<span data-tauri-drag-region>LearnVault</span>
+			{error && <span role="alert" className="truncate text-xs text-[#F2B8B2]">{error}</span>}
 			<div role="group" aria-label={tr('Window controls', 'Controles da janela')} className="ml-auto flex">
-				<Button variant="ghost" size="icon" onClick={() => void perform('minimize')} aria-label={tr('Minimize', 'Minimizar')}><Minus /></Button>
-				<Button variant="ghost" size="icon" onClick={() => void perform('toggleMaximize')} aria-label={maximized ? tr('Restore', 'Restaurar') : tr('Maximize', 'Maximizar')}>{maximized ? <Copy /> : <Square />}</Button>
-				<Button variant="ghost" size="icon" onClick={() => void perform('close')} aria-label={tr('Close', 'Fechar')} className="hover:bg-destructive hover:text-destructive-foreground"><X /></Button>
+				<Button variant="ghost" size="icon" onClick={() => void perform('minimize')} aria-label={tr('Minimize', 'Minimizar')} className={control}><Minus /></Button>
+				<Button variant="ghost" size="icon" onClick={() => void perform('toggleMaximize')} aria-label={maximized ? tr('Restore', 'Restaurar') : tr('Maximize', 'Maximizar')} className={control}>{maximized ? <Copy /> : <Square />}</Button>
+				<Button variant="ghost" size="icon" onClick={() => void perform('close')} aria-label={tr('Close', 'Fechar')} className={control + ' hover:bg-[#C42B1C]'}><X /></Button>
 			</div>
 		</div>
 	);

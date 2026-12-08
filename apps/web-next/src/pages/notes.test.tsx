@@ -56,8 +56,8 @@ describe('notes', () => {
 		const lesson = await screen.findByRole('region', { name: 'Ownership' });
 		const jump = within(lesson).getAllByRole('link', { name: 'Open Ownership at 1:15' })[0];
 		expect(jump.getAttribute('href')).toBe('/course/rust/r%2Fown?t=75');
-		expect(jump.className).toContain('min-h-11');
-		expect(jump.className).toContain('min-w-11');
+		// The chip hugs the first text line; an invisible overlay keeps the touch target at 44px.
+		expect(jump.className).toContain('after:-inset-y-3');
 		expect(jump.className).toContain('focus-visible:ring-');
 		expect(within(lesson).getByRole('link', { name: 'Open lesson' }).getAttribute('href')).toBe('/course/rust/r%2Fown');
 		fireEvent.change(screen.getByRole('searchbox', { name: 'Search notes' }), { target: { value: 'acao' } });
@@ -113,6 +113,16 @@ describe('notes', () => {
 		await waitFor(() => expect(remove).toHaveBeenCalledWith('n1'));
 		await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 	});
+	it('folds a course group and brings it back', async () => {
+		renderApp('/notes', { catalog });
+		const section = await screen.findByRole('region', { name: 'Rust' });
+		const toggle = within(section).getByRole('button', { name: /Hide/ });
+		expect(within(section).getByRole('region', { name: 'Ownership' })).toBeTruthy();
+		fireEvent.click(toggle);
+		expect(within(section).queryByRole('region', { name: 'Ownership' })).toBeNull();
+		fireEvent.click(within(section).getByRole('button', { name: /Show/ }));
+		expect(within(section).getByRole('region', { name: 'Ownership' })).toBeTruthy();
+	});
 });
 
 describe('Pomodoro menu', () => {
@@ -136,4 +146,5 @@ describe('Pomodoro menu', () => {
 		expect(await screen.findByRole('link', { name: 'Browse your library' })).toBeTruthy();
 		expect(screen.queryByRole('link', { name: /^Resume/ })).toBeNull();
 	});
+
 });
