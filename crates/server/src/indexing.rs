@@ -30,7 +30,10 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use learnvault_core::{CourseRoot, KeyMode, RescanSummary, ScanOutcome};
-use notify::{RecursiveMode, Watcher};
+use notify::{
+    Event, EventKind, RecursiveMode, Watcher,
+    event::{AccessKind, AccessMode},
+};
 use serde::Serialize;
 use tokio::sync::{Mutex, Notify};
 
@@ -156,7 +159,7 @@ impl Indexer {
     fn watch(&self, app: &AppState) -> Option<CourseWatch> {
         let wake = self.inner.wake.clone();
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            if event.is_ok() {
+            if event.as_ref().is_ok_and(wakes_indexer) {
                 wake.notify_one();
             }
         })
@@ -243,6 +246,16 @@ impl Indexer {
             snapshot.courses_completed = completed;
         }
     }
+}
+
+fn wakes_indexer(event: &Event) -> bool {
+    // The indexer opens media itself. A completed write still belongs with file changes.
+    event.need_rescan()
+        || !event.kind.is_access()
+        || matches!(
+            event.kind,
+            EventKind::Access(AccessKind::Close(AccessMode::Write))
+        )
 }
 
 /// Roots watched by the file system.
@@ -455,9 +468,13 @@ mod tests {
     use std::fs;
     use std::time::Duration;
 
+    use notify::{
+        Event, EventKind,
+        event::{AccessKind, AccessMode, CreateKind, Flag, ModifyKind, RemoveKind, RenameMode},
+    };
     use tempfile::TempDir;
 
-    use super::{Indexer, IndexingProgress, IndexingStatus};
+    use super::{Indexer, IndexingProgress, IndexingStatus, wakes_indexer};
     use crate::{AppState, Config, courses::RegisteredCourse};
 
     fn state(root: &TempDir) -> AppState {
@@ -492,6 +509,57 @@ mod tests {
             .connection()
             .query_row("SELECT COUNT(*) FROM media", [], |row| row.get(0))
             .unwrap()
+    }
+
+    #[test]
+    fn filesystem_events_wake_indexing_only_when_needed() {
+        for kind in [
+            EventKind::Access(AccessKind::Open(AccessMode::Any)),
+            EventKind::Access(AccessKind::Read),
+            EventKind::Access(AccessKind::Close(AccessMode::Read)),
+        ] {
+            assert!(!wakes_indexer(&Event::new(kind)), "{kind:?}");
+        }
+
+        for kind in [
+            EventKind::Create(CreateKind::File),
+            EventKind::Modify(ModifyKind::Any),
+            EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
+            EventKind::Remove(RemoveKind::File),
+            EventKind::Access(AccessKind::Close(AccessMode::Write)),
+        ] {
+            assert!(wakes_indexer(&Event::new(kind)), "{kind:?}");
+        }
+
+        assert!(wakes_indexer(
+            &Event::new(EventKind::Other).set_flag(Flag::Rescan)
+        ));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn reading_a_lesson_does_not_wake_the_watcher() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(&root);
+        register(&state, &root);
+        let lesson = root.path().join("Curso/lesson.pdf");
+        fs::write(&lesson, b"synthetic lesson").unwrap();
+
+        let indexer = Indexer::default();
+        let _watcher = indexer.watch(&state).expect("inotify watcher starts");
+
+        fs::read(&lesson).unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(500), indexer.inner.wake.notified())
+                .await
+                .is_err(),
+            "opening an unchanged lesson must not request another scan"
+        );
+
+        fs::write(&lesson, b"updated synthetic lesson").unwrap();
+        tokio::time::timeout(Duration::from_secs(3), indexer.inner.wake.notified())
+            .await
+            .expect("changing the lesson still requests a scan");
     }
 
     #[tokio::test]
