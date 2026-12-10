@@ -635,7 +635,9 @@ async fn run_rescan_courses(
         match applied {
             Ok((summary, resolved_root)) => {
                 if let Some(root) = resolved_root {
-                    crate::indexing::probe_course_media(state, &course.id, root.as_path()).await;
+                    progress.probed +=
+                        crate::indexing::probe_course_media(state, &course.id, root.as_path())
+                            .await;
                 }
                 aggregate.scan_id = aggregate.scan_id.max(summary.scan_id);
                 aggregate.complete = aggregate.complete && summary.complete;

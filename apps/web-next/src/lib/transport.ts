@@ -106,7 +106,7 @@ export type IndexingSnapshot = {
 	status: IndexingStatus;
 	startedAt: number | null;
 	finishedAt: number | null;
-	progress: { filesSeen: number; added: number; changed: number; removed: number; moved: number };
+	progress: { filesSeen: number; added: number; changed: number; removed: number; moved: number; probed: number };
 	coursesTotal: number;
 	coursesCompleted: number;
 	lastError: string | null;
@@ -923,7 +923,8 @@ export function normalizeIndexingStatus(raw: unknown): IndexingSnapshot {
 			added: indexingCount(progress.added),
 			changed: indexingCount(progress.changed),
 			removed: indexingCount(progress.removed),
-			moved: indexingCount(progress.moved)
+			moved: indexingCount(progress.moved),
+			probed: indexingCount(progress.probed)
 		},
 		coursesTotal: indexingCount(data.courses_total),
 		coursesCompleted: indexingCount(data.courses_completed),
@@ -937,7 +938,7 @@ export const IDLE_INDEXING: IndexingSnapshot = {
 	status: 'idle',
 	startedAt: null,
 	finishedAt: null,
-	progress: { filesSeen: 0, added: 0, changed: 0, removed: 0, moved: 0 },
+	progress: { filesSeen: 0, added: 0, changed: 0, removed: 0, moved: 0, probed: 0 },
 	coursesTotal: 0,
 	coursesCompleted: 0,
 	lastError: null,

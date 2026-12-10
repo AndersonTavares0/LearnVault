@@ -84,6 +84,8 @@ pub(crate) struct IndexingProgress {
     pub removed: u64,
     /// Files that changed path while keeping their identity.
     pub moved: u64,
+    /// Media rows whose duration or page count was probed and persisted.
+    pub probed: u64,
 }
 
 /// Immutable snapshot of the job, as the API exposes it.
@@ -149,6 +151,17 @@ impl Indexer {
             snapshot.progress = progress;
             snapshot.courses_completed = completed;
             snapshot.last_error = error;
+        }
+    }
+
+    /// Records media metadata retained by a committed probe batch without waiting for the course.
+    pub(crate) async fn note_probed(&self, count: u64) {
+        if count == 0 {
+            return;
+        }
+        let mut snapshot = self.inner.snapshot.lock().await;
+        if snapshot.status == IndexingStatus::Running {
+            snapshot.progress.probed = snapshot.progress.probed.saturating_add(count);
         }
     }
 
@@ -252,11 +265,12 @@ impl Indexer {
             };
             progress.files_seen += outcome.files.len() as u64;
             match apply_course(app, &course.id, outcome, &course.root, root).await {
-                Some(summary) => {
+                Some((summary, probed)) => {
                     progress.added += summary.inserted as u64;
                     progress.changed += summary.changed as u64;
                     progress.removed += summary.marked_missing as u64;
                     progress.moved += summary.moved as u64;
+                    progress.probed += probed;
                     completed += 1;
                 }
                 None => error = Some("indexing_failed"),
@@ -359,7 +373,7 @@ async fn apply_course(
     outcome: ScanOutcome,
     registered_root: &CourseRoot,
     root: Option<CourseRoot>,
-) -> Option<RescanSummary> {
+) -> Option<(RescanSummary, u64)> {
     let database = app.database.clone().lock_owned().await;
     let permit = app.try_acquire_blocking_task()?;
     let library_id_owned = library_id.to_owned();
@@ -390,74 +404,121 @@ async fn apply_course(
     .await
     .ok()
     .flatten()?;
-    if let Some(root) = resolved_root {
-        probe_course_media(app, library_id, root.as_path()).await;
-    }
-    Some(summary)
+    let probed = if let Some(root) = resolved_root {
+        probe_course_media(app, library_id, root.as_path()).await
+    } else {
+        0
+    };
+    Some((summary, probed))
 }
 
 /// Probes missing media durations (`ffprobe`) and PDF page counts outside the database lock.
-pub(crate) async fn probe_course_media(app: &AppState, library_id: &str, course_root: &Path) {
-    let pending = {
-        let database = app.database.clone().lock_owned().await;
-        let Some(permit) = app.try_acquire_blocking_task() else {
-            return;
+///
+/// Rows are read in bounded pages and each finished page is persisted in its own transaction, so
+/// an interrupted or failed probe keeps the batches already committed and the next run continues
+/// from the remaining rows.
+pub(crate) async fn probe_course_media(
+    app: &AppState,
+    library_id: &str,
+    course_root: &Path,
+) -> u64 {
+    let mut total = 0u64;
+    let mut cursor: Option<String> = None;
+    loop {
+        let batch = {
+            let database = app.database.clone().lock_owned().await;
+            let Some(permit) = app.try_acquire_blocking_task() else {
+                return total;
+            };
+            let library_id = library_id.to_owned();
+            let after = cursor.clone();
+            match tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                learnvault_core::list_unprobed_media(
+                    &database,
+                    &library_id,
+                    after.as_deref(),
+                    learnvault_core::PROBE_BATCH_LIMIT,
+                )
+            })
+            .await
+            {
+                Ok(Ok(batch)) => batch,
+                _ => return total,
+            }
         };
-        let library_id = library_id.to_owned();
-        tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            learnvault_core::list_unprobed_media(&database, &library_id).unwrap_or_default()
-        })
-        .await
-        .unwrap_or_default()
-    };
-    if pending.is_empty() {
-        return;
-    }
-    let Some(permit) = app.try_acquire_blocking_task() else {
-        return;
-    };
-    let root = course_root.to_path_buf();
-    let updates: Vec<learnvault_core::MediaMetadataUpdate> =
-        tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            pending
-                .into_iter()
-                .filter_map(|item| {
-                    let duration_seconds = if item.needs_duration {
-                        crate::transcode::probe_media_duration(&root, &item.relative_path)
-                    } else {
-                        None
-                    };
-                    let page_count = if item.needs_page_count {
-                        learnvault_core::probe_pdf_page_count(&root, &item.relative_path)
-                    } else {
-                        None
-                    };
-                    (duration_seconds.is_some() || page_count.is_some()).then_some(
-                        learnvault_core::MediaMetadataUpdate {
-                            media_id: item.media_id,
-                            duration_seconds,
-                            page_count,
-                        },
-                    )
+        let learnvault_core::UnprobedBatch {
+            media,
+            cursor: next_cursor,
+            has_more,
+        } = batch;
+        if !media.is_empty() {
+            let Some(permit) = app.try_acquire_blocking_task() else {
+                return total;
+            };
+            let root = course_root.to_path_buf();
+            let updates: Vec<learnvault_core::MediaMetadataUpdate> =
+                tokio::task::spawn_blocking(move || {
+                    let _permit = permit;
+                    probe_media_batch(&root, media)
                 })
-                .collect()
-        })
-        .await
-        .unwrap_or_default();
-    if updates.is_empty() {
-        return;
+                .await
+                .unwrap_or_default();
+            if !updates.is_empty() {
+                let mut database = app.database.clone().lock_owned().await;
+                let Some(permit) = app.try_acquire_blocking_task() else {
+                    return total;
+                };
+                let updated = tokio::task::spawn_blocking(move || {
+                    let _permit = permit;
+                    learnvault_core::update_media_metadata(&mut database, &updates).unwrap_or(0)
+                })
+                .await
+                .unwrap_or(0);
+                total += updated as u64;
+                app.indexer.note_probed(updated as u64).await;
+            }
+        }
+        if !has_more {
+            break;
+        }
+        let Some(next_cursor) = next_cursor else {
+            break;
+        };
+        cursor = Some(next_cursor);
     }
-    let mut database = app.database.clone().lock_owned().await;
-    let Some(permit) = app.try_acquire_blocking_task() else {
-        return;
-    };
-    let _ = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        let _ = learnvault_core::update_media_metadata(&mut database, &updates);
-    })
-    .await;
+    total
+}
+
+/// Probes one bounded page of media, outside the database lock.
+fn probe_media_batch(
+    root: &Path,
+    pending: Vec<learnvault_core::UnprobedMedia>,
+) -> Vec<learnvault_core::MediaMetadataUpdate> {
+    pending
+        .into_iter()
+        .filter_map(|item| {
+            let duration_seconds = if item.needs_duration {
+                crate::transcode::probe_media_duration(root, &item.relative_path)
+            } else {
+                None
+            };
+            let page_count = if item.needs_page_count {
+                learnvault_core::probe_pdf_page_count(root, &item.relative_path)
+            } else {
+                None
+            };
+            (duration_seconds.is_some() || page_count.is_some()).then_some(
+                learnvault_core::MediaMetadataUpdate {
+                    media_id: item.media_id,
+                    duration_seconds,
+                    page_count,
+                    size: item.size,
+                    mtime: item.mtime,
+                },
+            )
+        })
+        .collect()
 }
 
 /// `GET /api/indexing` — state of the job for any authenticated session.

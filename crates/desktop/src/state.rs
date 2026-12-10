@@ -1339,11 +1339,7 @@ impl DesktopState {
                         summary.marked_missing += course_summary.marked_missing;
                         summary.preserved += course_summary.preserved;
                         summary.ambiguous_count += course_summary.ambiguous.len();
-                        let pending = learnvault_core::list_unprobed_media(&database, &course_id)
-                            .unwrap_or_default();
-                        if !pending.is_empty() {
-                            probe_targets.push((root, pending));
-                        }
+                        probe_targets.push((course_id, root));
                     }
                     Err(_) => {
                         summary.failed += 1;
@@ -1352,26 +1348,54 @@ impl DesktopState {
                 }
             }
         }
-        // Probe PDF page counts outside the SQLite lock.
-        let mut updates = Vec::new();
-        for (root, pending) in probe_targets {
-            for item in pending {
-                if item.needs_page_count
-                    && let Some(pages) =
-                        learnvault_core::probe_pdf_page_count(root.as_path(), &item.relative_path)
-                {
-                    updates.push(learnvault_core::MediaMetadataUpdate {
-                        media_id: item.media_id,
-                        duration_seconds: None,
-                        page_count: Some(pages),
-                    });
+        // Probe PDF page counts outside the SQLite lock, persisting one bounded batch at a time.
+        for (course_id, root) in probe_targets {
+            let mut cursor: Option<String> = None;
+            loop {
+                let batch = {
+                    let Ok(database) = self.database.lock() else {
+                        break;
+                    };
+                    learnvault_core::list_unprobed_media(
+                        &database,
+                        &course_id,
+                        cursor.as_deref(),
+                        learnvault_core::PROBE_BATCH_LIMIT,
+                    )
+                };
+                let Ok(batch) = batch else {
+                    break;
+                };
+                let mut updates = Vec::new();
+                for item in &batch.media {
+                    if item.needs_page_count
+                        && let Some(pages) = learnvault_core::probe_pdf_page_count(
+                            root.as_path(),
+                            &item.relative_path,
+                        )
+                    {
+                        updates.push(learnvault_core::MediaMetadataUpdate {
+                            media_id: item.media_id.clone(),
+                            duration_seconds: None,
+                            page_count: Some(pages),
+                            size: item.size,
+                            mtime: item.mtime,
+                        });
+                    }
                 }
+                if !updates.is_empty()
+                    && let Ok(mut database) = self.database.lock()
+                {
+                    let _ = learnvault_core::update_media_metadata(&mut database, &updates);
+                }
+                if !batch.has_more {
+                    break;
+                }
+                let Some(next_cursor) = batch.cursor else {
+                    break;
+                };
+                cursor = Some(next_cursor);
             }
-        }
-        if !updates.is_empty()
-            && let Ok(mut database) = self.database.lock()
-        {
-            let _ = learnvault_core::update_media_metadata(&mut database, &updates);
         }
         Ok(summary)
     }
