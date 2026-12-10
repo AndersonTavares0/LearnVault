@@ -518,7 +518,7 @@ mod tests {
     };
     use tempfile::TempDir;
 
-    use super::{Indexer, IndexingProgress, IndexingStatus, wakes_indexer};
+    use super::{Indexer, IndexingProgress, IndexingSnapshot, IndexingStatus, wakes_indexer};
     use crate::{AppState, Config, courses::RegisteredCourse};
 
     fn state(root: &TempDir) -> AppState {
@@ -654,8 +654,12 @@ mod tests {
         fs::write(root.path().join("Curso/aula.mp4"), b"conteudo").unwrap();
         let indexer = Indexer::default();
 
-        // Simulates a cancellation accepted while the job was still running.
-        indexer.inner.snapshot.lock().await.status = IndexingStatus::Running;
+        // Simulates a cancellation accepted while an automatic job was running.
+        *indexer.inner.snapshot.lock().await = IndexingSnapshot {
+            status: IndexingStatus::Running,
+            cancelable: true,
+            ..IndexingSnapshot::default()
+        };
         assert!(indexer.cancel().await);
         indexer.execute(&state).await;
 
