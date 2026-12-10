@@ -917,6 +917,7 @@ mod tests {
             source_folder: None,
             description: None,
             structure: None,
+            scan_status: Some(learnvault_core::CatalogScanStatus::Complete.as_str()),
             remote: true,
             files: Vec::new(),
             loose_files: Vec::new(),
