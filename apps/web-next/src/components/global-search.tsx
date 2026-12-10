@@ -370,7 +370,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 						aria-activedescendant={cursor >= 0 ? `global-search-${cursor}` : undefined}
 						aria-label={tr('Search notes, courses and lessons', 'Buscar notas, cursos e aulas')}
 						aria-keyshortcuts="/ Control+K Meta+K"
-						placeholder={overlay ? tr('Search courses, lessons and notes', 'Buscar cursos, aulas e notas') : tr('Search lessons, notes, cards…', 'Buscar aulas, notas, cartões…')}
+						placeholder={overlay ? tr('Search courses, lessons and notes', 'Buscar cursos, aulas e notas') : tr('Search everything', 'Buscar em tudo')}
 						onFocus={() => {
 							if (suppressFocusOpen.current) {
 								suppressFocusOpen.current = false;

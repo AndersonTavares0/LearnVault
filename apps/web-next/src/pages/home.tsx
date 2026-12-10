@@ -209,13 +209,13 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 				) : (
 					<>
 						{strip}
-						{(studying.length > 0 || (studySyncSupported && look.showBookmarks)) && (
-							<div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-								<UpNextQueue entries={studying} catalog={catalog.data} />
-								{studySyncSupported && look.showBookmarks ? <Marks mediaIds={favorites.data?.mediaIds ?? []} catalog={catalog.data} /> : <div />}
+						{(studying.length > 0 || recent.isPending || recent.isError || (studySyncSupported && look.showBookmarks)) && (
+							<div className="grid min-w-0 gap-6 empty:hidden lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+								{(studying.length > 0 || recent.isPending || recent.isError) && <UpNextQueue entries={studying} catalog={catalog.data} loading={recent.isPending} error={recent.isError} retry={() => void recent.refetch()} />}
+								{studySyncSupported && look.showBookmarks ? <Marks mediaIds={favorites.data?.mediaIds ?? []} catalog={catalog.data} favoritesPending={favorites.isPending} favoritesError={favorites.isError} retryFavorites={() => void favorites.refetch()} /> : null}
 							</div>
 						)}
-						{wide && <ShelfPreview entries={library.entries} profile={profile} total={library.entries.length} activeId={activeId} />}
+						{wide && <ShelfPreview entries={library.entries} profile={profile} total={library.entries.length} activeId={activeId} resumeCourseId={next?.courseId ?? null} />}
 					</>
 				)}
 			</div>
@@ -289,16 +289,19 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 }
 
 /** "A seguir": the next lesson of every other course under way, newest first, with its kind and place in the course. */
-function UpNextQueue({ entries, catalog }: { entries: CourseEntry[]; catalog: Catalog | undefined }) {
+function UpNextQueue({ entries, catalog, loading, error, retry }: { entries: CourseEntry[]; catalog: Catalog | undefined; loading: boolean; error: boolean; retry: () => void }) {
 	const items = [...entries].sort((a, b) => b.lastStudiedAt - a.lastStudiedAt).slice(0, 5);
+	if (items.length === 0 && !loading && !error) return null;
 	return (
 		<section aria-labelledby="up-next-heading" className="flex min-w-0 flex-col gap-2.5">
 			<div className="flex items-center gap-2.5">
 				<h2 id="up-next-heading" className="text-base font-semibold">{tr('Up next', 'A seguir')}</h2>
 				<Link to="/library?filter=in_progress" className="ml-auto text-sm text-muted-foreground hover:text-foreground hover:underline">{tr('All in progress', 'Todos em andamento')}</Link>
 			</div>
-			{items.length === 0 ? (
-				<p className="rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card px-4 py-3 text-sm text-muted-foreground">{tr('Start another course and its next lesson shows up here.', 'Comece outro curso e a próxima aula dele aparece aqui.')}</p>
+			{items.length === 0 && loading ? (
+				<p role="status" className="text-sm text-muted-foreground">{tr('Loading your next lessons…', 'Carregando suas próximas aulas…')}</p>
+			) : items.length === 0 && error ? (
+				<QueryFailure message={tr('Could not load your recent lessons.', 'Não foi possível carregar suas aulas recentes.')} retry={retry} />
 			) : (
 				<ol className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card">
 					{items.map((entry) => {
@@ -329,7 +332,7 @@ function UpNextQueue({ entries, catalog }: { entries: CourseEntry[]; catalog: Ca
  * "Seus marcadores": latest notes, timestamp bookmarks, and PDF highlights merged by recency,
  * then starred lessons to fill the list.
  */
-function Marks({ mediaIds, catalog }: { mediaIds: string[]; catalog: Catalog | undefined }) {
+function Marks({ mediaIds, catalog, favoritesPending, favoritesError, retryFavorites }: { mediaIds: string[]; catalog: Catalog | undefined; favoritesPending: boolean; favoritesError: boolean; retryFavorites: () => void }) {
 	const notes = useNotes();
 	const bookmarks = useQuery({ queryKey: ['bookmarks', 'all'], enabled: studySyncSupported, queryFn: () => transport.listBookmarks() });
 	const annotations = useQuery({ queryKey: ['pdf-annotations', 'all'], enabled: studySyncSupported, queryFn: () => transport.listPdfAnnotations() });
@@ -349,6 +352,16 @@ function Marks({ mediaIds, catalog }: { mediaIds: string[]; catalog: Catalog | u
 		})
 	].sort((a, b) => b.at - a.at).slice(0, 5);
 	const starred = mediaIds.map((id) => findLessonLocation(catalog ?? null, id)).filter((location): location is LessonLocation => location !== null && !unified.some((item) => item.location.lesson.path === location.lesson.path)).slice(0, 5 - unified.length);
+	const pending = favoritesPending || notes.isPending || bookmarks.isPending || annotations.isPending;
+	const failed = favoritesError || notes.isError || bookmarks.isError || annotations.isError;
+	const hasMarks = unified.length + starred.length > 0;
+	if (!hasMarks && !pending && !failed) return null;
+	const retry = () => {
+		if (favoritesError) retryFavorites();
+		if (notes.isError) void notes.refetch();
+		if (bookmarks.isError) void bookmarks.refetch();
+		if (annotations.isError) void annotations.refetch();
+	};
 	const labelOf = (location: LessonLocation) => lessonLabels(findCourse(catalog ?? null, location.courseId)?.children ?? []).get(location.lesson.path);
 	const chip = 'font-mono text-ink-blue-text tabular-nums';
 	const row = 'flex gap-2.5 px-4 py-2.5 hover:bg-[var(--sheet-soft)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
@@ -358,8 +371,10 @@ function Marks({ mediaIds, catalog }: { mediaIds: string[]; catalog: Catalog | u
 				<h2 id="bookmarks-heading" className="text-base font-semibold">{tr('Your bookmarks', 'Seus marcadores')}</h2>
 				<Link to="/notes" className="ml-auto text-sm text-muted-foreground hover:text-foreground hover:underline">{tr('See notes', 'Ver notas')}</Link>
 			</div>
-			{unified.length + starred.length === 0 ? (
-				<p className="rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card px-4 py-3 text-sm text-muted-foreground">{tr('Notes, timestamps, PDF highlights, and starred lessons show up here.', 'Suas notas, marcadores, destaques de PDF e aulas com estrela aparecem aqui.')}</p>
+			{pending && !hasMarks ? (
+				<p role="status" className="text-sm text-muted-foreground">{tr('Loading your bookmarks…', 'Carregando seus marcadores…')}</p>
+			) : failed && !hasMarks ? (
+				<QueryFailure message={tr('Could not load your bookmarks.', 'Não foi possível carregar seus marcadores.')} retry={retry} />
 			) : (
 				<ul className="rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card py-1.5">
 					{unified.map((item) => (
@@ -391,27 +406,30 @@ function Marks({ mediaIds, catalog }: { mediaIds: string[]; catalog: Catalog | u
 }
 
 /** "Na estante": six covers from one shelf and the way to the full library. */
-function ShelfPreview({ entries, profile, total, activeId }: { entries: CourseEntry[]; profile: string; total: number; activeId: string | null }) {
+function ShelfPreview({ entries, profile, total, activeId, resumeCourseId }: { entries: CourseEntry[]; profile: string; total: number; activeId: string | null; resumeCourseId: string | null }) {
 	const tabs = [
 		{ key: 'in_progress', label: tr('In progress', 'Em andamento'), pick: (entry: CourseEntry) => entry.status === 'in_progress' },
 		{ key: 'favorites', label: tr('Favorites', 'Favoritos'), pick: (entry: CourseEntry) => entry.favorite },
 		{ key: 'all', label: tr('All', 'Todos'), pick: () => true }
 	] as const;
-	const [tab, setTab] = useState<(typeof tabs)[number]['key']>(() => (entries.some((entry) => entry.status === 'in_progress') ? 'in_progress' : 'all'));
-	const shown = entries.filter(tabs.find((item) => item.key === tab)!.pick).sort((a, b) => b.lastStudiedAt - a.lastStudiedAt).slice(0, 6);
+	const inProgress = entries.filter((entry) => entry.status === 'in_progress');
+	const onlyResumeInProgress = inProgress.length === 1 && inProgress[0].courseId === resumeCourseId;
+	const [selectedTab, setSelectedTab] = useState<(typeof tabs)[number]['key'] | null>(null);
+	const tab = selectedTab ?? (onlyResumeInProgress ? null : (inProgress.length > 0 ? 'in_progress' : 'all'));
+	const shown = entries.filter((entry) => tabs.find((item) => item.key === (tab ?? 'all'))!.pick(entry) && !(tab === null && onlyResumeInProgress && entry.courseId === resumeCourseId)).sort((a, b) => b.lastStudiedAt - a.lastStudiedAt).slice(0, 6);
 	return (
 		<section aria-labelledby="shelf-heading" className="flex min-w-0 flex-col gap-3.5">
 			<div className="flex flex-wrap items-center gap-3">
 				<h2 id="shelf-heading" className="text-base font-semibold">{tr('On the shelf', 'Na estante')}</h2>
 				<div role="group" aria-label={tr('Shelf', 'Estante')} className="flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
 					{tabs.map((item) => (
-						<button key={item.key} type="button" aria-pressed={tab === item.key} onClick={() => setTab(item.key)} className="h-7 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgb(25_29_26/0.12)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">{item.label}</button>
+						<button key={item.key} type="button" aria-pressed={tab === item.key} onClick={() => setSelectedTab(item.key)} className="h-7 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgb(25_29_26/0.12)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">{item.label}</button>
 					))}
 				</div>
 				<Link to="/library" className="ml-auto text-sm text-muted-foreground hover:text-foreground hover:underline">{tr(`Full library · ${total}`, `Biblioteca completa · ${total}`)}</Link>
 			</div>
 			{shown.length === 0 ? (
-				<p className="text-sm text-muted-foreground">{tab === 'favorites' ? tr('Star a course to keep it here.', 'Marque um curso com estrela para mantê-lo aqui.') : tr('Nothing here yet.', 'Nada aqui ainda.')}</p>
+				tab !== null && <p className="text-sm text-muted-foreground">{tab === 'favorites' ? tr('Star a course to keep it here.', 'Marque um curso com estrela para mantê-lo aqui.') : tr('Nothing here yet.', 'Nada aqui ainda.')}</p>
 			) : (
 				<ul className="grid grid-cols-3 gap-5 sm:grid-cols-6">
 					{shown.map((entry) => {

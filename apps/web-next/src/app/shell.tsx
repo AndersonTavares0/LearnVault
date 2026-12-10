@@ -103,6 +103,7 @@ function DocumentLock() {
 const restoresScroll = (pathname: string) => pathname === '/' || pathname === '/library';
 
 function MainContent({ pathname, search, bare = false }: { pathname: string; search: string; bare?: boolean }) {
+	const appearance = useStore(appearanceStore);
 	const main = useRef<HTMLElement>(null);
 	const previousPath = useRef(pathname);
 	const libraryPositions = useRef(new Map<string, number>());
@@ -147,7 +148,7 @@ function MainContent({ pathname, search, bare = false }: { pathname: string; sea
 			if (positions.size > 20) positions.delete(positions.keys().next().value!);
 		} : undefined} className="app-scroll relative min-h-0 flex-1 overflow-y-auto scroll-pb-[calc(4.5rem+env(safe-area-inset-bottom))] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring lg:scroll-pb-4 print:overflow-visible [&_h1:focus]:outline-none">
 			{/* The phone tab bar floats over the bottom edge, hence the extra clearance. */}
-			<div data-app-main-inner className={bare ? 'h-full' : "mx-auto w-full max-w-[var(--container-max,72.5rem)] px-5 pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-4 lg:pt-8 sm:pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-10"}>
+			<div data-app-main-inner className={bare ? 'h-full' : cn('mx-auto w-full px-5 pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-4 lg:pt-8 sm:pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-10', pathname === '/' && appearance.pageWidth === 'standard' ? 'max-w-[84rem]' : 'max-w-[var(--container-max,72.5rem)]')}>
 				<Outlet context={libraryBatchSizes} />
 			</div>
 		</main>
@@ -297,7 +298,7 @@ export function AppShell() {
 					</div>
 				</header>
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-					{wide && !lessonRoute && !focusSession && <TopBar locked={locked} />}
+					{wide && !lessonRoute && !focusSession && <TopBar locked={locked} home={location.pathname === '/'} />}
 					{locked ? <CredentialsBanner /> : (
 						<>
 							<UpdateNotice isAdmin={Boolean(user.isAdmin)} />
@@ -314,12 +315,12 @@ export function AppShell() {
 }
 
 /** Desktop top bar (56px): search with its shortcut hint, the focus timer, the theme toggle and the shortcut list. */
-function TopBar({ locked }: { locked: boolean }) {
+function TopBar({ locked, home }: { locked: boolean; home: boolean }) {
 	useLocale();
 	return (
 		<div data-app-topbar className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border bg-background px-6 print:hidden pointer-fine:[&_button.h-11]:h-9 pointer-fine:[&_button.size-11]:size-9 pointer-fine:[&_input]:h-9 dark:[&_input]:bg-card">
 			<Crumb enabled={!locked} />
-			<div className="ml-auto flex min-w-0 flex-[0_1_26rem] items-center">
+			<div className={cn('ml-auto flex min-w-0 items-center', home ? 'flex-[0_1_15rem]' : 'flex-[0_1_26rem]')}>
 				{!locked && <GlobalSearch shortcut={searchShortcut()} />}
 			</div>
 			{!locked && <FocusMenu />}

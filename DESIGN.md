@@ -121,7 +121,7 @@ Surface presets (Warm, Stone, Crisp, Sepia) and accent presets (Cobalt, Terracot
 
 ## Layout
 
-Pages sit in `--container-max` (Focused 72rem, Standard 88rem default, Wide 112rem) with a 40px gutter (20px phones). `--density` scales rhythm across `[data-panel]`, `[data-card]`, `[data-row]`; `compact` is 0.78.
+Pages sit in `--container-max` (Focused 72rem, Standard 88rem default, Wide 112rem) with a 40px gutter (20px phones). Home can use 84rem when Standard is selected; Focused and Wide honor their current preferences. `--density` scales rhythm across `[data-panel]`, `[data-card]`, `[data-row]`; `compact` is 0.78.
 
 - **Navigation.** Desktop collapsible left rail (232px, or 68px icon rail): My learning, Library, Review (amber due badge), Notes, Progress, Watch history, then the In progress list with percent, and Settings plus the account menu at the foot. Search, the focus timer and the theme toggle stay in the rail. My learning (`/`) leads with the Continue block and habit strip; Library (`/library`) is the same course shelf without them. Below 1024px the wordmark and utilities sit above content and five destinations (My learning, Library, Review, Progress, You — grouping Notes, Watch history and Settings) go to a bottom tab bar. The shell owns scrolling; sign-in and route errors scroll outside it.
 - **Sign in.** One centred card: serif wordmark, quiet "Sign in" label, fields and button, with the language switch beneath. Theme and surface palette are available after sign-in through the account menu's Appearance shortcut. No motto, side panel or marketing.

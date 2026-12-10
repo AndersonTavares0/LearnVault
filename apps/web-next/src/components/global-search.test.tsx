@@ -189,7 +189,7 @@ describe('global search', () => {
 		expect(document.activeElement).toBe(searchbox());
 		fireEvent.keyDown(screen.getByRole('button', { name: /Close search/ }), { key: 'Escape' });
 		expect(document.activeElement).toBe(tab);
-		expect(searchbox().getAttribute('placeholder')).toBe('Search lessons, notes, cards…');
+		expect(searchbox().getAttribute('placeholder')).toBe('Search everything');
 	});
 
 	it('keeps Tab inside the phone palette', async () => {
