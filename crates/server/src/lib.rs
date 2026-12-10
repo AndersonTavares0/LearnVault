@@ -117,6 +117,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/indexing", get(indexing::status))
         .route("/api/indexing/cancel", post(indexing::cancel))
         .route("/api/admin/catalog/rescan", post(catalog::rescan))
+        .route("/api/admin/catalog/rescan/{id}", get(catalog::rescan_job))
         .route("/api/admin/courses", post(courses::import))
         .route(
             "/api/admin/courses/{id}",
@@ -584,6 +585,82 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("private, no-store")
         );
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()["error"],
+            "rescan_in_progress"
+        );
+    }
+
+    #[tokio::test]
+    async fn async_rescan_accepts_before_the_worker_gate_is_released() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = AppState::initialize(config_fixture(&temp)).await.unwrap();
+        let gate = std::sync::Arc::new(tokio::sync::Notify::new());
+        state.manual_rescan_jobs.lock().await.test_worker_gate = Some(gate.clone());
+        let app = build_router(state);
+        let cookie = media_cookie(&app).await;
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post("/api/admin/catalog/rescan")
+                    .header("origin", "http://localhost")
+                    .header("cookie", &cookie)
+                    .header("prefer", "respond-async")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let payload: serde_json::Value =
+            serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        let route = format!(
+            "/api/admin/catalog/rescan/{}",
+            payload["id"].as_str().unwrap()
+        );
+        let pending = app
+            .clone()
+            .oneshot(
+                Request::get(&route)
+                    .header("cookie", &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let pending: serde_json::Value =
+            serde_json::from_slice(&pending.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(pending["complete"], false);
+
+        gate.notify_one();
+        let result = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let response = app
+                    .clone()
+                    .oneshot(
+                        Request::get(&route)
+                            .header("cookie", &cookie)
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                let body: serde_json::Value = serde_json::from_slice(
+                    &response.into_body().collect().await.unwrap().to_bytes(),
+                )
+                .unwrap();
+                if body["complete"] == true {
+                    break body;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("worker should finish after releasing the test gate");
+        assert_eq!(result["error"], "no_courses_registered");
     }
 
     #[tokio::test]

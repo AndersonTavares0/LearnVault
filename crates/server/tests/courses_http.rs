@@ -120,6 +120,46 @@ async fn course_import_rescan_and_removal_flow() {
         "no_courses_registered"
     );
 
+    let accepted = app
+        .clone()
+        .oneshot(
+            Request::post("/api/admin/catalog/rescan")
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie)
+                .header("prefer", "respond-async")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), StatusCode::ACCEPTED);
+    let accepted = json_body(accepted).await;
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::get(format!(
+                        "/api/admin/catalog/rescan/{}",
+                        accepted["id"].as_str().unwrap()
+                    ))
+                    .header("cookie", &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+                )
+                .await
+                .unwrap();
+            let body = json_body(response).await;
+            if body["complete"] == true {
+                break body;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("job should finish");
+    assert_eq!(result["error"], "no_courses_registered");
+
     // Importing without an origin is refused as CSRF; with an origin, it registers the course.
     let no_origin = app
         .clone()

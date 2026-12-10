@@ -423,6 +423,160 @@ async fn admin_rescan_populates_the_authenticated_catalog() {
 }
 
 #[tokio::test]
+async fn async_rescan_returns_job_handle_and_keeps_terminal_result_after_lock_release() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = temp.path().join("library");
+    fs::create_dir_all(library.join("Course")).unwrap();
+    fs::write(library.join("Course/lesson.mp4"), b"video").unwrap();
+    let mut cfg = Config::from_args([
+        "learnvault-server",
+        "--database",
+        temp.path().join("catalog.sqlite").to_str().unwrap(),
+        "--library-root",
+        library.to_str().unwrap(),
+    ])
+    .unwrap();
+    cfg.admin_username = Some("admin".to_owned());
+    cfg.admin_password = Some("uma senha local muito segura".to_owned());
+    cfg.cookie_secure = false;
+    let app = build_router(AppState::initialize(cfg).await.unwrap());
+    let cookie = login(&app).await;
+
+    let accepted = app
+        .clone()
+        .oneshot(
+            Request::post("/api/admin/catalog/rescan")
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie)
+                .header("prefer", "respond-async")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), StatusCode::ACCEPTED);
+    assert_private_no_store(&accepted);
+    assert_eq!(accepted.headers()["preference-applied"], "respond-async");
+    let location = accepted.headers()["location"].to_str().unwrap().to_owned();
+    assert!(location.starts_with("/api/admin/catalog/rescan/"));
+    let accepted: serde_json::Value =
+        serde_json::from_slice(&accepted.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let id = accepted["id"].as_str().unwrap();
+    assert_eq!(location, format!("/api/admin/catalog/rescan/{id}"));
+
+    let anonymous = app
+        .clone()
+        .oneshot(Request::get(&location).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+    assert_private_no_store(&anonymous);
+
+    let result = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::get(&location)
+                        .header("cookie", &cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_private_no_store(&response);
+            let body: serde_json::Value =
+                serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            if body["complete"] == true {
+                break body;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("async job should reach a terminal result");
+    assert!(result["result"]["scan_id"].as_i64().unwrap() > 0);
+    assert_eq!(result["result"]["courses"], 1);
+
+    let later_sync = app
+        .clone()
+        .oneshot(
+            Request::post("/api/admin/catalog/rescan")
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(later_sync.status(), StatusCode::OK);
+    let old_result = app
+        .clone()
+        .oneshot(
+            Request::get(&location)
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let old_result: serde_json::Value =
+        serde_json::from_slice(&old_result.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    assert_eq!(old_result["result"]["scan_id"], result["result"]["scan_id"]);
+
+    let created = app
+        .clone()
+        .oneshot(
+            Request::post("/api/admin/users")
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"username":"student","password":"uma senha de aluno segura"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let student_login = app
+        .clone()
+        .oneshot(
+            Request::post("/api/login")
+                .header("origin", "http://localhost")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"username":"student","password":"uma senha de aluno segura"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(student_login.status(), StatusCode::OK);
+    let student_cookie = student_login.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let forbidden = app
+        .oneshot(
+            Request::get(&location)
+                .header("cookie", student_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+    assert_private_no_store(&forbidden);
+}
+
+#[tokio::test]
 async fn catalog_reports_database_errors_without_caching_or_leaking_paths() {
     let temp = tempfile::tempdir().unwrap();
     let course = temp.path().join("course");

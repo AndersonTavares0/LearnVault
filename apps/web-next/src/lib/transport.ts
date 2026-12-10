@@ -140,6 +140,15 @@ export type SearchBookmarkResult = { bookmarkId: string; kind: 'bookmark' | 'pdf
 export type SearchResults = { notes: SearchNoteResult[]; courses: SearchCourseResult[]; lessons: SearchLessonResult[]; flashcards?: SearchFlashcardResult[]; bookmarks?: SearchBookmarkResult[] };
 export type DiscoveredCourse = { id: string; title: string; folder: string };
 export type RescanResult = { discovered: DiscoveredCourse[]; complete?: boolean; failedCourses?: number };
+
+function normalizeRescanResult(data: Record<string, unknown>): RescanResult {
+	const discovered = Array.isArray(data.discovered)
+		? data.discovered.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+			.map((item) => ({ id: typeof item.id === 'string' ? item.id : '', title: typeof item.title === 'string' ? item.title : '', folder: typeof item.folder === 'string' ? item.folder : '' }))
+			.filter((item) => item.id && item.folder)
+		: [];
+	return { discovered, complete: typeof data.complete === 'boolean' ? data.complete : undefined, failedCourses: indexingCount(data.failed_courses) };
+}
 export type PdfAnnotationKind = 'highlight' | 'underline' | 'note';
 export type PdfAnnotationColor = 'yellow' | 'green' | 'blue' | 'pink';
 /** A rectangle on a page, as fractions of its width and height, origin at the top left. */
@@ -1392,24 +1401,41 @@ export class HttpTransport implements Transport {
 	}
 	async catalog() { const response = await fetch('/api/catalog'); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load catalog.', 'Não foi possível carregar o catálogo.')); return normalizeCatalog(await response.json()); }
 	async rescan(): Promise<RescanResult> {
-		const response = await fetch('/api/admin/catalog/rescan', { method: 'POST' });
+		const response = await fetch('/api/admin/catalog/rescan', { method: 'POST', headers: { Prefer: 'respond-async' } });
+		if (response.status === 202) {
+			const accepted = await response.json().catch(() => null) as { id?: unknown } | null;
+			if (typeof accepted?.id !== 'string' || !/^[a-f0-9]{32}$/.test(accepted.id)) throw new Error(tr('Could not index courses.', 'Não foi possível indexar os cursos.'));
+			let transportFailures = 0;
+			while (true) {
+				await new Promise((resolve) => setTimeout(resolve, 1000));
+				let job: Response;
+				try {
+					job = await fetch(`/api/admin/catalog/rescan/${accepted.id}`);
+					transportFailures = 0;
+				} catch {
+					if (++transportFailures < 5) continue;
+					throw new Error(tr('Could not check rescan progress. Try again.', 'Não foi possível verificar o andamento da indexação. Tente novamente.'));
+				}
+				if (job.status === 401) throw new Error(tr('Your session has expired. Sign in again.', 'Sua sessão expirou. Entre novamente.'));
+				if (job.status === 403) throw new Error(credentialsChangeMessage());
+				if (job.status === 404) throw new Error(tr('The rescan result expired. Try again.', 'O resultado da indexação expirou. Tente novamente.'));
+				if (!job.ok) throw new Error(tr('Could not index courses.', 'Não foi possível indexar os cursos.'));
+				const status = await job.json() as { complete?: unknown; result?: unknown; error?: unknown };
+				if (status.complete === false) continue;
+				if (status.complete !== true) throw new Error(tr('Could not index courses.', 'Não foi possível indexar os cursos.'));
+				if (status.error === 'no_courses_registered') {
+					const error = new Error(tr('No courses imported yet.', 'Nenhum curso foi importado ainda.'));
+					error.name = 'NoCoursesError';
+					throw error;
+				}
+				if (!status.result || typeof status.result !== 'object') throw new Error(tr('Could not index courses.', 'Não foi possível indexar os cursos.'));
+				if (status.error) throw new Error(tr('Could not index courses.', 'Não foi possível indexar os cursos.'));
+				return normalizeRescanResult(status.result as Record<string, unknown>);
+			}
+		}
 		if (response.ok) {
 			const data = await response.json().catch(() => null) as { discovered?: unknown; complete?: unknown; failed_courses?: unknown } | null;
-			const discovered = Array.isArray(data?.discovered)
-				? data.discovered
-					.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-					.map((item) => ({
-						id: typeof item.id === 'string' ? item.id : '',
-						title: typeof item.title === 'string' ? item.title : '',
-						folder: typeof item.folder === 'string' ? item.folder : ''
-					}))
-					.filter((item) => item.id && item.folder)
-				: [];
-			return {
-				discovered,
-				complete: typeof data?.complete === 'boolean' ? data.complete : undefined,
-				failedCourses: indexingCount(data?.failed_courses)
-			};
+			return normalizeRescanResult(data ?? {});
 		}
 		const error = new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 409 ? tr('A rescan is already in progress.', 'Já existe um rescan em andamento.') : response.status === 400 ? tr('No courses imported yet.', 'Nenhum curso foi importado ainda.') : tr('Could not index courses.', 'Não foi possível indexar os cursos.'));
 		// These two have names of their own, so callers never match translated text.
