@@ -41,13 +41,19 @@ export function progressLabel(entry: CourseEntry): string {
 		const { lessons } = countCatalogNode(entry.course);
 		return lessons > 0
 			? formatCount(lessons, tr('lesson', 'aula'), tr('lessons', 'aulas'))
-			: tr('No lessons found', 'Nenhuma aula encontrada');
+			: emptyCourseLabel(entry.course);
 	}
 	const percent = Math.round((entry.done / entry.total) * 100);
 	const left = formatCount(entry.total - entry.done, tr('lesson left', 'aula restante'), tr('lessons left', 'aulas restantes'));
 	if (entry.status === 'completed') return tr('Completed', 'Concluído');
 	if (entry.status === 'not_started') return formatCount(entry.total, tr('lesson', 'aula'), tr('lessons', 'aulas'));
 	return `${tr(`${percent}% complete`, `${percent}% concluído`)} · ${left}`;
+}
+
+function emptyCourseLabel(course: CourseEntry['course']): string {
+	if (course.scanStatus === 'not_started') return tr('Indexing pending', 'Indexação pendente');
+	if (course.scanStatus === 'incomplete') return tr('Indexing incomplete', 'Indexação incompleta');
+	return tr('No lessons found', 'Nenhuma aula encontrada');
 }
 
 type Props = { entry: CourseEntry; profile: string; variant?: 'grid' | 'shelf' | 'list' | 'compact'; canManage?: boolean; /** The one course under way: its cover wears the blue ribbon. */ active?: boolean };
@@ -122,7 +128,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 			? <span className={cn(chip, 'bg-[var(--segment)] text-foreground')}>{tr('Completed', 'Concluído')}</span>
 			: entry.done > 0 || entry.status === 'in_progress'
 				? <span className={cn(chip, 'bg-ink-blue-soft text-ink-blue-text tabular-nums')}>{percent}%{stoppedAt ? ` · ${tr(`stopped at ${stoppedAt}`, `parou na ${stoppedAt}`)}` : ''}</span>
-				: <span className={cn(chip, 'bg-[var(--segment)] text-secondary-foreground')}>{lessons > 0 ? tr('Not started', 'Não iniciado') : tr('No lessons found', 'Nenhuma aula encontrada')}</span>;
+			: <span className={cn(chip, 'bg-[var(--segment)] text-secondary-foreground')}>{lessons > 0 ? tr('Not started', 'Não iniciado') : emptyCourseLabel(entry.course)}</span>;
 		const small = 'size-7 pointer-coarse:size-11';
 		return (
 			<li className="group/card relative flex min-w-0 flex-col gap-2">

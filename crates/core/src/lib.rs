@@ -55,8 +55,8 @@ pub use auth::{
     update_user_admin, update_user_display_name,
 };
 pub use catalog::{
-    Availability, Catalog, CatalogFile, CatalogNode, NodeRole, build_catalog, build_catalog_below,
-    course_file_lessons, natural_cmp, shape_course_catalog,
+    Availability, Catalog, CatalogFile, CatalogNode, CatalogScanStatus, NodeRole, build_catalog,
+    build_catalog_below, course_file_lessons, natural_cmp, shape_course_catalog,
 };
 pub use course_detect::{
     auto_promote_roots, detect_course_folders, dismiss_root_prefix, dismissed_keys,

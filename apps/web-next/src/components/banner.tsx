@@ -10,18 +10,20 @@ const TONES = {
 } as const;
 
 /** Compact notice under the top bar: one icon, one sentence, optional quiet actions on the right. */
-export function Banner({ tone = 'plain', icon: Icon, label, children, actions, className, ...aria }: {
+export function Banner({ tone = 'plain', icon: Icon, label, children, actions, className, id, tabIndex, ...aria }: {
 	tone?: keyof typeof TONES;
 	icon: LucideIcon;
 	label: string;
 	children: ReactNode;
 	actions?: ReactNode;
 	className?: string;
+	id?: string;
+	tabIndex?: number;
 	'aria-live'?: 'polite' | 'assertive';
 }) {
 	const t = TONES[tone];
 	return (
-		<section aria-label={label} className="mx-auto w-full max-w-[var(--container-max,72.5rem)] px-5 pt-3 sm:px-10 print:hidden">
+		<section id={id} tabIndex={tabIndex} aria-label={label} className="mx-auto w-full max-w-[var(--container-max,72.5rem)] px-5 pt-3 sm:px-10 print:hidden">
 			<div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] px-3.5 py-2.5 text-[13px]', t.box, className)}>
 				<Icon aria-hidden="true" strokeWidth={1.75} className={cn('size-[18px] shrink-0', t.icon)} />
 				<div role={tone === 'danger' ? 'alert' : 'status'} {...aria} className="min-w-0 flex-1">{children}</div>

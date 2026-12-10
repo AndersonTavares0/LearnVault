@@ -71,6 +71,9 @@ struct CatalogNodeResponse {
     /// Assessment of the course's organization. Present only on course nodes.
     #[serde(skip_serializing_if = "Option::is_none")]
     structure: Option<StructureResponse>,
+    /// Durable state of the latest scan, present only on course nodes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scan_status: Option<&'static str>,
     /// True on courses that live in a remote source (the source or a folder chosen from it).
     /// Absent on local courses; the SPA uses the field to avoid offering actions that only exist for
     /// local courses (cover, order, removal from the registry).
@@ -279,12 +282,14 @@ fn build_course_catalog(
     for course in courses {
         let catalog = learnvault_core::build_catalog(database, &course.id)?;
         complete = complete && catalog.complete;
+        let scan_status = catalog.scan_status;
         let (mut children, loose_files) = learnvault_core::shape_course_catalog(catalog);
         learnvault_core::apply_order(&mut children, orders.get(&course.id).unwrap_or(&empty));
         let source_folder = learnvault_core::course_source_folder(course.root.as_path());
-        let structure = structure_response(learnvault_core::structure::assess_parts(
+        let structure = structure_response(learnvault_core::structure::assess_parts_with_scan(
             &children,
             &loose_files,
+            scan_status == learnvault_core::CatalogScanStatus::Complete,
         ));
         nodes.push(CatalogNodeResponse {
             title: course.title.clone(),
@@ -295,6 +300,7 @@ fn build_course_catalog(
             source_folder,
             description: descriptions.get(&course.id).cloned(),
             structure: Some(structure),
+            scan_status: Some(scan_status.as_str()),
             remote: false,
             files: Vec::new(),
             loose_files: loose_files.into_iter().map(Into::into).collect(),
@@ -381,11 +387,13 @@ fn remote_node(
 ) -> Result<(CatalogNodeResponse, bool), learnvault_core::Error> {
     let catalog = learnvault_core::build_catalog_below(database, library_id, skip)?;
     let complete = catalog.complete;
+    let scan_status = catalog.scan_status;
     let (mut children, loose_files) = learnvault_core::shape_course_catalog(catalog);
     learnvault_core::apply_order(&mut children, orders.get(library_id).unwrap_or(empty));
-    let structure = structure_response(learnvault_core::structure::assess_parts(
+    let structure = structure_response(learnvault_core::structure::assess_parts_with_scan(
         &children,
         &loose_files,
+        scan_status == learnvault_core::CatalogScanStatus::Complete,
     ));
     let node = CatalogNodeResponse {
         title,
@@ -396,6 +404,7 @@ fn remote_node(
         source_folder: None,
         description,
         structure: Some(structure),
+        scan_status: Some(scan_status.as_str()),
         remote: true,
         files: Vec::new(),
         loose_files: loose_files.into_iter().map(Into::into).collect(),
@@ -756,6 +765,7 @@ impl From<CatalogNode> for CatalogNodeResponse {
             source_folder: None,
             description: None,
             structure: None,
+            scan_status: None,
             remote: false,
             files: node.files.into_iter().map(Into::into).collect(),
             loose_files: node.loose_files.into_iter().map(Into::into).collect(),
@@ -863,6 +873,7 @@ mod tests {
             source_folder: Some("Cursos 2026".to_owned()),
             description: None,
             structure: None,
+            scan_status: None,
             remote: false,
             files: Vec::new(),
             loose_files: Vec::new(),
@@ -881,6 +892,7 @@ mod tests {
             source_folder: None,
             description: None,
             structure: None,
+            scan_status: None,
             remote: false,
             files: Vec::new(),
             loose_files: Vec::new(),

@@ -268,6 +268,28 @@ async fn admin_rescan_populates_the_authenticated_catalog() {
     let app = build_router(AppState::initialize(server_config).await.unwrap());
     let cookie = login(&app).await;
 
+    let before_scan = app
+        .clone()
+        .oneshot(
+            Request::get("/api/catalog")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let before_json: serde_json::Value =
+        serde_json::from_slice(&before_scan.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    assert_eq!(before_json["nodes"][0]["scan_status"], "not_started");
+    assert!(
+        !before_json["nodes"][0]["structure"]["concerns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|concern| concern == "no_lessons")
+    );
+
     let missing_origin = app
         .clone()
         .oneshot(
@@ -351,6 +373,7 @@ async fn admin_rescan_populates_the_authenticated_catalog() {
         "a pasta de topo é o próprio curso"
     );
     assert_eq!(course["source_folder"], "library");
+    assert_eq!(course["scan_status"], "complete");
     // `nodes` is the canonical recursive tree, the contract preferred by the SPA: the lesson sits
     // under the module, with media identity, relative paths and verification.
     let module = &course["children"][0];

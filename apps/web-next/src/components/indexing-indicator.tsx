@@ -56,7 +56,7 @@ export function IndexingIndicator({ isAdmin }: { isAdmin: boolean }) {
 	const running = data.status === 'running';
 	const percent = running && data.coursesTotal > 0 ? Math.min(100, Math.round((data.coursesCompleted / data.coursesTotal) * 100)) : null;
 	return (
-		<Banner tone={running ? 'plain' : 'warn'} icon={running ? RefreshCw : CircleAlert} label={tr('Library indexing', 'Indexação da biblioteca')}
+		<Banner id="library-indexing-status" tabIndex={-1} tone={running ? 'plain' : 'warn'} icon={running ? RefreshCw : CircleAlert} label={tr('Library indexing', 'Indexação da biblioteca')}
 			actions={<>
 				{percent !== null && <span aria-hidden="true" className="mr-2 hidden h-0.5 w-40 bg-border sm:block"><i className="block h-full bg-primary" style={{ width: `${percent}%` }} /></span>}
 				{isAdmin && data.status === 'error' && <Link to="/" className={buttonVariants({ variant: 'outline', className: bannerButton })}>{tr('Open library', 'Abrir biblioteca')}</Link>}

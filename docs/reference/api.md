@@ -47,6 +47,8 @@ Before bootstrapping or running migrations, the server checks for legacy Go data
 | `GET` | `/api/admin/media/{id}/impact` | Admin Session | Queries impact of removing media: `{ media_id, relative_path, availability, progress_owners, already_removed }` |
 | `DELETE` | `/api/admin/media/{id}` | Admin Session | Explicitly removes media from catalog (permanent tombstone). Requires `{ "confirm_progress": true }` if progress exists |
 
+Each course node also includes `scan_status`: `not_started` when no durable scan attempt exists, `incomplete` when the latest attempt failed or did not cover the whole course, and `complete` only after a successful full scan. This is independent of the catalog-level `complete` coverage flag. Incomplete scans preserve previously indexed media; only a complete scan can establish that a course has no lessons.
+
 ### Catalog Organization
 
 A module directory that contains videos becomes a collapsible module with one lesson per video. Other files in it stay available as materials, and matching subtitles stay with the lesson video. The catalog retains intermediate folders at any depth. Automatic order compares numbers naturally (`2` before `10`) and ignores case and accents (`Módulo 00` before `Modulo 04`); saved manual ordering still takes precedence.

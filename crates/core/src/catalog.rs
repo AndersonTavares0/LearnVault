@@ -51,6 +51,28 @@ pub enum Availability {
     Missing,
 }
 
+/// Durable result of the latest scan attempt for a library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogScanStatus {
+    /// No scan attempt has been recorded.
+    NotStarted,
+    /// The latest scan failed or could not verify the whole library.
+    Incomplete,
+    /// The latest scan completed and covered the whole library.
+    Complete,
+}
+
+impl CatalogScanStatus {
+    /// Stable snake_case name shared by the HTTP and desktop catalog contracts.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NotStarted => "not_started",
+            Self::Incomplete => "incomplete",
+            Self::Complete => "complete",
+        }
+    }
+}
+
 /// Role of a node in the catalog hierarchy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeRole {
@@ -115,6 +137,8 @@ pub struct Catalog {
     /// recorded, nothing is pending and the value is true. A failed attempt
     /// leaves the value false.
     pub complete: bool,
+    /// Durable result of the latest scan attempt, independent of coverage compatibility.
+    pub scan_status: CatalogScanStatus,
     /// Files at the library root, which belong to no category.
     pub loose_files: Vec<CatalogFile>,
     /// Categories, ordered by path.
@@ -195,6 +219,7 @@ pub fn build_catalog_below(db: &Database, library_id: &str, skip: usize) -> Resu
     let categories = assemble(&mut nodes);
     Ok(Catalog {
         complete: scan.complete,
+        scan_status: scan.status,
         loose_files,
         categories,
     })
@@ -627,6 +652,7 @@ struct LastScan {
     complete: bool,
     /// True when the last attempt failed: nothing could be verified.
     failed: bool,
+    status: CatalogScanStatus,
     /// Areas the scan could not verify, already normalized.
     areas: Vec<String>,
 }
@@ -649,6 +675,7 @@ fn last_scan(db: &Database, library_id: &str, mode: KeyMode) -> Result<LastScan>
                 return Ok(LastScan {
                     complete: true,
                     failed: false,
+                    status: CatalogScanStatus::NotStarted,
                     areas: Vec::new(),
                 });
             }
@@ -670,6 +697,11 @@ fn last_scan(db: &Database, library_id: &str, mode: KeyMode) -> Result<LastScan>
     Ok(LastScan {
         complete: complete != 0,
         failed: status == "failed",
+        status: if status == "completed" && complete != 0 {
+            CatalogScanStatus::Complete
+        } else {
+            CatalogScanStatus::Incomplete
+        },
         areas,
     })
 }

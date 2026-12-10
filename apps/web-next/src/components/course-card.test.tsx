@@ -37,6 +37,12 @@ describe('CourseCard variants', () => {
 		expect(screen.getByRole('link', { name: 'Rust from Zero' }).getAttribute('href')).toContain('c1');
 	});
 
+	it('labels empty courses according to the last durable scan state', () => {
+		expect(progressLabel(entry({ total: 0, done: 0, course: { ...entry().course, scanStatus: 'not_started' } }))).toBe('Indexing pending');
+		expect(progressLabel(entry({ total: 0, done: 0, course: { ...entry().course, scanStatus: 'incomplete' } }))).toBe('Indexing incomplete');
+		expect(progressLabel(entry({ total: 0, done: 0, course: { ...entry().course, scanStatus: 'complete' } }))).toBe('No lessons found');
+	});
+
 	it('shelf shows course progress and the favorite toggle', () => {
 		show('shelf');
 		expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('25');

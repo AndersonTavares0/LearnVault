@@ -107,9 +107,27 @@ fn empty_database_produces_a_complete_empty_catalog() {
 }
 
 #[test]
+fn desktop_catalog_marks_a_registered_course_before_its_first_scan() {
+    let temp = tempfile::tempdir().unwrap();
+    let course_root = make_course(temp.path());
+    let database = learnvault_core::Database::open_in_memory().unwrap();
+
+    let catalog = catalog(
+        &database,
+        &[entry("course-1", &course_root)],
+        Path::new("covers"),
+    )
+    .unwrap();
+    let json = serde_json::to_value(catalog).unwrap();
+
+    assert_eq!(json["nodes"][0]["scan_status"], "not_started");
+}
+
+#[test]
 fn catalog_dto_uses_the_snake_case_spa_contract() {
     let source = Catalog {
         complete: false,
+        scan_status: learnvault_core::CatalogScanStatus::Incomplete,
         loose_files: vec![file(
             "loose",
             MediaKind::Material,
@@ -244,6 +262,7 @@ fn every_core_enum_maps_to_a_stable_string() {
             "Curso",
             Catalog {
                 complete: true,
+                scan_status: learnvault_core::CatalogScanStatus::Complete,
                 loose_files: vec![file("f", kind, Availability::Available, false)],
                 categories: Vec::new(),
             },
