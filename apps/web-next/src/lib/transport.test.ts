@@ -150,6 +150,8 @@ describe('transport contract', () => {
 		vi.stubGlobal('fetch', fetchMock);
 		await new HttpTransport().rescan();
 		expect(fetchMock).toHaveBeenCalledWith('/api/admin/catalog/rescan', { method: 'POST' });
+		fetchMock.mockResolvedValue(Response.json({ complete: false, failed_courses: 1, discovered: [] }));
+		await expect(new HttpTransport().rescan()).resolves.toMatchObject({ complete: false, failedCourses: 1 });
 		fetchMock.mockResolvedValue(new Response(null, { status: 409 }));
 		await expect(new HttpTransport().rescan()).rejects.toThrow('Já existe um rescan em andamento.');
 		await expect(new HttpTransport().rescan()).rejects.toMatchObject({ name: 'RescanBusyError' });

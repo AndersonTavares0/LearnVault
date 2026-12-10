@@ -88,8 +88,10 @@ export function useToggleCourseFavorite() {
 export function useRescan() {
 	const client = useQueryClient();
 	return useMutation({
+		mutationKey: ['manual-rescan'],
 		mutationFn: (options?: { onProgress?: (message: string) => void }) => refreshLibrary(transport, options?.onProgress),
-		onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: keys.catalog }), client.invalidateQueries({ queryKey: keys.recent })])
+		onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: keys.catalog }), client.invalidateQueries({ queryKey: keys.recent })]),
+		onSettled: () => { if (transportKind === 'http') void client.invalidateQueries({ queryKey: ['indexing'] }); }
 	});
 }
 

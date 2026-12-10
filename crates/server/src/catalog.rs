@@ -538,7 +538,22 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
         Ok(Err(RescanFailure::Failed)) | Err(_) => return internal_error("rescan failed"),
     };
 
-    match run_rescan_courses(&state, &courses, &covers_dir).await {
+    state.indexer.start_manual(courses.len()).await;
+    let indexer = state.indexer.clone();
+    let worker_state = state.clone();
+    let worker = tokio::spawn(async move {
+        let _local_lock = _local_lock;
+        let _file_lock = _file_lock;
+        let result = run_rescan_courses(&worker_state, &courses, &covers_dir).await;
+        let error = match &result {
+            Err(_) => Some("indexing_failed"),
+            Ok(summary) if summary.failed_courses > 0 => Some("indexing_failed"),
+            _ => None,
+        };
+        indexer.finish_manual(error).await;
+        result
+    });
+    match worker.await.unwrap_or(Err(RescanFailure::Failed)) {
         Ok(mut summary) => {
             summary.discovered = discovered;
             private_no_store(Json(summary).into_response())
@@ -560,6 +575,9 @@ async fn run_rescan_courses(
         ..RescanSummary::default()
     };
     let mut failed_courses = 0usize;
+    let mut progress = crate::indexing::IndexingProgress::default();
+    let mut completed = 0usize;
+    let mut last_error = None;
 
     for course in courses {
         let scan_permit = state
@@ -575,9 +593,16 @@ async fn run_rescan_courses(
 
         let Some((root, outcome)) = scanned else {
             failed_courses += 1;
+            last_error = Some("course_unavailable");
             aggregate.complete = false;
+            state
+                .indexer
+                .publish_manual(progress.clone(), completed, last_error)
+                .await;
             continue;
         };
+        let course_scan_failed = outcome.is_err();
+        progress.files_seen += outcome.as_ref().map_or(0, |outcome| outcome.files.len()) as u64;
 
         let mut database = state.database.clone().lock_owned().await;
         let db_permit = state
@@ -619,12 +644,30 @@ async fn run_rescan_courses(
                 aggregate.marked_missing += summary.marked_missing;
                 aggregate.preserved += summary.preserved;
                 aggregate.ambiguous.extend(summary.ambiguous);
+                progress.added += summary.inserted as u64;
+                progress.changed += summary.changed as u64;
+                progress.removed += summary.marked_missing as u64;
+                progress.moved += summary.moved as u64;
+                completed += 1;
+                if course_scan_failed || !summary.complete {
+                    aggregate.complete = false;
+                    last_error = Some("course_unavailable");
+                }
             }
             Err(_) => {
                 failed_courses += 1;
                 aggregate.complete = false;
+                last_error = Some(if course_scan_failed {
+                    "course_unavailable"
+                } else {
+                    "indexing_failed"
+                });
             }
         }
+        state
+            .indexer
+            .publish_manual(progress.clone(), completed, last_error)
+            .await;
     }
 
     let mut response = RescanResponse::from(aggregate);
