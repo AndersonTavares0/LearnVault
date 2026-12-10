@@ -1406,16 +1406,22 @@ export class HttpTransport implements Transport {
 			const accepted = await response.json().catch(() => null) as { id?: unknown } | null;
 			if (typeof accepted?.id !== 'string' || !/^[a-f0-9]{32}$/.test(accepted.id)) throw new Error(tr('Could not index courses.', 'Não foi possível indexar os cursos.'));
 			let transportFailures = 0;
+			const deadline = Date.now() + 30 * 60 * 1000;
 			while (true) {
+				if (Date.now() > deadline) throw new Error(tr('Indexing is still running. Check the Library for progress.', 'A indexação ainda está em andamento. Confira o progresso na Biblioteca.'));
 				await new Promise((resolve) => setTimeout(resolve, 1000));
 				let job: Response;
 				try {
 					job = await fetch(`/api/admin/catalog/rescan/${accepted.id}`);
-					transportFailures = 0;
 				} catch {
 					if (++transportFailures < 5) continue;
 					throw new Error(tr('Could not check rescan progress. Try again.', 'Não foi possível verificar o andamento da indexação. Tente novamente.'));
 				}
+				if (job.status >= 500) {
+					if (++transportFailures < 5) continue;
+					throw new Error(tr('Could not check rescan progress. Try again.', 'Não foi possível verificar o andamento da indexação. Tente novamente.'));
+				}
+				transportFailures = 0;
 				if (job.status === 401) throw new Error(tr('Your session has expired. Sign in again.', 'Sua sessão expirou. Entre novamente.'));
 				if (job.status === 403) throw new Error(credentialsChangeMessage());
 				if (job.status === 404) throw new Error(tr('The rescan result expired. Try again.', 'O resultado da indexação expirou. Tente novamente.'));

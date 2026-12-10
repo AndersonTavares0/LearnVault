@@ -635,6 +635,23 @@ mod tests {
                 .unwrap();
         assert_eq!(pending["complete"], false);
 
+        let busy = app
+            .clone()
+            .oneshot(
+                Request::post("/api/admin/catalog/rescan")
+                    .header("origin", "http://localhost")
+                    .header("cookie", &cookie)
+                    .header("prefer", "respond-async")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(busy.status(), StatusCode::CONFLICT);
+        let busy: serde_json::Value =
+            serde_json::from_slice(&busy.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(busy["error"], "rescan_in_progress");
+
         gate.notify_one();
         let result = tokio::time::timeout(Duration::from_secs(5), async {
             loop {

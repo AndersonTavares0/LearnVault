@@ -182,6 +182,21 @@ describe('transport contract', () => {
 		vi.useRealTimers();
 		vi.unstubAllGlobals();
 	});
+	it('retries a transient job-route failure before reading the terminal result', async () => {
+		vi.useFakeTimers();
+		const id = '0123456789abcdef0123456789abcdef';
+		const fetchMock = vi.fn()
+			.mockResolvedValueOnce(Response.json({ id }, { status: 202 }))
+			.mockResolvedValueOnce(new Response(null, { status: 503 }))
+			.mockResolvedValueOnce(Response.json({ complete: true, result: { discovered: [], complete: true, failed_courses: 0 } }));
+		vi.stubGlobal('fetch', fetchMock);
+		const outcome = new HttpTransport().rescan();
+		await vi.advanceTimersByTimeAsync(3000);
+		await expect(outcome).resolves.toMatchObject({ discovered: [], complete: true });
+		expect(fetchMock).toHaveBeenCalledTimes(3);
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
 	it('normalizes the Rust user and recursive catalog contract', () => {
 		expect(normalizeUser({ user_id: 'u1', username: 'admin', is_admin: true, must_change_credentials: true })).toEqual({ userId: 'u1', username: 'admin', role: 'admin', isAdmin: true, mustChangeCredentials: true });
 		const catalog = normalizeCatalog({ complete: true, loose_files: [], categories: [{ title: 'Física', path: '', role: 'course', course_id: 'course-1', scan_status: 'incomplete', files: [], loose_files: [{ media_id: 'loose', name: 'nota.pdf', path: 'nota.pdf', size: 3, kind: 'material', availability: 'missing', unverified: true }], children: [{ title: 'Módulo', path: 'mod', role: 'module', files: [], loose_files: [], children: [{ title: 'Aula', path: 'mod/aula', role: 'lesson', files: [{ media_id: 'm1', name: 'aula.mp4', path: 'mod/aula.mp4', size: 10, mtime_seconds: 1_760_000_000, kind: 'media', availability: 'available', unverified: false }, { media_id: 's1', name: 'aula.vtt', path: 'mod/aula.vtt', size: 2, kind: 'subtitle', availability: 'available', unverified: false }], loose_files: [], children: [] }] }] }] });

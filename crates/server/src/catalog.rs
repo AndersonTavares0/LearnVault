@@ -755,12 +755,15 @@ pub(crate) async fn rescan_job(
     if user.must_change_credentials {
         return credentials_required();
     }
-    let mut jobs = state.manual_rescan_jobs.lock().await;
-    jobs.prune();
-    let Some(job) = jobs.jobs.iter().find(|job| job.id == id) else {
-        return status_private_no_store(StatusCode::NOT_FOUND);
+    let outcome = {
+        let mut jobs = state.manual_rescan_jobs.lock().await;
+        jobs.prune();
+        let Some(job) = jobs.jobs.iter().find(|job| job.id == id) else {
+            return status_private_no_store(StatusCode::NOT_FOUND);
+        };
+        job.result.clone()
     };
-    match &job.result {
+    match outcome {
         None => private_no_store(
             Json(RescanJobResponse {
                 complete: false,
@@ -772,7 +775,7 @@ pub(crate) async fn rescan_job(
         Some(Ok(summary)) => private_no_store(
             Json(RescanJobResponse {
                 complete: true,
-                result: Some(summary.clone()),
+                result: Some(summary),
                 error: None,
             })
             .into_response(),
@@ -781,7 +784,7 @@ pub(crate) async fn rescan_job(
             Json(RescanJobResponse {
                 complete: true,
                 result: None,
-                error: Some(*error),
+                error: Some(error),
             })
             .into_response(),
         ),
