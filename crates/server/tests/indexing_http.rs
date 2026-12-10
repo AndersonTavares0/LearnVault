@@ -138,3 +138,106 @@ async fn indexing_cancel_requires_origin_and_an_active_job() {
     assert_eq!(idle.status(), StatusCode::CONFLICT);
     assert_private_no_store(&idle);
 }
+
+#[tokio::test]
+async fn manual_rescan_persists_probed_page_counts_and_reports_progress() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = temp.path().join("library");
+    std::fs::create_dir_all(library.join("Curso")).unwrap();
+    // A minimal PDF whose catalog advertises `/Count 12`, parsed without external tools.
+    let pdf = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 12 >>\nendobj\n";
+    std::fs::write(library.join("Curso/aula-1.pdf"), pdf).unwrap();
+    std::fs::write(library.join("Curso/aula-2.pdf"), pdf).unwrap();
+    std::fs::write(library.join("Curso/notas.pdf"), b"nota").unwrap();
+
+    let mut server_config = Config::from_args([
+        "learnvault-server",
+        "--database",
+        temp.path().join("indexing.sqlite").to_str().unwrap(),
+        "--library-root",
+        library.to_str().unwrap(),
+        "--no-update-check",
+    ])
+    .unwrap();
+    server_config.admin_username = Some("admin".to_owned());
+    server_config.admin_password = Some("uma senha local muito segura".to_owned());
+    server_config.cookie_secure = false;
+    let app = build_router(AppState::initialize(server_config).await.unwrap());
+    let cookie = login(&app).await;
+
+    let rescan = app
+        .clone()
+        .oneshot(
+            Request::post("/api/admin/catalog/rescan")
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rescan.status(), StatusCode::OK);
+
+    // The status snapshot counts the media rows whose page count was persisted.
+    let snapshot = app
+        .clone()
+        .oneshot(
+            Request::get("/api/indexing")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let json: serde_json::Value =
+        serde_json::from_slice(&snapshot.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(json["status"], "done");
+    assert_eq!(json["progress"]["probed"], 2, "{json}");
+
+    // The probed value reached the catalog, and the unreadable file was skipped.
+    let database = learnvault_core::Database::open(temp.path().join("indexing.sqlite")).unwrap();
+    let pages: Vec<(String, Option<i64>)> = database
+        .connection()
+        .prepare("SELECT relative_path, page_count FROM media ORDER BY relative_path")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        pages,
+        [
+            ("aula-1.pdf".to_owned(), Some(12)),
+            ("aula-2.pdf".to_owned(), Some(12)),
+            ("notas.pdf".to_owned(), None),
+        ]
+    );
+    drop(database);
+
+    // A second rescan finds nothing left to probe, so it reports no probed rows and keeps the
+    // stored page counts.
+    let rescan = app
+        .clone()
+        .oneshot(
+            Request::post("/api/admin/catalog/rescan")
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rescan.status(), StatusCode::OK);
+    let snapshot = app
+        .oneshot(
+            Request::get("/api/indexing")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let json: serde_json::Value =
+        serde_json::from_slice(&snapshot.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(json["progress"]["probed"], 0, "{json}");
+}
