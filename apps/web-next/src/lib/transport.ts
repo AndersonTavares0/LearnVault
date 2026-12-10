@@ -110,6 +110,7 @@ export type IndexingSnapshot = {
 	coursesTotal: number;
 	coursesCompleted: number;
 	lastError: string | null;
+	cancelable: boolean;
 };
 export type StudyNote = {
 	noteId: string;
@@ -138,7 +139,7 @@ export type SearchFlashcardResult = { cardId: string; mediaId: string; courseId:
 export type SearchBookmarkResult = { bookmarkId: string; kind: 'bookmark' | 'pdf'; mediaId: string; courseId: string; courseTitle: string; lessonPath: string; lessonTitle: string; positionSeconds: number; snippet: string };
 export type SearchResults = { notes: SearchNoteResult[]; courses: SearchCourseResult[]; lessons: SearchLessonResult[]; flashcards?: SearchFlashcardResult[]; bookmarks?: SearchBookmarkResult[] };
 export type DiscoveredCourse = { id: string; title: string; folder: string };
-export type RescanResult = { discovered: DiscoveredCourse[] };
+export type RescanResult = { discovered: DiscoveredCourse[]; complete?: boolean; failedCourses?: number };
 export type PdfAnnotationKind = 'highlight' | 'underline' | 'note';
 export type PdfAnnotationColor = 'yellow' | 'green' | 'blue' | 'pink';
 /** A rectangle on a page, as fractions of its width and height, origin at the top left. */
@@ -926,7 +927,8 @@ export function normalizeIndexingStatus(raw: unknown): IndexingSnapshot {
 		},
 		coursesTotal: indexingCount(data.courses_total),
 		coursesCompleted: indexingCount(data.courses_completed),
-		lastError: typeof data.last_error === 'string' ? data.last_error : null
+		lastError: typeof data.last_error === 'string' ? data.last_error : null,
+		cancelable: typeof data.cancelable === 'boolean' ? data.cancelable : status === 'running'
 	};
 }
 
@@ -938,7 +940,8 @@ export const IDLE_INDEXING: IndexingSnapshot = {
 	progress: { filesSeen: 0, added: 0, changed: 0, removed: 0, moved: 0 },
 	coursesTotal: 0,
 	coursesCompleted: 0,
-	lastError: null
+	lastError: null,
+	cancelable: false
 };
 
 /**
@@ -1391,7 +1394,7 @@ export class HttpTransport implements Transport {
 	async rescan(): Promise<RescanResult> {
 		const response = await fetch('/api/admin/catalog/rescan', { method: 'POST' });
 		if (response.ok) {
-			const data = await response.json().catch(() => null) as { discovered?: unknown } | null;
+			const data = await response.json().catch(() => null) as { discovered?: unknown; complete?: unknown; failed_courses?: unknown } | null;
 			const discovered = Array.isArray(data?.discovered)
 				? data.discovered
 					.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
@@ -1402,7 +1405,11 @@ export class HttpTransport implements Transport {
 					}))
 					.filter((item) => item.id && item.folder)
 				: [];
-			return { discovered };
+			return {
+				discovered,
+				complete: typeof data?.complete === 'boolean' ? data.complete : undefined,
+				failedCourses: indexingCount(data?.failed_courses)
+			};
 		}
 		const error = new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 409 ? tr('A rescan is already in progress.', 'Já existe um rescan em andamento.') : response.status === 400 ? tr('No courses imported yet.', 'Nenhum curso foi importado ainda.') : tr('Could not index courses.', 'Não foi possível indexar os cursos.'));
 		// These two have names of their own, so callers never match translated text.

@@ -1,19 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '@/lib/i18n';
 import { isNoCourses, refreshLibrary, refreshMessage } from '@/lib/library-refresh';
-import type { RemoteSource } from '@/lib/transport';
+import type { RemoteSource, RescanResult } from '@/lib/transport';
 
 afterEach(() => setLocale('en'));
 
 const source = (id: string, name: string, credentialError = false): RemoteSource => ({ id, name, url: 'smb://nas.example.test/x', username: null, hasPassword: false, credentialError });
 const noCourses = () => Object.assign(new Error('No courses imported yet.'), { name: 'NoCoursesError' });
 
-function fake(sources: RemoteSource[] | undefined, over: { rescan?: () => Promise<void>; scanSource?: (id: string) => Promise<unknown> } = {}) {
+function fake(sources: RemoteSource[] | undefined, over: { rescan?: () => Promise<void | RescanResult>; scanSource?: (id: string) => Promise<unknown> } = {}) {
 	const calls: string[] = [];
 	return {
 		calls,
 		transport: {
-			rescan: vi.fn(async () => { calls.push('rescan'); await over.rescan?.(); }),
+			rescan: vi.fn(async (): Promise<void | RescanResult> => { calls.push('rescan'); return (await over.rescan?.()) ?? { discovered: [] }; }),
 			listSources: sources ? vi.fn(async () => sources) : undefined,
 			scanSource: vi.fn(async (id: string) => { calls.push(`scan:${id}`); await over.scanSource?.(id); return { complete: true, inserted: 0 }; })
 		}
@@ -27,12 +27,12 @@ describe('refreshLibrary', () => {
 		const outcome = await refreshLibrary(transport, (message) => progress.push(message));
 		expect(calls).toEqual(['rescan', 'scan:a', 'scan:b']);
 		expect(progress).toEqual(['Reading “Cursos”…', 'Reading “Outros”…']);
-		expect(outcome).toEqual({ sources: 2, failed: [], discovered: [] });
+		expect(outcome).toEqual({ sources: 2, failed: [], discovered: [], localFailure: false });
 	});
 
 	it('is not a failure when only remote sources exist', async () => {
 		const { transport, calls } = fake([source('a', 'Cursos')], { rescan: async () => { throw noCourses(); } });
-		expect(await refreshLibrary(transport)).toEqual({ sources: 1, failed: [], discovered: [] });
+		expect(await refreshLibrary(transport)).toEqual({ sources: 1, failed: [], discovered: [], localFailure: false });
 		expect(calls).toEqual(['rescan', 'scan:a']);
 	});
 
@@ -51,7 +51,7 @@ describe('refreshLibrary', () => {
 		const { transport, calls } = fake([source('a', 'Cursos'), source('b', 'Outros')], { scanSource: async (id) => { if (id === 'a') throw new Error('The server could not be reached.'); } });
 		const outcome = await refreshLibrary(transport);
 		expect(calls).toEqual(['rescan', 'scan:a', 'scan:b']);
-		expect(outcome).toEqual({ sources: 2, failed: [{ name: 'Cursos', message: 'The server could not be reached.' }], discovered: [] });
+		expect(outcome).toEqual({ sources: 2, failed: [{ name: 'Cursos', message: 'The server could not be reached.' }], discovered: [], localFailure: false });
 	});
 
 	it('skips a source whose stored password cannot be read', async () => {
@@ -62,7 +62,7 @@ describe('refreshLibrary', () => {
 
 	it('works without a source list (desktop, or an account that cannot list sources)', async () => {
 		const { transport, calls } = fake(undefined);
-		expect(await refreshLibrary(transport)).toEqual({ sources: 0, failed: [], discovered: [] });
+		expect(await refreshLibrary(transport)).toEqual({ sources: 0, failed: [], discovered: [], localFailure: false });
 		expect(calls).toEqual(['rescan']);
 		const denied = { ...fake([source('a', 'x')]).transport, listSources: vi.fn(async () => { throw new Error('credentials_change_required'); }) };
 		expect((await refreshLibrary(denied)).sources).toBe(0);
@@ -72,6 +72,13 @@ describe('refreshLibrary', () => {
 		expect(isNoCourses(noCourses())).toBe(true);
 		expect(isNoCourses(new Error('No courses imported yet.'))).toBe(false);
 		expect(isNoCourses('NoCoursesError')).toBe(false);
+	});
+
+	it('reports an incomplete local rescan after the request succeeds', async () => {
+		const { transport } = fake([], { rescan: async () => ({ discovered: [], complete: false, failedCourses: 1 }) });
+		const outcome = await refreshLibrary(transport);
+		expect(outcome.localFailure).toBe(true);
+		expect(refreshMessage(outcome)).toContain('Some local courses could not be indexed.');
 	});
 });
 

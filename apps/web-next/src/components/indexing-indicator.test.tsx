@@ -10,7 +10,8 @@ const running: IndexingSnapshot = {
 	progress: { filesSeen: 12, added: 3, changed: 1, removed: 0, moved: 1 },
 	coursesTotal: 2,
 	coursesCompleted: 1,
-	lastError: null
+	lastError: null,
+	cancelable: true
 };
 
 const failed: IndexingSnapshot = { ...running, status: 'error', finishedAt: 1_760_000_100, lastError: 'course_unavailable' };
@@ -46,6 +47,21 @@ describe('indexing indicator', () => {
 		expect(region.textContent).toContain('A course source could not be reached');
 		expect(region.textContent).toContain('1 of 2 courses indexed.');
 		expect(screen.queryByRole('link', { name: 'Open library' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Cancel indexing' })).toBeNull();
+		expect(cancel).not.toHaveBeenCalled();
+	});
+
+	it('links administrators to the library when indexing fails', async () => {
+		vi.spyOn(transport, 'indexingStatus').mockResolvedValue(failed);
+		renderApp('/', { user: admin });
+		expect((await screen.findByRole('link', { name: 'Open library' })).getAttribute('href')).toBe('/library');
+	});
+
+	it('does not offer cancellation for a manual rescan', async () => {
+		vi.spyOn(transport, 'indexingStatus').mockResolvedValue({ ...running, cancelable: false });
+		const cancel = vi.spyOn(transport, 'cancelIndexing').mockResolvedValue(true);
+		renderApp('/', { user: admin });
+		expect(await screen.findByRole('region', { name: 'Library indexing' })).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Cancel indexing' })).toBeNull();
 		expect(cancel).not.toHaveBeenCalled();
 	});

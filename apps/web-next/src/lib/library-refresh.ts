@@ -7,6 +7,7 @@ export type RefreshOutcome = {
 	sources: number;
 	failed: { name: string; message: string }[];
 	discovered: DiscoveredCourse[];
+	localFailure: boolean;
 };
 
 /** The server refuses to rescan when no local course is registered; the transport names that error. */
@@ -25,9 +26,11 @@ export async function refreshLibrary(
 	// Only a server administrator can list sources; the desktop has none. Anything else means "no sources".
 	const sources = ((await transport.listSources?.().catch(() => [])) ?? []).filter((source) => !source.credentialError);
 	let discovered: DiscoveredCourse[] = [];
+	let localFailure = false;
 	try {
 		const outcome = await transport.rescan();
 		if (outcome && Array.isArray(outcome.discovered)) discovered = outcome.discovered;
+		localFailure = outcome?.complete === false || (outcome?.failedCourses ?? 0) > 0;
 	} catch (error) {
 		if (!(sources.length > 0 && isNoCourses(error))) throw error;
 	}
@@ -40,18 +43,20 @@ export async function refreshLibrary(
 			failed.push({ name: source.name, message: error instanceof Error ? error.message : '' });
 		}
 	}
-	return { sources: sources.length, failed, discovered };
+	return { sources: sources.length, failed, discovered, localFailure };
 }
 
-export function refreshMessage(outcome: Omit<RefreshOutcome, 'discovered'> & { discovered?: DiscoveredCourse[] }): string {
+export function refreshMessage(outcome: Omit<RefreshOutcome, 'discovered' | 'localFailure'> & { discovered?: DiscoveredCourse[]; localFailure?: boolean }): string {
+	const localFailure = outcome.localFailure ? tr('Some local courses could not be indexed. Check the library indexing status.', 'Alguns cursos locais não puderam ser indexados. Confira o estado da indexação da biblioteca.') : '';
 	if (outcome.failed.length > 0) {
 		const names = outcome.failed.map((source) => `“${source.name}”`).join(', ');
 		const one = outcome.failed.length === 1;
 		return tr(
 			`Catalog updated, but ${one ? 'this source' : 'these sources'} could not be read: ${names}. ${outcome.failed[0].message} Unavailable courses and your study progress are kept.`,
 			`Catálogo atualizado, mas ${one ? 'esta fonte não pôde' : 'estas fontes não puderam'} ser lida${one ? '' : 's'}: ${names}. ${outcome.failed[0].message} Cursos indisponíveis e seu progresso de estudo são preservados.`
-		).trim();
+		).trim() + (localFailure ? ` ${localFailure}` : '');
 	}
+	if (localFailure) return localFailure;
 	if (outcome.sources === 0) return tr('Catalog updated.', 'Catálogo atualizado.');
 	return tr(`Catalog updated, including ${formatCount(outcome.sources, 'remote source', 'remote sources')}.`, `Catálogo atualizado, incluindo ${formatCount(outcome.sources, 'fonte remota', 'fontes remotas')}.`);
 }

@@ -97,6 +97,8 @@ pub(crate) struct IndexingSnapshot {
     pub courses_completed: usize,
     /// Stable code of the last error; it never contains a path nor a system message.
     pub last_error: Option<&'static str>,
+    /// Manual rescans cannot be cancelled; automatic runs can.
+    pub cancelable: bool,
 }
 
 /// Shared state of the indexing job.
@@ -124,13 +126,53 @@ impl Indexer {
         self.inner.snapshot.lock().await.clone()
     }
 
+    pub(crate) async fn start_manual(&self, courses_total: usize) {
+        let mut snapshot = self.inner.snapshot.lock().await;
+        *snapshot = IndexingSnapshot {
+            status: IndexingStatus::Running,
+            started_at: Some(unix_now()),
+            courses_total,
+            cancelable: false,
+            ..IndexingSnapshot::default()
+        };
+        self.inner.cancel.store(false, Ordering::SeqCst);
+    }
+
+    pub(crate) async fn publish_manual(
+        &self,
+        progress: IndexingProgress,
+        completed: usize,
+        error: Option<&'static str>,
+    ) {
+        let mut snapshot = self.inner.snapshot.lock().await;
+        if snapshot.status == IndexingStatus::Running && !snapshot.cancelable {
+            snapshot.progress = progress;
+            snapshot.courses_completed = completed;
+            snapshot.last_error = error;
+        }
+    }
+
+    pub(crate) async fn finish_manual(&self, error: Option<&'static str>) {
+        let mut snapshot = self.inner.snapshot.lock().await;
+        if snapshot.status == IndexingStatus::Running && !snapshot.cancelable {
+            let error = snapshot.last_error.or(error);
+            snapshot.status = if error.is_some() {
+                IndexingStatus::Error
+            } else {
+                IndexingStatus::Done
+            };
+            snapshot.finished_at = Some(unix_now());
+            snapshot.last_error = error;
+        }
+    }
+
     /// Requests cancellation of the running job; returns `false` when there is no active job.
     pub(crate) async fn cancel(&self) -> bool {
         // The flag is written under the same lock as the completion: either the job is still
         // running and will see the request, or it has already finished and the request is refused. A
         // flag is never left on for the next run.
         let snapshot = self.inner.snapshot.lock().await;
-        if snapshot.status != IndexingStatus::Running {
+        if snapshot.status != IndexingStatus::Running || !snapshot.cancelable {
             return false;
         }
         self.inner.cancel.store(true, Ordering::SeqCst);
@@ -191,6 +233,7 @@ impl Indexer {
                 status: IndexingStatus::Running,
                 started_at: Some(unix_now()),
                 courses_total: courses.len(),
+                cancelable: true,
                 ..IndexingSnapshot::default()
             };
         }
@@ -236,6 +279,7 @@ impl Indexer {
         };
         snapshot.finished_at = Some(unix_now());
         snapshot.last_error = if cancelled { None } else { error };
+        snapshot.cancelable = false;
     }
 
     /// Publishes progress without overwriting an already-finalized status.
@@ -474,7 +518,7 @@ mod tests {
     };
     use tempfile::TempDir;
 
-    use super::{Indexer, IndexingProgress, IndexingStatus, wakes_indexer};
+    use super::{Indexer, IndexingProgress, IndexingSnapshot, IndexingStatus, wakes_indexer};
     use crate::{AppState, Config, courses::RegisteredCourse};
 
     fn state(root: &TempDir) -> AppState {
@@ -610,8 +654,12 @@ mod tests {
         fs::write(root.path().join("Curso/aula.mp4"), b"conteudo").unwrap();
         let indexer = Indexer::default();
 
-        // Simulates a cancellation accepted while the job was still running.
-        indexer.inner.snapshot.lock().await.status = IndexingStatus::Running;
+        // Simulates a cancellation accepted while an automatic job was running.
+        *indexer.inner.snapshot.lock().await = IndexingSnapshot {
+            status: IndexingStatus::Running,
+            cancelable: true,
+            ..IndexingSnapshot::default()
+        };
         assert!(indexer.cancel().await);
         indexer.execute(&state).await;
 
@@ -750,8 +798,8 @@ mod tests {
         let state = state(&root);
         register(&state, &root);
         fs::write(root.path().join("Curso/aula.mp4"), b"conteudo").unwrap();
-        let indexer = Indexer::default();
-
+        let indexer = state.indexer.clone();
+        indexer.start_manual(1).await;
         let manual_rescan = state.rescan_lock.clone().lock_owned().await;
         let job = tokio::spawn({
             let state = state.clone();
@@ -759,16 +807,63 @@ mod tests {
             async move { indexer.execute(&state).await }
         });
         tokio::time::sleep(Duration::from_millis(100)).await;
+        indexer
+            .publish_manual(
+                IndexingProgress {
+                    files_seen: 3,
+                    ..Default::default()
+                },
+                0,
+                None,
+            )
+            .await;
+        let snapshot = indexer.snapshot().await;
         assert_eq!(
-            indexer.snapshot().await.status,
-            IndexingStatus::Idle,
-            "o job espera o rescan manual em vez de desistir do evento"
+            snapshot.status,
+            IndexingStatus::Running,
+            "automatic indexing must leave active manual status alone"
         );
+        assert!(!snapshot.cancelable);
+        assert_eq!(snapshot.progress.files_seen, 3);
 
         drop(manual_rescan);
         job.await.unwrap();
 
         assert_eq!(indexer.snapshot().await.status, IndexingStatus::Done);
+        assert!(!indexer.snapshot().await.cancelable);
         assert_eq!(media_count(&state), 1);
+    }
+
+    #[tokio::test]
+    async fn manual_progress_is_live_non_cancelable_and_finalized() {
+        let indexer = Indexer::default();
+        indexer.start_manual(2).await;
+        indexer
+            .publish_manual(
+                IndexingProgress {
+                    files_seen: 7,
+                    added: 2,
+                    ..Default::default()
+                },
+                1,
+                None,
+            )
+            .await;
+        let snapshot = indexer.snapshot().await;
+        assert_eq!(snapshot.status, IndexingStatus::Running);
+        assert_eq!(snapshot.courses_total, 2);
+        assert_eq!(snapshot.courses_completed, 1);
+        assert_eq!(snapshot.progress.files_seen, 7);
+        assert!(!snapshot.cancelable);
+        assert!(!indexer.cancel().await);
+
+        indexer
+            .publish_manual(IndexingProgress::default(), 1, Some("course_unavailable"))
+            .await;
+        indexer.finish_manual(None).await;
+        let snapshot = indexer.snapshot().await;
+        assert_eq!(snapshot.status, IndexingStatus::Error);
+        assert!(snapshot.finished_at.is_some());
+        assert_eq!(snapshot.last_error, Some("course_unavailable"));
     }
 }
