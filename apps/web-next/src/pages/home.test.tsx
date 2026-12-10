@@ -224,8 +224,46 @@ describe('Sign in', () => {
 		expect(screen.queryByRole('region', { name: 'Favorite lessons' })).toBeNull();
 		cleanup();
 		vi.restoreAllMocks();
+		vi.spyOn(transport, 'listNotes').mockResolvedValue([]);
+		vi.spyOn(transport, 'listBookmarks').mockResolvedValue([]);
+		vi.spyOn(transport, 'listPdfAnnotations').mockResolvedValue([]);
 		renderApp('/', { catalog, rewards });
-		expect(await screen.findByText('Notes, timestamps, PDF highlights, and starred lessons show up here.')).toBeTruthy();
+		await waitFor(() => expect(screen.queryByRole('region', { name: 'Your bookmarks' })).toBeNull());
+		expect(screen.queryByRole('region', { name: 'Up next' })).toBeNull();
+	});
+
+	it('keeps a next lesson available when Continue is hidden on the phone layout', async () => {
+		const previous = appearanceStore.get();
+		updateAppearance({ showContinue: false }, null);
+		try {
+			renderApp('/', { catalog: { ...catalog, nodes: [course('rust', 'Rust from zero', [lesson('r1', 'Ownership'), lesson('r2', 'Borrowing')])] }, recent: [{ mediaId: 'r1', positionSeconds: 12, completed: false, updatedAt: 2, recorded: true }] });
+			expect(screen.queryByRole('region', { name: 'Continue learning' })).toBeNull();
+			const upNext = await screen.findByRole('region', { name: 'Up next' });
+			expect(within(upNext).getByRole('link', { name: /Ownership/ })).toBeTruthy();
+		} finally {
+			updateAppearance(previous, null);
+		}
+	});
+
+	it('starts the shelf on other courses when Continue already shows the sole active course', async () => {
+		renderApp('/', { catalog, recent: [{ mediaId: 'r1', positionSeconds: 12, completed: false, updatedAt: 2, recorded: true }] });
+		const shelf = await screen.findByRole('region', { name: 'On the shelf' });
+		const tabs = within(shelf).getByRole('group', { name: 'Shelf' });
+		expect(within(tabs).queryByRole('button', { pressed: true })).toBeNull();
+		expect(within(shelf).queryByRole('link', { name: /Rust from zero/ })).toBeNull();
+		expect(within(shelf).getByRole('link', { name: /Drawing basics/ })).toBeTruthy();
+		fireEvent.click(within(tabs).getByRole('button', { name: 'All' }));
+		expect(within(shelf).getByRole('link', { name: /Rust from zero/ })).toBeTruthy();
+		fireEvent.click(within(tabs).getByRole('button', { name: 'In progress' }));
+		expect(within(shelf).getByRole('link', { name: /Rust from zero/ })).toBeTruthy();
+	});
+
+	it('keeps Library access without an empty message when the only course is already shown in Continue', async () => {
+		renderApp('/', { catalog: { ...catalog, nodes: [catalog.nodes[0]] }, recent: [{ mediaId: 'r1', positionSeconds: 12, completed: false, updatedAt: 2, recorded: true }] });
+		const shelf = await screen.findByRole('region', { name: 'On the shelf' });
+		expect(within(shelf).getByRole('link', { name: /Full library/ })).toBeTruthy();
+		expect(within(shelf).queryByText('Nothing here yet.')).toBeNull();
+		expect(within(shelf).queryByRole('link', { name: /Rust from zero/ })).toBeNull();
 	});
 
 	it('puts Today and the bookmarks above the library and leaves nothing after the grid', async () => {
