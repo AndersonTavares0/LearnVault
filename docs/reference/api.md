@@ -37,8 +37,9 @@ Before bootstrapping or running migrations, the server checks for legacy Go data
 | `GET` | `/api/catalog` | Session | Returns top-level course nodes (`role: course` with opaque `course_id` and `title`), with modules, lessons, and materials. Carries a content `ETag` and `Cache-Control: private, no-cache`; a request with a matching `If-None-Match` gets `304 Not Modified` with an empty body |
 | `POST` | `/api/admin/courses` | Admin Session | Accepts `{ "path": "..." }` or `{ "folder": "..." }` (under `--library-root`) to register a course folder. Path must exist, be readable, and not be a symlink; an exact duplicate is `400 course_already_registered` and a path that is a parent or child of a registered course is `409 overlapping_course` |
 | `DELETE` | `/api/admin/courses/{id}` | Admin Session | Unregisters a course folder without deleting course files or study progress |
-| `POST` | `/api/admin/catalog/rescan` | Admin Session | Explicitly rescans all registered courses in a preserving manner: registers new files, confirms known ones, marks missing ones without deleting records |
-| `GET` | `/api/indexing` | Session | Returns the current indexing job: `status` (`idle`/`running`/`done`/`cancelled`/`error`), `started_at`, `finished_at`, `progress` (`files_seen`, `added`, `changed`, `removed`, `moved`), course counters, `cancelable`, and a stable `last_error` code. Manual catalog rescans publish to this snapshot while they hold the rescan lock. |
+| `POST` | `/api/admin/catalog/rescan` | Admin Session | Explicitly rescans all registered courses in a preserving manner: registers new files, confirms known ones, marks missing ones without deleting records. Without `Prefer: respond-async`, returns the result synchronously; with that preference, returns `202 { "id": "..." }` and a same-origin `Location` for polling |
+| `GET` | `/api/admin/catalog/rescan/{id}` | Admin Session | Returns `{ "complete": false }` while pending, then `{ "complete": true, "result": ... }` or a stable error. Unknown or expired IDs return `404`; terminal results are in-memory and retained for up to five minutes |
+| `GET` | `/api/indexing` | Session | Returns the current indexing job: `status` (`idle`/`running`/`done`/`cancelled`/`error`), `started_at`, `finished_at`, `progress` (`files_seen`, `added`, `changed`, `removed`, `moved`), course counters, `cancelable`, and a stable `last_error` code. Manual rescans publish progress here while registered local courses are being scanned; their terminal response is kept on the job route above. |
 | `POST` | `/api/indexing/cancel` | Admin Session | Cancels a running automatic indexing job. Returns `{ "cancelled": true }`, or `409` when no cancellable job is active, including during a manual catalog rescan |
 | `PUT` | `/api/admin/courses/{id}/cover` | Admin Session | Saves custom course cover (raw image body up to 4 MiB; PNG/JPEG/WebP). Returns `{ "cover_version": <timestamp> }` |
 | `DELETE` | `/api/admin/courses/{id}/cover` | Admin Session | Removes custom cover image atomically without modifying course folder. Returns `{ "removed": bool }` |
@@ -59,7 +60,7 @@ The scanner reads directory metadata and does not follow symbolic links. It skip
 
 ### Automatic Indexing
 
-The server indexes registered courses in the background, outside the request path. A filesystem watcher debounces bursts of events, and a reconciliation every five minutes covers network mounts where events are unreliable. One scan runs at a time. The background job waits for a running manual rescan, and a manual rescan that overlaps a running scan returns `409`.
+The server indexes registered courses in the background, outside the request path. A filesystem watcher debounces bursts of events, and a reconciliation every five minutes covers network mounts where events are unreliable. One scan runs at a time. The background job waits for a running manual rescan, and a manual rescan that overlaps a running scan returns `409 rescan_in_progress`.
 
 Each course is scanned without holding the database and applied in its own transaction. The database lock and the heavy-work permit are released between courses, so API requests are not blocked for the length of the library scan. `GET /api/indexing` exposes the job state, file counts, course progress, timestamps and a stable error code. Cancelling stops before the next course and keeps the courses already committed.
 
@@ -137,10 +138,7 @@ opaque `id`; `GET`/`HEAD /api/media?course=<source-id>&path=<relative-path>` str
 `206` ranges. Only paths already present in the catalog are proxied to the remote server. Remote
 courses have no custom cover, manual ordering, search indexing or on-demand transcoding yet.
 
-`POST /api/admin/catalog/rescan` rescans only the local courses (and answers `400` when none is registered).
-The library's "Refresh courses" button therefore also calls `POST /api/admin/sources/{id}/scan` for each
-source whose password can be read, one request at a time, and treats `400` as fine when remote sources
-exist, so a server with only remote sources can still be refreshed from the library page.
+`POST /api/admin/catalog/rescan` rescans only the local courses (and answers `400 no_courses_registered` when none is registered). The SPA requests `Prefer: respond-async`, then polls the job-specific route until the local result is terminal before calling `POST /api/admin/sources/{id}/scan` for each source whose password can be read. It accepts a synchronous `200` from older servers and treats the no-local-courses response as fine when remote sources exist, so a server with only remote sources can still be refreshed from the library page.
 
 The server also reads remote sources by itself: the first round starts 30 seconds after startup, sources are scanned one after another with a 5 second pause after each attempt, and the server sleeps an hour after each round. A source whose credentials cannot be read, or that is skipped because a scan holds the shared lock, waits for the next round. A walk lists up to 8 folders at once and is limited to 600 seconds (a share of about 3,300 folders and 16,000 files took 72 seconds over SMB on a home LAN); the HTTP timeout of both scan endpoints is 610 seconds. A reverse proxy in front of the server needs a read timeout at least that long for the manual refresh; the automatic hourly refresh does not go through it.
 

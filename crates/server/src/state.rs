@@ -57,6 +57,7 @@ pub struct AppState {
     pub(crate) login_attempts: Arc<Mutex<HashMap<String, (u32, Instant)>>>,
     pub(crate) credential_attempts: Arc<Mutex<HashMap<String, (u32, Instant)>>>,
     pub(crate) rescan_lock: Arc<Mutex<()>>,
+    pub(crate) manual_rescan_jobs: Arc<Mutex<crate::catalog::ManualRescanJobs>>,
     /// Coordinates live database replacement during backup restore with concurrent readers.
     pub(crate) restore_lock: Arc<tokio::sync::RwLock<()>>,
     /// Automatic indexing job. Inert until [`Indexer::start`] is called by the server.
@@ -124,6 +125,7 @@ impl AppState {
             login_attempts: Arc::new(Mutex::new(HashMap::new())),
             credential_attempts: Arc::new(Mutex::new(HashMap::new())),
             rescan_lock: Arc::new(Mutex::new(())),
+            manual_rescan_jobs: Arc::new(Mutex::new(crate::catalog::ManualRescanJobs::default())),
             restore_lock: Arc::new(tokio::sync::RwLock::new(())),
             indexer: Indexer::default(),
             blocking_tasks: Arc::new(Semaphore::new(MAX_BLOCKING_TASKS)),
@@ -261,6 +263,7 @@ impl AppState {
             login_attempts: Arc::new(Mutex::new(HashMap::new())),
             credential_attempts: Arc::new(Mutex::new(HashMap::new())),
             rescan_lock: Arc::new(Mutex::new(())),
+            manual_rescan_jobs: Arc::new(Mutex::new(crate::catalog::ManualRescanJobs::default())),
             restore_lock: Arc::new(tokio::sync::RwLock::new(())),
             indexer: Indexer::default(),
             inline_script_hashes: inline_script_hashes.into(),

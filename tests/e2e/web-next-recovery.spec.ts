@@ -47,12 +47,38 @@ async function manifest(root: string) {
 
 async function refreshCourses(page: Page, origin: string) {
 	await page.goto(`${origin}/#/library`);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
+	let response: import('@playwright/test').Response | undefined;
+	for (let attempt = 0; attempt < 6; attempt++) {
+		const scan = page.waitForResponse((candidate) =>
+			new URL(candidate.url()).pathname === '/api/admin/catalog/rescan' && candidate.request().method() === 'POST'
+		);
+		await page.getByRole('button', { name: 'Refresh courses' }).click();
+		response = await scan;
+		if (response.status() !== 409) break;
+		await expect(page.getByText('A rescan is already in progress.', { exact: true })).toBeVisible();
+		await expect.poll(async () => {
+			const status = await page.request.get(`${origin}/api/indexing`);
+			if (!status.ok()) return false;
+			const payload = await status.json() as { status?: string };
+			return payload.status !== 'running';
+		}, { timeout: 10_000 }).toBe(true);
+	}
+	expect(response?.status(), 'manual rescan should succeed; only a 409 lock conflict is retried').toBe(202);
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
+}
+
+async function waitForInitialIndexing(page: Page, origin: string) {
+	await expect.poll(async () => {
+		const response = await page.request.get(`${origin}/api/indexing`);
+		if (!response.ok()) return false;
+		const status = await response.json() as { status?: string; started_at?: number | null; finished_at?: number | null };
+		return Boolean(status.started_at && status.finished_at && status.status !== 'running');
+	}, { timeout: 30_000 }).toBe(true);
 }
 
 async function openLessonWithStudyData(page: Page, origin: string) {
 	await signIn(page, origin);
+	await waitForInitialIndexing(page, origin);
 	await refreshCourses(page, origin);
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
 	await page.getByRole('link', { name: 'Start course' }).click();

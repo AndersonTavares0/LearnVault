@@ -30,6 +30,21 @@ describe('refreshLibrary', () => {
 		expect(outcome).toEqual({ sources: 2, failed: [], discovered: [], localFailure: false });
 	});
 
+	it('waits for the local rescan terminal result before starting remote scans', async () => {
+		let finishRescan!: (value: RescanResult) => void;
+		const pendingRescan = new Promise<RescanResult>((resolve) => { finishRescan = resolve; });
+		const scanSource = vi.fn(async () => ({ complete: true, inserted: 0 }));
+		const { transport } = fake([source('a', 'Cursos')], {
+			rescan: () => pendingRescan,
+			scanSource
+		});
+		const refresh = refreshLibrary(transport);
+		expect(scanSource).not.toHaveBeenCalled();
+		finishRescan({ discovered: [{ id: 'new', title: 'New', folder: 'New' }] });
+		await refresh;
+		expect(scanSource).toHaveBeenCalledOnce();
+	});
+
 	it('is not a failure when only remote sources exist', async () => {
 		const { transport, calls } = fake([source('a', 'Cursos')], { rescan: async () => { throw noCourses(); } });
 		expect(await refreshLibrary(transport)).toEqual({ sources: 1, failed: [], discovered: [], localFailure: false });

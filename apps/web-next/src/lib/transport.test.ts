@@ -149,7 +149,7 @@ describe('transport contract', () => {
 		const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
 		vi.stubGlobal('fetch', fetchMock);
 		await new HttpTransport().rescan();
-		expect(fetchMock).toHaveBeenCalledWith('/api/admin/catalog/rescan', { method: 'POST' });
+		expect(fetchMock).toHaveBeenCalledWith('/api/admin/catalog/rescan', { method: 'POST', headers: { Prefer: 'respond-async' } });
 		fetchMock.mockResolvedValue(Response.json({ complete: false, failed_courses: 1, discovered: [] }));
 		await expect(new HttpTransport().rescan()).resolves.toMatchObject({ complete: false, failedCourses: 1 });
 		fetchMock.mockResolvedValue(new Response(null, { status: 409 }));
@@ -161,6 +161,40 @@ describe('transport contract', () => {
 		// Any other failure stays an ordinary error with no special name.
 		fetchMock.mockResolvedValue(new Response(null, { status: 500 }));
 		await expect(new HttpTransport().rescan()).rejects.toMatchObject({ name: 'Error' });
+		vi.unstubAllGlobals();
+	});
+	it('polls only the returned same-origin job route and resolves its terminal result', async () => {
+		vi.useFakeTimers();
+		const id = '0123456789abcdef0123456789abcdef';
+		const fetchMock = vi.fn()
+			.mockResolvedValueOnce(Response.json({ id }, { status: 202 }))
+			.mockResolvedValueOnce(Response.json({ complete: false }))
+			.mockResolvedValueOnce(Response.json({ complete: true, result: { discovered: [{ id: 'new-course', title: 'New', folder: 'New' }], complete: true, failed_courses: 0 } }));
+		vi.stubGlobal('fetch', fetchMock);
+		const outcome = new HttpTransport().rescan();
+		await vi.advanceTimersByTimeAsync(2000);
+		await expect(outcome).resolves.toMatchObject({ discovered: [{ id: 'new-course', folder: 'New' }], complete: true });
+		expect(fetchMock.mock.calls).toEqual([
+			['/api/admin/catalog/rescan', { method: 'POST', headers: { Prefer: 'respond-async' } }],
+			[`/api/admin/catalog/rescan/${id}`],
+			[`/api/admin/catalog/rescan/${id}`]
+		]);
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+	it('retries a transient job-route failure before reading the terminal result', async () => {
+		vi.useFakeTimers();
+		const id = '0123456789abcdef0123456789abcdef';
+		const fetchMock = vi.fn()
+			.mockResolvedValueOnce(Response.json({ id }, { status: 202 }))
+			.mockResolvedValueOnce(new Response(null, { status: 503 }))
+			.mockResolvedValueOnce(Response.json({ complete: true, result: { discovered: [], complete: true, failed_courses: 0 } }));
+		vi.stubGlobal('fetch', fetchMock);
+		const outcome = new HttpTransport().rescan();
+		await vi.advanceTimersByTimeAsync(3000);
+		await expect(outcome).resolves.toMatchObject({ discovered: [], complete: true });
+		expect(fetchMock).toHaveBeenCalledTimes(3);
+		vi.useRealTimers();
 		vi.unstubAllGlobals();
 	});
 	it('normalizes the Rust user and recursive catalog contract', () => {
