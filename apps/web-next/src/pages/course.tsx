@@ -31,7 +31,7 @@ import { findLessonPdf, isPdf } from '@/lib/pdf';
 import { formatDuration, studySyncSupported } from '@/lib/player';
 import { findCourse, findLessonLocation, href } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
-import { transport, type Catalog, type CatalogNode, type FileEntry, type Flashcard } from '@/lib/transport';
+import { transport, transportKind, type Catalog, type CatalogNode, type CatalogScanStatus, type FileEntry, type Flashcard } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { LessonPage } from './lesson';
 import { useQuery } from '@tanstack/react-query';
@@ -66,6 +66,23 @@ export function CourseRoute() {
 	if (!course) return <NotFound />;
 	if (lessonPath) return <LessonPage course={course} courseId={courseId} lessonPath={lessonPath} />;
 	return <CourseOverview course={course} courseId={courseId} />;
+}
+
+function CourseScanNotice({ status }: { status: Exclude<CatalogScanStatus, 'complete'> }) {
+	return (
+		<div role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-card px-3.5 py-3 text-sm">
+			<p className="min-w-0 flex-1 text-muted-foreground">
+				{status === 'incomplete'
+					? tr('The latest scan could not verify this course. Previously indexed lessons remain available.', 'A última indexação não conseguiu verificar este curso. As aulas já indexadas continuam disponíveis.')
+					: tr('This course has not been indexed yet.', 'Este curso ainda não foi indexado.')}
+			</p>
+			<Link to="/library" state={{ focusIndexing: true }} className={buttonVariants({ variant: 'outline', className: 'min-h-11' })}>
+				{transportKind === 'http'
+					? tr('View indexing in Library', 'Ver indexação na Biblioteca')
+					: tr('Open Library to refresh', 'Abrir a Biblioteca para atualizar')}
+			</Link>
+		</div>
+	);
 }
 
 function NotFound() {
@@ -134,7 +151,10 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	// and the documents become the primary content.
 	const readingOnly = counts.lessons === 0 && documents.length > 0;
 	// A material beside the course (a syllabus, a guide) is normal and already in Materials, so it is no warning.
-	const concerns = (course.structure?.concerns ?? []).filter((concern) => concern !== 'loose_materials' && concern !== 'lessons_without_numbering');
+	const needsIndexing = course.scanStatus === 'not_started';
+	const scanIncomplete = course.scanStatus === 'incomplete';
+	const scanUnverified = needsIndexing || scanIncomplete;
+	const concerns = (course.structure?.concerns ?? []).filter((concern) => concern !== 'loose_materials' && concern !== 'lessons_without_numbering' && (!scanUnverified || concern !== 'no_lessons'));
 	const resumeAt = lastStudied && !lastStudied.item.completed ? lastStudied.item.positionSeconds : null;
 	// One segment per playable lesson, in course order. The lesson to study next is the one with a saved
 	// position, otherwise the first lesson not yet done after the last one studied. Done lessons never are.
@@ -209,6 +229,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	return (
 		<div className="mx-auto w-full max-w-[1080px] space-y-6 pb-8">
 			{catalog.isError && <QueryFailure message={tr('Could not refresh the course.', 'Não foi possível atualizar o curso.')} retry={() => void catalog.refetch()} />}
+			{scanUnverified && <CourseScanNotice status={needsIndexing ? 'not_started' : 'incomplete'} />}
 			<header data-course-hero className="flex flex-col gap-6 pt-2 sm:flex-row sm:gap-8">
 				<CourseCover course={course} profile={user?.userId ?? ''} eager ribbon={doneLessons > 0 && doneLessons < lessons.length} total={lessons.length} className="book-cover w-[156px] shrink-0 self-start shadow-[inset_5px_0_0_rgba(0,0,0,.22),0_10px_24px_-14px_rgba(0,0,0,.45)] ring-0" />
 				<div className="flex min-w-0 flex-1 flex-col gap-2.5">
@@ -284,7 +305,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 							<Link to={path(href('course', courseId, documents[0].path))} className={cn(buttonVariants(), 'h-10 px-[18px]')}>
 								{tr('Start reading', 'Começar a ler')}
 							</Link>
-						) : (
+						) : scanUnverified ? null : (
 							<p className="text-sm text-muted-foreground">{tr('No lessons available', 'Nenhuma aula disponível')}</p>
 						)}
 						{lessons.length > 0 && (
@@ -342,7 +363,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 								{setCourseOrder.error && <p role="alert" className="text-sm text-destructive">{tr('Could not save the lesson order. Try moving the lesson again.', 'Não foi possível salvar a ordem das aulas. Tente mover a aula novamente.')}</p>}
 								{batchComplete.error && <p role="alert" className="text-sm text-destructive">{tr('Could not update lesson progress. Try the action again.', 'Não foi possível atualizar o progresso das aulas. Tente a ação novamente.')}</p>}
 								{filteredNodes.length === 0 ? (
-									<p role="status" className="py-4 text-sm text-muted-foreground">{tr('No lessons match that filter.', 'Nenhuma aula corresponde a esse filtro.')}</p>
+									(!scanUnverified || lessons.length > 0) && <p role="status" className="py-4 text-sm text-muted-foreground">{tr('No lessons match that filter.', 'Nenhuma aula corresponde a esse filtro.')}</p>
 								) : (
 									<Curriculum
 										nodes={filteredNodes}
@@ -362,7 +383,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 									/>
 								)}
 							</div>
-						) : documents.length === 0 ? <p className="text-muted-foreground">{tr('No lessons found in this course yet.', 'Ainda não encontramos aulas neste curso.')}</p> : null}
+						) : documents.length === 0 && !scanUnverified ? <p className="text-muted-foreground">{tr('No lessons found in this course yet.', 'Ainda não encontramos aulas neste curso.')}</p> : null}
 						{documents.length > 0 && (
 							<section aria-labelledby="course-documents" className="space-y-4">
 								<h2 id="course-documents" className="flex items-baseline gap-2 text-lg font-bold">

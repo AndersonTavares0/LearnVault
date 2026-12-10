@@ -53,6 +53,15 @@ pub fn assess(course: &CatalogNode) -> StructureAssessment {
 /// Assesses a course from the modules and lessons and the loose files at the top, without requiring
 /// the course node to be assembled. Used by the server, which already has these parts separate.
 pub fn assess_parts(children: &[CatalogNode], loose_files: &[CatalogFile]) -> StructureAssessment {
+    assess_parts_with_scan(children, loose_files, true)
+}
+
+/// Assesses a course while avoiding a no-lessons claim until a complete scan proves it empty.
+pub fn assess_parts_with_scan(
+    children: &[CatalogNode],
+    loose_files: &[CatalogFile],
+    scan_complete: bool,
+) -> StructureAssessment {
     let mut lessons = Vec::new();
     let mut loose_media = false;
     let mut loose_materials = false;
@@ -73,7 +82,7 @@ pub fn assess_parts(children: &[CatalogNode], loose_files: &[CatalogFile]) -> St
         .count();
 
     let mut concerns = Vec::new();
-    if with_media == 0 {
+    if with_media == 0 && scan_complete {
         concerns.push(Concern::NoLessons);
     }
     if loose_media {
@@ -86,16 +95,18 @@ pub fn assess_parts(children: &[CatalogNode], loose_files: &[CatalogFile]) -> St
         concerns.push(Concern::LooseMaterials);
     }
 
-    let confidence =
-        if concerns.contains(&Concern::NoLessons) || concerns.contains(&Concern::LooseMedia) {
-            Confidence::Low
-        } else {
-            match concerns.len() {
-                0 => Confidence::High,
-                1 => Confidence::Medium,
-                _ => Confidence::Low,
-            }
-        };
+    let confidence = if concerns.contains(&Concern::NoLessons)
+        || concerns.contains(&Concern::LooseMedia)
+        || (with_media == 0 && !scan_complete)
+    {
+        Confidence::Low
+    } else {
+        match concerns.len() {
+            0 => Confidence::High,
+            1 => Confidence::Medium,
+            _ => Confidence::Low,
+        }
+    };
 
     StructureAssessment {
         confidence,

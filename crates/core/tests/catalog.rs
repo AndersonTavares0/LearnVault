@@ -5,8 +5,8 @@
 
 use learnvault_core::paths::relative_path_key;
 use learnvault_core::{
-    Availability, Catalog, CatalogFile, CatalogNode, Database, Error, KeyMode, MediaKind, NodeRole,
-    build_catalog, course_file_lessons, shape_course_catalog,
+    Availability, Catalog, CatalogFile, CatalogNode, CatalogScanStatus, Database, Error, KeyMode,
+    MediaKind, NodeRole, build_catalog, course_file_lessons, shape_course_catalog,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -58,6 +58,41 @@ fn insert_unverified(db: &Database, scan_id: i64, path: &str) -> rusqlite::Resul
         "INSERT INTO scan_inaccessible (scan_id, relative_path) VALUES (?1, ?2)",
         rusqlite::params![scan_id, path],
     )
+}
+
+#[test]
+fn distinguishes_pending_incomplete_and_verified_empty_scans() -> TestResult {
+    use learnvault_core::structure::{Concern, Confidence, assess_parts_with_scan};
+
+    let db = library_db()?;
+    let pending = build_catalog(&db, LIB)?;
+    assert!(pending.complete, "coverage compatibility remains unchanged");
+    assert_eq!(pending.scan_status, CatalogScanStatus::NotStarted);
+    let pending_assessment = assess_parts_with_scan(&[], &[], false);
+    assert_eq!(pending_assessment.confidence, Confidence::Low);
+    assert!(!pending_assessment.concerns.contains(&Concern::NoLessons));
+
+    insert_scan(&db, 0)?;
+    let partial = build_catalog(&db, LIB)?;
+    assert_eq!(partial.scan_status, CatalogScanStatus::Incomplete);
+    assert!(!partial.complete);
+    let failed_scan: i64 = db.connection().query_row(
+        "INSERT INTO scan (library_id, status, completed_at, complete) VALUES (?1, 'failed', 1760000001, 0) RETURNING scan_id",
+        [LIB],
+        |row| row.get(0),
+    )?;
+    assert!(failed_scan > 0);
+    assert_eq!(
+        build_catalog(&db, LIB)?.scan_status,
+        CatalogScanStatus::Incomplete
+    );
+
+    insert_scan(&db, 1)?;
+    let empty = build_catalog(&db, LIB)?;
+    assert_eq!(empty.scan_status, CatalogScanStatus::Complete);
+    let empty_assessment = assess_parts_with_scan(&[], &[], true);
+    assert!(empty_assessment.concerns.contains(&Concern::NoLessons));
+    Ok(())
 }
 
 fn node<'a>(nodes: &'a [CatalogNode], path: &str) -> &'a CatalogNode {
@@ -951,6 +986,7 @@ fn dotted_numbered_videos_inside_a_nested_folder_are_individual_lessons() -> Tes
 fn flat_course_root_media_is_shaped_into_first_level_lessons() {
     let catalog = Catalog {
         complete: true,
+        scan_status: CatalogScanStatus::Complete,
         loose_files: vec![
             catalog_file("intro-vid", "01 - Intro.mp4", MediaKind::Media),
             catalog_file("intro-sub", "01 - Intro.srt", MediaKind::Subtitle),

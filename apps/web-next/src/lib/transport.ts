@@ -45,7 +45,8 @@ export type Lesson = { title: string; path: string; media: FileEntry[]; subtitle
 // do not carry the identity: the whole tree belongs to the top-level course.
 /** How clear the course folder's organization is, and the facts that lowered it. */
 export type CourseStructure = { confidence: 'high' | 'medium' | 'low'; concerns: string[] };
-export type CatalogNode = { title: string; path: string; role: string; courseId?: string; coverVersion?: number; sourceFolder?: string; description?: string; remote?: boolean; structure?: CourseStructure; files: FileEntry[]; looseFiles: FileEntry[]; children: CatalogNode[] };
+export type CatalogScanStatus = 'not_started' | 'incomplete' | 'complete';
+export type CatalogNode = { title: string; path: string; role: string; courseId?: string; coverVersion?: number; sourceFolder?: string; description?: string; remote?: boolean; scanStatus?: CatalogScanStatus; structure?: CourseStructure; files: FileEntry[]; looseFiles: FileEntry[]; children: CatalogNode[] };
 export type Catalog = { complete: boolean; looseFiles: FileEntry[]; nodes: CatalogNode[] };
 // Native selection of a course folder is desktop-specific: over HTTP the server
 // registers courses by path and no path crosses the frontend.
@@ -382,7 +383,7 @@ export interface Transport {
 }
 
 type RustFile = { media_id?: string; name?: string; path?: string; size?: number; mtime_seconds?: number; kind?: string; availability?: string; unverified?: boolean; duration_seconds?: unknown; page_count?: unknown };
-type RustNode = { title?: string; path?: string; role?: string; course_id?: string; cover_version?: number; source_folder?: string; description?: unknown; remote?: unknown; structure?: { confidence?: unknown; concerns?: unknown }; files?: RustFile[]; loose_files?: RustFile[]; children?: RustNode[] };
+type RustNode = { title?: string; path?: string; role?: string; course_id?: string; cover_version?: number; source_folder?: string; description?: unknown; remote?: unknown; scan_status?: unknown; structure?: { confidence?: unknown; concerns?: unknown }; files?: RustFile[]; loose_files?: RustFile[]; children?: RustNode[] };
 type RustCatalog = { complete?: boolean; categories?: RustNode[]; nodes?: RustNode[]; loose_files?: RustFile[]; looseFiles?: RustFile[] };
 
 // The detail is technical and stays as written; only the prefix follows the locale. The
@@ -587,6 +588,7 @@ function normalizeRustNode(value: unknown, depth: number, budget: CatalogBudget)
 		...(description !== undefined ? { description } : {}),
 		// Only remote courses carry the flag, so the normalized local node is unchanged.
 		...(node.remote === true ? { remote: true } : {}),
+		...(node.scan_status === 'not_started' || node.scan_status === 'incomplete' || node.scan_status === 'complete' ? { scanStatus: node.scan_status } : {}),
 		structure: parseStructure(node.structure),
 		files: optionalArray(value, 'files').map((file) => normalizeRustFile(file, budget)),
 		looseFiles: optionalArray(value, 'loose_files').map((file) => normalizeRustFile(file, budget)),

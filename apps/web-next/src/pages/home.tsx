@@ -56,10 +56,18 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 	const session = useSession();
 	const user = session.data?.user;
 	const catalog = useCatalog();
+	const location = useLocation();
+	const navigate = useNavigate();
 	const recent = useRecent();
 	const favorites = useFavorites();
 	const rewards = useRewards();
 	const [params, setParams] = useSearchParams();
+	const focusIndexing = typeof location.state === 'object' && location.state !== null && (location.state as { focusIndexing?: unknown }).focusIndexing === true;
+	useEffect(() => {
+		if (!focusIndexing || catalog.isPending) return;
+		(document.getElementById('library-indexing-status') ?? document.getElementById('library-heading'))?.focus();
+		navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+	}, [catalog.isPending, focusIndexing, location.pathname, location.search, navigate]);
 	// The filter and search stay one click away: the course page's breadcrumb returns to them.
 	useEffect(() => { try { safeStorage()?.setItem(LIBRARY_RETURN_KEY, params.toString()); } catch { /* storage is optional */ } }, [params]);
 	const look = useStore(appearanceStore);
@@ -227,7 +235,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 		<div className="flex flex-col gap-5">
 			<header className="flex flex-wrap items-end gap-3">
 				<div className="flex min-w-0 flex-col gap-1">
-					<h1 className="study-page-title">{tr('Library', 'Biblioteca')}</h1>
+					<h1 id="library-heading" tabIndex={-1} className="study-page-title">{tr('Library', 'Biblioteca')}</h1>
 					{library.entries.length > 0 && <p className="text-sm text-muted-foreground"><span className="font-mono">{library.entries.length}</span> {library.entries.length === 1 ? tr('course', 'curso') : tr('courses', 'cursos')} · <span className="font-mono">{lessonTotal}</span> {lessonTotal === 1 ? tr('lesson', 'aula') : tr('lessons', 'aulas')}</p>}
 				</div>
 				<div className="ml-auto flex flex-wrap items-center gap-2">

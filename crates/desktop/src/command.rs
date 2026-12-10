@@ -91,10 +91,12 @@ pub fn catalog_with_orders(
         let inner = learnvault_core::build_catalog(database, &course.id)
             .map_err(|_| IpcError::catalog_unavailable())?;
         let is_complete = inner.complete;
+        let scan_status = inner.scan_status;
         let (mut categories, loose_files) = learnvault_core::shape_course_catalog(inner);
         learnvault_core::apply_order(&mut categories, orders.get(&course.id).unwrap_or(&empty));
         let shaped = learnvault_core::Catalog {
             complete: is_complete,
+            scan_status,
             loose_files,
             categories,
         };

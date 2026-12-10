@@ -48,6 +48,9 @@ pub struct CatalogNodeDto {
     /// Optional course description stored in `course_metadata`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Durable state of the latest scan, present on registered course nodes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scan_status: Option<&'static str>,
     /// Files of the lesson; empty outside `lesson` nodes.
     pub files: Vec<CatalogFileDto>,
     /// Files directly on the node, not belonging to a lesson.
@@ -93,6 +96,7 @@ impl From<CatalogNode> for CatalogNodeDto {
             cover_version: None,
             source_folder: None,
             description: None,
+            scan_status: None,
             files: node.files.into_iter().map(CatalogFileDto::from).collect(),
             loose_files: node
                 .loose_files
@@ -118,6 +122,7 @@ impl CatalogNodeDto {
         cover_version: Option<i64>,
         source_folder: Option<String>,
     ) -> Self {
+        let scan_status = catalog.scan_status;
         Self {
             title: title.to_owned(),
             path: String::new(),
@@ -126,6 +131,7 @@ impl CatalogNodeDto {
             cover_version,
             source_folder,
             description: None,
+            scan_status: Some(scan_status.as_str()),
             files: Vec::new(),
             loose_files: catalog
                 .loose_files
