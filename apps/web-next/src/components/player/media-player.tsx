@@ -129,7 +129,9 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const [playing, setPlaying] = useState(false);
 	const [loading, setLoading] = useState(false);
 	const [now, setNow] = useState(0);
-	const [total, setTotal] = useState(0);
+	const [measured, setTotal] = useState(0);
+	// Streams without an index (transcoded or fragmented) report no finite length; the indexed duration keeps the seek bar usable.
+	const total = measured > 0 ? measured : playable?.durationSeconds ?? 0;
 	useEffect(() => { if (total > 0) onDuration?.(total); }, [total]); // eslint-disable-line react-hooks/exhaustive-deps -- reports the length once it changes; the callback identity does not matter
 	const [volume, setVolume] = useState(1);
 	const [muted, setMuted] = useState(false);
@@ -362,6 +364,9 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			const at = absoluteTime();
 			if (loop?.b != null && at >= loop.b) { seek(loop.a); return; }
 			setNow(at);
+			// A source swap can leave the length event unseen; the element still knows it.
+			const length = media.current?.duration;
+			if (length && Number.isFinite(length)) setTotal((transcode?.offset ?? 0) + length);
 			lastKnown.current = at;
 			onTime(at);
 			if (mediaId && at >= 1 && shouldSavePosition(lastSave.current, performance.now(), SAVE_INTERVAL_MS)) {
