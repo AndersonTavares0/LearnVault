@@ -64,11 +64,13 @@
 //!   contract is not deleted.
 
 mod journal;
+mod matching;
 
 pub use journal::{
     DEFAULT_RETENTION_SECS, PruneOutcome, SERVER_DEVICE_ID, browser_write, journal_enabled,
     prune_sync,
 };
+pub use matching::{MediaPair, SyncMedia, match_media};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
