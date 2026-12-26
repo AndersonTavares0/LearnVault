@@ -2,16 +2,17 @@ import { QueryFailure } from '@/components/query-failure';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { useRef, useState, type KeyboardEvent } from 'react';
-import { ConfirmDelete } from '@/components/confirm-delete';
 import { Markdown } from '@/components/markdown';
 import { NoteEditor } from '@/components/note-editor';
 import { timeChip } from '@/components/player/player-panel';
 import { useDraft } from '@/components/player/study-drafts';
 import { Button } from '@/components/ui/button';
+import { useStore } from '@/hooks/use-store';
 import { cn } from '@/lib/utils';
 import { getLocale, tr } from '@/lib/i18n';
 import { formatDuration } from '@/lib/player';
 import { transport, type StudyNote } from '@/lib/transport';
+import { deleteWithUndo, pendingDeletes } from '@/lib/undo';
 
 export const lessonNotesKey = (mediaId: string) => ['notes', mediaId] as const;
 
@@ -45,7 +46,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 	const [draft, setDraft] = useDraft(`note:${mediaId}`, NO_DRAFT);
 	const [focusDraft, setFocusDraft] = useState(0);
 	const [editing, setEditing] = useDraft<{ id: string; content: string } | null>(`edit:${mediaId}`, null);
-	const [deleting, setDeleting] = useState<StudyNote | null>(null);
+	const hidden = useStore(pendingDeletes);
 	const [lastRequest, setLastRequest] = useState(addRequest);
 	const [saved, setSaved] = useState(false);
 	const draftPosition = draft.locked ?? (onSeek ? Math.floor(currentTime) : 0);
@@ -88,15 +89,23 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 		if (editing?.id === note.id && editing.content.trim() === note.content) closeEdit(note.id);
 		return refresh();
 	} });
-	const remove = useMutation({
-		mutationFn: (noteId: string) => transport.deleteNote(noteId),
-		onSuccess: () => {
-			setDeleting(null);
-			setSaved(false);
-			requestAnimationFrame(() => document.getElementById('note-draft')?.focus());
-			return refresh();
-		}
-	});
+	const deleteNote = (note: StudyNote) => {
+		const { noteId } = note;
+		setSaved(false);
+		deleteWithUndo({
+			ids: [noteId],
+			text: tr('Note deleted', 'Nota excluída'),
+			failureText: tr('Could not delete the note. It is back in the list.', 'Não foi possível excluir a nota. Ela voltou para a lista.'),
+			commit: async () => {
+				await transport.deleteNote(noteId);
+				client.setQueryData<StudyNote[]>(lessonNotesKey(mediaId), (list = []) => list.filter((item) => item.noteId !== noteId));
+				client.setQueryData<StudyNote[]>(['notes'], (list) => list?.filter((item) => item.noteId !== noteId));
+				void client.invalidateQueries({ queryKey: lessonNotesKey(mediaId) });
+				void client.invalidateQueries({ queryKey: ['notes'], exact: true });
+			}
+		});
+		requestAnimationFrame(() => document.getElementById('note-draft')?.focus());
+	};
 
 	// The `n` shortcut (or the player's note button) pins the editor to the current time and puts the cursor in it.
 	if (addRequest !== lastRequest) {
@@ -123,8 +132,8 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 			saveEdit();
 		}
 	};
-	const items: StudyNote[] = [...(notes.data ?? [])].sort((a, b) => a.positionSeconds - b.positionSeconds);
-	const error = create.error?.message || update.error?.message || remove.error?.message;
+	const items: StudyNote[] = [...(notes.data ?? [])].filter((note) => !hidden.has(note.noteId)).sort((a, b) => a.positionSeconds - b.positionSeconds);
+	const error = create.error?.message || update.error?.message;
 	const when = formatDuration(draftPosition);
 
 	return (
@@ -190,7 +199,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 											<span>{new Date(note.createdAt * 1000).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' })}</span>
 											<button ref={(button) => restoreFocus(button, note.noteId)} type="button" className={textAction} onClick={() => setEditing({ id: note.noteId, content: note.content })} aria-label={tr(`Edit note at ${formatDuration(note.positionSeconds)}`, `Editar nota em ${formatDuration(note.positionSeconds)}`)}>{tr('Edit', 'Editar')}</button>
 											{onMakeCard && <button type="button" className={textAction} onClick={() => onMakeCard(note)} title={tr('Create a review card from this note', 'Criar um cartão de revisão desta nota')} aria-label={tr(`Make card from note at ${formatDuration(note.positionSeconds)}`, `Virar cartão da nota em ${formatDuration(note.positionSeconds)}`)}>{tr('Make card', 'Virar cartão')}</button>}
-											<button type="button" className={textAction} onClick={() => setDeleting(note)} disabled={remove.isPending} aria-label={tr(`Delete note at ${formatDuration(note.positionSeconds)}`, `Excluir nota em ${formatDuration(note.positionSeconds)}`)}>{tr('Delete', 'Excluir')}</button>
+											<button type="button" className={textAction} onClick={() => deleteNote(note)} aria-label={tr(`Delete note at ${formatDuration(note.positionSeconds)}`, `Excluir nota em ${formatDuration(note.positionSeconds)}`)}>{tr('Delete', 'Excluir')}</button>
 										</div>
 									</>
 								)}
@@ -199,15 +208,6 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 					))}
 				</ol>
 			)}
-			<ConfirmDelete
-				open={deleting !== null}
-				onOpenChange={(open) => !open && setDeleting(null)}
-				title={tr('Delete this note?', 'Excluir esta nota?')}
-				description={tr('The note is removed for good. The lesson and your progress stay as they are.', 'A nota será removida para sempre. A aula e o progresso continuam como estão.')}
-				label={tr('Delete note', 'Excluir nota')}
-				pending={remove.isPending}
-				onConfirm={() => { if (deleting) remove.mutate(deleting.noteId); }}
-			/>
 		</div>
 	);
 }

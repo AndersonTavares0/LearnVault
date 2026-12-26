@@ -4,7 +4,6 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useCatalog, useSession } from '@/app/data';
 import { routerPath } from '@/components/course-card';
-import { ConfirmDelete } from '@/components/confirm-delete';
 import { GONE } from '@/components/course-picker';
 import { OptionSelect } from '@/components/option-select';
 import { CardFields } from '@/components/card-fields';
@@ -19,6 +18,7 @@ import { parseInline } from '@/lib/markdown';
 import { href, indexLessonLocations, type LessonLocation } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
 import { transport, type Flashcard } from '@/lib/transport';
+import { deleteWithUndo, pendingDeletes } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 
 const CARDS = ['flashcards', 'all'] as const;
@@ -72,6 +72,7 @@ export function CardTable({ cards, now, lessonLocations: externalLocations }: { 
 	const catalog = useCatalog(!externalLocations);
 	const user = useSession().data?.user?.userId;
 	const drafts = useStore(studyDrafts);
+	const hidden = useStore(pendingDeletes);
 	const [text, setText] = useState('');
 	const [filter, setFilter] = useState<Filter>('all');
 	const [deck, setDeck] = useState('all');
@@ -83,10 +84,10 @@ export function CardTable({ cards, now, lessonLocations: externalLocations }: { 
 		[externalLocations, catalog.data]
 	);
 	const lessonLocations = externalLocations ?? fallbackLocations!;
-	const rows = useMemo(() => cards.map((card) => {
+	const rows = useMemo(() => cards.filter((card) => !hidden.has(card.cardId)).map((card) => {
 		const location = lessonLocations.get(card.mediaId) ?? null;
 		return { card, location, deckId: location?.courseId ?? GONE, stage: cardStage(card, now) };
-	}), [cards, lessonLocations, now]);
+	}), [cards, hidden, lessonLocations, now]);
 	const decks = useMemo(() => {
 		const map = new Map<string, string>();
 		for (const row of rows) if (!map.has(row.deckId)) map.set(row.deckId, row.location?.courseTitle ?? tr('Lessons no longer in the library', 'Aulas que não estão mais na biblioteca'));
@@ -190,7 +191,6 @@ function CardEditor({ card, location, now, onClose }: { card: Flashcard; locatio
 	const text = draft ?? { front: card.front, back: card.back };
 	const setText = (next: { front: string; back: string }) => setDraft(next.front === card.front && next.back === card.back ? NO_EDIT : next);
 	const close = () => { setDraft(NO_EDIT); onClose(); };
-	const [confirmDelete, setConfirmDelete] = useState(false);
 	// The answers of the blanks are the back when none is written.
 	const back = text.back.trim() || extractClozeAnswers(text.front).map((item) => item.answer).join(' · ').trim();
 	const save = useMutation({
@@ -200,15 +200,21 @@ function CardEditor({ card, location, now, onClose }: { card: Flashcard; locatio
 			close();
 		}
 	});
-	const remove = useMutation({
-		mutationFn: () => transport.deleteFlashcard(card.cardId),
-		onSuccess: () => {
-			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== card.cardId));
-			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
-			setConfirmDelete(false);
-			close();
-		}
-	});
+	const deleteCard = () => {
+		const { cardId, mediaId } = card;
+		close();
+		deleteWithUndo({
+			ids: [cardId],
+			text: tr('Card deleted', 'Cartão excluído'),
+			failureText: tr('Could not delete the card. It is back in the list.', 'Não foi possível excluir o cartão. Ele voltou para a lista.'),
+			commit: async () => {
+				await transport.deleteFlashcard(cardId);
+				client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
+				client.setQueryData<Flashcard[]>(['flashcards', mediaId], (list) => list?.filter((item) => item.cardId !== cardId));
+				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+			}
+		});
+	};
 	const toggleSuspend = useMutation({
 		mutationFn: () => transport.suspendFlashcard!(card.cardId, !card.suspended),
 		onSuccess: (updated) => {
@@ -267,9 +273,9 @@ function CardEditor({ card, location, now, onClose }: { card: Flashcard; locatio
 					</>
 				)}
 			</div>
-			{(save.isError || remove.isError || toggleSuspend.isError || resetSchedule.isError) && <p role="alert" className="text-sm text-destructive">{tr('Could not save the change. Try again.', 'Não foi possível salvar a alteração. Tente de novo.')}</p>}
+			{(save.isError || toggleSuspend.isError || resetSchedule.isError) && <p role="alert" className="text-sm text-destructive">{tr('Could not save the change. Try again.', 'Não foi possível salvar a alteração. Tente de novo.')}</p>}
 			<div className="flex flex-wrap items-center gap-2 border-t border-[var(--study-rule)] pt-3.5">
-				<Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>{tr('Delete', 'Excluir')}</Button>
+				<Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={deleteCard}>{tr('Delete', 'Excluir')}</Button>
 				{typeof transport.suspendFlashcard === 'function' && (
 					<Button type="button" variant="outline" size="sm" disabled={toggleSuspend.isPending} onClick={() => toggleSuspend.mutate()}>
 						{card.suspended ? tr('Unsuspend', 'Reativar') : tr('Suspend', 'Suspender')}
@@ -283,7 +289,6 @@ function CardEditor({ card, location, now, onClose }: { card: Flashcard; locatio
 				<Button type="submit" className="ml-auto" disabled={!dirty || !text.front.trim() || !back || save.isPending}>{tr('Save', 'Salvar')}</Button>
 			</div>
 			</form>
-			<ConfirmDelete open={confirmDelete} onOpenChange={setConfirmDelete} title={tr('Delete this card?', 'Excluir este cartão?')} description={tr('The card and its review history are removed. This cannot be undone.', 'O cartão e seu histórico de revisões serão removidos. Não dá para desfazer.')} label={tr('Delete card', 'Excluir cartão')} pending={remove.isPending} onConfirm={() => remove.mutate()} />
 			</DialogContent>
 		</Dialog>
 	);

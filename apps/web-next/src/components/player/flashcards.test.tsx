@@ -8,6 +8,7 @@ import { studyDrafts } from '@/components/player/study-drafts';
 import { Toaster } from '@/components/ui/toaster';
 import { setLocale } from '@/lib/i18n';
 import { transport, type Flashcard } from '@/lib/transport';
+import { flushDeletes, setDeleteOwner } from '@/lib/undo';
 import { admin } from '@/test/render-app';
 
 const card = (cardId: string, overrides: Partial<Flashcard> = {}): Flashcard => ({
@@ -38,6 +39,7 @@ function renderFlashcards(props: Partial<Parameters<typeof Flashcards>[0]> = {})
 }
 
 afterEach(() => {
+	setDeleteOwner(null);
 	setLocale('en');
 	studyDrafts.set({ owner: null, values: {} });
 	cleanup();
@@ -108,5 +110,23 @@ describe('lesson Flashcards', () => {
 		);
 		await waitFor(() => expect(document.activeElement).toBe(front));
 		expect(scrollIntoView).toHaveBeenCalled();
+	});
+
+	it('deletes a lesson card with Undo toast and updates global cache', async () => {
+		setDeleteOwner(admin.userId);
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('c1')]);
+		const remove = vi.spyOn(transport, 'deleteFlashcard').mockResolvedValue(undefined);
+		const { client } = renderFlashcards();
+		client.setQueryData(['flashcards', 'all'], [card('c1')]);
+		fireEvent.click(await screen.findByRole('button', { name: /Delete card/ }));
+		expect(screen.queryByText('front c1')).toBeNull();
+		expect(remove).not.toHaveBeenCalled();
+		fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+		expect(await screen.findByText('front c1')).toBeTruthy();
+
+		fireEvent.click(screen.getByRole('button', { name: /Delete card/ }));
+		await flushDeletes();
+		await waitFor(() => expect(remove).toHaveBeenCalledWith('c1'));
+		expect(client.getQueryData<Flashcard[]>(['flashcards', 'all'])).toEqual([]);
 	});
 });

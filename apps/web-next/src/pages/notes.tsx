@@ -7,7 +7,6 @@ import { Link, useSearchParams } from 'react-router';
 import { GONE } from '@/components/course-picker';
 import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
 import { FilterGroup } from '@/components/filter-group';
-import { ConfirmDelete } from '@/components/confirm-delete';
 import { Markdown } from '@/components/markdown';
 import { NoteEditor } from '@/components/note-editor';
 import { useDraft } from '@/components/player/study-drafts';
@@ -15,6 +14,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useLocale } from '@/hooks/use-locale';
+import { useStore } from '@/hooks/use-store';
 import { displayLessonTitle } from '@/lib/catalog';
 import { coverIndex } from '@/lib/cover';
 import { getLocale, tr } from '@/lib/i18n';
@@ -24,6 +24,7 @@ import { findLessonLocation, href, type LessonLocation } from '@/lib/router';
 import { dayKey, formatNotePosition, notesToMarkdown } from '@/lib/notes-export';
 import { normalizeForSearch } from '@/lib/search';
 import { transport, type StudyNote } from '@/lib/transport';
+import { deleteWithUndo, pendingDeletes } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 import { useCatalog, useNotes } from '@/app/data';
 import { QueryFailure } from '@/components/query-failure';
@@ -99,7 +100,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 	const [sort, setSort] = useState<NoteSort>('recent');
 	const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
 	const [editing, setEditing] = useDraft<{ id: string; content: string } | null>('edit:notes', null);
-	const [deleting, setDeleting] = useState<StudyNote | null>(null);
+	const hidden = useStore(pendingDeletes);
 	const editForm = useRef<HTMLFormElement>(null);
 	const closeEdit = (noteId: string) => {
 		if (editing?.id !== noteId) return;
@@ -111,11 +112,24 @@ function Notebook({ courseId }: { courseId: string | null }) {
 	};
 	const refresh = () => client.invalidateQueries({ queryKey: ['notes'] });
 	const update = useMutation({ mutationFn: ({ id, content }: { id: string; content: string }) => transport.updateNote(id, content), onSuccess: (_, note) => { closeEdit(note.id); return refresh(); } });
-	const remove = useMutation({ mutationFn: (id: string) => transport.deleteNote(id), onSuccess: () => { setDeleting(null); return refresh(); } });
+	const deleteNote = (note: StudyNote) => {
+		const { noteId, mediaId } = note;
+		deleteWithUndo({
+			ids: [noteId],
+			text: tr('Note deleted', 'Nota excluída'),
+			failureText: tr('Could not delete the note. It is back in the list.', 'Não foi possível excluir a nota. Ela voltou para a lista.'),
+			commit: async () => {
+				await transport.deleteNote(noteId);
+				client.setQueryData<StudyNote[]>(['notes'], (list = []) => list.filter((item) => item.noteId !== noteId));
+				client.setQueryData<StudyNote[]>(['notes', mediaId], (list) => list?.filter((item) => item.noteId !== noteId));
+				void client.invalidateQueries({ queryKey: ['notes'] });
+			}
+		});
+	};
 
 	const { groups, matches, courseTitle, courses, inScope, totalNotes } = useMemo(() => {
 		const needle = normalizeForSearch(query.trim());
-		const entries: Entry[] = (notes.data ?? []).map((note) => ({ note, location: findLessonLocation(catalog.data ?? null, note.mediaId) }));
+		const entries: Entry[] = (notes.data ?? []).filter((note) => !hidden.has(note.noteId)).map((note) => ({ note, location: findLessonLocation(catalog.data ?? null, note.mediaId) }));
 		const named = new Map<string, { title: string; count: number }>();
 		for (const { location } of entries) {
 			const id = noteCourse(location);
@@ -135,7 +149,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 		const groups = [...byLesson.values()].sort((a, b) => sort === 'title' ? a.lesson.localeCompare(b.lesson, getLocale(), { numeric: true }) : sort === 'oldest' ? a.updatedAt - b.updatedAt : b.updatedAt - a.updatedAt);
 		for (const group of groups) group.items.sort((a, b) => a.note.positionSeconds - b.note.positionSeconds);
 		return { groups, matches, courseTitle, courses, inScope, totalNotes: entries.length };
-	}, [notes.data, catalog.data, query, courseId, sort]);
+	}, [notes.data, hidden, catalog.data, query, courseId, sort]);
 
 	const courseSections = useMemo(() => {
 		const sections = new Map<string, { id: string; title: string; count: number; groups: typeof groups }>();
@@ -229,7 +243,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 								update.reset();
 								setEditing({ id: note.noteId, content: note.content });
 							}} aria-label={tr('Edit note', 'Editar nota')}>{tr('Edit', 'Editar')}</button>
-							<button type="button" className={cn(ROW_ACTION, 'hover:text-destructive')} disabled={remove.isPending} onClick={() => setDeleting(note)} aria-label={tr('Delete note', 'Excluir nota')}>{tr('Delete', 'Excluir')}</button>
+							<button type="button" className={cn(ROW_ACTION, 'hover:text-destructive')} onClick={() => deleteNote(note)} aria-label={tr('Delete note', 'Excluir nota')}>{tr('Delete', 'Excluir')}</button>
 						</span>
 					</div>
 				</div>
@@ -335,15 +349,6 @@ function Notebook({ courseId }: { courseId: string | null }) {
 					})}
 				</div>
 			)}
-			<ConfirmDelete
-				open={deleting !== null}
-				onOpenChange={(open) => { if (!open) { setDeleting(null); remove.reset(); } }}
-				title={tr('Delete this note?', 'Excluir esta nota?')}
-				description={remove.error?.message ?? tr('The note is removed for good. The lesson and your progress stay as they are.', 'A nota será removida para sempre. A aula e o progresso continuam como estão.')}
-				label={tr('Delete note', 'Excluir nota')}
-				pending={remove.isPending}
-				onConfirm={() => { if (deleting) remove.mutate(deleting.noteId); }}
-			/>
 		</div>
 	);
 }

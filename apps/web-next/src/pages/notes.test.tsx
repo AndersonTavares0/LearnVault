@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { studyDrafts } from '@/components/player/study-drafts';
 import { pomodoro } from '@/lib/pomodoro-store';
 import { transport, type Catalog, type StudyNote } from '@/lib/transport';
+import { flushDeletes, setDeleteOwner } from '@/lib/undo';
 import { renderApp } from '@/test/render-app';
 
 const catalog: Catalog = {
@@ -18,6 +19,7 @@ beforeEach(() => {
 	vi.spyOn(transport, 'listNotes').mockResolvedValue([note('n1', 'Borrow checker rules'), note('n2', 'Ação de exemplo')]);
 });
 afterEach(() => {
+	setDeleteOwner(null);
 	cleanup();
 	studyDrafts.set({ owner: null, values: {} });
 	vi.restoreAllMocks();
@@ -29,7 +31,7 @@ describe('notes', () => {
 		vi.mocked(transport.listNotes).mockResolvedValue([at('old', new Date(2026, 9, 1, 10).getTime() / 1000), at('new', new Date(2026, 10, 5, 10).getTime() / 1000)]);
 		renderApp('/notes?course=rust', { catalog });
 		fireEvent.click(await screen.findByRole('button', { name: 'By date' }));
-		const days = await screen.findAllByRole('region');
+		const days = await screen.findAllByRole('region', { name: /2026/ });
 		expect(days).toHaveLength(2);
 		expect(within(days[0]).getByText('note new')).toBeTruthy();
 		expect(within(days[0]).getByRole('heading', { level: 3, name: 'Rust' })).toBeTruthy();
@@ -114,20 +116,21 @@ describe('notes', () => {
 		expect((screen.getByLabelText('Note text') as HTMLTextAreaElement).value).toBe('Updated');
 	});
 
-	it('asks before deleting a note and keeps it on cancel', async () => {
+	it('deletes a note with an Undo toast instead of a confirm dialog', async () => {
 		const remove = vi.spyOn(transport, 'deleteNote').mockResolvedValue(undefined);
 		renderApp('/notes?course=rust', { catalog });
 		fireEvent.click((await screen.findAllByRole('button', { name: 'Delete note' }))[0]);
-		const dialog = await screen.findByRole('alertdialog');
-		expect(remove).not.toHaveBeenCalled();
-		fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-		expect(remove).not.toHaveBeenCalled();
 		expect(screen.queryByRole('alertdialog')).toBeNull();
+		expect(screen.queryByText('Borrow checker rules')).toBeNull();
+		expect(remove).not.toHaveBeenCalled();
+		fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+		expect(await screen.findByText('Borrow checker rules')).toBeTruthy();
+		expect(remove).not.toHaveBeenCalled();
 
 		fireEvent.click(screen.getAllByRole('button', { name: 'Delete note' })[0]);
-		fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete note' }));
+		expect(screen.queryByText('Borrow checker rules')).toBeNull();
+		await flushDeletes();
 		await waitFor(() => expect(remove).toHaveBeenCalledWith('n1'));
-		await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 	});
 	it('folds a course group and brings it back', async () => {
 		renderApp('/notes', { catalog });

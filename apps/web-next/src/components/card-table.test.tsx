@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '@/lib/i18n';
 import { studyDrafts } from '@/components/player/study-drafts';
 import { transport, type Catalog, type Flashcard } from '@/lib/transport';
+import { flushDeletes, setDeleteOwner } from '@/lib/undo';
 import { chooseOption } from '@/test/choose-option';
 import { renderApp } from '@/test/render-app';
 
@@ -19,6 +20,7 @@ beforeEach(() => {
 	vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own'), card('b', 'own', 'Closure {{c1::here}}'), card('c', 'chan')]);
 });
 afterEach(() => {
+	setDeleteOwner(null);
 	setLocale('en');
 	studyDrafts.set({ owner: null, values: {} });
 	cleanup();
@@ -46,14 +48,22 @@ describe('all cards table', () => {
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 	});
 
-	it('deletes the selected card after confirming', async () => {
+	it('deletes the selected card with an Undo toast', async () => {
 		const remove = vi.spyOn(transport, 'deleteFlashcard').mockResolvedValue(undefined);
 		renderApp('/review', { catalog });
 		await screen.findByRole('table', { name: 'All cards' });
 		expect(screen.queryByRole('dialog')).toBeNull();
 		fireEvent.click(screen.getByRole('button', { name: 'front a' }));
 		fireEvent.click(within(await screen.findByRole('dialog', { name: 'Edit card' })).getByRole('button', { name: 'Delete' }));
-		fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete card' }));
+		expect(screen.queryByRole('alertdialog')).toBeNull();
+		expect(screen.queryByRole('button', { name: 'front a' })).toBeNull();
+		expect(remove).not.toHaveBeenCalled();
+		fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+		expect(await screen.findByRole('button', { name: 'front a' })).toBeTruthy();
+
+		fireEvent.click(screen.getByRole('button', { name: 'front a' }));
+		fireEvent.click(within(await screen.findByRole('dialog', { name: 'Edit card' })).getByRole('button', { name: 'Delete' }));
+		await flushDeletes();
 		await waitFor(() => expect(remove).toHaveBeenCalledWith('a'));
 	});
 

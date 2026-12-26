@@ -9,7 +9,6 @@ import { CardFace } from '@/components/card-face';
 import { CardFields } from '@/components/card-fields';
 import { CardImportButton, CardImportDialog, type CourseOption } from '@/components/card-import';
 import { CardTable, STAGE_CHIP, stageName } from '@/components/card-table';
-import { ConfirmDelete } from '@/components/confirm-delete';
 import { CoursePicker, GONE, nextLabel, type DeckStats } from '@/components/course-picker';
 import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
 import { Markdown } from '@/components/markdown';
@@ -21,6 +20,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import { useLocale } from '@/hooks/use-locale';
+import { useStore } from '@/hooks/use-store';
 import { REVIEW_RATINGS, aboutReviewTime, cardStage, extractClozeAnswers, hasCloze, previewIntervalLabel, ratingLabel } from '@/lib/cards';
 import { formatCount } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
@@ -28,6 +28,7 @@ import { formatDuration, studySyncSupported } from '@/lib/player';
 import { reviewSessionActive } from '@/lib/review-session';
 import { findCourse, href, indexLessonLocations, type LessonLocation } from '@/lib/router';
 import { transport, type CatalogNode, type Flashcard, type ReviewRating } from '@/lib/transport';
+import { deleteWithUndo, pendingDeletes } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 
 /** A key cap: a small bordered box with a thicker bottom edge. */
@@ -96,11 +97,12 @@ export function ReviewPage() {
 	const courseId = params.get('course');
 	const cards = useQuery({ queryKey: CARDS, enabled: studySyncSupported, queryFn: () => transport.listFlashcards() });
 	const dueCount = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
+	const hidden = useStore(pendingDeletes);
 	const [rawNow, setNow] = useState(nowSeconds);
 	const [importOpen, setImportOpen] = useState(false);
 	const [hubExportOpen, setHubExportOpen] = useState(false);
 
-	const all = useMemo(() => cards.data ?? [], [cards.data]);
+	const all = useMemo(() => (cards.data ?? []).filter((card) => !hidden.has(card.cardId)), [cards.data, hidden]);
 	const now = useMemo(() => {
 		let max = rawNow;
 		for (const card of all) if (card.createdAt > max) max = card.createdAt;
@@ -179,7 +181,8 @@ export function ReviewPage() {
 		);
 	}
 	// The server count matches the queue; the deck sum is the offline/failed fallback.
-	const due = dueCount.data ?? [...decks.values()].reduce((sum, deck) => sum + deck.due, 0);
+	const hiddenDue = (cards.data ?? []).filter((card) => hidden.has(card.cardId) && !card.suspended && card.nextDue <= now).length;
+	const due = dueCount.data !== undefined ? Math.max(0, dueCount.data - hiddenDue) : [...decks.values()].reduce((sum, deck) => sum + deck.due, 0);
 	const dueDecks = [...decks.values()].filter((deck) => deck.due > 0).length || 1;
 	const nextDue = soonestDue(all, now);
 	return (
@@ -283,7 +286,6 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 	const [editingCardId, setEditingCardId] = useState<string | null>(null);
 	const [newCardDraft, setNewCardDraft] = useDraft<NewCardDraft | null>(`new-card:${courseId}`, NO_NEW_CARD);
 	const [exporting, setExporting] = useState(false);
-	const [deleting, setDeleting] = useState<Flashcard | null>(null);
 	const courseLessons = useMemo(() => {
 		if (courseId === ALL || courseId === GONE) return [];
 		const course = findCourse(catalog.data ?? null, courseId);
@@ -393,15 +395,24 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 			stopEditing();
 		}
 	});
-	const remove = useMutation({
-		mutationFn: (cardId: string) => transport.deleteFlashcard(cardId),
-		onSuccess: (_, cardId) => {
-			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
-			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
-			setDeleting(null);
-			dropFromSession(cardId);
-		}
-	});
+	const deleteSessionCard = (card: Flashcard) => {
+		const { cardId, mediaId } = card;
+		setRevealed(false);
+		setEditDraft(NO_CARD_EDIT);
+		setEditingCardId(null);
+		deleteWithUndo({
+			ids: [cardId],
+			text: tr('Card deleted', 'Cartão excluído'),
+			failureText: tr('Could not delete the card. It is back in the list.', 'Não foi possível excluir o cartão. Ele voltou para a lista.'),
+			commit: async () => {
+				await transport.deleteFlashcard(cardId);
+				client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
+				client.setQueryData<Flashcard[]>(['flashcards', mediaId], (list) => list?.filter((item) => item.cardId !== cardId));
+				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+			}
+		});
+		focusSession();
+	};
 	const suspendSessionCard = useMutation({
 		mutationFn: (cardId: string) => transport.suspendFlashcard!(cardId, true),
 		onSuccess: (updated) => {
@@ -523,17 +534,6 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		else if (revealed && event.key === '4') { event.preventDefault(); rate('easy'); }
 	};
 
-	const confirmDelete = (
-		<ConfirmDelete
-			open={deleting !== null}
-			onOpenChange={(open) => { if (!open) { setDeleting(null); remove.reset(); focusSession(); } }}
-			title={tr('Delete this card?', 'Excluir este cartão?')}
-			description={remove.isError ? tr('Could not delete the card. It is still here; try again.', 'Não foi possível excluir o cartão. Ele continua aqui; tente de novo.') : tr('The card is removed for good. The lesson and your progress stay as they are.', 'O cartão será removido para sempre. A aula e o progresso continuam como estão.')}
-			label={tr('Delete card', 'Excluir cartão')}
-			pending={remove.isPending}
-			onConfirm={() => { if (deleting) remove.mutate(deleting.cardId); }}
-		/>
-	);
 	const submitSessionEdit = (event: FormEvent) => {
 		event.preventDefault();
 		if (sessionEditing && sessionEditing.front.trim() && sessionEditing.back.trim() && !saveEdit.isPending) {
@@ -626,7 +626,7 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 												<DropdownMenuSeparator />
 												{typeof transport.suspendFlashcard === 'function' && <DropdownMenuItem disabled={suspendSessionCard.isPending} onClick={() => suspendSessionCard.mutate(current.cardId)}>{tr('Suspend', 'Suspender')}</DropdownMenuItem>}
 												{typeof transport.resetFlashcard === 'function' && <DropdownMenuItem disabled={resetCard.isPending} onClick={() => resetCard.mutate(current.cardId)}>{tr('Start this card over', 'Recomeçar este cartão')}</DropdownMenuItem>}
-												<DropdownMenuItem variant="destructive" onClick={() => setDeleting(current)}>{tr('Delete', 'Excluir')}</DropdownMenuItem>
+												<DropdownMenuItem variant="destructive" onClick={() => deleteSessionCard(current)}>{tr('Delete', 'Excluir')}</DropdownMenuItem>
 											</DropdownMenuContent>
 										</DropdownMenu>
 									</div>
@@ -727,7 +727,6 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 						)}
 					</div>
 				</div>
-				{confirmDelete}
 			</div>
 		);
 	}

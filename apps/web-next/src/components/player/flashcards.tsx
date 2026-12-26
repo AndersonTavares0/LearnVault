@@ -4,16 +4,17 @@ import { ArrowUpRight, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { CardFace } from '@/components/card-face';
-import { ConfirmDelete } from '@/components/confirm-delete';
 import { timeChip } from '@/components/player/player-panel';
 import { useDraft } from '@/components/player/study-drafts';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { useStore } from '@/hooks/use-store';
 import { cn } from '@/lib/utils';
 import { REVIEW_RATINGS, extractClozeAnswers, hasCloze, insertCloze, previewIntervalLabel, ratingLabel } from '@/lib/cards';
 import { tr } from '@/lib/i18n';
 import { formatDuration } from '@/lib/player';
 import { transport, type Flashcard, type ReviewRating } from '@/lib/transport';
+import { deleteWithUndo, pendingDeletes } from '@/lib/undo';
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
@@ -94,7 +95,7 @@ export function Flashcards({
 	const [reviewing, setReviewing] = useState(false);
 	const [revealed, setRevealed] = useState(false);
 	const { form, setForm, aside, replace } = useCardDraft(mediaId);
-	const [deleting, setDeleting] = useState<Flashcard | null>(null);
+	const hidden = useStore(pendingDeletes);
 	const [now, setNow] = useState(nowSeconds);
 	const frontRef = useRef<HTMLTextAreaElement>(null);
 	const [lastSeed, setLastSeed] = useState(cardSeed?.key ?? 0);
@@ -155,22 +156,27 @@ export function Flashcards({
 	});
 	// Read from the client, so leaving and coming back while a save is under way does not send it twice.
 	const saving = useIsMutating({ mutationKey: ['save-card', mediaId] }) > 0;
-	const remove = useMutation({
-		mutationFn: (cardId: string) => transport.deleteFlashcard(cardId),
-		onSuccess: (_, cardId) => {
-			setDeleting(null);
-			client.setQueryData<Flashcard[]>(key, (list = []) => list.filter((item) => item.cardId !== cardId));
-			if (client.getQueryData(['flashcards', 'all'])) client.setQueryData<Flashcard[]>(['flashcards', 'all'], (list = []) => list.filter((item) => item.cardId !== cardId));
-			void client.invalidateQueries({ queryKey: ['flashcards', 'all'] });
-			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
-			requestAnimationFrame(() => frontRef.current?.focus());
-		}
-	});
+	const deleteCard = (card: Flashcard) => {
+		const { cardId } = card;
+		deleteWithUndo({
+			ids: [cardId],
+			text: tr('Card deleted', 'Cartão excluído'),
+			failureText: tr('Could not delete the card. It is back in the list.', 'Não foi possível excluir o cartão. Ele voltou para a lista.'),
+			commit: async () => {
+				await transport.deleteFlashcard(cardId);
+				client.setQueryData<Flashcard[]>(key, (list = []) => list.filter((item) => item.cardId !== cardId));
+				client.setQueryData<Flashcard[]>(['flashcards', 'all'], (list) => list?.filter((item) => item.cardId !== cardId));
+				void client.invalidateQueries({ queryKey: ['flashcards', 'all'] });
+				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+			}
+		});
+		requestAnimationFrame(() => frontRef.current?.focus());
+	};
 
-	const all = cards.data ?? [];
+	const all = (cards.data ?? []).filter((card) => !hidden.has(card.cardId));
 	const due = all.filter((card) => !card.suspended && card.nextDue <= now);
 	const current = due[0] ?? null;
-	const error = review.error?.message || save.error?.message || remove.error?.message;
+	const error = review.error?.message || save.error?.message;
 	// A leftover review of a lesson whose due cards are all done goes back to the creator.
 	const inReview = reviewing && Boolean(current || review.isPending);
 
@@ -350,7 +356,7 @@ export function Flashcards({
 											)}
 										</div>
 										<Button variant="ghost" size="icon" className="text-muted-foreground" onClick={() => edit(card)} aria-label={tr(`Edit card: ${card.front}`, `Editar cartão: ${card.front}`)}><Pencil /></Button>
-										<Button variant="ghost" size="icon" className="-mr-2 text-muted-foreground" onClick={() => setDeleting(card)} disabled={remove.isPending} aria-label={tr(`Delete card: ${card.front}`, `Excluir cartão: ${card.front}`)}><Trash2 /></Button>
+										<Button variant="ghost" size="icon" className="-mr-2 text-muted-foreground" onClick={() => deleteCard(card)} aria-label={tr(`Delete card: ${card.front}`, `Excluir cartão: ${card.front}`)}><Trash2 /></Button>
 									</li>
 								);
 							})}
@@ -358,15 +364,6 @@ export function Flashcards({
 					)}
 				</section>
 			)}
-			<ConfirmDelete
-				open={deleting !== null}
-				onOpenChange={(open) => !open && setDeleting(null)}
-				title={tr('Delete this card?', 'Excluir este cartão?')}
-				description={tr('The card is removed for good. The lesson and your progress stay as they are.', 'O cartão será removido para sempre. A aula e o progresso continuam como estão.')}
-				label={tr('Delete card', 'Excluir cartão')}
-				pending={remove.isPending}
-				onConfirm={() => { if (deleting) remove.mutate(deleting.cardId); }}
-			/>
 		</div>
 	);
 }

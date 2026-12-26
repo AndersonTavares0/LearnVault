@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '@/lib/i18n';
 import { studyDrafts } from '@/components/player/study-drafts';
 import { transport, type Catalog, type Flashcard } from '@/lib/transport';
+import { flushDeletes, setDeleteOwner } from '@/lib/undo';
 import { reviewSessionActive } from '@/lib/review-session';
 import { chooseOption } from '@/test/choose-option';
 import { renderApp } from '@/test/render-app';
@@ -21,6 +22,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	setDeleteOwner(null);
 	setLocale('en');
 	studyDrafts.set({ owner: null, values: {} });
 	cleanup();
@@ -198,7 +200,8 @@ describe('review', () => {
 		await waitFor(() => expect(update).toHaveBeenCalledWith('a', 'front updated', 'back updated'));
 		fireEvent.click(await screen.findByRole('button', { name: 'front updated' }));
 		fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
-		fireEvent.click(await screen.findByRole('button', { name: 'Delete card' }));
+		expect(screen.queryByRole('alertdialog')).toBeNull();
+		await flushDeletes();
 		await waitFor(() => expect(remove).toHaveBeenCalledWith('a'));
 	});
 
@@ -445,24 +448,22 @@ describe('review', () => {
 		await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
 	});
 
-	it('deletes the card on screen from inside a session and keeps the keyboard working', async () => {
+	it('deletes the card on screen from inside a session with Undo and keeps the keyboard working', async () => {
 		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1), card('b', 'own', 2)]);
-		const remove = vi.spyOn(transport, 'deleteFlashcard').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+		const remove = vi.spyOn(transport, 'deleteFlashcard').mockResolvedValue(undefined);
 		renderApp('/review?course=rust&start=1', { catalog });
 		fireEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
 		fireEvent.click(screen.getByRole('button', { name: 'More card actions' }));
 		fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-		const confirm = await screen.findByRole('alertdialog');
-		fireEvent.click(within(confirm).getByRole('button', { name: 'Delete card' }));
-		expect(await within(confirm).findByText(/Could not delete the card/)).toBeTruthy();
-		fireEvent.click(within(confirm).getByRole('button', { name: 'Delete card' }));
-		await waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
+		expect(screen.queryByRole('alertdialog')).toBeNull();
 		expect(await screen.findByRole('heading', { name: 'front b' })).toBeTruthy();
 		// The next card starts hidden, and Space still answers.
 		expect(screen.queryByText('back b')).toBeNull();
 		await waitFor(() => expect(document.activeElement?.getAttribute('tabindex')).toBe('-1'));
 		fireEvent.keyDown(document.activeElement!, { key: ' ' });
 		expect(screen.getByText('back b')).toBeTruthy();
+		await flushDeletes();
+		await waitFor(() => expect(remove).toHaveBeenCalledWith('a'));
 	});
 
 	it('gives the focus back to the session after an edit is cancelled and after an undo', async () => {
