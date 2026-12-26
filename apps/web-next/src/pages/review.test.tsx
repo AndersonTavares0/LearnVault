@@ -520,4 +520,26 @@ describe('review', () => {
 		fireEvent.keyDown(menuItem, { key: '3' });
 		expect(review).not.toHaveBeenCalled();
 	});
+
+	it('holds auto-start while cached cards refresh and falls back to cache on error', async () => {
+		let resolveRefresh!: (cards: Flashcard[]) => void;
+		const refreshPromise = new Promise<Flashcard[]>((resolve) => { resolveRefresh = resolve; });
+		vi.spyOn(transport, 'listFlashcards')
+			.mockReturnValueOnce(refreshPromise)
+			.mockRejectedValueOnce(new Error('offline'));
+		const { client, router } = renderApp('/', { catalog });
+		client.setQueryData(['flashcards', 'all'], [card('stale', 'own', 1)]);
+		await client.invalidateQueries({ queryKey: ['flashcards', 'all'], refetchType: 'none' });
+		await router.navigate('/review?course=rust&start=1');
+		// While refreshing, it does not freeze the stale card into the session.
+		expect(screen.queryByRole('heading', { name: 'front stale' })).toBeNull();
+		resolveRefresh([card('fresh', 'own', 1)]);
+		expect(await screen.findByRole('heading', { name: 'front fresh' })).toBeTruthy();
+
+		// On refetch error, auto-start falls back to cached cards instead of waiting forever.
+		await router.navigate('/');
+		await client.invalidateQueries({ queryKey: ['flashcards', 'all'], refetchType: 'none' });
+		await router.navigate('/review?course=rust&start=1');
+		expect(await screen.findByRole('heading', { name: 'front fresh' })).toBeTruthy();
+	});
 });

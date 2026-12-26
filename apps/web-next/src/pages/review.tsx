@@ -144,11 +144,12 @@ export function ReviewPage() {
 		const failed = cards.isError && !cards.data ? cards : catalog;
 		return <QueryFailure page message={tr('Could not load your review cards.', 'Não foi possível carregar seus cartões de revisão.')} retry={() => void failed.refetch()} />;
 	}
+	const fetching = cards.fetchStatus === 'fetching';
 	const importDialog = coursesWithLessons.length > 0 && <CardImportDialog open={importOpen} onOpenChange={setImportOpen} courses={coursesWithLessons} existingCards={all} onImported={syncNow} />;
-	if (courseId === ALL) return <Deck key={ALL} allCards={all} courseId={ALL} title={tr('All courses', 'Todos os cursos')} cards={all} now={now} lessonLocations={lessonLocations} onSyncNow={syncNow} />;
+	if (courseId === ALL) return <Deck key={ALL} allCards={all} courseId={ALL} title={tr('All courses', 'Todos os cursos')} cards={all} now={now} fetching={fetching} lessonLocations={lessonLocations} onSyncNow={syncNow} />;
 	if (courseId) {
 		const title = courseId === GONE ? tr('Lessons no longer in the library', 'Aulas que não estão mais na biblioteca') : (catalog.data?.nodes ?? []).find((node) => node.courseId === courseId)?.title ?? courseId;
-		return <Deck key={courseId} allCards={all} courseId={courseId} title={title} cards={all.filter((card) => courseOf(card) === courseId)} now={now} lessonLocations={lessonLocations} onSyncNow={syncNow} />;
+		return <Deck key={courseId} allCards={all} courseId={courseId} title={title} cards={all.filter((card) => courseOf(card) === courseId)} now={now} fetching={fetching} lessonLocations={lessonLocations} onSyncNow={syncNow} />;
 	}
 	if (all.length === 0) {
 		// The import dialog keeps its place in both returns: the first imported card must not close it.
@@ -242,7 +243,7 @@ function ReviewSkeleton() {
 }
 
 /** One deck: due SRS review, cram/practice mode, and card browser/editor. */
-function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNow }: { allCards: Flashcard[]; courseId: string; title: string; cards: Flashcard[]; now: number; lessonLocations: ReadonlyMap<string, LessonLocation>; onSyncNow?: () => void }) {
+function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonLocations, onSyncNow }: { allCards: Flashcard[]; courseId: string; title: string; cards: Flashcard[]; now: number; fetching?: boolean; lessonLocations: ReadonlyMap<string, LessonLocation>; onSyncNow?: () => void }) {
 	const client = useQueryClient();
 	const catalog = useCatalog();
 	const navigate = useNavigate();
@@ -250,13 +251,24 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 	const due = useMemo(() => cards.filter((card) => !card.suspended && card.nextDue <= now), [cards, now]);
 	// The session works through the queued cards when it started, so its count stays put.
 	const [params] = useSearchParams();
+	const wantsAutoStart = Boolean(params.get('start') || params.get('practice'));
 	// `?start=1` queues what is due; `?practice=1` (a deck's "Praticar") queues every card without touching the schedule.
 	const autoStart = params.get('start') && due.length > 0 ? 'review' : params.get('practice') && active.length > 0 ? 'practice' : null;
-	const [queue, setQueue] = useState<string[] | null>(() => (autoStart ? (autoStart === 'review' ? due : active).map((card) => card.cardId) : null));
+	const [autoStarted, setAutoStarted] = useState(() => !wantsAutoStart || !fetching);
+	const [queue, setQueue] = useState<string[] | null>(() => (!fetching && autoStart ? (autoStart === 'review' ? due : active).map((card) => card.cardId) : null));
 	const [tally, setTally] = useState<Partial<Record<ReviewRating, number>>>({});
 	const [missedIds, setMissedIds] = useState<string[]>([]);
 	const [undoStack, setUndoStack] = useState<{ card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean }[]>([]);
-	const [practice, setPractice] = useState(autoStart === 'practice');
+	const [practice, setPractice] = useState(!fetching && autoStart === 'practice');
+	// Hold auto-start while cached cards are refreshing, but never block when offline (paused) or on error (idle).
+	useEffect(() => {
+		if (autoStarted || fetching) return;
+		setAutoStarted(true);
+		if (!autoStart) return;
+		setPractice(autoStart === 'practice');
+		setQueue((autoStart === 'review' ? due : active).map((card) => card.cardId));
+		setStartedAt(nowMs());
+	}, [autoStarted, fetching, autoStart, due, active]);
 	const [reverse, setReverse] = useState(false);
 	const [done, setDone] = useState(0);
 	const [startedAt, setStartedAt] = useState(nowMs);
@@ -700,6 +712,8 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 			</div>
 		);
 	}
+
+	if (!autoStarted && fetching) return <ReviewSkeleton />;
 
 	// Every deck together has no page of its own: the hub is that page.
 	if (courseId === ALL) return <Navigate to="/review" replace />;

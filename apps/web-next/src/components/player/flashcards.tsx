@@ -106,12 +106,20 @@ export function Flashcards({
 		return () => clearInterval(timer);
 	}, []);
 
-	const patch = (card: Flashcard) => client.setQueryData<Flashcard[]>(key, (list = []) => (list.some((item) => item.cardId === card.cardId) ? list.map((item) => (item.cardId === card.cardId ? card : item)) : [...list, card]));
+	const patch = (card: Flashcard) => {
+		const upsert = (list: Flashcard[] = []) => (list.some((item) => item.cardId === card.cardId) ? list.map((item) => (item.cardId === card.cardId ? card : item)) : [...list, card]);
+		client.setQueryData<Flashcard[]>(key, upsert);
+		if (client.getQueryData(['flashcards', 'all'])) client.setQueryData<Flashcard[]>(['flashcards', 'all'], upsert);
+		void client.invalidateQueries({ queryKey: ['flashcards', 'all'] });
+		void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+	};
 	const reviewBox = useRef<HTMLDivElement>(null);
 	const review = useMutation({
 		mutationFn: ({ cardId, rating }: { cardId: string; rating: ReviewRating }) => transport.reviewFlashcard(cardId, rating),
 		onSuccess: (card) => {
 			patch(card);
+			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
+			void client.invalidateQueries({ queryKey: ['flashcard-reviews', card.cardId] });
 			setRevealed(false);
 			setNow(nowSeconds());
 			requestAnimationFrame(() => reviewBox.current?.focus());
@@ -137,7 +145,16 @@ export function Flashcards({
 	});
 	// Read from the client, so leaving and coming back while a save is under way does not send it twice.
 	const saving = useIsMutating({ mutationKey: ['save-card', mediaId] }) > 0;
-	const remove = useMutation({ mutationFn: (cardId: string) => transport.deleteFlashcard(cardId), onSuccess: (_, cardId) => { setDeleting(null); client.setQueryData<Flashcard[]>(key, (list = []) => list.filter((item) => item.cardId !== cardId)); } });
+	const remove = useMutation({
+		mutationFn: (cardId: string) => transport.deleteFlashcard(cardId),
+		onSuccess: (_, cardId) => {
+			setDeleting(null);
+			client.setQueryData<Flashcard[]>(key, (list = []) => list.filter((item) => item.cardId !== cardId));
+			if (client.getQueryData(['flashcards', 'all'])) client.setQueryData<Flashcard[]>(['flashcards', 'all'], (list = []) => list.filter((item) => item.cardId !== cardId));
+			void client.invalidateQueries({ queryKey: ['flashcards', 'all'] });
+			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+		}
+	});
 
 	const all = cards.data ?? [];
 	const due = all.filter((card) => card.nextDue <= now);
