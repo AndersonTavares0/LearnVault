@@ -2,6 +2,7 @@ import { PageSkeleton } from '@/components/skeleton';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Download, NotebookPen, Play, Search } from 'lucide-react';
 import { useDeferredValue, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useSearchParams } from 'react-router';
 import { GONE } from '@/components/course-picker';
 import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
@@ -99,12 +100,13 @@ function Notebook({ courseId }: { courseId: string | null }) {
 	const [editing, setEditing] = useState<{ id: string; content: string } | null>(null);
 	const [deleting, setDeleting] = useState<StudyNote | null>(null);
 	const editForm = useRef<HTMLFormElement>(null);
-	const editTrigger = useRef<HTMLElement>(null);
 	const closeEdit = (noteId: string) => {
 		if (editing?.id !== noteId) return;
 		const active = document.activeElement;
-		if (active === document.body || editForm.current?.contains(active)) editTrigger.current?.focus();
-		setEditing(null);
+		const returnFocus = active === document.body || editForm.current?.contains(active);
+		// The form took the place of the Edit button, so the button has to be back before it gets focus.
+		flushSync(() => setEditing(null));
+		if (returnFocus) document.getElementById(`edit-button-${noteId}`)?.focus();
 	};
 	const refresh = () => client.invalidateQueries({ queryKey: ['notes'] });
 	const update = useMutation({ mutationFn: ({ id, content }: { id: string; content: string }) => transport.updateNote(id, content), onSuccess: (_, note) => { closeEdit(note.id); return refresh(); } });
@@ -181,8 +183,10 @@ function Notebook({ courseId }: { courseId: string | null }) {
 	};
 
 	const count = (value: number) => tr(`${value} ${value === 1 ? 'note' : 'notes'}`, `${value} ${value === 1 ? 'nota' : 'notas'}`);
+	// Notes whose lesson left the library are listed together, but that group is not a course.
+	const courseCount = courses.filter((course) => course.id !== GONE).length;
 	const summary = query.trim() ? tr(`${total} of ${count(inScope)}`, `${total} de ${count(inScope)}`)
-		: courseId === null ? tr(`${count(total)} in ${courses.length} ${courses.length === 1 ? 'course' : 'courses'}`, `${count(total)} em ${courses.length} ${courses.length === 1 ? 'curso' : 'cursos'}`) : count(total);
+		: courseId === null && courseCount > 0 ? tr(`${count(total)} in ${courseCount} ${courseCount === 1 ? 'course' : 'courses'}`, `${count(total)} em ${courseCount} ${courseCount === 1 ? 'curso' : 'cursos'}`) : count(total);
 	const courseItems = [{ value: 'all', label: tr('All courses', 'Todos os cursos') }, ...courses.map((course) => ({ value: course.id, label: `${course.title} (${course.count})` })), ...(courseId !== null && inScope === 0 ? [{ value: courseId, label: courseTitle }] : [])];
 	const sortItems = [
 		{ value: 'recent', label: tr('Newest first', 'Mais recentes') },
@@ -220,8 +224,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 						<time dateTime={new Date(note.updatedAt * 1000).toISOString()} title={longDate.format(note.updatedAt * 1000)} className="mr-1 whitespace-nowrap">{relativeDay(note.updatedAt)}</time>
 						{/* Hidden until the row is hovered or focused; still in the tab order, and always shown on touch. */}
 						<span className="inline-flex gap-x-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-100">
-							<button type="button" className={cn(ROW_ACTION, 'hover:text-foreground')} onClick={(event) => {
-								editTrigger.current = event.currentTarget;
+							<button id={`edit-button-${note.noteId}`} type="button" className={cn(ROW_ACTION, 'hover:text-foreground')} onClick={() => {
 								update.reset();
 								setEditing({ id: note.noteId, content: note.content });
 							}} aria-label={tr('Edit note', 'Editar nota')}>{tr('Edit', 'Editar')}</button>
@@ -247,7 +250,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 			/>
 			{totalNotes > 0 && (
 				<div className="mb-6 flex flex-wrap items-center gap-2">
-					<div role="search" aria-label={tr('Notes', 'Notas')} className="relative min-w-0 flex-1 basis-60">
+					<div role="search" aria-label={tr('Notes', 'Notas')} className="relative min-w-0 flex-1 basis-60 max-lg:basis-full">
 						<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 						<Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr('Search notes or lessons', 'Buscar notas ou aulas')} aria-label={tr('Search notes', 'Buscar notas')} className="pl-9" />
 					</div>
