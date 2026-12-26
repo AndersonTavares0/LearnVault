@@ -239,6 +239,10 @@ describe('Pomodoro menu', () => {
 		renderApp('/notes', { catalog, recent: [{ mediaId: 'own', positionSeconds: 30, completed: false, updatedAt: 5, recorded: true }] });
 		expect(await screen.findByRole('link', { name: 'Resume Rust' })).toBeTruthy();
 		cleanup();
+		renderApp('/notes', { catalog, recent: [{ mediaId: 'own', positionSeconds: 0, completed: false, updatedAt: 5, recorded: true }] });
+		expect((await screen.findByRole('link', { name: 'Browse your library' })).getAttribute('href')).toBe('/library');
+		expect(screen.queryByRole('link', { name: /^Resume/ })).toBeNull();
+		cleanup();
 		renderApp('/notes', { catalog });
 		expect((await screen.findByRole('link', { name: 'Browse your library' })).getAttribute('href')).toBe('/library');
 		expect(screen.queryByRole('link', { name: /^Resume/ })).toBeNull();
@@ -273,5 +277,30 @@ describe('Pomodoro menu', () => {
 		expect(box.value).toBe('acao');
 		expect(router.state.location.search).toContain('q=acao');
 		expect(screen.queryByText('Borrow checker rules')).toBeNull();
+	});
+
+	it('returns focus to the Item actions trigger on phones and keeps inline actions visible on touch', async () => {
+		const originalMatchMedia = window.matchMedia;
+		window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+			matches: false,
+			media: query,
+			onchange: null,
+			addListener: vi.fn(),
+			removeListener: vi.fn(),
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
+			dispatchEvent: vi.fn()
+		}));
+		try {
+			renderApp('/notes?course=rust', { catalog });
+			const edit = (await screen.findAllByRole('button', { name: 'Edit note' }))[0];
+			expect(edit.parentElement?.className).toContain('touch:opacity-100');
+			fireEvent.click(edit);
+			fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+			const actions = screen.getAllByRole('button', { name: 'Item actions' })[0];
+			expect(document.activeElement).toBe(actions);
+		} finally {
+			window.matchMedia = originalMatchMedia;
+		}
 	});
 });
