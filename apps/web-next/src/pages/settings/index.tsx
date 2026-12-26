@@ -1,5 +1,5 @@
 import { Flame } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { useLocale } from '@/hooks/use-locale';
 import { cn } from '@/lib/utils';
@@ -174,6 +174,11 @@ function WeeklyGoal() {
 	const setGoal = useSetWeeklyGoal();
 	const setDailyGoal = useSetDailyFocusGoal();
 	const [dailyDraft, setDailyDraft] = useState<string | null>(null);
+	const [dailySaved, setDailySaved] = useState(false);
+	const savedTimer = useRef<number | null>(null);
+	useEffect(() => () => {
+		if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
+	}, []);
 	if (rewards.isPending && !rewards.data) return <p role="status" className="text-sm text-muted-foreground">{tr('Loading weekly goal…', 'Carregando meta semanal…')}</p>;
 	if (rewards.error && !rewards.data) return <p role="alert" className="text-sm text-destructive">{rewards.error.message}</p>;
 	if (!rewards.data) return null;
@@ -182,6 +187,16 @@ function WeeklyGoal() {
 	const dailyValue = dailyDraft ?? String(dailyGoal);
 	const parsedDaily = Number(dailyValue);
 	const dailyValid = Number.isInteger(parsedDaily) && parsedDaily >= 5 && parsedDaily <= 600;
+	const saveDaily = (minutes: number) => {
+		setDailyGoal.mutate(minutes, {
+			onSuccess: (saved) => {
+				setDailyDraft(String(saved));
+				setDailySaved(true);
+				if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
+				savedTimer.current = window.setTimeout(() => setDailySaved(false), 3000);
+			}
+		});
+	};
 	const study = rewards.data.study;
 	const activeThisWeek = Math.min(study.weekActiveDays, goal);
 	const pace = goal <= 2
@@ -203,14 +218,8 @@ function WeeklyGoal() {
 				{setGoal.isSuccess && <p role="status" className="basis-full text-sm font-medium">{tr(`Weekly goal set to ${setGoal.data} study days.`, `Meta semanal definida para ${setGoal.data} dias de estudo.`)}</p>}
 			</SettingsRow>
 			<SettingsRow label={tr('Daily focus goal', 'Meta diária de foco')} help={tr('Minutes per day shown on Progress and daily mission (5–600 min).', 'Minutos por dia exibidos em Progresso e na missão diária (5–600 min).')}>
-				<form
-					className="flex flex-wrap items-center gap-2"
-					onSubmit={(event) => {
-						event.preventDefault();
-						if (!dailyValid || setDailyGoal.isPending) return;
-						setDailyGoal.mutate(parsedDaily, { onSuccess: (saved) => setDailyDraft(String(saved)) });
-					}}
-				>
+				<div className="flex flex-wrap items-center gap-2">
+					{dailySaved && !setDailyGoal.isError && <span role="status" className="text-xs font-medium text-muted-foreground">{tr('Saved', 'Salvo')}</span>}
 					<Input
 						type="number"
 						min={5}
@@ -218,16 +227,25 @@ function WeeklyGoal() {
 						step={5}
 						value={dailyValue}
 						aria-label={tr('Daily focus goal in minutes', 'Meta diária de foco em minutos')}
-						onChange={(event) => setDailyDraft(event.target.value)}
+						onChange={(event) => {
+							const text = event.target.value;
+							setDailyDraft(text);
+							const next = Number(text);
+							if (Number.isInteger(next) && next >= 5 && next <= 600 && next !== dailyGoal) saveDaily(next);
+						}}
+						onBlur={() => {
+							if (!dailyValid) setDailyDraft(String(dailyGoal));
+						}}
 						className="w-24"
 					/>
 					<span className="text-xs text-muted-foreground">min</span>
-					<Button type="submit" variant="outline" disabled={!dailyValid || parsedDaily === dailyGoal || setDailyGoal.isPending}>
-						{setDailyGoal.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}
-					</Button>
-				</form>
-				{setDailyGoal.isError && <p role="alert" className="basis-full text-sm text-destructive">{setDailyGoal.error instanceof Error ? setDailyGoal.error.message : tr('Could not save daily focus goal.', 'Não foi possível salvar a meta diária de foco.')}</p>}
-				{setDailyGoal.isSuccess && <p role="status" className="basis-full text-sm font-medium">{tr(`Daily focus goal set to ${setDailyGoal.data} min.`, `Meta diária de foco definida para ${setDailyGoal.data} min.`)}</p>}
+				</div>
+				{setDailyGoal.isError && (
+					<p role="alert" className="basis-full text-sm text-destructive">
+						{setDailyGoal.error instanceof Error ? setDailyGoal.error.message : tr('Could not save daily focus goal.', 'Não foi possível salvar a meta diária de foco.')}{' '}
+						{dailyValid && <button type="button" onClick={() => saveDaily(parsedDaily)} className="font-medium underline underline-offset-2">{tr('Try again', 'Tentar novamente')}</button>}
+					</p>
+				)}
 			</SettingsRow>
 		</SettingsGroup>
 	);
