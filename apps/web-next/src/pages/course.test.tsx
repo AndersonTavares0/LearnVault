@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { transport, type Catalog, type CatalogNode, type FileEntry } from '@/lib/transport';
 import { keys } from '@/app/data';
+import { chooseOption } from '@/test/choose-option';
 import { renderApp } from '@/test/render-app';
 
 const file = (name: string, kind: string, availability = 'available'): FileEntry => ({ name, path: `rust/${name}`, size: 1, mediaId: kind === 'media' ? name : undefined, kind, availability });
@@ -20,6 +21,11 @@ const catalog: Catalog = {
 };
 
 afterEach(cleanup);
+
+async function chooseFromMenu(trigger: string, item: string) {
+	fireEvent.click(screen.getByRole('button', { name: trigger }));
+	fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
 
 describe('course page', () => {
 	it('shows progress, resumes the last lesson and lists modules with per-lesson state', async () => {
@@ -43,12 +49,14 @@ describe('course page', () => {
 		renderApp('/course/rust', { catalog: sourced, recent: [{ mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }] });
 		const heading = await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
 		const hero = heading.closest('[data-course-hero]') as HTMLElement;
-		expect(hero.querySelector('span.book-cover')).toBeTruthy();
+		// The hero is the cover: no second one inside it.
+		expect(hero.querySelector('.cover-plate')).toBeTruthy();
+		expect(hero.querySelector('span.book-cover')).toBeNull();
 		expect(within(hero).getByText('1 of 2 lessons · 50%')).toBeTruthy();
 		// The label and the module count come from the same single total.
 		expect(within(hero).getByRole('progressbar', { name: '1 of 2 lessons done' })).toBeTruthy();
-		expect(within(hero).getByText(/Last activity:/)).toBeTruthy();
-		expect(hero.querySelector('[data-source-chip]')?.textContent).toContain('Read only');
+		// The next lesson has a name before it is opened.
+		expect(within(hero).getByText('Next lesson').nextElementSibling?.textContent).toBe('Borrowing');
 		// No data for total duration or study time: nothing is invented.
 		const glance = within(hero).getByRole('group', { name: 'Course at a glance' }).textContent!;
 		expect(glance).not.toMatch(/—|duration|studied/i);
@@ -75,8 +83,9 @@ describe('course page', () => {
 	it('keeps every curriculum control and a mini progress bar on each module', async () => {
 		renderApp('/course/rust', { catalog });
 		await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
-		expect(screen.getByRole('button', { name: /^Incomplete/ })).toBeTruthy();
-		for (const name of ['Reorder', 'Expand all', 'Collapse all']) expect(screen.getByRole('button', { name })).toBeTruthy();
+		expect(screen.getByRole('combobox', { name: 'Filter lessons' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Module actions' }));
+		for (const name of ['Reorder', 'Expand all', 'Collapse all']) expect(await screen.findByRole('menuitem', { name })).toBeTruthy();
 		expect(screen.getByRole('searchbox', { name: 'Find a lesson' })).toBeTruthy();
 		expect(screen.getByText('0 of 2 done').nextElementSibling?.textContent).toBe('0/2');
 	});
@@ -84,7 +93,7 @@ describe('course page', () => {
 	it('marks the next lesson after the last one studied when nothing is in progress, never a done lesson', async () => {
 		renderApp('/course/rust', { catalog, recent: [{ mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }] });
 		expect((await screen.findByRole('progressbar', { name: '1 of 2 lessons done' })).getAttribute('aria-valuenow')).toBe('1');
-		expect(screen.getByRole('link', { name: /^Continue studying/ }).getAttribute('href')).toBe('/course/rust/rust%2FBorrowing');
+		expect(screen.getByRole('link', { name: /^Continue with 1\.2/ }).getAttribute('href')).toBe('/course/rust/rust%2FBorrowing');
 		expect(screen.queryByText(/^You stopped at/)).toBeNull();
 	});
 
@@ -103,12 +112,19 @@ describe('course page', () => {
 		expect(within(panel).getByRole('link', { name: 'Download slides.pdf' })).toBeTruthy();
 	});
 
-	it('summarizes materials by type in the overview and opens the Materials tab from it', async () => {
-		renderApp('/course/rust', { catalog });
-		const aside = await screen.findByRole('complementary', { name: 'About this course' });
-		expect(within(aside).getByText('1 PDF')).toBeTruthy();
-		fireEvent.click(within(aside).getByRole('button', { name: 'Open' }));
-		expect(screen.getByRole('tab', { name: /Materials/ }).getAttribute('aria-selected')).toBe('true');
+	it('describes the course in the overview and keeps the open tab in the address', async () => {
+		const described: Catalog = { complete: true, looseFiles: [], nodes: [{ ...catalog.nodes[0], description: 'Learn Rust step by step.', sourceFolder: '02 - Linguagens' }] };
+		const { router } = renderApp('/course/rust', { catalog: described });
+		fireEvent.click(await screen.findByRole('tab', { name: 'Overview' }));
+		const panel = screen.getByRole('tabpanel');
+		expect(panel.textContent).toContain('Learn Rust step by step.');
+		expect(within(panel).getByText('1 PDF')).toBeTruthy();
+		expect(within(panel).getAllByText('02 - Linguagens')).toHaveLength(1);
+		expect(panel.textContent).toContain('Read only.');
+		expect(router.state.location.search).toBe('?tab=overview');
+		cleanup();
+		renderApp('/course/rust?tab=materials', { catalog });
+		expect((await screen.findByRole('tab', { name: /Materials/ })).getAttribute('aria-selected')).toBe('true');
 	});
 
 	it('links the PDFs that no lesson holds, including inside modules', async () => {
@@ -131,6 +147,9 @@ describe('course page', () => {
 		renderApp('/course/rust', { catalog, user: { userId: 'u2', username: 'ana', role: 'user', isAdmin: false, mustChangeCredentials: false } });
 		await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
 		expect(screen.queryByRole('button', { name: /^Manage / })).toBeNull();
+		// Their own category still has a place.
+		fireEvent.click(screen.getByRole('button', { name: 'Course options' }));
+		expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Set category']);
 		cleanup();
 		renderApp('/course/rust', { catalog });
 		expect(await screen.findByRole('button', { name: /^Manage / })).toBeTruthy();
@@ -227,19 +246,21 @@ describe('course page', () => {
 			await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
 
 			// Filter incomplete lessons
-			fireEvent.click(screen.getByRole('button', { name: /^Incomplete/ }));
+			await chooseOption('Filter lessons', /^Incomplete/);
 			expect(screen.queryByRole('link', { name: /^Ownership/ })).toBeNull();
 			expect(screen.getByRole('link', { name: /^Borrowing/ })).toBeTruthy();
-			fireEvent.click(screen.getByRole('button', { name: /^Incomplete/ }));
+			expect(screen.getByText('1 lesson found')).toBeTruthy();
+			fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+			expect(screen.getByRole('link', { name: /^Ownership/ })).toBeTruthy();
 
 			// Expand all and mark Basics module complete (Ownership + Borrowing)
-			fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
-			fireEvent.click(screen.getByRole('button', { name: 'Mark module complete' }));
+			await chooseFromMenu('Module actions', 'Expand all');
+			await chooseFromMenu('Actions for “Basics”', 'Mark module complete');
 			await waitFor(() => expect(setCompleted).toHaveBeenCalledWith('own.mp4', true));
 			expect(setCompleted).toHaveBeenCalledWith('borrow.mp4', true);
 
 			// Reorder mode: move Basics down below Advanced
-			fireEvent.click(screen.getByRole('button', { name: 'Reorder' }));
+			await chooseFromMenu('Module actions', 'Reorder');
 			fireEvent.click(screen.getByRole('button', { name: 'Move “Basics” down' }));
 			await waitFor(() => expect(setOrder).toHaveBeenCalledWith('rust', '', ['rust/Advanced', 'rust/Basics']));
 		} finally {
@@ -257,8 +278,8 @@ describe('course page', () => {
 			]
 		});
 		expect(await screen.findByText('Course complete. Well done.')).toBeTruthy();
-		expect(screen.queryByRole('link', { name: /^Continue studying/ })).toBeNull();
-		expect(screen.getByRole('link', { name: 'Review course from start' }).getAttribute('href')).toBe('/course/rust/rust%2FOwnership');
+		expect(screen.queryByRole('link', { name: /^Continue/ })).toBeNull();
+		expect(screen.getByRole('link', { name: 'Watch again from the start' }).getAttribute('href')).toBe('/course/rust/rust%2FOwnership');
 	});
 
 	it('wraps back to an earlier pending lesson when the final lesson was completed first', async () => {
@@ -266,7 +287,7 @@ describe('course page', () => {
 			catalog,
 			recent: [{ mediaId: 'borrow.mp4', positionSeconds: 0, completed: true, updatedAt: 2, recorded: true }]
 		});
-		expect((await screen.findByRole('link', { name: /^Continue studying/ })).getAttribute('href')).toBe('/course/rust/rust%2FOwnership');
+		expect((await screen.findByRole('link', { name: /^Continue with 1\.1/ })).getAttribute('href')).toBe('/course/rust/rust%2FOwnership');
 	});
 
 	it('allows long resume CTA titles to wrap on narrow screens', async () => {
@@ -287,22 +308,47 @@ describe('course page', () => {
 		expect(cta.className).not.toContain('whitespace-nowrap');
 	});
 
-	it('shows one source chip and hides a category equal to the source folder', async () => {
-		const same: Catalog = { complete: true, looseFiles: [], nodes: [{ ...catalog.nodes[0], sourceFolder: '02 - Linguagens' }] };
-		renderApp('/course/rust', { catalog: same });
-		const heading = await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
-		const hero = heading.closest('[data-course-hero]') as HTMLElement;
-		expect(within(hero).getAllByText(/02 - Linguagens/)).toHaveLength(1);
-		expect(hero.querySelector('[data-source-chip]')?.textContent).toContain('Read only');
+	it('opens the modules a search matches and returns to the module that was open', async () => {
+		renderApp('/course/rust', { catalog });
+		const box = await screen.findByRole('searchbox', { name: 'Find a lesson' });
+		expect(screen.getByRole('link', { name: 'Ownership' }).closest('details')?.open).toBe(true);
+		fireEvent.change(box, { target: { value: 'lifetimes' } });
+		expect(screen.getByText('Lifetimes').closest('details')?.open).toBe(true);
+		fireEvent.change(box, { target: { value: '' } });
+		expect(screen.getByRole('link', { name: 'Ownership' }).closest('details')?.open).toBe(true);
+		fireEvent.change(box, { target: { value: 'nothing like it' } });
+		expect(screen.getByText('No lessons match that filter.')).toBeTruthy();
 	});
 
-	it('keeps course tabs and the category chip at least 44px tall (min-h-11)', async () => {
+	it('goes from the missing-media note to the lessons it talks about', async () => {
 		renderApp('/course/rust', { catalog });
-		const chip = await screen.findByRole('button', { name: 'Add category' });
-		expect(chip.className).toContain('min-h-11');
-		expect(chip.className).not.toContain('sm:min-h-9');
-		for (const tab of screen.getAllByRole('tab')) {
-			expect(tab.className).toContain('h-11');
+		fireEvent.click(await screen.findByRole('button', { name: 'Show them' }));
+		expect(screen.getByText('Lifetimes')).toBeTruthy();
+		expect(screen.queryByRole('link', { name: 'Ownership' })).toBeNull();
+	});
+
+	it('does not claim a course is new when the study history did not load', async () => {
+		const recent = vi.spyOn(transport, 'studyState').mockRejectedValue(new Error('offline'));
+		try {
+			const { client } = renderApp('/course/rust', { catalog });
+			await act(() => client.resetQueries({ queryKey: keys.recent }));
+			expect((await screen.findByRole('alert')).textContent).toContain('Could not load your progress in this course.');
+			expect(screen.queryByRole('link', { name: /^Start course/ })).toBeNull();
+			expect(screen.getByRole('link', { name: /^Open 1\.1/ }).getAttribute('href')).toBe('/course/rust/rust%2FOwnership');
+		} finally {
+			recent.mockRestore();
 		}
+	});
+
+	it('says the files are missing when no lesson can be opened', async () => {
+		renderApp('/course/rust', { catalog: { complete: true, looseFiles: [], nodes: [{ ...catalog.nodes[0], children: [module('Advanced', [lesson('Lifetimes', [file('life.mp4', 'media', 'missing')])])] }] } });
+		expect(await screen.findByText('The lesson files cannot be found right now.')).toBeTruthy();
+		expect(screen.queryByText('No lessons available')).toBeNull();
+	});
+
+	it('keeps course tabs at least 44px tall', async () => {
+		renderApp('/course/rust', { catalog });
+		await screen.findByRole('tab', { name: 'Content' });
+		for (const tab of screen.getAllByRole('tab')) expect(tab.className).toContain('h-11');
 	});
 });
