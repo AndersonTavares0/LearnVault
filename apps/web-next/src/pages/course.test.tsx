@@ -2,8 +2,10 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { transport, type Catalog, type CatalogNode, type FileEntry } from '@/lib/transport';
 import { keys } from '@/app/data';
+import { createDefaultPlayerPreferences, lessonPreferenceKey, playerPreferencesScope, readPlayerPreferences, writePlayerPreferences } from '@/lib/player-preferences';
+import { deleteWithUndo, flushDeletes, setDeleteOwner } from '@/lib/undo';
 import { chooseOption } from '@/test/choose-option';
-import { renderApp } from '@/test/render-app';
+import { admin, renderApp } from '@/test/render-app';
 
 const file = (name: string, kind: string, availability = 'available'): FileEntry => ({ name, path: `rust/${name}`, size: 1, mediaId: kind === 'media' ? name : undefined, kind, availability });
 const lesson = (title: string, files: FileEntry[]): CatalogNode => ({ title, path: `rust/${title}`, role: 'lesson', files, looseFiles: [], children: [] });
@@ -456,6 +458,106 @@ describe('course page', () => {
 			fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 		} finally {
 			listNotes.mockRestore();
+		}
+	});
+
+	it('does not offer module completion while study history is loading or failed', async () => {
+		const studyState = vi.spyOn(transport, 'studyState').mockReturnValue(new Promise(() => {}));
+		try {
+			const { client } = renderApp('/course/rust', { catalog });
+			await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
+			act(() => { void client.resetQueries({ queryKey: keys.recent }); });
+			await screen.findByText('Loading your progress…');
+			expect(screen.queryByRole('button', { name: 'Actions for “Basics”' })).toBeNull();
+
+			studyState.mockRejectedValueOnce(new Error('offline'));
+			await act(async () => { await client.resetQueries({ queryKey: keys.recent }); });
+			expect(await screen.findByText('Could not load your progress in this course.')).toBeTruthy();
+			expect(screen.queryByRole('button', { name: 'Actions for “Basics”' })).toBeNull();
+
+			studyState.mockResolvedValue({ items: [], nextCursor: 'more' });
+			await act(async () => { await client.resetQueries({ queryKey: keys.recent }); });
+			expect(await screen.findByRole('link', { name: /^Start course/ })).toBeTruthy();
+			expect(screen.queryByRole('button', { name: 'Actions for “Basics”' })).toBeNull();
+		} finally {
+			studyState.mockRestore();
+		}
+	});
+
+	it('ignores uncompleted zero-position rows when deciding whether a course was started', async () => {
+		renderApp('/course/rust', {
+			catalog,
+			recent: [{ mediaId: 'borrow.mp4', positionSeconds: 0, completed: false, updatedAt: 99, recorded: true }]
+		});
+		expect(await screen.findByRole('link', { name: /^Start course/ })).toBeTruthy();
+		expect(screen.queryByRole('link', { name: /^Continue/ })).toBeNull();
+	});
+
+	it('hides pending-deleted notes and cards from course tabs and counts', async () => {
+		setDeleteOwner(admin.userId);
+		vi.spyOn(transport, 'listNotes').mockResolvedValue([{ noteId: 'n1', mediaId: 'own.mp4', positionSeconds: 10, content: 'Pending note', createdAt: 1, updatedAt: 1 }]);
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([{ cardId: 'c1', mediaId: 'own.mp4', positionSeconds: 10, front: 'Pending card', back: 'Answer', intervalDays: 0, nextDue: 1, createdAt: 1, updatedAt: 1 }]);
+		try {
+			renderApp('/course/rust', { catalog });
+			const notesTab = await screen.findByRole('tab', { name: /^Notes/ });
+			const cardsTab = await screen.findByRole('tab', { name: /^Cards/ });
+			await waitFor(() => expect(notesTab.textContent).toContain('1'));
+			await waitFor(() => expect(cardsTab.textContent).toContain('1'));
+			act(() => {
+				deleteWithUndo({ ids: ['n1', 'c1'], text: 'Deleted', failureText: 'Failed', commit: () => Promise.resolve() });
+			});
+			await waitFor(() => expect(notesTab.textContent).toContain('0'));
+			await waitFor(() => expect(cardsTab.textContent).toContain('0'));
+			await act(() => flushDeletes());
+		} finally {
+			setDeleteOwner(null);
+			vi.restoreAllMocks();
+		}
+	});
+
+	it('clears text reading positions, flushes pending deletes, and invalidates queries when reset fails partially', async () => {
+		const scope = playerPreferencesScope('http', admin.userId)!;
+		const prefs = createDefaultPlayerPreferences();
+		prefs.lessons[lessonPreferenceKey('rust', 'rust/Ownership')] = { textPercent: 60, subtitleId: 'sub-1' };
+		writePlayerPreferences(localStorage, scope, prefs);
+
+		const setCompleted = vi.spyOn(transport, 'setCompleted').mockResolvedValue({ mediaId: 'own.mp4', positionSeconds: 0, completed: false, updatedAt: 10, recorded: true });
+		const recordPosition = vi.spyOn(transport, 'recordPosition').mockRejectedValue(new Error('network blip'));
+		const listNotes = vi.spyOn(transport, 'listNotes').mockResolvedValue([{ noteId: 'n1', mediaId: 'own.mp4', positionSeconds: 5, content: 'A note', createdAt: 1, updatedAt: 1 }]);
+		const deleteNote = vi.spyOn(transport, 'deleteNote').mockResolvedValue(undefined);
+		setDeleteOwner(admin.userId);
+		try {
+			const { client } = renderApp('/course/rust', {
+				catalog,
+				recent: [
+					{ mediaId: 'borrow.mp4', positionSeconds: 70, completed: false, updatedAt: 2, recorded: true },
+					{ mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }
+				]
+			});
+			const invalidate = vi.spyOn(client, 'invalidateQueries');
+			await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
+			await chooseFromMenu('Manage Rust from zero', 'Reset course progress');
+			const dialog = await screen.findByRole('alertdialog');
+			fireEvent.click(within(dialog).getByRole('checkbox', { name: '1 note' }));
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Reset progress' }));
+			expect(await within(dialog).findByRole('alert')).toBeTruthy();
+			expect(invalidate).toHaveBeenCalledWith({ queryKey: keys.recent });
+			expect(invalidate).toHaveBeenCalledWith({ queryKey: ['notes'] });
+
+			// Now succeed without error so textPercent is cleared.
+			recordPosition.mockResolvedValue({ mediaId: 'borrow.mp4', positionSeconds: 0, completed: false, updatedAt: 10, recorded: true });
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Reset progress' }));
+			await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+			const after = readPlayerPreferences(localStorage, scope);
+			expect(after.lessons[lessonPreferenceKey('rust', 'rust/Ownership')]).toEqual({ subtitleId: 'sub-1' });
+			expect(deleteNote).toHaveBeenCalledWith('n1');
+		} finally {
+			localStorage.clear();
+			setDeleteOwner(null);
+			setCompleted.mockRestore();
+			recordPosition.mockRestore();
+			listNotes.mockRestore();
+			deleteNote.mockRestore();
 		}
 	});
 });

@@ -35,9 +35,11 @@ import { findCourse, findLessonLocation, href } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
 import { transport, transportKind, type Catalog, type CatalogNode, type CatalogScanStatus, type FileEntry, type Flashcard } from '@/lib/transport';
 import { cn } from '@/lib/utils';
-import { useQuery } from '@tanstack/react-query';
 import { pages } from '@/app/pages';
-import { keys, useCatalog, useFavorites, useNotes, useRecent, useSession, useSetCourseOrder, useSetLessonsCompleted, useToggleCourseFavorite } from '@/app/data';
+import { isStudyStateTruncated, keys, useCatalog, useFavorites, useFlashcards, useNotes, useRecent, useSession, useSetCourseOrder, useSetLessonsCompleted, useToggleCourseFavorite } from '@/app/data';
+import { safeStorage } from '@/app/preferences';
+import { playerPreferencesScope, readPlayerPreferences, writePlayerPreferences } from '@/lib/player-preferences';
+import { flushDeletes, pendingDeletes } from '@/lib/undo';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 const path = (hash: string) => hash.replace(/^#/, '');
@@ -161,7 +163,10 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 		() => buildLibrary({ catalog: catalog.data, recent: recent.data ?? [], favoriteCourseIds: new Set(favorites.data?.courseIds ?? []) }).entries.find((item) => item.courseId === courseId),
 		[catalog.data, recent.data, favorites.data, courseId]
 	);
-	const lastStudied = (recent.data ?? []).map((item) => ({ item, location: findLessonLocation(catalog.data ?? null, item.mediaId) })).find(({ location }) => location?.courseId === courseId);
+	const lastStudied = (recent.data ?? [])
+		.filter((item) => item.completed || item.positionSeconds > 0)
+		.map((item) => ({ item, location: findLessonLocation(catalog.data ?? null, item.mediaId) }))
+		.find(({ location }) => location?.courseId === courseId);
 	const counts = countCatalogNode(course);
 	const materials = collectMaterials(course);
 	const documents = loosePdfs(course);
@@ -202,7 +207,20 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 		() => [...new Set(courseProgressItems.filter((item) => item.positionSeconds > 0).map((item) => item.mediaId))],
 		[courseProgressItems]
 	);
-	const hasResettableProgress = doneMediaIds.length > 0 || positionedMediaIds.length > 0;
+	const prefScope = playerPreferencesScope(transportKind, user?.userId);
+	const courseTextPrefKeys = useMemo(() => {
+		const prefs = readPlayerPreferences(safeStorage(), prefScope);
+		return Object.entries(prefs.lessons).flatMap(([key, value]) => {
+			if (!value.textPercent) return [];
+			try {
+				const parsed: unknown = JSON.parse(key);
+				return Array.isArray(parsed) && parsed[0] === courseId ? [key] : [];
+			} catch {
+				return [];
+			}
+		});
+	}, [prefScope, courseId, confirmReset]);
+	const hasResettableProgress = doneMediaIds.length > 0 || positionedMediaIds.length > 0 || courseTextPrefKeys.length > 0;
 	const needle = normalizeForSearch(lessonQuery);
 	const noteMedia = useMemo(() => {
 		const counts = new Map<string, number>();
@@ -261,14 +279,15 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const totalDuration = useMemo(() => nodeDurationSeconds(course), [course]);
 	// "Vídeo, PDF": the kinds of lesson this course holds, for the meta line.
 	const kinds = [...new Set([...lessons.map(lessonKindLabel), ...(documents.length > 0 ? ['PDF'] : [])])].join(', ');
-	const cards = useQuery({ queryKey: ['flashcards', 'all'], enabled: studySyncSupported, queryFn: () => transport.listFlashcards() });
+	const cards = useFlashcards('all');
 	const courseCards = (cards.data ?? []).filter((card) => findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId === courseId);
 	const [now] = useState(() => Math.floor(Date.now() / 1000));
 	const dueCards = courseCards.filter((card) => !card.suspended && card.nextDue <= now).length;
 	const progressPercent = lessons.length > 0 ? Math.round((doneLessons / lessons.length) * 100) : 0;
 	const [params, setParams] = useSearchParams();
 	// The ribbon marks one book in the whole library: the course studied last.
-	const isLastStudied = Boolean(recent.data?.[0] && findLessonLocation(catalog.data ?? null, recent.data[0].mediaId)?.courseId === courseId);
+	const latestStudied = (recent.data ?? []).find((item) => item.completed || item.positionSeconds > 0);
+	const isLastStudied = Boolean(latestStudied && findLessonLocation(catalog.data ?? null, latestStudied.mediaId)?.courseId === courseId);
 	const tab = TABS.find((id) => id === params.get('tab')) ?? 'content';
 	const setTab = (next: string) => setParams(next === 'content' ? {} : { tab: next }, { replace: true });
 	// Until the history arrives the page cannot tell a new course from one to resume, so it does not guess.
@@ -285,6 +304,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 		totalDuration > 0 && formatTotalDuration(totalDuration),
 		materials.length > 0 && formatCount(materials.length, tr('material', 'material'), tr('materials', 'materiais'))
 	].filter(Boolean);
+	const canBatchComplete = studySyncSupported && !filtering && recent.isSuccess && Boolean(recent.data) && !recent.isError && !isStudyStateTruncated(recent.data);
 	const clearFilters = () => { setLessonQuery(''); setStatus('all'); };
 	const tabClass = 'h-11 flex-none rounded-none px-0.5 text-sm after:inset-x-0 after:-bottom-px after:rounded-none';
 	return (
@@ -453,7 +473,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 											reorderMode={reorderMode && !filtering}
 											reordering={setCourseOrder.isPending}
 											onMove={(parent, children) => setCourseOrder.mutate({ courseId, parent, children })}
-											onBatchComplete={studySyncSupported && !filtering ? (mediaIds, value) => {
+											onBatchComplete={canBatchComplete ? (mediaIds, value) => {
 												const changedIds = mediaIds.filter((id) => value ? !completed.has(id) : completed.has(id));
 												if (changedIds.length === 0) return;
 												batchComplete.mutate(
@@ -553,21 +573,36 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 							setResettingExtra(true);
 							setResetError(null);
 							try {
+								if (resetNotes || resetCards) await flushDeletes();
 								if (doneMediaIds.length > 0) {
 									await batchComplete.mutateAsync({ mediaIds: doneMediaIds, completed: false });
 								}
 								if (positionedMediaIds.length > 0) {
 									await Promise.all(positionedMediaIds.map((mediaId) => transport.recordPosition(mediaId, 0)));
-									await Promise.all([
-										client.invalidateQueries({ queryKey: keys.recent }),
-										...positionedMediaIds.map((mediaId) => client.invalidateQueries({ queryKey: ['progress', mediaId] }))
-									]);
 								}
-								if (resetNotes && courseNotes.length > 0) {
-									await Promise.all(courseNotes.map((note) => transport.deleteNote(note.noteId)));
+								if (courseTextPrefKeys.length > 0 && prefScope) {
+									const storage = safeStorage();
+									const prefs = readPlayerPreferences(storage, prefScope);
+									const lessons = { ...prefs.lessons };
+									for (const key of courseTextPrefKeys) {
+										const entry = lessons[key];
+										if (!entry) continue;
+										const { textPercent: _removed, ...rest } = entry;
+										if (Object.keys(rest).length > 0) lessons[key] = rest;
+										else delete lessons[key];
+									}
+									writePlayerPreferences(storage, prefScope, { ...prefs, lessons });
 								}
-								if (resetCards && courseCards.length > 0) {
-									await Promise.all(courseCards.map((card) => transport.deleteFlashcard(card.cardId)));
+								const hidden = pendingDeletes.get();
+								if (resetNotes) {
+									const notesToDelete = (client.getQueryData<{ noteId: string; mediaId: string }[]>(['notes']) ?? [])
+										.filter((note) => !hidden.has(note.noteId) && findLessonLocation(catalog.data ?? null, note.mediaId)?.courseId === courseId);
+									if (notesToDelete.length > 0) await Promise.all(notesToDelete.map((note) => transport.deleteNote(note.noteId)));
+								}
+								if (resetCards) {
+									const cardsToDelete = (client.getQueryData<Flashcard[]>(['flashcards', 'all']) ?? [])
+										.filter((card) => !hidden.has(card.cardId) && findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId === courseId);
+									if (cardsToDelete.length > 0) await Promise.all(cardsToDelete.map((card) => transport.deleteFlashcard(card.cardId)));
 								}
 								setConfirmReset(false);
 								setResetNotes(false);
@@ -575,8 +610,13 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 							} catch (cause) {
 								setResetError(cause instanceof Error ? cause.message : tr('Could not reset everything in this course.', 'Não foi possível zerar tudo neste curso.'));
 							} finally {
+								void client.invalidateQueries({ queryKey: keys.recent });
+								for (const mediaId of [...new Set([...doneMediaIds, ...positionedMediaIds])]) {
+									void client.invalidateQueries({ queryKey: ['progress', mediaId] });
+								}
 								if (resetNotes) void client.invalidateQueries({ queryKey: ['notes'] });
 								if (resetCards) void client.invalidateQueries({ queryKey: ['flashcards'] });
+								if (resetNotes || resetCards) void client.invalidateQueries({ queryKey: ['search'] });
 								setResettingExtra(false);
 							}
 						}}>
