@@ -570,4 +570,13 @@ describe('review', () => {
 		renderApp('/review?course=rust&start=1', { catalog });
 		expect((await screen.findByLabelText('Front') as HTMLTextAreaElement).value).toBe('edited in session');
 	});
+
+	it('hides the lesson note in review when it equals the card back', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([{ ...card('a', 'own', 1), back: 'Each value has one owner.' }]);
+		vi.spyOn(transport, 'listNotes').mockResolvedValue([{ noteId: 'n1', mediaId: 'own', positionSeconds: 0, content: 'Each value has one owner.', createdAt: 1, updatedAt: 1 }]);
+		renderApp('/review?course=rust&start=1', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+		expect(screen.getAllByText('Each value has one owner.')).toHaveLength(1);
+		expect(screen.queryByText('Your note on this lesson')).toBeNull();
+	});
 });

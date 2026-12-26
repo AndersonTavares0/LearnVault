@@ -555,7 +555,8 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		const aheadNew = ahead.filter((card) => cardStage(card, now) === 'new').length;
 		const aheadLearning = ahead.filter((card) => cardStage(card, now) !== 'new' && card.intervalDays < 7).length;
 		const deckTitle = courseId === ALL ? tr('All decks', 'Todos os baralhos') : title;
-		const lessonNote = current ? (notes.data ?? []).filter((note) => note.mediaId === current.mediaId && note.content.trim()).sort((a, b) => Math.abs(a.positionSeconds - (current.positionSeconds ?? 0)) - Math.abs(b.positionSeconds - (current.positionSeconds ?? 0)) || b.updatedAt - a.updatedAt)[0] : undefined;
+		const rawNote = current ? (notes.data ?? []).filter((note) => note.mediaId === current.mediaId && note.content.trim()).sort((a, b) => Math.abs(a.positionSeconds - (current.positionSeconds ?? 0)) - Math.abs(b.positionSeconds - (current.positionSeconds ?? 0)) || b.updatedAt - a.updatedAt)[0] : undefined;
+		const lessonNote = rawNote && current && rawNote.content.trim() !== current.back.trim() && rawNote.content.trim() !== current.front.trim() ? rawNote : undefined;
 		const lastCard = cards.find((card) => card.cardId === live[live.length - 1]);
 		const lastLocation = lastCard ? (lessonLocations.get(lastCard.mediaId) ?? null) : null;
 		const missed = tally.again ?? 0;
