@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { formatCount } from '@/lib/catalog';
+import { formatCount, formatMinutes } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
@@ -44,7 +44,7 @@ function describeActivity(level: 0 | 1 | 2 | 3 | 4, info?: DayActivity): string 
 	if (level === 0) return tr('No study recorded', 'Sem estudo registrado');
 	const parts: string[] = [];
 	if (info?.lessons) parts.push(formatCount(info.lessons, tr('lesson', 'aula'), tr('lessons', 'aulas')));
-	if (info?.focusMinutes) parts.push(tr(`${info.focusMinutes} min focus`, `${info.focusMinutes} min de foco`));
+	if (info?.focusMinutes) parts.push(tr(`${formatMinutes(info.focusMinutes)} focus`, `${formatMinutes(info.focusMinutes)} de foco`));
 	if (parts.length > 0) return parts.join(', ');
 	return level >= 4 ? tr('Deep study', 'Estudo intenso') : level === 3 ? tr('Strong study', 'Bom ritmo') : level === 2 ? tr('Moderate study', 'Estudo moderado') : tr('Studied', 'Estudado');
 }

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ChevronLeft, CircleHelp, Layers, MoreHorizontal, Play, Undo2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { useCatalog, useNotes } from '@/app/data';
 import { PageHeader } from '@/app/shell';
@@ -20,7 +20,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import { useLocale } from '@/hooks/use-locale';
-import { REVIEW_RATINGS, cardStage, extractClozeAnswers, hasCloze, previewIntervalLabel, ratingLabel } from '@/lib/cards';
+import { REVIEW_RATINGS, aboutReviewTime, cardStage, extractClozeAnswers, hasCloze, previewIntervalLabel, ratingLabel } from '@/lib/cards';
 import { formatCount } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import { formatDuration, studySyncSupported } from '@/lib/player';
@@ -192,7 +192,7 @@ export function ReviewPage() {
 					)}
 				/>
 				{due > 0 ? (
-					<DuePanel due={due} detail={`${formatCount(dueDecks, tr('deck', 'baralho'), tr('decks', 'baralhos'))}, ${aboutMinutes(due)}`}>
+					<DuePanel due={due} detail={`${formatCount(dueDecks, tr('deck', 'baralho'), tr('decks', 'baralhos'))}, ${aboutReviewTime(due)}`}>
 						<Link to={`/review?course=${ALL}&start=1`} className={buttonVariants({ size: 'lg' })}>{tr(`Review all ${due}`, due === 1 ? 'Revisar agora' : `Revisar os ${due}`)}</Link>
 					</DuePanel>
 				) : (
@@ -211,7 +211,6 @@ export function ReviewPage() {
 	);
 }
 
-const aboutMinutes = (cards: number) => tr(`about ${Math.max(1, Math.round(cards / 3))} min`, `cerca de ${Math.max(1, Math.round(cards / 3))} min`);
 const soonestDue = (cards: Flashcard[], now: number) => cards.reduce<number | null>((soonest, card) => (!card.suspended && card.nextDue > now && (soonest === null || card.nextDue < soonest) ? card.nextDue : soonest), null);
 
 /** What is waiting today and the one button that starts it; calm when nothing is. */
@@ -276,7 +275,13 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 	}, [catalog.data, courseId]);
 
 	const wrapper = useRef<HTMLDivElement>(null);
-	const focusSession = () => requestAnimationFrame(() => wrapper.current?.focus());
+	// Focus moves once the change is on screen: Show answer takes the focus as it appears, so an earlier call would lose it.
+	const [focusRequest, focusSession] = useReducer((count: number) => count + 1, 0);
+	useEffect(() => {
+		if (focusRequest === 0) return;
+		const frame = requestAnimationFrame(() => wrapper.current?.focus());
+		return () => cancelAnimationFrame(frame);
+	}, [focusRequest]);
 	const startEditing = () => { if (current) setSessionEditing({ cardId: current.cardId, front: current.front, back: current.back }); };
 	const stopEditing = () => { setSessionEditing(null); focusSession(); };
 	/** Takes a card out of the queue. A practiced card can also sit behind, so the position moves back with it. */
@@ -725,7 +730,7 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 			) : (
 				<>
 					<div className="flex flex-col gap-2">
-						<DuePanel due={due.length} detail={due.length > 0 ? aboutMinutes(due.length) : nextDue ? tr(`The next one is due ${nextLabel({ due: 0, next: nextDue }, now)}.`, `O próximo vence ${nextLabel({ due: 0, next: nextDue }, now)}.`) : tr('Every card here is suspended.', 'Todos os cartões daqui estão suspensos.')}>
+						<DuePanel due={due.length} detail={due.length > 0 ? aboutReviewTime(due.length) : nextDue ? tr(`The next one is due ${nextLabel({ due: 0, next: nextDue }, now)}.`, `O próximo vence ${nextLabel({ due: 0, next: nextDue }, now)}.`) : tr('Every card here is suspended.', 'Todos os cartões daqui estão suspensos.')}>
 							{due.length > 0 && <Button size="lg" onClick={() => startSession(due, false)}>{tr('Start review', 'Começar revisão')}</Button>}
 							{active.length > 0 && <Button size="lg" variant="outline" onClick={() => startSession(active, true)}>{tr(`Practice all (${active.length})`, `Praticar todos (${active.length})`)}</Button>}
 						</DuePanel>

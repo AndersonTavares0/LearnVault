@@ -1,6 +1,11 @@
 import { getLocale, tr } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
+/** "2 of 3 days"; once the goal is passed, just "5 days". */
+export const goalDays = (active: number, goal: number) => active > goal
+	? tr(`${active} days`, `${active} dias`)
+	: tr(`${active} of ${goal} ${goal === 1 ? 'day' : 'days'}`, `${active} de ${goal} ${goal === 1 ? 'dia' : 'dias'}`);
+
 /** The week as seven marks: filled when that day had study, outlined for today while it has none. */
 export function WeekMarks({ days, today, label }: { days: readonly { day: string; active: boolean }[]; today: string; label: string }) {
 	return (
