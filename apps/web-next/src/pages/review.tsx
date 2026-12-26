@@ -309,19 +309,18 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 	const [missedIds, setMissedIds] = useState<string[]>([]);
 	const [undoStack, setUndoStack] = useState<{ card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean; sentToServer: boolean }[]>([]);
 	const [practice, setPractice] = useState(!fetching && autoStart === 'practice');
-	// Hold auto-start while cached cards are refreshing, but never block when offline (paused) or on error (idle).
-	useEffect(() => {
-		if (autoStarted || fetching) return;
-		setAutoStarted(true);
-		if (!autoStart) return;
-		setPractice(autoStart === 'practice');
-		setQueue(autoList.map((card) => card.cardId));
-		setInitialCount(autoList.length);
-		setStartedAt(nowMs());
-	}, [autoStarted, fetching, autoStart, autoList]);
 	const [reverse, setReverse] = useState(false);
 	const [done, setDone] = useState(0);
 	const [startedAt, setStartedAt] = useState(nowMs);
+	// Hold auto-start while cached cards are refreshing, but never block when offline (paused) or on error (idle).
+	if (!autoStarted && !fetching) {
+		setAutoStarted(true);
+		if (autoStart) {
+			setPractice(autoStart === 'practice');
+			setQueue(autoList.map((card) => card.cardId));
+			setInitialCount(autoList.length);
+		}
+	}
 	const [endedAt, setEndedAt] = useState<number | null>(null);
 	const notes = useNotes();
 	const [revealed, setRevealed] = useState(false);

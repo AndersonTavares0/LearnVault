@@ -103,14 +103,15 @@ export function Flashcards({
 		setLastSeed(cardSeed.key);
 		setReviewing(false);
 	}
+	const cardSeedKey = cardSeed?.key;
 	useEffect(() => {
-		if (!cardSeed) return;
+		if (cardSeedKey === undefined) return;
 		const frame = requestAnimationFrame(() => {
 			frontRef.current?.focus();
 			frontRef.current?.scrollIntoView?.({ block: 'nearest' });
 		});
 		return () => cancelAnimationFrame(frame);
-	}, [cardSeed?.key]);
+	}, [cardSeedKey]);
 	useEffect(() => {
 		const timer = setInterval(() => setNow(nowSeconds()), 10_000);
 		return () => clearInterval(timer);

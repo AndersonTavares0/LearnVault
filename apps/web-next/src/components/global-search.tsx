@@ -193,17 +193,20 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	const userId = session.data?.user?.userId;
 	const isAdmin = Boolean(session.data?.user?.isAdmin);
 	const recentSearchKey = recentSearchesKey(userId);
-	const [recentSearches, setRecentSearches] = useState<string[]>(() => readRecentSearches(recentSearchKey));
-	useEffect(() => { setRecentSearches(readRecentSearches(recentSearchKey)); }, [recentSearchKey]);
+	const [recentState, setRecentState] = useState(() => ({ key: recentSearchKey, items: readRecentSearches(recentSearchKey) }));
+	if (recentState.key !== recentSearchKey) {
+		setRecentState({ key: recentSearchKey, items: readRecentSearches(recentSearchKey) });
+	}
+	const recentSearches = recentState.items;
 	const rememberSearch = (text: string) => {
 		const clean = text.trim();
 		if (clean.length < 2 || clean.startsWith('>')) return;
 		const next = [clean, ...recentSearches.filter((item) => item.toLowerCase() !== clean.toLowerCase())].slice(0, MAX_RECENT_SEARCHES);
-		setRecentSearches(next);
+		setRecentState({ key: recentSearchKey, items: next });
 		writeRecentSearches(recentSearchKey, next);
 	};
 	const clearRecentSearches = () => {
-		setRecentSearches([]);
+		setRecentState({ key: recentSearchKey, items: [] });
 		writeRecentSearches(recentSearchKey, []);
 	};
 	const search = useSearch(searchQuery, open);

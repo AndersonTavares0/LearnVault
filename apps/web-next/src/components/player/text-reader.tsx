@@ -59,9 +59,11 @@ export function TextReader({ file, courseId, mediaId }: Props) {
 	const frameRef = useRef(0);
 	const saveTimerRef = useRef<number | null>(null);
 	const prefsRef = useRef(preferences);
-	prefsRef.current = preferences;
 	const saveRef = useRef(savePreferences);
-	saveRef.current = savePreferences;
+	useEffect(() => {
+		prefsRef.current = preferences;
+		saveRef.current = savePreferences;
+	});
 
 	const url = transport.mediaUrl(file, courseId);
 	const content = useQuery({
@@ -184,9 +186,9 @@ export function TextReader({ file, courseId, mediaId }: Props) {
 			</div>
 
 			{/* Beside the study tabs the text scrolls in its own box on larger screens; on phones the page scrolls. */}
-			{/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable region needs keyboard access */}
 			<article
 				ref={boxRef}
+				// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable region needs keyboard access
 				tabIndex={0}
 				aria-label={file.name}
 				onScroll={(event) => onScroll(event.currentTarget)}

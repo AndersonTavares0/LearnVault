@@ -60,15 +60,18 @@ export function UserAvatar({
 	onFailed?: () => void;
 }) {
 	const userId = user?.userId ?? '';
-	const [storedVersion, setStoredVersion] = useState(() => readAvatarVersion(userId));
+	const [avatarState, setAvatarState] = useState(() => ({ userId, version: readAvatarVersion(userId) }));
+	if (avatarState.userId !== userId) {
+		setAvatarState({ userId, version: readAvatarVersion(userId) });
+	}
+	const storedVersion = avatarState.version;
 	const [failedVersion, setFailedVersion] = useState<number | null>(null);
 
 	useEffect(() => {
-		setStoredVersion(readAvatarVersion(userId));
 		const onChange = (event: Event) => {
 			const detail = (event as CustomEvent<{ userId: string; version: number }>).detail;
 			if (!detail || detail.userId === userId) {
-				setStoredVersion(readAvatarVersion(userId));
+				setAvatarState({ userId, version: readAvatarVersion(userId) });
 				setFailedVersion(null);
 			}
 		};

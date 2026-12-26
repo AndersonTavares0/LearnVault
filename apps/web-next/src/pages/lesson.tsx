@@ -103,6 +103,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const [seenRound, setSeenRound] = useState(timer.lastCompleted?.at ?? 0);
 	const [countdown, setCountdown] = useState<number | null>(null);
 	const [endPanel, setEndPanel] = useState(false);
+	const [endAtSec, setEndAtSec] = useState(0);
 	const [endFocus, setEndFocus] = useState(false);
 
 	const lesson = findLesson(catalog.data ?? null, courseId, requestedPath);
@@ -212,6 +213,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		setEndFocus(Boolean(playerArea.current?.contains(document.activeElement)));
 		if (studySyncSupported) complete(id, true);
 		setEndPanel(true);
+		setEndAtSec(Math.floor(Date.now() / 1000));
 		if (shouldAutoAdvance(preferences.autoNext, Boolean(next)) && !isWriting(id)) setCountdown(AUTO_NEXT_SECONDS);
 		else setCountdown(null);
 	};
@@ -604,8 +606,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 									/>
 								);
 							}
-							const nowSec = Math.floor(Date.now() / 1000);
-							const dueCount = (allCourseCards.data ?? []).filter((card) => !hidden.has(card.cardId) && !card.suspended && card.nextDue <= nowSec && findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId === courseId).length;
+							const dueCount = (allCourseCards.data ?? []).filter((card) => !hidden.has(card.cardId) && !card.suspended && card.nextDue <= endAtSec && findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId === courseId).length;
 							return (
 								<UpNextPanel
 									seconds={null}

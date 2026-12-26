@@ -223,11 +223,9 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
 		if (singleTapTimer.current) clearTimeout(singleTapTimer.current);
 	}, []);
+	if (!loading && showLoading) setShowLoading(false);
 	useEffect(() => {
-		if (!loading) {
-			setShowLoading(false);
-			return;
-		}
+		if (!loading) return;
 		const timer = setTimeout(() => setShowLoading(true), LOADING_DELAY_MS);
 		return () => clearTimeout(timer);
 	}, [loading]);
@@ -320,6 +318,8 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const handleRef = useRef(handle);
 	useEffect(() => { handleRef.current = handle; });
 
+	const hasPrevious = Boolean(onPrevious);
+	const hasNext = Boolean(onNext);
 	// Media Session API for lock-screen and hardware media controls (feature-detected).
 	useEffect(() => {
 		const session = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
@@ -336,8 +336,8 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			if (typeof session.setActionHandler !== 'function') return;
 			try { session.setActionHandler(action, handler); } catch { /* action not supported in this browser */ }
 		};
-		setHandler('previoustrack', onPrevious ? () => navRef.current.onPrevious?.() : null);
-		setHandler('nexttrack', onNext ? () => navRef.current.onNext?.() : null);
+		setHandler('previoustrack', hasPrevious ? () => navRef.current.onPrevious?.() : null);
+		setHandler('nexttrack', hasNext ? () => navRef.current.onNext?.() : null);
 		setHandler('seekbackward', (details) => seekRef.current(absoluteTimeRef.current() - (details.seekOffset ?? 10)));
 		setHandler('seekforward', (details) => seekRef.current(absoluteTimeRef.current() + (details.seekOffset ?? 10)));
 		setHandler('seekto', (details) => { if (typeof details.seekTime === 'number') seekRef.current(details.seekTime); });
@@ -349,7 +349,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			setHandler('seekto', null);
 			if ('metadata' in session) session.metadata = null;
 		};
-	}, [activeSource, lesson.title, mediaSession?.title, mediaSession?.artist, mediaSession?.album, mediaSession?.artworkUrl, Boolean(onPrevious), Boolean(onNext)]);
+	}, [activeSource, lesson.title, mediaSession?.title, mediaSession?.artist, mediaSession?.album, mediaSession?.artworkUrl, hasPrevious, hasNext]);
 	useEffect(() => {
 		const session = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
 		if (session && activeSource) session.playbackState = playing ? 'playing' : 'paused';
@@ -491,15 +491,16 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			idleTimer.current = setTimeout(() => setIdle(true), IDLE_HIDE_MS);
 		}
 	}, [playing, menuOpen, barHovered, barFocused]);
+	const stayVisible = kind !== 'video' || !playing || menuOpen || barHovered || barFocused;
+	if (stayVisible && idle) setIdle(false);
 	useEffect(() => {
-		if (kind !== 'video' || !playing || menuOpen || barHovered || barFocused) {
+		if (stayVisible) {
 			if (idleTimer.current) clearTimeout(idleTimer.current);
-			setIdle(false);
 			return;
 		}
 		idleTimer.current = setTimeout(() => setIdle(true), IDLE_HIDE_MS);
 		return () => { if (idleTimer.current) clearTimeout(idleTimer.current); };
-	}, [kind, playing, menuOpen, barHovered, barFocused]);
+	}, [stayVisible]);
 	// Raise active subtitle cues while the overlay control bar is visible.
 	useEffect(() => {
 		const element = media.current;
@@ -946,10 +947,11 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	};
 	const playerGroup = (
 		// The group takes focus so single-key shortcuts only act on the player (WCAG 2.1.4).
-		// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions
+		// eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
 		<div
 			ref={setContainer}
 			role="group"
+			// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
 			tabIndex={0}
 			onKeyDown={onKeyDown}
 			onPointerMove={onPlayerPointerMove}

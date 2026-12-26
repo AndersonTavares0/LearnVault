@@ -28,7 +28,7 @@ import { coverIndex } from '@/lib/cover';
 import { getLocale, tr } from '@/lib/i18n';
 import { dayKey, formatNotePosition, notesToMarkdown } from '@/lib/notes-export';
 import { findLessonPdf, PDF_MARK_COLORS } from '@/lib/pdf';
-import { formatDuration, studySyncSupported } from '@/lib/player';
+import { studySyncSupported } from '@/lib/player';
 import { findLessonLocation, href, type LessonLocation } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
 import { transport, type Flashcard, type MediaBookmark, type PdfAnnotation, type PdfAnnotationColor, type StudyNote } from '@/lib/transport';
@@ -273,6 +273,7 @@ function Notebook({
 
 	const needle = normalizeForSearch(query.trim());
 
+	// eslint-disable-next-line react-hooks/preserve-manual-memoization -- the compiler cannot prove catalog.data stays untouched inside the memoized lookup
 	const { groups, matches, courseTitle, courses, inScope, totalAll, typeCounts } = useMemo(() => {
 		const loc = (mediaId: string) => findLessonLocation(catalog.data ?? null, mediaId);
 		const allEntries: Entry[] = [
@@ -337,6 +338,7 @@ function Notebook({
 		const groups = [...byLesson.values()].sort((a, b) => sort === 'title' ? a.lesson.localeCompare(b.lesson, getLocale(), { numeric: true }) : sort === 'oldest' ? a.updatedAt - b.updatedAt : b.updatedAt - a.updatedAt);
 		for (const group of groups) group.items.sort((a, b) => a.positionSeconds - b.positionSeconds);
 		return { groups, matches, courseTitle, courses, inScope: scoped.length, totalAll: allEntries.length, typeCounts };
+	// eslint-disable-next-line react-hooks/preserve-manual-memoization -- the compiler cannot prove catalog.data stays untouched inside the memoized lookup
 	}, [notesQuery.data, annotationsQuery.data, bookmarksQuery.data, hidden, catalog.data, needle, courseId, typeFilter, sort]);
 
 	const courseSections = useMemo(() => {
