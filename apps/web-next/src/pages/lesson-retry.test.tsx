@@ -9,8 +9,9 @@ const catalog: Catalog = { complete: true, looseFiles: [], nodes: [{ title: 'Cou
 
 /** jsdom has no decoder, so the element's error is supplied for the test. */
 function failWith(code: number) {
-	Object.defineProperty(HTMLMediaElement.prototype, 'error', { configurable: true, get: () => ({ code }) });
-	fireEvent.error(document.querySelector('video')!);
+	const element = document.querySelector('video')!;
+	Object.defineProperty(element, 'error', { configurable: true, value: { code } });
+	fireEvent.error(element);
 }
 
 beforeEach(() => {
@@ -39,6 +40,12 @@ describe('lesson load errors', () => {
 		expect(screen.queryByRole('alert')).toBeNull();
 		const after = await waitForVideo();
 		expect(after).not.toBe(before);
+	});
+
+	it('explains an error that happened before the page could listen for it', async () => {
+		Object.defineProperty(HTMLMediaElement.prototype, 'error', { configurable: true, get: () => ({ code: 3 }) });
+		renderApp('/course/c/c%2FVideo', { catalog });
+		expect(await screen.findByText('The media could not be decoded.')).toBeTruthy();
 	});
 
 	it('does not offer a new attempt for an unsupported format', async () => {

@@ -111,7 +111,16 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	// Bumping this remounts the media element, so a failed load is requested again.
 	const [attempt, setAttempt] = useState(0);
 	const [notice, setNotice] = useState('');
-	const media = useRef<HTMLVideoElement & HTMLAudioElement>(null);
+	const media = useRef<(HTMLVideoElement & HTMLAudioElement) | null>(null);
+	const setMedia = useCallback((element: HTMLVideoElement & HTMLAudioElement) => {
+		media.current = element;
+		return () => {
+			media.current = null;
+			// Chromium keeps every loaded text track of the document, and through it the whole detached page:
+			// about 1,300 nodes per visit. Taking the track out of the discarded element releases them.
+			queueMicrotask(() => { if (!element.isConnected) element.querySelectorAll('track').forEach((track) => track.remove()); });
+		};
+	}, []);
 	const container = useRef<HTMLDivElement>(null);
 	const [stage, setStage] = useState<HTMLDivElement | null>(null);
 	const setContainer = useCallback((element: HTMLDivElement | null) => { container.current = element; setStage(element); }, []);
@@ -265,6 +274,34 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		if (media.current) media.current.playbackRate = speed;
 	}, [speed, activeSource]);
 
+	const onMetadata = () => {
+		const element = media.current!;
+		element.playbackRate = speed;
+		// Keep the last known length when the element reports none (a transcoded stream can).
+		if (Number.isFinite(element.duration)) setTotal((transcode?.offset ?? 0) + element.duration);
+		// Loading a new source leaves the element paused without a pause event, so the bar is told here.
+		setPlaying(!element.paused);
+		setVolume(element.volume);
+		setMuted(element.muted);
+		if (!transcode && initialPosition) applyStart(initialPosition);
+	};
+	const onMediaError = () => {
+		setLoading(false);
+		const code = media.current?.error?.code ?? null;
+		setErrorCode(code);
+		// The element error carries no HTTP status; a HEAD probe tells a saturated server (503)
+		// from a missing file (404), which otherwise read the same to the user.
+		if (code === 3 || __LEARNVAULT_TRANSPORT__ !== 'http' || !source) { setServerBusy(false); return; }
+		setServerBusy(null);
+		void fetch(source, { method: 'HEAD', signal: AbortSignal.timeout(4000) }).then((response) => setServerBusy(response.status === 503), () => setServerBusy(false));
+	};
+	// The page opens as a transition, which builds the element before React listens to it. A short file can fail
+	// or load in that gap, and the event is gone, so its state is read once the element is on the page.
+	useEffect(() => {
+		if (media.current?.error) onMediaError();
+		else if (media.current && media.current.readyState >= 1) onMetadata();
+	}, [attempt, kind]); // eslint-disable-line react-hooks/exhaustive-deps -- once per element
+
 	const changeSpeed = (next: PlaybackSpeed) => onPreferencesChange({ ...(kind === 'audio' ? { ...preferences, audioSpeed: next } : { ...preferences, videoSpeed: next }), courseSpeeds: { ...preferences.courseSpeeds, [courseId]: next } });
 	const toggleFullscreen = () => {
 		if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
@@ -357,22 +394,12 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	}
 
 	const mediaProps = {
-		ref: media,
+		ref: setMedia,
 		src: activeSource,
 		// The browser's own controls are off: the bar below is the one set of controls.
 		preload: 'metadata',
 		'aria-label': tr(`Lesson player: ${lesson.title}`, `Player da aula: ${lesson.title}`),
-		onLoadedMetadata: () => {
-			const element = media.current!;
-			element.playbackRate = speed;
-			// Keep the last known length when the element reports none (a transcoded stream can).
-			if (Number.isFinite(element.duration)) setTotal((transcode?.offset ?? 0) + element.duration);
-			// Loading a new source leaves the element paused without a pause event, so the bar is told here.
-			setPlaying(!element.paused);
-			setVolume(element.volume);
-			setMuted(element.muted);
-			if (!transcode && initialPosition) applyStart(initialPosition);
-		},
+		onLoadedMetadata: onMetadata,
 		onTimeUpdate: () => {
 			const at = absoluteTime();
 			if (loop?.b != null && at >= loop.b) { seek(loop.a); return; }
@@ -399,16 +426,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			flush();
 		},
 		onEnded: () => { setLoading(false); setPlaying(false); if (mediaId) onEnded(mediaId); },
-		onError: () => {
-			setLoading(false);
-			const code = media.current?.error?.code ?? null;
-			setErrorCode(code);
-			// The element error carries no HTTP status; a HEAD probe tells a saturated server (503)
-			// from a missing file (404), which otherwise read the same to the user.
-			if (code === 3 || __LEARNVAULT_TRANSPORT__ !== 'http' || !source) { setServerBusy(false); return; }
-			setServerBusy(null);
-			void fetch(source, { method: 'HEAD', signal: AbortSignal.timeout(4000) }).then((response) => setServerBusy(response.status === 503), () => setServerBusy(false));
-		},
+		onError: onMediaError,
 		className: 'w-full bg-black'
 	} as const;
 
