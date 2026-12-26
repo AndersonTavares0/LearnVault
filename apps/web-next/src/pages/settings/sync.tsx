@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
+import { keys } from '@/app/data';
 import { PasswordField } from '@/components/password-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -55,7 +56,7 @@ export function SyncSettings() {
 	});
 	const syncNow = useMutation({
 		mutationFn: () => transport.syncNow!(),
-		onSuccess: () => state.refetch()
+		onSuccess: () => Promise.all([state.refetch(), client.invalidateQueries({ queryKey: keys.recent })])
 	});
 
 	if (!data) return state.error ? <p role="alert" className="text-sm text-destructive">{state.error.message}</p> : null;

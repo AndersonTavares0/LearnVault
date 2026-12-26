@@ -14,6 +14,15 @@ beforeEach(() => {
 });
 
 describe('transport contract', () => {
+	it('returns the same catalog object while the server sends the same ETag', async () => {
+		const respond = (etag: string, title: string) => new Response(JSON.stringify({ complete: true, loose_files: [], nodes: [{ title, path: 'c', role: 'course', course_id: 'c', files: [], loose_files: [], children: [] }] }), { headers: { etag } });
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(respond('"a"', 'One')).mockResolvedValueOnce(respond('"a"', 'One')).mockResolvedValueOnce(respond('"b"', 'Two')));
+		const http = new HttpTransport();
+		const first = await http.catalog();
+		expect(await http.catalog()).toBe(first);
+		expect((await http.catalog()).nodes[0].title).toBe('Two');
+	});
+
 	it('exposes the HTTP transport seam without routing assumptions', () => {
 		const methods: (keyof Transport)[] = ['me', 'login', 'logout', 'catalog', 'importCourse', 'importCoursePath', 'removeCourse', 'rescan', 'updateCredentials', 'studyProgress', 'recordPosition', 'setCompleted', 'recentStudy', 'studyState', 'studySummary', 'listNotes', 'search', 'createNote', 'updateNote', 'deleteNote', 'listBookmarks', 'createBookmark', 'deleteBookmark', 'listPdfAnnotations', 'createPdfAnnotation', 'updatePdfAnnotation', 'deletePdfAnnotation', 'listFlashcards', 'createFlashcard', 'updateFlashcard', 'deleteFlashcard', 'reviewFlashcard', 'listFavorites', 'setCourseFavorite', 'setLessonFavorite', 'recordFocusSession', 'listFocusSessions', 'focusSummary', 'rewardSummary', 'claimDailyMission', 'setWeeklyGoal', 'syncState', 'syncConfigure', 'syncSignIn', 'syncSignOut', 'syncNow', 'userAvatarUrl', 'uploadUserAvatar', 'deleteUserAvatar', 'checkUpdate', 'downloadUpdate', 'restartToUpdate', 'updateHistory', 'mediaUrl', 'coverUrl', 'importCourseCover', 'removeCourseCover', 'mediaCapabilities', 'transcodeUrl', 'openInSystemPlayer'];
 		expect(methods).toHaveLength(60);

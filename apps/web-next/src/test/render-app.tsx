@@ -2,9 +2,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { keys } from '@/app/data';
+import { pages } from '@/app/pages';
 import { routes } from '@/app/router';
 import { PLAYBACK_PREFERENCES_KEY } from '@/lib/player-preferences';
 import type { Catalog, RewardSummary, StudyFavorites, StudyProgress, User } from '@/lib/transport';
+
+// Screens are separate chunks; loading them first keeps every render synchronous.
+await Promise.all(Object.values(pages).map((page) => page.preload()));
 
 export const admin: User = { userId: 'u1', username: 'admin', role: 'admin', isAdmin: true, mustChangeCredentials: false };
 

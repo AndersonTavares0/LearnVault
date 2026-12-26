@@ -1,7 +1,7 @@
 import { PageSkeleton } from '@/components/skeleton';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, ChevronDown, Download, NotebookPen, Play, Search } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { GONE } from '@/components/course-picker';
 import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
@@ -33,12 +33,18 @@ const noteTitle = ({ location, note }: Entry) => location
 	? displayLessonTitle(location.lesson.title, location.moduleTitle)
 	: note.relativePath ?? tr('Unknown lesson', 'Aula desconhecida');
 /** "today", "yesterday", then a short date; the full date stays in the tooltip. */
-function relativeDay(seconds: number): string {
-	const date = new Date(seconds * 1000);
+function dayFormatter(): (seconds: number) => string {
+	// Building an Intl formatter costs more than using it, so one set serves every note of a render.
+	const relative = new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto' });
+	const short = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short' });
+	const withYear = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
 	const now = new Date();
-	const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86400000);
-	if (days === 0 || days === 1) return new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto' }).format(-days, 'day');
-	return date.toLocaleDateString(getLocale(), date.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+	return (seconds) => {
+		const date = new Date(seconds * 1000);
+		const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86400000);
+		if (days === 0 || days === 1) return relative.format(-days, 'day');
+		return (date.getFullYear() === now.getFullYear() ? short : withYear).format(date);
+	};
 }
 
 type NoteSort = 'recent' | 'oldest' | 'title';
@@ -123,6 +129,8 @@ function Notebook({ courseId }: { courseId: string | null }) {
 		}
 		return [...sections.values()];
 	}, [groups]);
+	// A long notebook paints its first courses at once; the rest follows in an interruptible render.
+	const complete = useDeferredValue(true, false);
 	const total = matches.length;
 	const isFiltered = courseId !== null || query.trim().length > 0;
 	const dayGroups = useMemo(() => {
@@ -163,6 +171,8 @@ function Notebook({ courseId }: { courseId: string | null }) {
 		{ value: 'oldest', label: tr('Oldest first', 'Mais antigas') },
 		{ value: 'title', label: tr('Lesson title', 'Título da aula') }
 	];
+	const relativeDay = dayFormatter();
+	const longDate = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'long' });
 	const renderItem = ({ note, location }: Entry) => {
 		const pdf = isPdfNote(location);
 		const positionLabel = formatNotePosition(note.positionSeconds, pdf);
@@ -192,7 +202,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 				)}
 			</div>
 			<div className="col-start-2 flex flex-wrap items-center gap-x-2 text-[12.5px] text-muted-foreground xl:col-start-auto">
-				<time dateTime={new Date(note.updatedAt * 1000).toISOString()} title={new Date(note.updatedAt * 1000).toLocaleDateString(getLocale(), { dateStyle: 'long' })} className="whitespace-nowrap tabular-nums">{relativeDay(note.updatedAt)}</time>
+				<time dateTime={new Date(note.updatedAt * 1000).toISOString()} title={longDate.format(note.updatedAt * 1000)} className="whitespace-nowrap tabular-nums">{relativeDay(note.updatedAt)}</time>
 				{/* Hidden until the row is hovered or focused; still in the tab order, and always shown on touch. */}
 				<span className="inline-flex items-center gap-x-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
 					<Button variant="ghost" size="xs" className="min-w-11 px-1.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground" onClick={(event) => {
@@ -302,7 +312,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 							</section>
 						))
 					) : (
-						courseSections.map((section) => {
+						(complete ? courseSections : courseSections.slice(0, 6)).map((section) => {
 							const lessons = section.groups.map((group) => (
 								<section key={group.items[0].note.mediaId} aria-label={group.lesson} className="pt-4">
 									<div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -315,7 +325,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 							// A search shows every match, so folding only applies while browsing.
 							const open = query.trim() !== '' || !folded.has(section.id);
 							return courseId === null ? (
-								<section key={section.id} aria-label={section.title} className={cn('overflow-hidden rounded-[14px] border border-border bg-card px-5', open && 'pb-4')}>
+								<section key={section.id} aria-label={section.title} className={cn('overflow-hidden rounded-[14px] border border-border bg-card px-5', open && 'pb-4 [contain-intrinsic-size:auto_32rem] [content-visibility:auto]')}>
 									<div className={cn('-mx-5 flex items-center gap-3 px-5 py-3.5', open && 'border-b border-border')}>
 										<h2 className="min-w-0 font-heading text-lg font-medium text-balance">{section.title}<span className="ml-3 text-sm font-normal text-muted-foreground tabular-nums">{tr(`${section.count} ${section.count === 1 ? 'note' : 'notes'}`, `${section.count} ${section.count === 1 ? 'nota' : 'notas'}`)}</span></h2>
 										<Button type="button" variant="ghost" size="sm" className="ms-auto text-muted-foreground aria-expanded:bg-transparent" aria-expanded={open} disabled={query.trim() !== ''} onClick={() => setFolded((current) => { const next = new Set(current); if (!next.delete(section.id)) next.add(section.id); return next; })}>

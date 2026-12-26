@@ -1,6 +1,6 @@
 import { PageSkeleton } from '@/components/skeleton';
 import { History } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { EmptyState } from '@/components/empty-state';
@@ -54,6 +54,7 @@ export function HistoryPage() {
 
 	const rows = useMemo(() => {
 		const seen = new Set<string>();
+		const progressByCourse = new Map<string, ReturnType<typeof courseProgress>>();
 		return (recent.data ?? []).flatMap((item) => {
 			if (item.updatedAt && item.updatedAt <= clearedAt) return [];
 			const location = findLessonLocation(catalog.data ?? null, item.mediaId);
@@ -62,11 +63,16 @@ export function HistoryPage() {
 			if (seen.has(key)) return [];
 			seen.add(key);
 			const course = findCourse(catalog.data ?? null, location.courseId);
-			const progress = course ? courseProgress(course, completed) : { done: 0, total: 0 };
+			const progress = progressByCourse.get(location.courseId) ?? (course ? courseProgress(course, completed) : { done: 0, total: 0 });
+			progressByCourse.set(location.courseId, progress);
 			return [{ item, location, progress }];
 		});
 	}, [catalog.data, recent.data, completed, clearedAt]);
 
+	// One formatter for the whole list: toLocaleTimeString builds its own on every row.
+	const clock = new Intl.DateTimeFormat(getLocale(), { hour: '2-digit', minute: '2-digit' });
+	// A long history paints its newest rows at once; the rest follows in an interruptible render.
+	const complete = useDeferredValue(true, false);
 	const [text, setText] = useState('');
 	const [kind, setKind] = useState<'all' | 'video' | 'audio' | 'pdf'>('all');
 	const kindOf = (lesson: (typeof rows)[number]['location']['lesson']) => (findLessonPdf(lesson) ? 'pdf' : lesson.media[0] ? mediaPlaybackKind(lesson.media[0]) : 'video');
@@ -118,11 +124,11 @@ export function HistoryPage() {
 				<p role="status" className="text-sm text-muted-foreground">{tr('No lessons match.', 'Nenhuma aula encontrada.')}</p>
 			) : (
 				<div className="space-y-4">
-					{days.map(({ label, rows: dayRows }) => (
+					{(complete ? days : days.slice(0, 3)).map(({ label, rows: dayRows }) => (
 						<section key={label} aria-label={label} className="overflow-hidden rounded-xl border border-border bg-card">
 							<h2 className="flex items-baseline gap-2 px-5 py-3 text-sm font-semibold">{label}<span className="font-mono text-xs font-normal text-muted-foreground">{tr(dayRows.length === 1 ? '1 lesson' : `${dayRows.length} lessons`, dayRows.length === 1 ? '1 aula' : `${dayRows.length} aulas`)}</span></h2>
 							<ol aria-label={tr('Watched lessons', 'Aulas assistidas')} className="divide-y divide-[var(--study-rule)] border-t border-[var(--study-rule)]">
-								{dayRows.map(({ item, location, progress }) => {
+								{(complete ? dayRows : dayRows.slice(0, 40)).map(({ item, location, progress }) => {
 									const watchedAt = item.updatedAt ? new Date(item.updatedAt * 1000) : null;
 									const resumeAt = !item.completed && item.positionSeconds > 0 ? item.positionSeconds : undefined;
 									const target = routerPath(href('course', location.courseId, location.lesson.path, resumeAt));
@@ -145,8 +151,8 @@ export function HistoryPage() {
 													? tr(`Opened · ${pages} p.`, `Aberta · ${pages} p.`)
 													: tr('Opened, not started', 'Aberta, não iniciada');
 									return (
-										<li key={`${location.courseId}/${location.lesson.path}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5">
-											{watchedAt && <time dateTime={watchedAt.toISOString()} className="min-w-11 shrink-0 font-mono text-xs whitespace-nowrap text-muted-foreground">{watchedAt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' })}</time>}
+										<li key={`${location.courseId}/${location.lesson.path}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5 [contain-intrinsic-size:auto_3.5rem] [content-visibility:auto]">
+											{watchedAt && <time dateTime={watchedAt.toISOString()} className="min-w-11 shrink-0 font-mono text-xs whitespace-nowrap text-muted-foreground">{clock.format(watchedAt)}</time>}
 											<span aria-hidden="true" className="h-8 w-1 shrink-0 rounded-sm bg-[#45505C]" />
 											<div className="min-w-0 flex-1">
 												<h3 className="truncate text-[13px] font-medium">

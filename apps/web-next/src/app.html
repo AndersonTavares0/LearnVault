@@ -5,6 +5,8 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="theme-color" content="#17181B" />
 		<meta name="color-scheme" content="light dark" />
+		<!-- Changes nothing for links. React Router looks for a base element once per link, and without one each lookup scans the whole page. -->
+		<base target="_self" />
 		<title>LearnVault</title>
 		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 		<script src="/theme-init.js"></script>
