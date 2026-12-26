@@ -26,12 +26,10 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use tauri::http::{Request, header};
-use tauri::{Manager, Runtime};
+use tauri::Runtime;
+use tauri::http::Request;
 
-use crate::media::{
-    MAIN_WEBVIEW_LABEL, MediaResponse, apply_media_cors, http_response, window_url_origin,
-};
+use crate::media::{MAIN_WEBVIEW_LABEL, MediaResponse, register_protocol};
 use crate::state::DesktopState;
 
 /// Scheme of the covers' custom protocol.
@@ -458,24 +456,8 @@ fn valid_cover_version(query: Option<&str>) -> bool {
 /// webview's label, and the CORS is the same as media's: the window's exact origin, never a wildcard or
 /// credentials. No capability permission is granted: the ACL stays deny-by-default.
 pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    builder.register_uri_scheme_protocol(COVER_SCHEME, |context, request| {
-        let state = context.app_handle().state::<DesktopState>();
-        let raw = raw_cover_request(context.webview_label(), &request);
-        let request_origin = request
-            .headers()
-            .get(header::ORIGIN)
-            .and_then(|value| value.to_str().ok());
-        let window_origin = context
-            .app_handle()
-            .get_webview_window(context.webview_label())
-            .and_then(|window| window.url().ok())
-            .and_then(|url| window_url_origin(&url));
-        let response = state.serve_cover(&raw);
-        let response = match window_origin.as_deref() {
-            Some(origin) => apply_media_cors(response, request_origin, origin),
-            None => response,
-        };
-        http_response(response)
+    register_protocol(builder, COVER_SCHEME, |state, webview_label, request| {
+        state.serve_cover(&raw_cover_request(webview_label, request))
     })
 }
 
