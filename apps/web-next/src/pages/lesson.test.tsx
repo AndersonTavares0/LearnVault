@@ -324,9 +324,165 @@ describe('lesson page', () => {
 		expect(screen.queryByText(/previously saved at 40:00/)).toBeNull();
 	});
 
+	it('B1: keeps an active hold when seeking or pausing at or below the moved threshold (including 2.5s rounding down to 2)', async () => {
+		const studyProgress = vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+		renderApp('/course/c/c%2FOne', { catalog });
+		await screen.findByText('Could not load your progress for this lesson.');
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		video.currentTime = 35;
+		fireEvent.pause(video);
+
+		studyProgress.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		expect(await screen.findByText(/previously saved at 40:00/)).toBeTruthy();
+
+		// Seeking back to 0:02 while held must NOT clear the hold or overwrite 40:00.
+		video.currentTime = 2;
+		fireEvent.pause(video);
+		video.currentTime = 0;
+		fireEvent.pause(video);
+		await Promise.resolve();
+		expect(record).not.toHaveBeenCalled();
+		expect(screen.getByText(/previously saved at 40:00/)).toBeTruthy();
+
+		// Also cover 2.0–2.99s rounding down to 2 before the hold is triggered.
+		cleanup();
+		clearProgressOutbox();
+		studyProgress.mockRejectedValue(new Error('down'));
+		renderApp('/course/c/c%2FOne', { catalog });
+		await screen.findByText('Could not load your progress for this lesson.');
+		const video2 = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		video2.currentTime = 2.5;
+		fireEvent.timeUpdate(video2);
+		fireEvent.pause(video2);
+
+		studyProgress.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		expect(await screen.findByText(/previously saved at 40:00/)).toBeTruthy();
+		video2.currentTime = 2.9;
+		fireEvent.pause(video2);
+		await Promise.resolve();
+		expect(record).not.toHaveBeenCalled();
+	});
+
+	it('B2: holds saves when video moved past 2s from outbox before progress loaded, without leaking stale time across lessons', async () => {
+		localStorage.setItem(progressOutboxKey('http-user:u1'), JSON.stringify([{ mediaId: 'one.mp4', positionSeconds: 1200, at: 5 }]));
+		let resolveProgress!: (value: StudyProgress) => void;
+		const studyProgress = vi.spyOn(transport, 'studyProgress')
+			.mockImplementationOnce(() => new Promise<StudyProgress>((resolve) => { resolveProgress = resolve; }))
+			.mockResolvedValue({ ...progress('two.mp4'), positionSeconds: 2400, recorded: true });
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+		renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		Object.defineProperty(video, 'duration', { value: 3600, configurable: true });
+		// Resumed at 20:00 from outbox before progress arrives (no recordPosition yet).
+		video.currentTime = 1200;
+		fireEvent.timeUpdate(video);
+
+		resolveProgress({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		expect(await screen.findByText(/previously saved at 40:00/)).toBeTruthy();
+		await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toEqual([]));
+
+		// Pressing play/pause at 20:00 must not overwrite 40:00.
+		fireEvent.pause(video);
+		await Promise.resolve();
+		expect(record).not.toHaveBeenCalled();
+
+		// Switching to lesson Two must NOT treat lesson One's stale time as movement on Two.
+		studyProgress.mockImplementation(async (id) => ({ ...progress(id), positionSeconds: 2400, recorded: true }));
+		fireEvent.click(screen.getByRole('button', { name: /^Next:/ }));
+		const videoTwo = await screen.findByLabelText('Lesson player: Two') as HTMLVideoElement;
+		await waitFor(() => expect(videoTwo).toBeTruthy());
+		await Promise.resolve();
+		expect(screen.queryByText(/previously saved at 40:00/)).toBeNull();
+	});
+
+	it('W1: refetches fresh progress before replaying outbox on visibilitychange and keeps entry if refetch fails', async () => {
+		const studyProgress = vi.spyOn(transport, 'studyProgress').mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 10, recorded: true });
+		const record = vi.spyOn(transport, 'recordPosition').mockRejectedValue(new Error('offline'));
+		renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		await screen.findByRole('button', { name: 'Resume from 0:10' });
+
+		video.currentTime = 720;
+		fireEvent.pause(video);
+		await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toMatchObject([{ mediaId: 'one.mp4', positionSeconds: 720 }]));
+		record.mockClear();
+		record.mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+
+		// If refetch fails on tab return, keep the outbox entry and send nothing.
+		studyProgress.mockRejectedValueOnce(new Error('still offline'));
+		act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+		await new Promise((r) => setTimeout(r, 20));
+		expect(record).not.toHaveBeenCalled();
+		expect(readProgressOutbox(localStorage, 'http-user:u1')).toMatchObject([{ mediaId: 'one.mp4', positionSeconds: 720 }]);
+
+		// If another device reached 40:00, refetch sees 2400 and drops 12:00 without overwriting.
+		studyProgress.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+		await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toEqual([]));
+		expect(record).not.toHaveBeenCalled();
+	});
+
+	it('W2: does not claim a text lesson position will sync when progress fails to load', async () => {
+		const md: FileEntry = { name: 'notes.md', path: 'c/Read/notes.md', size: 120, mediaId: 'text-1', kind: 'material', availability: 'available' };
+		const textCatalog: Catalog = { ...catalog, nodes: [{ ...catalog.nodes[0], children: [lesson('Read', [md])] }] };
+		vi.spyOn(transport, 'readMediaSlice').mockResolvedValue({ bytes: new TextEncoder().encode('# Hello\nWorld'), total: 13 });
+		vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
+		renderApp('/course/c/c%2FRead', { catalog: textCatalog });
+		expect(await screen.findByText('Could not load your progress for this lesson.')).toBeTruthy();
+		expect(screen.queryByText(/will sync once progress loads/)).toBeNull();
+	});
+
+	it('W3: clears moved flag when progress arrives while video is at or below 2s so a later rewind does not hold', async () => {
+		let resolveProgress!: (value: StudyProgress) => void;
+		vi.spyOn(transport, 'studyProgress')
+			.mockImplementationOnce(() => new Promise<StudyProgress>((resolve) => { resolveProgress = resolve; }))
+			.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+		renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		video.currentTime = 1;
+		fireEvent.pause(video);
+
+		resolveProgress({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toEqual([]));
+		expect(screen.queryByText(/previously saved at 40:00/)).toBeNull();
+
+		video.currentTime = 15;
+		fireEvent.pause(video);
+		await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 15));
+	});
+
+	it('W4: keeps the hold when Save from here fails so the learner can retry', async () => {
+		const studyProgress = vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
+		const record = vi.spyOn(transport, 'recordPosition').mockRejectedValueOnce(new Error('network')).mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+		renderApp('/course/c/c%2FOne', { catalog });
+		await screen.findByText('Could not load your progress for this lesson.');
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		video.currentTime = 35;
+		fireEvent.pause(video);
+
+		studyProgress.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		expect(await screen.findByText(/previously saved at 40:00/)).toBeTruthy();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Save from here' }));
+		await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 35));
+		// First save failed, so the hold must stay visible.
+		expect(screen.getByText(/previously saved at 40:00/)).toBeTruthy();
+
+		// Retry succeeds and clears the hold.
+		fireEvent.click(screen.getByRole('button', { name: 'Save from here' }));
+		await waitFor(() => expect(screen.queryByText(/previously saved at 40:00/)).toBeNull());
+	});
+
 	it('holds a save attempted while progress is pending and discards it when a larger saved position arrives', async () => {
 		let resolveProgress!: (value: StudyProgress) => void;
-		vi.spyOn(transport, 'studyProgress').mockImplementation(() => new Promise<StudyProgress>((resolve) => { resolveProgress = resolve; }));
+		vi.spyOn(transport, 'studyProgress')
+			.mockImplementationOnce(() => new Promise<StudyProgress>((resolve) => { resolveProgress = resolve; }))
+			.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
 		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
 		renderApp('/course/c/c%2FOne', { catalog });
 		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { studyDrafts } from '@/components/player/study-drafts';
-import { clearProgressOutbox } from '@/lib/progress-outbox';
+import { clearProgressOutbox, progressOutboxKey } from '@/lib/progress-outbox';
 import { fakePdfjs } from '@/test/fake-pdfjs';
 import { transport, type Catalog, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
@@ -86,6 +86,19 @@ describe('PDF lesson', () => {
 		renderApp('/course/c/c%2FReading', { catalog });
 		expect(await screen.findByText('Could not load your progress for this lesson.')).toBeTruthy();
 		expect(screen.queryByLabelText('Page')).toBeNull();
+		expect(record).not.toHaveBeenCalled();
+	});
+
+	it('B3: keeps the PDF reader open when opened from an outbox entry during a failed progress load and moved to page 1', async () => {
+		localStorage.setItem(progressOutboxKey('http-user:u1'), JSON.stringify([{ mediaId: 'reading', positionSeconds: 3, at: 5 }]));
+		vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('offline'));
+		const record = vi.spyOn(transport, 'recordPosition').mockResolvedValue(progress('reading', 1));
+		renderApp('/course/c/c%2FReading', { catalog });
+		const pageField = await screen.findByLabelText('Page') as HTMLInputElement;
+		expect(pageField.value).toBe('3');
+		fireEvent.change(pageField, { target: { value: '1' } });
+		expect(await screen.findByLabelText('Page')).toBeTruthy();
+		expect((screen.getByLabelText('Page') as HTMLInputElement).value).toBe('1');
 		expect(record).not.toHaveBeenCalled();
 	});
 });
