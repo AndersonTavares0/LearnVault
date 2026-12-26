@@ -189,20 +189,44 @@ describe('all cards table', () => {
 		await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
 	});
 
-	it('sends bulk deletes in parallel with keepalive on commit', async () => {
-		const resolves: (() => void)[] = [];
-		const del = vi.spyOn(transport, 'deleteFlashcard').mockImplementation(() => new Promise<void>((resolve) => { resolves.push(resolve); }));
+	it('sends all remaining bulk deletes immediately with keepalive on pagehide without duplicates', async () => {
+		const many = Array.from({ length: 12 }, (_, i) => card(`k${i + 1}`, 'own'));
+		vi.mocked(transport.listFlashcards).mockResolvedValue(many);
+		const calls: string[] = [];
+		const pending = new Map<string, () => void>();
+		const del = vi.spyOn(transport, 'deleteFlashcard').mockImplementation((cardId) => new Promise<void>((resolve) => {
+			calls.push(cardId);
+			pending.set(cardId, resolve);
+		}));
+
+		// 1. pagehide while Undo toast is visible sends all 12 at once with keepalive.
 		renderApp('/review', { catalog });
 		const table = await screen.findByRole('table', { name: 'All cards' });
-		fireEvent.click(within(table).getByLabelText('Select front a'));
-		fireEvent.click(within(table).getByLabelText('Select Closure here'));
+		fireEvent.click(within(table).getByLabelText('Select page'));
 		fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-		expect(await screen.findByText('2 cards deleted')).toBeTruthy();
+		expect(await screen.findByText('12 cards deleted')).toBeTruthy();
+		window.dispatchEvent(new Event('pagehide'));
+		await waitFor(() => expect(del).toHaveBeenCalledTimes(12));
+		for (const id of calls) expect(del).toHaveBeenCalledWith(id, { keepalive: true });
+		pending.forEach((resolve) => resolve());
+		await flushDeletes();
+
+		// 2. pagehide mid-commit sends only the unsent targets, once each.
+		cleanup();
+		calls.length = 0;
+		pending.clear();
+		del.mockClear();
+		renderApp('/review', { catalog });
+		const table2 = await screen.findByRole('table', { name: 'All cards' });
+		fireEvent.click(within(table2).getByLabelText('Select page'));
+		fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		expect(await screen.findByText('12 cards deleted')).toBeTruthy();
 		const flushed = flushDeletes();
-		await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
-		expect(del).toHaveBeenCalledWith('a', { keepalive: true });
-		expect(del).toHaveBeenCalledWith('b', { keepalive: true });
-		resolves.forEach((resolve) => resolve());
+		await waitFor(() => expect(del).toHaveBeenCalledTimes(8));
+		window.dispatchEvent(new Event('pagehide'));
+		await waitFor(() => expect(del).toHaveBeenCalledTimes(12));
+		expect(new Set(calls).size).toBe(12);
+		pending.forEach((resolve) => resolve());
 		await flushed;
 	});
 });

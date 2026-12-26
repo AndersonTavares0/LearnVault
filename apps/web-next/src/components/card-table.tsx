@@ -220,8 +220,11 @@ export function CardTable({ cards, now, lessonLocations: externalLocations }: { 
 			failureText: ids.length === 1
 				? tr('Could not delete the card. It is back in the list.', 'Não foi possível excluir o cartão. Ele voltou para a lista.')
 				: tr('Could not delete some cards. They are back in the list.', 'Não foi possível excluir alguns cartões. Eles voltaram para a lista.'),
-			commit: async () => {
+			commit: async (options) => {
 				const at = Math.floor(Date.now() / 1000);
+				const sent = new Set<string>();
+				const allPromises: Promise<PromiseSettledResult<void>>[] = [];
+				let unloading = Boolean(options?.unloading);
 				const removeOne = async ({ cardId, mediaId }: { cardId: string; mediaId: string }) => {
 					const before = client.getQueryData<Flashcard[]>(CARDS)?.find((item) => item.cardId === cardId);
 					await transport.deleteFlashcard(cardId, { keepalive: true });
@@ -231,13 +234,39 @@ export function CardTable({ cards, now, lessonLocations: externalLocations }: { 
 						client.setQueryData<number>(['flashcards', 'due'], (prev) => (prev === undefined ? prev : Math.max(0, prev - 1)));
 					}
 				};
-				// Send in bounded parallel batches with keepalive (0-byte DELETEs) so closing the tab mid-commit does not drop the rest.
-				const BATCH = 8;
-				let failed = 0;
-				for (let i = 0; i < targets.length; i += BATCH) {
-					const settled = await Promise.allSettled(targets.slice(i, i + BATCH).map(removeOne));
-					failed += settled.filter((result) => result.status === 'rejected').length;
+				const startBatch = (slice: typeof targets) => {
+					const batch = slice.filter((target) => {
+						if (sent.has(target.cardId)) return false;
+						sent.add(target.cardId);
+						return true;
+					});
+					const settled = batch.map((target) => removeOne(target).then(
+						(): PromiseSettledResult<void> => ({ status: 'fulfilled', value: undefined }),
+						(reason: unknown): PromiseSettledResult<void> => ({ status: 'rejected', reason })
+					));
+					allPromises.push(...settled);
+					return settled;
+				};
+				const onPageHide = () => {
+					unloading = true;
+					startBatch(targets);
+				};
+				if (unloading) {
+					startBatch(targets);
+				} else {
+					window.addEventListener('pagehide', onPageHide);
+					try {
+						// Send in bounded parallel batches with keepalive (0-byte DELETEs), flushing the rest immediately on pagehide.
+						const BATCH = 8;
+						for (let i = 0; i < targets.length && !unloading; i += BATCH) {
+							await Promise.all(startBatch(targets.slice(i, i + BATCH)));
+						}
+					} finally {
+						window.removeEventListener('pagehide', onPageHide);
+					}
 				}
+				const results = await Promise.all(allPromises);
+				const failed = results.filter((result) => result.status === 'rejected').length;
 				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 				void client.invalidateQueries({ queryKey: ['search'] });
 				if (failed > 0) throw new Error('bulk delete failed');

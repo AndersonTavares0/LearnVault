@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pomodoro } from '@/lib/pomodoro-store';
+import { pomodoro, saveSettings } from '@/lib/pomodoro-store';
 import { transport, type Catalog, type LocalUser } from '@/lib/transport';
 import { admin, renderApp } from '@/test/render-app';
 import { resolveTheme } from '@/lib/appearance';
@@ -178,6 +178,30 @@ describe('settings', () => {
 		fireEvent.blur(input);
 		expect(input.value).toBe('30');
 		expect(pomodoro.get().settings.focusMinutes).toBe(30);
+	});
+
+	it('does not overwrite external Pomodoro changes on blur, pagehide, or unmount', async () => {
+		saveSettings({ ...pomodoro.get().settings, focusMinutes: 25, shortMinutes: 5 });
+		renderApp('/settings#focus', { catalog, user: student });
+		const focusInput = (await screen.findByLabelText('Focus (minutes)')) as HTMLInputElement;
+		const shortInput = screen.getByLabelText('Short break (minutes)') as HTMLInputElement;
+		expect(focusInput.value).toBe('25');
+
+		// Change settings elsewhere (e.g. topbar focus menu or another tab).
+		act(() => { saveSettings({ ...pomodoro.get().settings, focusMinutes: 50, shortMinutes: 10 }); });
+		expect(focusInput.value).toBe('50');
+		expect(shortInput.value).toBe('10');
+
+		// Focusing and blurring an untouched field must not restore the old value.
+		fireEvent.focus(focusInput);
+		fireEvent.blur(focusInput);
+		expect(pomodoro.get().settings.focusMinutes).toBe(50);
+
+		// pagehide and unmount must not overwrite untouched settings.
+		window.dispatchEvent(new Event('pagehide'));
+		cleanup();
+		expect(pomodoro.get().settings.focusMinutes).toBe(50);
+		expect(pomodoro.get().settings.shortMinutes).toBe(10);
 	});
 });
 

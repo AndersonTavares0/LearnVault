@@ -26,14 +26,6 @@ function parseNumber(text: string, key: NumberKey): number | null {
 	return /^\d+$/.test(text) && value >= min && value <= max ? value : null;
 }
 
-const textsFrom = (settings: PomodoroSettings): Record<NumberKey, string> => ({
-	focusMinutes: String(settings.focusMinutes),
-	shortMinutes: String(settings.shortMinutes),
-	longMinutes: String(settings.longMinutes),
-	longEvery: String(settings.longEvery),
-	alarmRepeats: String(settings.alarmRepeats)
-});
-
 const PRESETS = [
 	{ name: () => tr('Classic', 'Clássico'), focusMinutes: 25, shortMinutes: 5, longMinutes: 15 },
 	{ name: () => tr('Deep', 'Profundo'), focusMinutes: 50, shortMinutes: 10, longMinutes: 30 },
@@ -46,8 +38,8 @@ const SAVED_MS = 3000;
 export function FocusSettings() {
 	const state = useStore(pomodoro);
 	const settings = state.settings;
-	// Raw field text, so a cleared field can stay empty while the user types.
-	const [texts, setTexts] = useState(() => textsFrom(settings));
+	// Only fields the learner edited since the last commit; untouched fields follow `settings`.
+	const [drafts, setDrafts] = useState<Partial<Record<NumberKey, string>>>({});
 	const [savedRow, setSavedRow] = useState<string | null>(null);
 	const [saveError, setSaveError] = useState<{ row: string; next: PomodoroSettings } | null>(null);
 	const [notice, setNotice] = useState('');
@@ -96,28 +88,34 @@ export function FocusSettings() {
 		commit(key, { ...settings, [key]: value });
 	};
 	const applyPreset = (next: PomodoroSettings, row: string) => {
-		setTexts(textsFrom(next));
+		setDrafts({});
 		commit(row, next);
 	};
+	const textOf = (key: NumberKey) => drafts[key] ?? String(settings[key]);
+	const clearDraft = (key: NumberKey) => setDrafts((current) => {
+		if (!(key in current)) return current;
+		const next = { ...current };
+		delete next[key];
+		return next;
+	});
 	const setNumber = (key: NumberKey, text: string) => {
-		setTexts((current) => ({ ...current, [key]: text }));
+		setDrafts((current) => ({ ...current, [key]: text }));
 	};
 	const commitNumber = (key: NumberKey) => {
-		const value = parseNumber(texts[key], key);
-		if (value === null) {
-			setTexts((current) => ({ ...current, [key]: String(settings[key]) }));
-			return;
-		}
-		if (value !== settings[key]) commit(key, { ...settings, [key]: value });
+		if (!(key in drafts)) return;
+		const value = parseNumber(drafts[key]!, key);
+		clearDraft(key);
+		if (value !== null && value !== settings[key]) commit(key, { ...settings, [key]: value });
 	};
 	useEffect(() => {
 		flushRef.current = () => {
 			let next = settings;
 			let changed = false;
-			for (const key of Object.keys(numberFields) as NumberKey[]) {
-				const value = parseNumber(texts[key], key);
-				if (value !== null && value !== next[key]) {
-					next = { ...next, [key]: value };
+			for (const [rawKey, text] of Object.entries(drafts) as [NumberKey, string | undefined][]) {
+				if (text === undefined) continue;
+				const value = parseNumber(text, rawKey);
+				if (value !== null && value !== next[rawKey]) {
+					next = { ...next, [rawKey]: value };
 					changed = true;
 				}
 			}
@@ -125,7 +123,8 @@ export function FocusSettings() {
 		};
 	});
 	const numberInput = (key: NumberKey, className: string) => {
-		const valid = parseNumber(texts[key], key) !== null;
+		const raw = textOf(key);
+		const valid = parseNumber(raw, key) !== null;
 		return (
 			<div className="flex flex-wrap items-center gap-2">
 				{savedTag(key)}
@@ -137,7 +136,7 @@ export function FocusSettings() {
 					max={numberFields[key].max}
 					required
 					aria-invalid={!valid}
-					value={texts[key]}
+					value={raw}
 					onChange={(event) => setNumber(key, event.target.value)}
 					onKeyDown={(event) => {
 						if (event.key === 'Enter') {
