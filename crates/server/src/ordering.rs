@@ -65,20 +65,28 @@ pub(crate) fn order_path(database_path: &Path) -> PathBuf {
     parent.join(ORDER_FILE_NAME)
 }
 
+/// Persisted file. `Ok(None)` means there is no file; an error means it exists but cannot be
+/// understood.
+fn read_orders(path: &Path) -> Result<Option<OrderFile>, OrderError> {
+    let raw = match std::fs::read(path) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(OrderError::Unreadable),
+    };
+    match serde_json::from_slice::<OrderFile>(&raw) {
+        Ok(stored) if stored.version == ORDER_VERSION => Ok(Some(stored)),
+        _ => Err(OrderError::Unreadable),
+    }
+}
+
 /// Loads the persisted preferences.
 ///
 /// A missing, corrupted or unknown-version file results in no preference
 /// (automatic order); no message carries a path.
 pub(crate) fn load_orders(path: &Path) -> CourseOrders {
-    let Ok(raw) = std::fs::read(path) else {
+    let Ok(Some(stored)) = read_orders(path) else {
         return CourseOrders::new();
     };
-    let Ok(stored) = serde_json::from_slice::<OrderFile>(&raw) else {
-        return CourseOrders::new();
-    };
-    if stored.version != ORDER_VERSION {
-        return CourseOrders::new();
-    }
     stored
         .courses
         .into_iter()
@@ -94,6 +102,10 @@ pub(crate) fn load_orders(path: &Path) -> CourseOrders {
 pub(crate) fn store_orders(path: &Path, orders: &CourseOrders) -> Result<(), OrderError> {
     let directory = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(directory).map_err(|_| OrderError::WriteFailed)?;
+    // A file that cannot be understood is copied beside itself before being replaced.
+    if read_orders(path).is_err() {
+        learnvault_core::preserve_unreadable(path).map_err(|_| OrderError::WriteFailed)?;
+    }
 
     let stored = OrderFile {
         version: ORDER_VERSION,
@@ -134,6 +146,8 @@ pub(crate) fn store_orders(path: &Path, orders: &CourseOrders) -> Result<(), Ord
 pub(crate) enum OrderError {
     /// The ordering could not be written safely.
     WriteFailed,
+    /// The ordering exists but cannot be read, is corrupted or has an unknown version.
+    Unreadable,
 }
 
 /// Failure of the ordering layer, before translation to HTTP.
@@ -357,4 +371,19 @@ fn course_registered(state: &AppState, course_id: &str) -> bool {
 /// Stable JSON error, with no additional cache policy.
 fn json_error(status: StatusCode, message: &'static str) -> Response {
     private_no_store((status, Json(ErrorBody { error: message })).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CourseOrders, store_orders};
+
+    #[test]
+    fn an_unreadable_file_is_kept_beside_the_new_one() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("catalog-order.json");
+        std::fs::write(&path, "{ truncated").unwrap();
+        store_orders(&path, &CourseOrders::new()).unwrap();
+        let kept = temp.path().join("catalog-order.json.unreadable-1");
+        assert_eq!(std::fs::read_to_string(kept).unwrap(), "{ truncated");
+    }
 }

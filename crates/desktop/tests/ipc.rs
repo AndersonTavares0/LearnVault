@@ -561,6 +561,37 @@ fn restart_ignores_a_removed_course_folder() {
 }
 
 #[test]
+fn a_course_on_an_absent_drive_survives_an_import_and_returns() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config");
+    fs::create_dir_all(&config).unwrap();
+    let drive = dir.path().join("drive");
+    let other = dir.path().join("other");
+    fs::create_dir_all(&drive).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    // The old single-root format: its historical identity cannot be derived again.
+    let legacy = serde_json::json!({ "version": 1, "library_root": canonical(&drive) });
+    fs::write(config.join("library.json"), legacy.to_string()).unwrap();
+    let unplugged = dir.path().join("unplugged");
+    fs::rename(&drive, &unplugged).unwrap();
+
+    let state = desktop(dir.path());
+    state.import_course(|| Some(other.clone())).unwrap();
+    fs::rename(&unplugged, &drive).unwrap();
+    state.rescan().unwrap();
+
+    let ids: Vec<String> = state.courses().into_iter().map(|c| c.id).collect();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(ids[1], "library-1");
+    assert_eq!(desktop(dir.path()).courses().len(), 2);
+
+    fs::rename(&drive, &unplugged).unwrap();
+    desktop(dir.path()).remove_course("library-1").unwrap();
+    fs::rename(&unplugged, &drive).unwrap();
+    assert_eq!(desktop(dir.path()).courses().len(), 1);
+}
+
+#[test]
 fn removing_a_course_updates_memory_disk_and_status() {
     let dir = tempfile::tempdir().unwrap();
     let state = desktop(dir.path());

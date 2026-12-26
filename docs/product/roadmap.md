@@ -19,10 +19,11 @@ Requirements are in [requirements.md](requirements.md); architecture is in
 - **Video & Audio Player:** media and subtitle selection per lesson, keyboard shortcuts (`J`/`K`/`L`, `0-9`, `M`, `N`, `F`, `P`, `[`/`]`), persistent playback rate, Picture-in-Picture, interactive timeline with note markers, optional auto-advance, on-demand FFmpeg remuxing/transcoding for extended formats (`.mkv`, `.avi`, `.wmv`, `.ts`, HEVC, AC3), and opening in the default system media player on desktop.
 - **Course Study View:** integrated player and lesson playlist, resuming last watched lesson, quick lesson completion toggle in the course tree, active module auto-expansion, module materials separated from the video playlist, and course administration actions.
 - **Study Notes & Flashcards:** timestamped study notes with one-click seeking, global note search with course filtering, Markdown export, and spaced repetition flashcards on Web and desktop.
+- **Transcript Search:** the lesson page searches the transcript of the open lesson. Global search also covers `.vtt` and `.srt` files, limited to the first 60 lessons that have one and the first 1 MB of each file.
 - **PDF Reader:** continuous or single-page reading, search within the open document, highlights, underlines, notes, and annotated PDF export. The original PDF stays unchanged.
 - **Focus & Habits:** Pomodoro timer with an offline queue, study streaks, daily missions, and a weekly study-day goal.
 - **Course Covers:** automatic title-based covers, root image detection (`cover.*`, `folder.*`, `poster.*`, `thumb.*`), and custom cover upload / native picker with PNG/JPEG/WebP validation, 4 MiB limit, and atomic file saving outside course folders.
-- **Backup & Restore:** an admin downloads a consistent, integrity-checked SQLite copy from Settings. Restore is the `learnvault-server restore` command, with the service stopped.
+- **Backup & Restore:** an admin downloads a consistent, integrity-checked copy from Settings, as SQLite or as a password-encrypted `.lvbackup`, and restores either one from the same page. `learnvault-server restore` does the same from the command line for SQLite copies, with the service stopped.
 - **Multi-User Accounts & Course Access:** local student accounts, admin management, and per-course grants.
 - **Remote Sources:** WebDAV and SMB sources with administrator-chosen course folders ([ADR 0004](../architecture/adr/0004-remote-course-roots.md)), including automatic course detection.
 - **Desktop Sync:** optional link to a server account with an offline outbox; browser writes reach the desktop on pull, and a pull applies the user's current course grants ([ADR 0005](../architecture/adr/0005-sync-journal-for-browser-writes.md)).
@@ -43,7 +44,7 @@ Requirements are in [requirements.md](requirements.md); architecture is in
 ## Next: Study Desk Enhancements
 
 - [ ] On-demand remux persistent cache for incompatible media formats.
-- [ ] Full-text search inside course materials and subtitle tracks.
+- [ ] Full-text search inside course materials, and an index that covers every subtitle track.
 
 ## Distribution & Packaging
 
@@ -56,7 +57,6 @@ Requirements are in [requirements.md](requirements.md); architecture is in
 ## Long-term Explorations
 
 - [ ] Optional local Whisper integration for speech-to-text transcription.
-- [ ] Subtitle indexing and searchable transcripts.
 - [ ] Automated scheduled database backups with retention policies.
 - [ ] Native mobile companion client once desktop/web APIs stabilize.
 
