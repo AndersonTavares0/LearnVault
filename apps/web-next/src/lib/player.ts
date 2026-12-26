@@ -93,10 +93,12 @@ export function seekPercentPosition(duration: number, percent: number): number {
  *
  * Clamps the saved position to the known duration and avoids resuming less than two seconds from
  * the end: by then the lesson has already finished, so it restarts from zero instead of stopping at the final credits.
+ * A position the learner asked for (`exact`: "Resume at 9:59", a note's time) is kept, short of the very end.
  */
-export function resumeTarget(position: number, duration: number): number {
+export function resumeTarget(position: number, duration: number, exact = false): number {
 	if (!Number.isFinite(position) || position <= 0) return 0;
 	if (!Number.isFinite(duration) || duration <= 0) return position;
+	if (exact) return Math.min(position, Math.max(0, duration - 0.1));
 	const target = Math.min(position, Math.max(0, duration - 1));
 	return duration - target < 2 ? 0 : target;
 }

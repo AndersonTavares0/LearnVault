@@ -436,7 +436,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			</div>
 		);
 	}
-	const canResume = playableMedia && resumeAt !== null && time < resumeAt;
+	const canResume = playableMedia && resumeAt !== null && time + 1 <= resumeAt;
 	const facts = [
 		text ? tr('Text', 'Texto') : audioLesson ? tr('Audio', 'Áudio') : null,
 		// The audio card already says "Track 2 of 9".
@@ -492,6 +492,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							lesson={lesson}
 							courseId={courseId}
 							initialPosition={resumeAt}
+							exactPosition={requestedPosition !== null}
 							preferredMediaId={preferredMediaId}
 							onSelectMedia={linkedMediaId ? () => navigate(path(href('course', courseId, lessonPath)), { replace: true }) : undefined}
 							preferences={preferences}

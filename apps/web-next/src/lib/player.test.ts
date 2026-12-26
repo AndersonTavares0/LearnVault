@@ -148,6 +148,10 @@ describe('player media and subtitles', () => {
 		// Duration unknown: keep the saved position instead of discarding it.
 		expect(resumeTarget(42, Number.NaN)).toBe(42);
 		expect(resumeTarget(42, 0)).toBe(42);
+		// A link that names the position opens there, even in the last two seconds or in a two second clip.
+		expect(resumeTarget(99, 100, true)).toBe(99);
+		expect(resumeTarget(1, 2.032, true)).toBe(1);
+		expect(resumeTarget(120, 100, true)).toBeCloseTo(99.9);
 	});
 	it('saves periodically at five-second intervals, never on every tick', () => {
 		expect(shouldSavePosition(0, 1000)).toBe(false);
