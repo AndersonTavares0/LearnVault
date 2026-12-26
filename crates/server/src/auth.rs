@@ -406,6 +406,36 @@ pub(crate) async fn strip_untrusted_forwarded_host(
     next.run(request).await
 }
 
+/// Refuses a request whose `X-LearnVault-User` is not the account the session cookie opens.
+///
+/// The tabs of a browser share one cookie, so a page of one account can carry the session of the
+/// next one. The header is optional and only ever refuses: it grants nothing by itself.
+pub(crate) async fn refuse_other_account(
+    State(state): State<AppState>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if let Some(expected) = request.headers().get("x-learnvault-user") {
+        match authenticated_user(&state, request.headers()).await {
+            Ok(Some(user)) if user.user_id.as_bytes() != expected.as_bytes() => {
+                return private_no_store(
+                    (
+                        StatusCode::CONFLICT,
+                        Json(ErrorResponse {
+                            error: "account_changed",
+                        }),
+                    )
+                        .into_response(),
+                );
+            }
+            Err(_) => return private_no_store(service_unavailable()),
+            // Without a session the handler answers `401`, as it does without the header.
+            Ok(_) => {}
+        }
+    }
+    next.run(request).await
+}
+
 fn login_source(
     peer: Option<SocketAddr>,
     headers: &HeaderMap,

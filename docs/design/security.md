@@ -68,6 +68,18 @@ described below. The desktop application is single-user and has no accounts.
 - A `401` from any `/api` call other than `/api/login` raises `learnvault:session-expired`; the SPA
   re-reads the session and returns to the sign-in screen instead of showing stale or empty pages
   (`apps/web-next/src/lib/session-guard.ts`).
+- All tabs of a browser share one cookie, so another tab can sign in as someone else. A page belongs to the first
+  account it saw until that account signs out there, and names it in `X-LearnVault-User` on every API call except
+  `/api/me` and `/api/login`. The server compares it with the owner of the cookie before any handler runs and answers
+  `409 account_changed` on a mismatch, so nothing of one account is written to, or read for, another. The header is a
+  consistency check, never a credential: the cookie alone decides who is signed in, the header can only refuse, and
+  requests without it (older clients, sync, media elements, scripts) work as before.
+- After a mismatch, or when another tab announces a sign-in or sign-out through `localStorage`, the page asks
+  `/api/me` who is signed in. A new account gets a new document, so no cache, queue or timer of the previous one
+  survives in memory. If the previous account left unsaved lesson or note text, the page stops, says so without
+  showing the text, and reloads only after an explicit discard; when that account signs in again, the text is back.
+  Positions and focus sessions refused this way stay in the previous account's own queue
+  (`apps/web-next/src/lib/transport.ts`, `apps/web-next/src/app/account-changed.tsx`).
 
 ## 3. CSRF and transport
 

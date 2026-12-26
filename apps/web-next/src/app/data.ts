@@ -129,12 +129,16 @@ export function useSignIn() {
 			// An expired session leaves the last user's lists cached, and they count as fresh for a while.
 			client.removeQueries({ predicate: (query) => query.queryKey[0] !== keys.session[0] });
 			client.setQueryData(keys.session, { user, error: '' });
+			announceSessionChange();
 		}
 	});
 }
 
-/** Written at sign-out, so the `storage` event reaches the other tabs. */
-export const SIGNED_OUT_KEY = 'learnvault:signed-out-at';
+/** Written at sign-in and sign-out: the `storage` event makes the other tabs ask who is signed in. */
+export const SESSION_CHANGED_KEY = 'learnvault:session-changed-at';
+const announceSessionChange = () => {
+	try { localStorage.setItem(SESSION_CHANGED_KEY, String(Date.now())); } catch { /* storage blocked: their next request finds out */ }
+};
 
 /** Signs out and drops every cached query so the next user starts clean (docs/design/security.md). */
 export function useSignOut() {
@@ -144,8 +148,7 @@ export function useSignOut() {
 		onSuccess: () => {
 			client.clear();
 			client.setQueryData(keys.session, { user: null, error: '' });
-			// Other tabs hold the same account in memory; this makes them ask for the session again.
-			try { localStorage.setItem(SIGNED_OUT_KEY, String(Date.now())); } catch { /* storage blocked: their next request finds out */ }
+			announceSessionChange();
 		}
 	});
 }

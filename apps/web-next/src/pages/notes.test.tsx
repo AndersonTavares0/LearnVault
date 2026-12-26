@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { studyDrafts } from '@/components/player/study-drafts';
 import { pomodoro } from '@/lib/pomodoro-store';
 import { transport, type Catalog, type StudyNote } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
@@ -18,6 +19,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	cleanup();
+	studyDrafts.set({ owner: null, values: {} });
 	vi.restoreAllMocks();
 });
 
