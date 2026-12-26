@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { TINY_WEBM_BASE64 } from './fixtures/tiny-webm';
 import { createTest, openLesson, signIn, signInWithLessons } from './web-next-support';
 
-// Confirmed bugs. Each test states the wanted behaviour, so it fails today and `test.fail` keeps CI green.
-// Once the bug is fixed Playwright reports "Expected to fail, but passed": remove `.fail` in that fix.
+// Confirmed bugs. Each test states the wanted behaviour; `test.fail` marks the ones still open and keeps CI green.
+// Once a bug is fixed Playwright reports "Expected to fail, but passed": remove `.fail` in that fix.
 
 const video = Buffer.from(TINY_WEBM_BASE64, 'base64');
 const subtitles = 'WEBVTT\n\n00:00.000 --> 00:02.000\nHello there\n';
@@ -18,8 +18,7 @@ const test = createTest(async (course) => {
 
 const playToEnd = (page: Page) => page.locator('video').evaluate((element: HTMLVideoElement) => { element.muted = true; return element.play(); });
 
-// study-notes.tsx keeps the draft only in component state, and the expired session unmounts the lesson.
-test.fail('a note being written survives an expired session', async ({ page, origin, context }) => {
+test('a note being written survives an expired session', async ({ page, origin, context }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
 	const editor = page.locator('#note-draft');
@@ -33,8 +32,7 @@ test.fail('a note being written survives an expired session', async ({ page, ori
 	await expect(editor).toHaveValue('Ten minutes of thinking');
 });
 
-// Same cause: a reload, a closed tab or another lesson drops the draft without a warning.
-test.fail('a note being written survives a visit to another lesson', async ({ page, origin }) => {
+test('a note being written survives a visit to another lesson', async ({ page, origin }) => {
 	const [first, second] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, first);
 	await page.locator('#note-draft').fill('Half a thought');
@@ -57,8 +55,7 @@ test.fail('autoplay does not leave the lesson while a note is being written', as
 	await expect(page.locator('#note-draft')).toHaveValue('Still typing', { timeout: 500 });
 });
 
-// study-notes.tsx clears the editor when the save ends, with whatever was typed after Ctrl+Enter.
-test.fail('text typed while a note is being saved is kept', async ({ page, origin }) => {
+test('text typed while a note is being saved is kept', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
 	await page.route('**/api/study/notes', async (route) => {

@@ -5,6 +5,7 @@ import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { usePdfAnnotationMutations, usePdfAnnotations } from '@/app/data';
 import { PdfContents } from '@/components/player/pdf-contents';
 import { colorName, MARK_COLORS, PdfMarks } from '@/components/player/pdf-marks';
+import { useDraft } from '@/components/player/study-drafts';
 import { lessonNotesKey } from '@/components/player/study-notes';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -148,7 +149,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 	const marks = usePdfAnnotations(mediaId);
 	const { create, update, remove } = usePdfAnnotationMutations(mediaId);
 	// A note needs text, so a selection waits here until its text is written.
-	const [draft, setDraft] = useState<{ page: number; rects: PdfRect[]; quote: string; text: string } | null>(null);
+	const [draft, setDraft] = useDraft<{ page: number; rects: PdfRect[]; quote: string; text: string } | null>(`mark:${mediaId}`, null);
 	const [query, setQuery] = useState('');
 	const [searchState, setSearch] = useState<{ url: string; query: string; pages: number[]; at: number } | null>(null);
 	// Results belong to the document they were found in.
@@ -529,7 +530,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 			</p>
 
 			{draft && (
-				<form className="space-y-3 border-b border-border bg-card px-4 py-3" aria-label={tr('New note', 'Nova nota')} onSubmit={(event) => { event.preventDefault(); if (!draft.text.trim()) return; create.mutate({ page: draft.page, kind: 'note', color: markColor, rects: draft.rects, quote: draft.quote, content: draft.text.trim() }, { onSuccess: () => setDraft(null) }); }}>
+				<form className="space-y-3 border-b border-border bg-card px-4 py-3" aria-label={tr('New note', 'Nova nota')} onSubmit={(event) => { event.preventDefault(); if (!draft.text.trim()) return; void create.mutateAsync({ page: draft.page, kind: 'note', color: markColor, rects: draft.rects, quote: draft.quote, content: draft.text.trim() }).then(() => setDraft((value) => (value?.text === draft.text ? null : value)), () => undefined); }}>
 					{draft.quote && <blockquote className="border-l-4 pl-3 text-sm" style={{ borderColor: PDF_MARK_COLORS[markColor] }}>{draft.quote}</blockquote>}
 					<Label htmlFor="pdf-note-text">{tr(`Note for page ${draft.page}`, `Nota da página ${draft.page}`)}</Label>
 					<textarea id="pdf-note-text" value={draft.text} rows={3} maxLength={4000} onChange={(event) => setDraft({ ...draft, text: event.target.value })} className="min-h-11 w-full resize-y rounded-xl border border-input bg-background px-3 py-2 text-sm focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />

@@ -1,10 +1,11 @@
 import { QueryFailure } from '@/components/query-failure';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { Markdown } from '@/components/markdown';
 import { NoteEditor } from '@/components/note-editor';
+import { useDraft } from '@/components/player/study-drafts';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { getLocale, tr } from '@/lib/i18n';
@@ -30,14 +31,17 @@ function NoteBody({ text }: { text: string }) {
 	);
 }
 
+type NoteDraft = { locked: number | null; content: string };
+const NO_DRAFT: NoteDraft = { locked: null, content: '' };
+
 /** Timestamped notes for one lesson; a note's time button seeks the player when playback time exists. */
 export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCard, allNotesTo }: { mediaId: string; currentTime: number; onSeek?: (seconds: number) => void; addRequest: number; onMakeCard?: (note: Pick<StudyNote, 'content' | 'positionSeconds'>) => void; allNotesTo?: string }) {
 	const client = useQueryClient();
 	const notes = useLessonNotes(mediaId);
 	// The note editor is always open, as on the board. Its time follows the player until the first keystroke pins it.
-	const [draft, setDraft] = useState<{ locked: number | null; content: string }>({ locked: null, content: '' });
+	const [draft, setDraft] = useDraft(`note:${mediaId}`, NO_DRAFT);
 	const [focusDraft, setFocusDraft] = useState(0);
-	const [editing, setEditing] = useState<{ id: string; content: string } | null>(null);
+	const [editing, setEditing] = useDraft<{ id: string; content: string } | null>(`edit:${mediaId}`, null);
 	const [deleting, setDeleting] = useState<StudyNote | null>(null);
 	const [lastRequest, setLastRequest] = useState(addRequest);
 	const [saved, setSaved] = useState(false);
@@ -58,9 +62,28 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 		setEditing(null);
 	};
 	const refresh = () => Promise.all([client.invalidateQueries({ queryKey: lessonNotesKey(mediaId) }), client.invalidateQueries({ queryKey: ['notes'], exact: true })]);
-	const create = useMutation({ mutationFn: (note: { position: number; content: string }) => transport.createNote(mediaId, note.position, note.content), onSuccess: () => { setDraft({ locked: null, content: '' }); setSaved(true); return refresh(); } });
+	const create = useMutation({
+		mutationKey: ['create-note', mediaId],
+		mutationFn: (note: { position: number; content: string }) => transport.createNote(mediaId, note.position, note.content),
+		onSuccess: (_, note) => {
+			// Only what was sent is saved: text typed meanwhile stays in the editor as the next note.
+			setDraft((value) => {
+				const rest = value.content.trimStart().startsWith(note.content) ? value.content.trimStart().slice(note.content.length).trimStart() : value.content;
+				return rest ? { ...value, content: rest } : NO_DRAFT;
+			});
+			setSaved(true);
+			return refresh();
+		}
+	});
+	// Read from the client, so leaving and coming back while a save is under way does not send it twice.
+	const creating = useIsMutating({ mutationKey: ['create-note', mediaId] }) > 0;
 	// The lesson's timestamp is not part of an edit: updateNote changes only the text.
-	const update = useMutation({ mutationFn: ({ id, content }: { id: string; content: string }) => transport.updateNote(id, content), onSuccess: (_, note) => { closeEdit(note.id); setSaved(true); return refresh(); } });
+	const update = useMutation({ mutationFn: ({ id, content }: { id: string; content: string }) => transport.updateNote(id, content), onSuccess: (_, note) => {
+		setSaved(true);
+		// Text typed while saving keeps the form open.
+		if (editing?.id === note.id && editing.content.trim() === note.content) closeEdit(note.id);
+		return refresh();
+	} });
 	const remove = useMutation({ mutationFn: (noteId: string) => transport.deleteNote(noteId), onSuccess: () => { setDeleting(null); setSaved(false); return refresh(); } });
 
 	// The `n` shortcut (or the player's note button) pins the editor to the current time and puts the cursor in it.
@@ -71,7 +94,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 	}
 
 	const save = () => {
-		if (draft.content.trim() && !create.isPending) create.mutate({ position: draftPosition, content: draft.content.trim() });
+		if (draft.content.trim() && !creating) create.mutate({ position: draftPosition, content: draft.content.trim() });
 	};
 	const saveEdit = () => {
 		if (editing?.content.trim() && !update.isPending) update.mutate({ id: editing.id, content: editing.content.trim() });
@@ -112,8 +135,8 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 					<span className="text-xs text-muted-foreground">Markdown · <span aria-hidden="true" className="font-mono text-[11px]">Ctrl ↵</span><span id="note-draft-hint" className="sr-only">. {tr('Ctrl+Enter saves the note.', 'Ctrl+Enter salva a nota.')}</span></span>
 					<div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
 						{onMakeCard && <Button type="button" variant="outline" size="sm" disabled={!draft.content.trim()} onClick={() => onMakeCard({ content: draft.content.trim(), positionSeconds: draftPosition })}>{tr('Make card', 'Virar cartão')}</Button>}
-						<Button type="button" size="sm" aria-label={create.isPending ? tr('Saving note…', 'Salvando nota…') : tr('Save note', 'Salvar nota')} onClick={save} disabled={create.isPending || !draft.content.trim()}>
-							{create.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}
+						<Button type="button" size="sm" aria-label={creating ? tr('Saving note…', 'Salvando nota…') : tr('Save note', 'Salvar nota')} onClick={save} disabled={creating || !draft.content.trim()}>
+							{creating ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}
 						</Button>
 					</div>
 				</>}

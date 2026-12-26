@@ -1,7 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { keys } from '@/app/data';
+import { studyDrafts } from '@/components/player/study-drafts';
 import { fakePdfjs } from '@/test/fake-pdfjs';
+import { admin } from '@/test/render-app';
 import { createDefaultPlayerPreferences } from '@/lib/player-preferences';
 import { transport, type FileEntry, type PdfAnnotation } from '@/lib/transport';
 import { PdfReader } from './pdf-reader';
@@ -14,12 +17,14 @@ const mark = (id: string, page: number): PdfAnnotation => ({ annotationId: id, m
 
 afterEach(() => {
 	cleanup();
+	studyDrafts.set({ owner: null, values: {} });
 	vi.restoreAllMocks();
 });
 
 const open = async (props: Partial<{ initialPage: number | null; onPage: (page: number, pages: number) => void; onPreferencesChange: (next: unknown) => void }> = {}) => {
 	const onPage = props.onPage ?? vi.fn();
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	client.setQueryData(keys.session, { user: admin, error: '' });
 	render(<QueryClientProvider client={client}><PdfReader file={file} courseId="c" initialPage={props.initialPage ?? null} onPage={onPage} preferences={createDefaultPlayerPreferences()} onPreferencesChange={props.onPreferencesChange ?? vi.fn()} /></QueryClientProvider>);
 	await screen.findByText('of 5');
 	return onPage;

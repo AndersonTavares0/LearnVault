@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { studyDrafts } from '@/components/player/study-drafts';
 import { pauseTimer, pomodoro, startTimer } from '@/lib/pomodoro-store';
 import { clearProgressOutbox, progressOutboxKey, readProgressOutbox } from '@/lib/progress-outbox';
 import { DesktopTransport, transport, type Catalog, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
@@ -36,6 +37,7 @@ afterEach(() => {
 	pomodoro.set(initialTimer);
 	vi.useRealTimers();
 	cleanup();
+	studyDrafts.set({ owner: null, values: {} });
 	vi.restoreAllMocks();
 });
 
@@ -641,7 +643,7 @@ describe('lesson page', () => {
 		expect(router.state.location.pathname).toBe('/course/c/c%2FTwo');
 	});
 
-	it('clears unsaved study drafts and flashcard reveal state when moving to another lesson', async () => {
+	it('never carries a draft or a revealed flashcard into another lesson', async () => {
 		vi.spyOn(transport, 'listFlashcards').mockImplementation(async (mediaId = 'one.mp4') => [{
 			cardId: `card-${mediaId}`,
 			mediaId,
