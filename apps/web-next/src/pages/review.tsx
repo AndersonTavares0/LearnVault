@@ -19,9 +19,10 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { showToast } from '@/components/ui/toaster';
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
-import { REVIEW_RATINGS, aboutReviewTime, cardStage, extractClozeAnswers, hasCloze, previewIntervalLabel, ratingLabel } from '@/lib/cards';
+import { REVIEW_BATCH_SIZE, REVIEW_RATINGS, aboutReviewTime, cardStage, extractClozeAnswers, hasCloze, previewIntervalLabel, ratingLabel, upcomingDueByDay } from '@/lib/cards';
 import { formatCount } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import { formatDuration, studySyncSupported } from '@/lib/player';
@@ -200,9 +201,16 @@ export function ReviewPage() {
 					)}
 				/>
 				{due > 0 ? (
-					<DuePanel due={due} detail={`${formatCount(dueDecks, tr('deck', 'baralho'), tr('decks', 'baralhos'))}, ${aboutReviewTime(due)}`}>
-						<Link to={`/review?course=${ALL}&start=1`} className={buttonVariants({ size: 'lg' })}>{tr(`Review all ${due}`, due === 1 ? 'Revisar agora' : `Revisar os ${due}`)}</Link>
-					</DuePanel>
+					due > REVIEW_BATCH_SIZE ? (
+						<DuePanel due={due} detail={`${formatCount(dueDecks, tr('deck', 'baralho'), tr('decks', 'baralhos'))}, ${aboutReviewTime(REVIEW_BATCH_SIZE)}, ${tr('oldest first', 'os mais antigos primeiro')}`}>
+							<Link to={`/review?course=${ALL}&start=1&limit=${REVIEW_BATCH_SIZE}`} className={buttonVariants({ size: 'lg' })}>{tr(`Review ${REVIEW_BATCH_SIZE} cards`, `Revisar ${REVIEW_BATCH_SIZE} cartões`)}</Link>
+							<Link to={`/review?course=${ALL}&start=1`} className={buttonVariants({ variant: 'outline', size: 'lg' })}>{tr(`All ${due}`, `Todos os ${due}`)}</Link>
+						</DuePanel>
+					) : (
+						<DuePanel due={due} detail={`${formatCount(dueDecks, tr('deck', 'baralho'), tr('decks', 'baralhos'))}, ${aboutReviewTime(due)}`}>
+							<Link to={`/review?course=${ALL}&start=1`} className={buttonVariants({ size: 'lg' })}>{tr(`Review all ${due}`, due === 1 ? 'Revisar agora' : `Revisar os ${due}`)}</Link>
+						</DuePanel>
+					)
 				) : (
 					<DuePanel due={0} detail={`${nextDue ? tr(`The next one is due ${nextLabel({ due: 0, next: nextDue }, now)}. `, `O próximo vence ${nextLabel({ due: 0, next: nextDue }, now)}. `) : ''}${tr('You can practice without affecting the intervals.', 'Você pode praticar sem afetar os intervalos.')}`}>
 						<ResumeOrBrowse />
@@ -212,6 +220,7 @@ export function ReviewPage() {
 			</div>
 			<CardExportDialog open={hubExportOpen} onOpenChange={setHubExportOpen} cards={all} catalog={catalog.data ?? null} now={now} />
 			<CoursePicker stats={decks} now={now} to={(id, mode) => `/review?course=${encodeURIComponent(id)}${mode ? `&${mode}=1` : ''}`} />
+			<ComingUp cards={all} now={now} />
 			<CardTable cards={all} now={now} lessonLocations={lessonLocations} />
 		</div>
 		{importDialog}
@@ -220,6 +229,35 @@ export function ReviewPage() {
 }
 
 const soonestDue = (cards: Flashcard[], now: number) => cards.reduce<number | null>((soonest, card) => (!card.suspended && card.nextDue > now && (soonest === null || card.nextDue < soonest) ? card.nextDue : soonest), null);
+
+/** Seven-day forecast under Decks; hidden when nothing is due over the coming week. */
+function ComingUp({ cards, now }: { cards: Flashcard[]; now: number }) {
+	const days = useMemo(() => upcomingDueByDay(cards, now, getLocale()), [cards, now]);
+	const total = days.reduce((sum, day) => sum + day.count, 0);
+	if (total === 0) return null;
+	const peak = Math.max(1, ...days.map((day) => day.count));
+	const summary = days.map((day) => `${day.label}: ${day.count}`).join(', ');
+	return (
+		<section aria-labelledby="coming-up-heading" className="flex flex-col gap-3">
+			<h2 id="coming-up-heading" className="text-base font-semibold">{tr('Coming up', 'Próximos dias')}</h2>
+			<p className="sr-only">{tr(`Cards due in the next 7 days: ${summary}.`, `Cartões previstos nos próximos 7 dias: ${summary}.`)}</p>
+			<div aria-hidden="true" className="grid grid-cols-7 gap-2 border-y border-[var(--study-rule)] py-4">
+				{days.map((day) => (
+					<div key={day.key} className="flex flex-col items-center gap-1.5">
+						<span className={cn('text-sm font-medium', day.count === 0 ? 'text-muted-foreground' : day.isToday ? 'text-due-text' : 'text-foreground')}>{day.count}</span>
+						<div className="flex h-10 items-end">
+							<span
+								className={cn('w-1 rounded-full', day.count === 0 ? 'bg-[var(--segment)]' : day.isToday ? 'bg-due' : 'bg-foreground')}
+								style={{ height: `${day.count === 0 ? 4 : Math.max(6, Math.round((day.count / peak) * 40))}px` }}
+							/>
+						</div>
+						<span className="text-xs text-muted-foreground">{day.label}</span>
+					</div>
+				))}
+			</div>
+		</section>
+	);
+}
 
 /** What is waiting today and the one button that starts it; calm when nothing is. */
 function DuePanel({ due, detail, children }: { due: number; detail: string; children: ReactNode }) {
@@ -255,17 +293,21 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 	const catalog = useCatalog();
 	const navigate = useNavigate();
 	const active = useMemo(() => cards.filter((card) => !card.suspended), [cards]);
-	const due = useMemo(() => cards.filter((card) => !card.suspended && card.nextDue <= now), [cards, now]);
+	const due = useMemo(() => cards.filter((card) => !card.suspended && card.nextDue <= now).sort((a, b) => a.nextDue - b.nextDue || a.createdAt - b.createdAt), [cards, now]);
 	// The session works through the queued cards when it started, so its count stays put.
 	const [params] = useSearchParams();
 	const wantsAutoStart = Boolean(params.get('start') || params.get('practice'));
-	// `?start=1` queues what is due; `?practice=1` (a deck's "Praticar") queues every card without touching the schedule.
+	const limitParam = Number(params.get('limit'));
+	const batchLimit = Number.isFinite(limitParam) && limitParam > 0 ? limitParam : null;
+	// `?start=1` queues what is due (oldest first, optionally capped by `limit`); `?practice=1` queues every active card without touching the schedule.
 	const autoStart = params.get('start') && due.length > 0 ? 'review' : params.get('practice') && active.length > 0 ? 'practice' : null;
+	const autoList = autoStart === 'review' ? (batchLimit ? due.slice(0, batchLimit) : due) : active;
 	const [autoStarted, setAutoStarted] = useState(() => !wantsAutoStart || !fetching);
-	const [queue, setQueue] = useState<string[] | null>(() => (!fetching && autoStart ? (autoStart === 'review' ? due : active).map((card) => card.cardId) : null));
+	const [queue, setQueue] = useState<string[] | null>(() => (!fetching && autoStart ? autoList.map((card) => card.cardId) : null));
+	const [initialCount, setInitialCount] = useState<number>(() => (!fetching && autoStart ? autoList.length : 0));
 	const [tally, setTally] = useState<Partial<Record<ReviewRating, number>>>({});
 	const [missedIds, setMissedIds] = useState<string[]>([]);
-	const [undoStack, setUndoStack] = useState<{ card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean }[]>([]);
+	const [undoStack, setUndoStack] = useState<{ card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean; sentToServer: boolean }[]>([]);
 	const [practice, setPractice] = useState(!fetching && autoStart === 'practice');
 	// Hold auto-start while cached cards are refreshing, but never block when offline (paused) or on error (idle).
 	useEffect(() => {
@@ -273,9 +315,10 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		setAutoStarted(true);
 		if (!autoStart) return;
 		setPractice(autoStart === 'practice');
-		setQueue((autoStart === 'review' ? due : active).map((card) => card.cardId));
+		setQueue(autoList.map((card) => card.cardId));
+		setInitialCount(autoList.length);
 		setStartedAt(nowMs());
-	}, [autoStarted, fetching, autoStart, due, active]);
+	}, [autoStarted, fetching, autoStart, autoList]);
 	const [reverse, setReverse] = useState(false);
 	const [done, setDone] = useState(0);
 	const [startedAt, setStartedAt] = useState(nowMs);
@@ -329,10 +372,14 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		mutationFn: ({ card, rating }: { card: Flashcard; rating: ReviewRating; prevDone: number }) => transport.reviewFlashcard(card.cardId, rating),
 		onSuccess: (card, { card: prevCard, rating, prevDone }) => {
 			setTally((value) => ({ ...value, [rating]: (value[rating] ?? 0) + 1 }));
-			if (rating === 'again') {
+			const queuedAgain = rating === 'again';
+			if (queuedAgain) {
 				setMissedIds((ids) => (ids.includes(card.cardId) ? ids : [...ids, card.cardId]));
+				setQueue((q) => (q ? [...q, card.cardId] : q));
+			} else {
+				setMissedIds((ids) => ids.filter((id) => id !== card.cardId));
 			}
-			setUndoStack((stack) => [...stack, { card: prevCard, rating, previousDone: prevDone, queuedAgain: false }]);
+			setUndoStack((stack) => [...stack, { card: prevCard, rating, previousDone: prevDone, queuedAgain, sentToServer: true }]);
 			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === card.cardId ? card : item)));
 			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 			void client.invalidateQueries({ queryKey: ['flashcard-reviews', card.cardId] });
@@ -348,28 +395,31 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		}
 	});
 	const undoReview = useMutation({
-		mutationFn: async (entry: { card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean }) => {
-			if (practice || !transport.undoFlashcardReview) return entry.card;
+		mutationFn: async (entry: { card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean; sentToServer: boolean }) => {
+			if (!entry.sentToServer || !transport.undoFlashcardReview) return entry.card;
 			return transport.undoFlashcardReview(entry.card.cardId);
 		},
 		onSuccess: (restored, entry) => {
-			if (!practice) {
+			if (entry.sentToServer) {
 				client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === restored.cardId ? restored : item)));
 				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 				void client.invalidateQueries({ queryKey: ['flashcard-reviews', restored.cardId] });
 				void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
-			} else if (entry.queuedAgain) {
+			}
+			if (entry.queuedAgain) {
 				setQueue((q) => (q && q.length > 0 ? q.slice(0, -1) : q));
 			}
 			setUndoStack((stack) => stack.slice(0, -1));
-			setTally((value) => {
-				const next = { ...value };
-				const count = next[entry.rating] ?? 0;
-				if (count <= 1) delete next[entry.rating];
-				else next[entry.rating] = count - 1;
-				return next;
-			});
-			if (entry.rating === 'again' && !practice) {
+			if (practice || entry.sentToServer) {
+				setTally((value) => {
+					const next = { ...value };
+					const count = next[entry.rating] ?? 0;
+					if (count <= 1) delete next[entry.rating];
+					else next[entry.rating] = count - 1;
+					return next;
+				});
+			}
+			if (entry.rating === 'again' && entry.sentToServer) {
 				setMissedIds((ids) => ids.filter((id) => id !== entry.card.cardId));
 			}
 			setEditDraft(NO_CARD_EDIT);
@@ -433,9 +483,20 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 	}, [inSession]);
 	const location = current ? (lessonLocations.get(current.mediaId) ?? null) : null;
 	const leave = () => {
+		const savedCount = Object.values(tally).reduce((sum, n) => sum + (n ?? 0), 0);
+		const remaining = Math.max(0, live.length - done);
+		if (!practice && current && savedCount > 0 && remaining > 0) {
+			showToast({
+				text: tr(
+					`${formatCount(savedCount, 'card', 'cards')} saved. ${remaining} left for later.`,
+					`${formatCount(savedCount, 'cartão salvo', 'cartões salvos')}. ${remaining === 1 ? '1 ficou para depois.' : `${remaining} ficaram para depois.`}`
+				)
+			});
+		}
 		review.reset();
 		undoReview.reset();
 		setQueue(null);
+		setInitialCount(0);
 		setPractice(false);
 		setDone(0);
 		setRevealed(false);
@@ -453,6 +514,7 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		undoReview.reset();
 		setPractice(isPractice);
 		setQueue(list.map((card) => card.cardId));
+		setInitialCount(list.length);
 		setStartedAt(nowMs());
 		setEndedAt(null);
 		setDone(0);
@@ -464,10 +526,10 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		setEditingCardId(null);
 	};
 	const lastUndo = undoStack.at(-1) ?? null;
-	const canUndo = Boolean(lastUndo) && !review.isPending && !undoReview.isPending && (practice || typeof transport.undoFlashcardReview === 'function');
+	const canUndo = Boolean(lastUndo) && !review.isPending && !undoReview.isPending && (!lastUndo!.sentToServer || typeof transport.undoFlashcardReview === 'function');
 	const handleUndo = () => {
 		if (!lastUndo || review.isPending || undoReview.isPending) return;
-		if (!practice && typeof transport.undoFlashcardReview !== 'function') return;
+		if (lastUndo.sentToServer && typeof transport.undoFlashcardReview !== 'function') return;
 		undoReview.mutate(lastUndo);
 	};
 	const rate = (rating: ReviewRating) => {
@@ -478,8 +540,18 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		if (practice) {
 			const queuedAgain = rating === 'again';
 			if (queuedAgain) setQueue((q) => (q ? [...q, current.cardId] : q));
-			setUndoStack((stack) => [...stack, { card: current, rating, previousDone: done, queuedAgain }]);
+			setUndoStack((stack) => [...stack, { card: current, rating, previousDone: done, queuedAgain, sentToServer: false }]);
 			setTally((value) => ({ ...value, [rating]: (value[rating] ?? 0) + 1 }));
+			setRevealed(false);
+			setDone((value) => value + 1);
+			setEndedAt(nowMs());
+			return;
+		}
+		// Core ignores Good/Hard/Easy before nextDue (and would double-increment lapses on Again), so re-review before nextDue stays local practice.
+		if (current.nextDue > nowSeconds()) {
+			const queuedAgain = rating === 'again';
+			if (queuedAgain) setQueue((q) => (q ? [...q, current.cardId] : q));
+			setUndoStack((stack) => [...stack, { card: current, rating, previousDone: done, queuedAgain, sentToServer: false }]);
 			setRevealed(false);
 			setDone((value) => value + 1);
 			setEndedAt(nowMs());
@@ -559,7 +631,10 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		const lessonNote = rawNote && current && rawNote.content.trim() !== current.back.trim() && rawNote.content.trim() !== current.front.trim() ? rawNote : undefined;
 		const lastCard = cards.find((card) => card.cardId === live[live.length - 1]);
 		const lastLocation = lastCard ? (lessonLocations.get(lastCard.mediaId) ?? null) : null;
+		const reviewedCount = practice ? done : Object.values(tally).reduce((sum, n) => sum + (n ?? 0), 0);
 		const missed = tally.again ?? 0;
+		const inAgainPass = !practice && Boolean(current) && initialCount > 0 && done >= initialCount;
+		const againLeft = Math.max(0, total - done);
 		const minutes = Math.max(1, Math.round(((endedAt ?? startedAt) - startedAt) / 60_000));
 		const tomorrow = cards.filter((card) => !card.suspended && card.nextDue <= now + 86_400).length;
 		const actionFailed = undoReview.isError || suspendSessionCard.isError || resetCard.isError;
@@ -571,14 +646,20 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 					<Button variant="ghost" onClick={leave}><ChevronLeft aria-hidden="true" />{tr('Leave review', 'Sair da revisão')}</Button>
 					<p className="hidden min-w-0 truncate text-sm sm:block"><span className="font-medium">{deckTitle}</span><span className="text-muted-foreground"> · {practice ? tr('practice, schedule unchanged', 'prática, agenda mantida') : tr('due today', 'para hoje')}</span></p>
 					<div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
-						{current && (
+						{current && !inAgainPass && (
 							<span className="hidden gap-2.5 text-xs whitespace-nowrap text-muted-foreground md:flex">
 								<span>{aheadNew} {tr('new', 'novos')}</span>
 								<span>{aheadLearning} {tr('learning', 'aprendendo')}</span>
 								<span>{ahead.length - aheadNew - aheadLearning} {tr('to review', 'a revisar')}</span>
 							</span>
 						)}
-						{total > 0 && <span className="text-sm font-medium whitespace-nowrap">{tr(`${current ? done + 1 : total} of ${total}`, `${current ? done + 1 : total} de ${total}`)}</span>}
+						{total > 0 && (
+							<span className="text-sm font-medium whitespace-nowrap">
+								{inAgainPass
+									? tr(`Again: ${againLeft} left`, againLeft === 1 ? 'De novo: falta 1' : `De novo: faltam ${againLeft}`)
+									: tr(`${current ? done + 1 : total} of ${total}`, `${current ? done + 1 : total} de ${total}`)}
+							</span>
+						)}
 						{canUndo && (
 							<Button type="button" variant="ghost" size="sm" disabled={undoReview.isPending} aria-label={tr('Undo last review', 'Desfazer última revisão')} aria-keyshortcuts="Z" title={tr('Undo last review (Z)', 'Desfazer última revisão (Z)')} onClick={handleUndo}>
 								<Undo2 aria-hidden="true" /><span className="hidden sm:inline">{tr('Undo', 'Desfazer')}</span>
@@ -704,11 +785,11 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 						) : (
 							<div className="flex flex-col gap-5 py-6 sm:py-10">
 								<h1 className="font-heading text-[1.625rem] leading-tight font-medium">{practice ? tr('Session done', 'Sessão concluída') : tr('Session done', 'Revisão de hoje feita')}</h1>
-								{done > 0 ? (
+								{reviewedCount > 0 ? (
 									<>
 										<div className="grid grid-cols-3 gap-3 border-y border-[var(--study-rule)] py-4">
-											<div><p className="text-xl font-semibold">{done}</p><p className="text-xs text-muted-foreground">{done === 1 ? tr('card reviewed', 'cartão revisado') : tr('cards reviewed', 'cartões revisados')}</p></div>
-											<div><p className="text-xl font-semibold">{Math.round(((done - missed) / done) * 100)}%</p><p className="text-xs text-muted-foreground">{tr('correct', 'acertos')}</p></div>
+											<div><p className="text-xl font-semibold">{reviewedCount}</p><p className="text-xs text-muted-foreground">{reviewedCount === 1 ? tr('card reviewed', 'cartão revisado') : tr('cards reviewed', 'cartões revisados')}</p></div>
+											<div><p className="text-xl font-semibold">{Math.round(((reviewedCount - missed) / reviewedCount) * 100)}%</p><p className="text-xs text-muted-foreground">{tr('correct', 'acertos')}</p></div>
 											<div><p className="text-xl font-semibold">{minutes} min</p><p className="text-xs text-muted-foreground">{tr('time', 'tempo')}</p></div>
 										</div>
 										<ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
@@ -716,9 +797,26 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 										</ul>
 									</>
 								) : <p className="text-sm text-muted-foreground">{tr('No cards were left to review in this session.', 'Não sobrou nenhum cartão para revisar nesta sessão.')}</p>}
+								{!practice && missedCards.length > 0 && (
+									<p className="text-sm text-muted-foreground">
+										{tr(
+											missedCards.length === 1 ? '1 card comes back in 10 min' : `${missedCards.length} cards come back in 10 min`,
+											missedCards.length === 1 ? '1 cartão volta em 10 min' : `${missedCards.length} cartões voltam em 10 min`
+										)}
+									</p>
+								)}
 								{!practice && tomorrow > 0 && <p className="text-sm">{tr(`Tomorrow: ${formatCount(tomorrow, 'card', 'cards')}.`, `Amanhã: ${formatCount(tomorrow, 'cartão', 'cartões')}.`)}</p>}
 								<div className="flex flex-wrap gap-2 max-sm:flex-col">
-									<Button size="lg" onClick={leave}>{courseId === ALL ? tr('Back to Review', 'Voltar à Revisão') : tr('Back to the deck', 'Voltar ao baralho')}</Button>
+									{!practice && due.length > 0 ? (
+										<>
+											<Button size="lg" onClick={() => startSession(due.slice(0, REVIEW_BATCH_SIZE), false)}>
+												{tr(`Review ${Math.min(REVIEW_BATCH_SIZE, due.length)} more`, `Revisar mais ${Math.min(REVIEW_BATCH_SIZE, due.length)}`)}
+											</Button>
+											<Button size="lg" variant="outline" onClick={leave}>{courseId === ALL ? tr('Back to Review', 'Voltar à Revisão') : tr('Back to the deck', 'Voltar ao baralho')}</Button>
+										</>
+									) : (
+										<Button size="lg" onClick={leave}>{courseId === ALL ? tr('Back to Review', 'Voltar à Revisão') : tr('Back to the deck', 'Voltar ao baralho')}</Button>
+									)}
 									{!practice && missedCards.length > 0 && <Button size="lg" variant="outline" onClick={() => startSession(missedCards, true)}>{tr(`Practice the ${missedCards.length} I missed`, `Praticar os ${missedCards.length} que errei`)}</Button>}
 									{active.length > 0 && <Button size="lg" variant="outline" onClick={() => startSession(active, true)}>{tr('Practice all cards', 'Praticar todos')}</Button>}
 									{lastLocation && <Link to={href('course', lastLocation.courseId, lastLocation.lesson.path, null).replace(/^#/, '')} className={cn(buttonVariants({ size: 'lg', variant: 'ghost' }), 'max-w-full')}><span className="truncate">{tr(`Back to ${lastLocation.lesson.title}`, `Voltar para ${lastLocation.lesson.title}`)}</span></Link>}
@@ -764,8 +862,18 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 			) : (
 				<>
 					<div className="flex flex-col gap-2">
-						<DuePanel due={due.length} detail={due.length > 0 ? aboutReviewTime(due.length) : nextDue ? tr(`The next one is due ${nextLabel({ due: 0, next: nextDue }, now)}.`, `O próximo vence ${nextLabel({ due: 0, next: nextDue }, now)}.`) : tr('Every card here is suspended.', 'Todos os cartões daqui estão suspensos.')}>
-							{due.length > 0 && <Button size="lg" onClick={() => startSession(due, false)}>{tr('Start review', 'Começar revisão')}</Button>}
+						<DuePanel
+							due={due.length}
+							detail={due.length > REVIEW_BATCH_SIZE
+								? `${aboutReviewTime(REVIEW_BATCH_SIZE)}, ${tr('oldest first', 'os mais antigos primeiro')}`
+								: due.length > 0 ? aboutReviewTime(due.length) : nextDue ? tr(`The next one is due ${nextLabel({ due: 0, next: nextDue }, now)}.`, `O próximo vence ${nextLabel({ due: 0, next: nextDue }, now)}.`) : tr('Every card here is suspended.', 'Todos os cartões daqui estão suspensos.')}
+						>
+							{due.length > REVIEW_BATCH_SIZE ? (
+								<>
+									<Button size="lg" onClick={() => startSession(due.slice(0, REVIEW_BATCH_SIZE), false)}>{tr(`Review ${REVIEW_BATCH_SIZE} cards`, `Revisar ${REVIEW_BATCH_SIZE} cartões`)}</Button>
+									<Button size="lg" variant="outline" onClick={() => startSession(due, false)}>{tr(`All ${due.length}`, `Todos os ${due.length}`)}</Button>
+								</>
+							) : due.length > 0 && <Button size="lg" onClick={() => startSession(due, false)}>{tr('Start review', 'Começar revisão')}</Button>}
 							{active.length > 0 && <Button size="lg" variant="outline" onClick={() => startSession(active, true)}>{tr(`Practice all (${active.length})`, `Praticar todos (${active.length})`)}</Button>}
 						</DuePanel>
 						{hasReversible && (

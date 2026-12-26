@@ -97,9 +97,16 @@ describe('review', () => {
 		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
 		fireEvent.click(screen.getByRole('button', { name: /^Again/ }));
 		await waitFor(() => expect(review).toHaveBeenCalledWith('d', 'again'));
+		// Card graded Again returns at the end of the queue; grading it before nextDue stays local practice.
+		expect(await screen.findByText('Again: 1 left')).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'front d' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Good/ }));
+		expect(review).toHaveBeenCalledTimes(4);
 		expect(await screen.findByRole('heading', { name: 'Session done' })).toBeTruthy();
 		expect(screen.getByText('cards reviewed')).toBeTruthy();
 		expect(screen.getByText('75%')).toBeTruthy();
+		expect(screen.getByText('1 card comes back in 10 min')).toBeTruthy();
 		expect(screen.getByText('Again', { selector: 'li' }).textContent).toBe('Again 1');
 		expect(screen.getByText('Easy', { selector: 'li' }).textContent).toBe('Easy 1');
 	});
@@ -369,6 +376,12 @@ describe('review', () => {
 		expect(screen.getByText('back b')).toBeTruthy();
 		fireEvent.click(screen.getByRole('button', { name: /^Good/ }));
 
+		// Missed card returns at the end of the session until graded other than Again.
+		expect(await screen.findByText('Again: 1 left')).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'front a fixed' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Good/ }));
+
 		expect(await screen.findByRole('heading', { name: 'Session done' })).toBeTruthy();
 		const restudy = screen.getByRole('button', { name: 'Practice the 1 I missed' });
 		fireEvent.click(restudy);
@@ -579,5 +592,28 @@ describe('review', () => {
 		fireEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
 		expect(screen.getAllByText('Each value has one owner.')).toHaveLength(1);
 		expect(screen.queryByText('Your note on this lesson')).toBeNull();
+	});
+
+	it('offers a 20-card batch over 20 due, Coming up forecast, Review 20 more, and midway leave toast', async () => {
+		const many = Array.from({ length: 25 }, (_, i) => card(`c${i + 1}`, 'own', i + 1));
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue(many);
+		vi.mocked(transport.dueFlashcardCount).mockResolvedValue(25);
+		vi.spyOn(transport, 'reviewFlashcard').mockImplementation(async (id) => ({ ...card(id, 'own', future) }));
+		const { router } = renderApp('/review', { catalog });
+		expect(await screen.findByRole('heading', { name: '25 cards due' })).toBeTruthy();
+		expect(screen.getByText(/about 7 min, oldest first/)).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Review 20 cards' }).getAttribute('href')).toBe('/review?course=__all&start=1&limit=20');
+		expect(screen.getByRole('link', { name: 'All 25' }).getAttribute('href')).toBe('/review?course=__all&start=1');
+		expect(screen.getByRole('heading', { name: 'Coming up' })).toBeTruthy();
+
+		// Start 20-card batch, grade one card, then leave midway -> toast reports progress.
+		fireEvent.click(screen.getByRole('link', { name: 'Review 20 cards' }));
+		await waitFor(() => expect(router.state.location.search).toBe('?course=__all&start=1&limit=20'));
+		expect(await screen.findByText('1 of 20')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Good/ }));
+		expect(await screen.findByText('2 of 20')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Leave review' }));
+		expect(await screen.findByText('1 card saved. 19 left for later.')).toBeTruthy();
 	});
 });

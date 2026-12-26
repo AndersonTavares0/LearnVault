@@ -14,7 +14,8 @@ import {
 	isApkgFile,
 	parseCards,
 	parseCardsDetailed,
-	parseCardsWithColumns
+	parseCardsWithColumns,
+	upcomingDueByDay
 } from './cards';
 
 describe('card exchange', () => {
@@ -286,5 +287,25 @@ describe('parseCardsWithColumns', () => {
 describe('aboutReviewTime', () => {
 	it('rounds a long review to five minutes', () => {
 		expect([1, 27, 180, 501].map(aboutReviewTime)).toEqual(['about 1 min', 'about 9 min', 'about 1 h', 'about 2 h 45 min']);
+	});
+});
+
+describe('upcomingDueByDay', () => {
+	it('buckets overdue and future due cards into 7 local days and skips suspended', () => {
+		const noon = Math.floor(new Date(2026, 4, 10, 12, 0, 0).getTime() / 1000);
+		const days = upcomingDueByDay([
+			{ nextDue: noon - 86_400 },
+			{ nextDue: noon + 60 },
+			{ nextDue: noon + 86_400 },
+			{ nextDue: noon + 3 * 86_400 },
+			{ nextDue: noon + 10 * 86_400 },
+			{ nextDue: noon, suspended: true }
+		], noon, 'en');
+		expect(days).toHaveLength(7);
+		expect(days[0]).toMatchObject({ label: 'Today', count: 2, isToday: true });
+		expect(days[1].count).toBe(1);
+		expect(days[2].count).toBe(0);
+		expect(days[3].count).toBe(1);
+		expect(days.reduce((s, d) => s + d.count, 0)).toBe(4);
 	});
 });
