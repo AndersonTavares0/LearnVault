@@ -10,13 +10,13 @@ import { appearanceStore, resolveTheme, updateAppearance } from '@/lib/appearanc
 import { tr } from '@/lib/i18n';
 import { transportKind } from '@/lib/transport';
 
-const ROW = 'flex min-h-12 w-full items-center gap-3 border-b border-[var(--study-rule)] px-4 text-left text-base last:border-b-0 hover:bg-[var(--sheet-soft)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset';
+const ROW = 'flex min-h-12 w-full py-2 items-center gap-3 border-b border-[var(--study-rule)] px-4 text-left text-base last:border-b-0 hover:bg-[var(--sheet-soft)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset';
 
 function Row({ icon: Icon, children, to, onClick, value }: { icon: LucideIcon; children: ReactNode; to?: string; onClick?: () => void; value?: string }) {
 	const body = (
 		<>
 			<Icon className="size-4.5 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
-			<span className="min-w-0 flex-1 truncate">{children}</span>
+			<span className="min-w-0 flex-1 wrap-anywhere">{children}</span>
 			{value && <span className="text-sm text-muted-foreground">{value}</span>}
 			{to && <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
 		</>

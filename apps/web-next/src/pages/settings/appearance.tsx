@@ -59,7 +59,7 @@ export function AppearanceSettings({ userId }: { userId?: string | null }) {
 		<div className="space-y-10">
 			<SettingsGroup title={tr('Color', 'Cor')}>
 				<SettingsRow label={tr('Theme', 'Tema')} group className="sm:items-start">
-					<div className="grid w-full grid-cols-3 gap-3 sm:w-[28rem]">
+					<div className="grid w-full grid-cols-[repeat(auto-fit,minmax(4.75rem,1fr))] gap-3 sm:w-[28rem]">
 						{THEMES.map((option) => (
 							<button key={option} type="button" aria-pressed={option === value.theme} onClick={() => change({ theme: option })} className={cn('space-y-1.5 rounded-lg p-1 text-left text-sm focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none', option === value.theme ? 'ring-2 ring-foreground' : 'ring-1 ring-border hover:ring-border-strong')}>
 								<span aria-hidden="true" className="flex h-14 overflow-hidden rounded-md" style={{ background: option === 'light' ? '#F4F4F1' : option === 'dark' ? '#17181A' : 'linear-gradient(90deg,#F4F4F1 50%,#17181A 50%)' }}>
