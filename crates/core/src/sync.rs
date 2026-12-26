@@ -16,24 +16,34 @@
 //! # Conflict rules
 //!
 //! - progress: last write wins by `client_at`, with the position clamped to
-//!   `[0, MAX_SYNC_POSITION_SECONDS]`; an old write never undoes an already observed
-//!   completion, but the newest write can unmark it;
+//!   `[0, MAX_SYNC_POSITION_SECONDS]`; no write undoes an already observed completion;
 //! - notes: every synced version has a stable identity (`op_id`). The most recent version
 //!   (highest `op_id`, since UUID v7 orders by creation instant) takes the main row; the
 //!   others become copies with the deterministic id `note_id~op_version`. So two devices
 //!   that saw the same set of versions converge to the same texts, without deleting
-//!   content;
+//!   content. A version whose copy was deleted, that was edited here, or that added no text
+//!   leaves a tombstone on that copy id, so a replay never creates the copy;
 //! - flashcards: text edits follow last-write-wins by `text_updated_at` (a create defaults
 //!   to `created_at` unless `text_updated_at` is carried on backfill); reviews reschedule
 //!   the card independently without suppressing concurrent text edits, and an unknown card keeps the review journaled;
 //! - deletions: a note, bookmark or flashcard delete records a tombstone with the delete
 //!   instant. A create or update whose own instant is not newer than the tombstone is
-//!   skipped, so an offline create never resurrects a deleted row;
-//! - card reviews: append-only, applied in cursor order;
+//!   skipped, so an offline create never resurrects a deleted row, and a delete never removes
+//!   a note or card whose text is newer than it. A bookmark never changes, so its delete is final;
+//! - card reviews: identified by card, instant and rating, and scheduled in the order they
+//!   were made, whatever the order of arrival. A grade given on top of a review dated in the
+//!   future says so (`follows`) and is scheduled after it. An undone review leaves a tombstone and never
+//!   comes back;
 //! - preferences: last write wins by `client_at`.
 //!
 //! Every received `client_at` is clamped to the server receive time, so a device with a
-//! clock far ahead cannot win last-write-wins until the real clock catches up.
+//! clock far ahead cannot win last-write-wins until the real clock catches up. A delete is
+//! never clamped below the version it deletes.
+//!
+//! # Replay (ADR 0007)
+//!
+//! Applying the journal again from cursor 0 must change nothing. A new payload, or a new rule
+//! for an existing one, has to keep that property.
 //!
 //! # Outbox
 //!
@@ -43,8 +53,8 @@
 //! transaction is cheaper than pushing a stale position after the newest one.
 //!
 //! Media is not synced. An operation whose media does not exist yet in the local database
-//! stays in the journal and is ignored when applied: the data is not lost and convergence
-//! happens when the media shows up.
+//! stays in the journal and is ignored when applied: the data is not lost, and pulling again
+//! from cursor 0 applies it once the media shows up.
 //!
 //! # Known limits
 //!
@@ -96,6 +106,9 @@ pub(crate) const TOMBSTONE_BOOKMARK: &str = "bookmark";
 
 /// Tombstone kind of a deleted flashcard in `sync_tombstone`.
 pub(crate) const TOMBSTONE_FLASHCARD: &str = "flashcard";
+
+/// Tombstone kind of an undone review in `sync_tombstone`; the target is its [`review_key`].
+pub(crate) const TOMBSTONE_REVIEW: &str = "flashcard_review";
 
 /// Study operation exchanged between devices.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,6 +213,21 @@ pub enum SyncPayload {
         rating: String,
         /// Review instant reported by the device.
         reviewed_at: i64,
+        /// Instant of a review dated later that this one was made on top of (a clock was ahead).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        follows: Option<i64>,
+    },
+    /// Card review undone on the device; the fields identify the review.
+    ///
+    /// Nothing sends it yet: a peer that does not know this kind refuses the whole batch.
+    FlashcardReviewUndone {
+        /// Opaque card identifier.
+        card_id: String,
+        /// Grade of the undone review.
+        #[serde(with = "review_rating_wire")]
+        rating: String,
+        /// Instant of the undone review.
+        reviewed_at: i64,
     },
     /// Playback preferences of the owner.
     Preference {
@@ -258,6 +286,7 @@ impl SyncPayload {
             | Self::FlashcardUpdated { .. }
             | Self::FlashcardDeleted { .. }
             | Self::FlashcardReview { .. }
+            | Self::FlashcardReviewUndone { .. }
             | Self::Preference { .. } => None,
         }
     }
@@ -361,7 +390,11 @@ pub fn push_operations(
         }
         // A device clock far ahead must not win last-write-wins indefinitely: the received
         // instant is capped at the server receive time.
-        let client_at = operation.client_at.clamp(0, now_unix_seconds());
+        // A delete keeps at least the instant of the version it deletes, or it would lose to it.
+        let ceiling = deleted_version_at(&transaction, owner_id, &operation.payload)?
+            .unwrap_or(0)
+            .max(now_unix_seconds());
+        let client_at = operation.client_at.clamp(0, ceiling);
         // `sync_operation.op_id` is a global primary key, so a colliding id from another owner
         // must be refused instead of silently swallowing this operation as a duplicate.
         let existing_owner: Option<String> = transaction
@@ -642,6 +675,18 @@ fn enqueue_in(
     payload: &SyncPayload,
     client_at: i64,
 ) -> Result<String> {
+    let op_id = crate::ids::new_sync_id();
+    enqueue_as(conn, owner_id, device_id, payload, client_at, op_id)
+}
+
+fn enqueue_as(
+    conn: &Connection,
+    owner_id: &str,
+    device_id: &str,
+    payload: &SyncPayload,
+    client_at: i64,
+    op_id: String,
+) -> Result<String> {
     validate_id(device_id, "device")?;
     // A coalesced position keeps the completion flag seen in the dropped operations:
     // completion is monotonic per media, and dropping it would hide it from every
@@ -664,7 +709,6 @@ fn enqueue_in(
         other => other.clone(),
     };
     let payload = &payload;
-    let op_id = crate::ids::new_sync_id();
     conn.execute(
         "INSERT INTO sync_outbox (op_id, owner_id, device_id, client_at, payload, queued_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -738,7 +782,9 @@ pub fn queue_position(
             position_seconds,
             completed: progress.completed,
         };
-        Ok((progress, payload, now_unix_seconds()))
+        // Not older than the stored row, which may have been stamped ahead of this clock.
+        let client_at = progress.updated_at.max(now_unix_seconds());
+        Ok((progress, payload, client_at))
     })
 }
 
@@ -757,7 +803,8 @@ pub fn queue_completed(
             position_seconds: progress.position_seconds,
             completed,
         };
-        Ok((progress, payload, now_unix_seconds()))
+        let client_at = progress.updated_at.max(now_unix_seconds());
+        Ok((progress, payload, client_at))
     })
 }
 
@@ -806,7 +853,33 @@ fn queue_note(
         created_at: note.created_at,
         updated_at: note.updated_at,
     };
-    let op_id = enqueue_in(&transaction, owner_id, device_id, &payload, note.updated_at)?;
+    let replaced: Option<String> = transaction.query_row(
+        "SELECT sync_version FROM study_note WHERE owner_id = ?1 AND note_id = ?2",
+        params![owner_id, note.note_id],
+        |row| row.get(0),
+    )?;
+    let op_id = match &replaced {
+        Some(version) => crate::ids::new_sync_id_after(version),
+        None => crate::ids::new_sync_id(),
+    };
+    let op_id = enqueue_as(
+        &transaction,
+        owner_id,
+        device_id,
+        &payload,
+        note.updated_at,
+        op_id,
+    )?;
+    // The version edited here was replaced on purpose: receiving it again must not make a copy.
+    if let Some(version) = replaced {
+        settle_version(
+            &transaction,
+            owner_id,
+            &note.note_id,
+            &version,
+            note.updated_at,
+        )?;
+    }
     transaction.execute(
         "UPDATE study_note SET sync_version = ?1
           WHERE owner_id = ?2 AND note_id = ?3",
@@ -993,16 +1066,16 @@ pub fn queue_review(
     rating: ReviewRating,
 ) -> Result<Flashcard> {
     queue_change(db, owner_id, device_id, |conn| {
-        let (card, reviewed_at) =
-            crate::study::review_flashcard_timed_on(conn, owner_id, card_id, rating)?;
+        let review = crate::study::review_flashcard_timed_on(conn, owner_id, card_id, rating)?;
         Ok((
-            card.clone(),
+            review.card.clone(),
             SyncPayload::FlashcardReview {
-                card_id: card.card_id,
+                card_id: review.card.card_id,
                 rating: rating.as_str().to_owned(),
-                reviewed_at,
+                reviewed_at: review.reviewed_at,
+                follows: review.follows,
             },
-            reviewed_at,
+            review.reviewed_at,
         ))
     })
 }
@@ -1210,7 +1283,13 @@ fn apply_payload(
             card_id,
             rating,
             reviewed_at,
-        } => apply_review(conn, owner_id, card_id, rating, *reviewed_at),
+            follows,
+        } => apply_review(conn, owner_id, card_id, rating, *reviewed_at, *follows),
+        SyncPayload::FlashcardReviewUndone {
+            card_id,
+            rating,
+            reviewed_at,
+        } => apply_review_undone(conn, owner_id, card_id, rating, *reviewed_at, client_at),
         SyncPayload::Preference {
             video_speed,
             audio_speed,
@@ -1318,6 +1397,10 @@ fn apply_note(
     if tombstone_blocks(conn, owner_id, TOMBSTONE_NOTE, note_id, updated_at)? {
         return Ok(());
     }
+    // A version that already has its copy, or a tombstone on it, was handled before.
+    if version_settled(conn, owner_id, &copy_id(note_id, op_id))? {
+        return Ok(());
+    }
 
     let existing: Option<(String, String, Option<String>, i64, i64, i64)> = conn
         .query_row(
@@ -1371,8 +1454,25 @@ fn apply_note(
         return Ok(());
     }
 
-    if row_content == content {
+    if row_version.as_deref() == Some(op_id) {
         return Ok(());
+    }
+    if row_content == content {
+        // One of the two versions adds no text, so it never needs a copy. The row belongs to the
+        // newer one, or a delete made between them would remove it.
+        let older = match row_version.as_deref() {
+            Some(version) if version < op_id => {
+                conn.execute(
+                    "UPDATE study_note
+                        SET position_seconds = ?1, updated_at = MAX(updated_at, ?2), sync_version = ?3
+                      WHERE note_id = ?4",
+                    params![position_seconds, updated_at, op_id, note_id],
+                )?;
+                version
+            }
+            _ => op_id,
+        };
+        return settle_version(conn, owner_id, note_id, older, updated_at);
     }
 
     match row_version {
@@ -1468,6 +1568,38 @@ fn copy_id(note_id: &str, version: &str) -> String {
     format!("{note_id}~{version}")
 }
 
+/// Whether a note version already became a copy or must not become one.
+///
+/// The tombstone counts whatever its instant: a copy id belongs to one version and is never
+/// created again.
+fn version_settled(conn: &Connection, owner_id: &str, copy_id: &str) -> Result<bool> {
+    Ok(
+        tombstone_blocks(conn, owner_id, TOMBSTONE_NOTE, copy_id, 0)?
+            || conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM study_note WHERE owner_id = ?1 AND note_id = ?2)",
+                params![owner_id, copy_id],
+                |row| row.get(0),
+            )?,
+    )
+}
+
+/// Records that a note version never needs a copy here.
+fn settle_version(
+    conn: &Connection,
+    owner_id: &str,
+    note_id: &str,
+    version: &str,
+    at: i64,
+) -> Result<()> {
+    record_tombstone_on(
+        conn,
+        owner_id,
+        TOMBSTONE_NOTE,
+        &copy_id(note_id, version),
+        at,
+    )
+}
+
 fn apply_bookmark(
     conn: &Connection,
     owner_id: &str,
@@ -1487,8 +1619,8 @@ fn apply_bookmark(
     {
         return Ok(());
     }
-    // A delete at or after this version wins: an old create never resurrects a newer delete.
-    if tombstone_blocks(conn, owner_id, TOMBSTONE_BOOKMARK, bookmark_id, created_at)? {
+    // A bookmark is never edited, so once deleted it stays deleted, whatever the two clocks say.
+    if tombstone_blocks(conn, owner_id, TOMBSTONE_BOOKMARK, bookmark_id, 0)? {
         return Ok(());
     }
     conn.execute(
@@ -1507,8 +1639,30 @@ fn apply_bookmark(
     Ok(())
 }
 
+/// Instant of the version a pushed note or card delete removes, when the row is here.
+fn deleted_version_at(
+    conn: &Connection,
+    owner_id: &str,
+    payload: &SyncPayload,
+) -> Result<Option<i64>> {
+    let (sql, id) = match payload {
+        SyncPayload::NoteDeleted { note_id } => (
+            "SELECT updated_at FROM study_note WHERE owner_id = ?1 AND note_id = ?2",
+            note_id,
+        ),
+        SyncPayload::FlashcardDeleted { card_id } => (
+            "SELECT text_updated_at FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
+            card_id,
+        ),
+        _ => return Ok(None),
+    };
+    Ok(conn
+        .query_row(sql, params![owner_id, id.trim()], |row| row.get(0))
+        .optional()?)
+}
+
 /// Deletes the owner's note and records the tombstone. An absent note is not an error:
-/// the delete converges.
+/// the delete converges. An edit newer than the delete is kept.
 fn apply_note_delete(
     conn: &Connection,
     owner_id: &str,
@@ -1521,8 +1675,8 @@ fn apply_note_delete(
     }
     let deleted_at = deleted_at.max(0);
     conn.execute(
-        "DELETE FROM study_note WHERE owner_id = ?1 AND note_id = ?2",
-        params![owner_id, note_id],
+        "DELETE FROM study_note WHERE owner_id = ?1 AND note_id = ?2 AND updated_at <= ?3",
+        params![owner_id, note_id, deleted_at],
     )?;
     record_tombstone_on(conn, owner_id, TOMBSTONE_NOTE, note_id, deleted_at)
 }
@@ -1546,7 +1700,7 @@ fn apply_bookmark_delete(
     record_tombstone_on(conn, owner_id, TOMBSTONE_BOOKMARK, bookmark_id, deleted_at)
 }
 
-/// Creates a synced card, or updates it when the received version is not older.
+/// Creates a synced card, or updates it when the received version is newer.
 ///
 /// The create carries `created_at` as its version instant, so a card already rescheduled
 /// or edited locally keeps its schedule unless the received version is newer.
@@ -1618,7 +1772,7 @@ fn apply_flashcard_create(
              created_at = MIN(flashcard.created_at, excluded.created_at),
              updated_at = MAX(flashcard.updated_at, excluded.updated_at),
              text_updated_at = excluded.text_updated_at
-         WHERE excluded.text_updated_at >= flashcard.text_updated_at",
+         WHERE excluded.text_updated_at > flashcard.text_updated_at",
         params![
             card_id,
             owner_id,
@@ -1671,7 +1825,8 @@ fn apply_flashcard_update(
     Ok(())
 }
 
-/// Deletes the owner's card and records the tombstone; an absent row is not an error.
+/// Deletes the owner's card and records the tombstone; an absent row is not an error, and a
+/// text edit newer than the delete is kept.
 fn apply_flashcard_delete(
     conn: &Connection,
     owner_id: &str,
@@ -1682,17 +1837,12 @@ fn apply_flashcard_delete(
     if card_id.is_empty() {
         return Ok(());
     }
+    let deleted_at = deleted_at.max(0);
     conn.execute(
-        "DELETE FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
-        params![owner_id, card_id],
+        "DELETE FROM flashcard WHERE owner_id = ?1 AND card_id = ?2 AND text_updated_at <= ?3",
+        params![owner_id, card_id, deleted_at],
     )?;
-    record_tombstone_on(
-        conn,
-        owner_id,
-        TOMBSTONE_FLASHCARD,
-        card_id,
-        deleted_at.max(0),
-    )
+    record_tombstone_on(conn, owner_id, TOMBSTONE_FLASHCARD, card_id, deleted_at)
 }
 
 /// Records a delete instant, keeping the newest one already stored.
@@ -1732,70 +1882,81 @@ fn tombstone_blocks(
         .is_some())
 }
 
+/// Identity of a review on every device: card, instant and grade.
+pub(crate) fn review_key(card_id: &str, rating: ReviewRating, reviewed_at: i64) -> String {
+    format!("{card_id}~{reviewed_at}~{}", rating.as_str())
+}
+
+/// Whether the review was undone; the order in which the two arrived does not matter.
+pub(crate) fn review_undone(
+    conn: &Connection,
+    owner_id: &str,
+    card_id: &str,
+    rating: ReviewRating,
+    reviewed_at: i64,
+) -> Result<bool> {
+    let key = review_key(card_id, rating, reviewed_at);
+    tombstone_blocks(conn, owner_id, TOMBSTONE_REVIEW, &key, 0)
+}
+
 fn apply_review(
     conn: &Connection,
     owner_id: &str,
     card_id: &str,
     rating: &str,
     reviewed_at: i64,
+    follows: Option<i64>,
 ) -> Result<()> {
     let card_id = card_id.trim();
     if card_id.is_empty() {
         return Ok(());
     }
-    let Some(rating) = crate::study::ReviewRating::parse(rating) else {
+    let Some(rating) = ReviewRating::parse(rating) else {
         return Ok(());
     };
     let reviewed_at = reviewed_at.max(0);
-    let previous: Option<(i64, i64, i64)> = conn
-        .query_row(
-            "SELECT interval_days, next_due, lapses FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
-            params![owner_id, card_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
-    let Some((previous_interval, previous_due, previous_lapses)) = previous else {
-        // Cards travel now, but the create may reference media this device does not have
-        // yet. The review stays only in the journal and is audited when the card appears.
+    let known: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM flashcard_review
+                        WHERE owner_id = ?1 AND card_id = ?2 AND reviewed_at = ?3 AND rating = ?4)",
+        params![owner_id, card_id, reviewed_at, rating.as_str()],
+        |row| row.get(0),
+    )?;
+    if known || review_undone(conn, owner_id, card_id, rating, reviewed_at)? {
+        return Ok(());
+    }
+    // Cards travel now, but the create may reference media this device does not have yet. The
+    // review then stays only in the journal, and a replay applies it once the card is here.
+    crate::study::record_review_on(conn, owner_id, card_id, rating, reviewed_at, follows)
+}
+
+/// Undoes a review once: a repeated undo finds the tombstone of the first.
+fn apply_review_undone(
+    conn: &Connection,
+    owner_id: &str,
+    card_id: &str,
+    rating: &str,
+    reviewed_at: i64,
+    undone_at: i64,
+) -> Result<()> {
+    let card_id = card_id.trim();
+    if card_id.is_empty() {
+        return Ok(());
+    }
+    let Some(rating) = ReviewRating::parse(rating) else {
         return Ok(());
     };
-    let (next_interval, next_due) =
-        if previous_due > reviewed_at && rating != crate::study::ReviewRating::Again {
-            (previous_interval, previous_due)
-        } else {
-            crate::study::schedule_review(previous_interval, rating, reviewed_at)
-        };
-    conn.execute(
-        "UPDATE flashcard
-            SET interval_days = ?1, next_due = ?2, updated_at = MAX(updated_at, ?3),
-                lapses = lapses + ?6
-          WHERE owner_id = ?4 AND card_id = ?5",
-        params![
-            next_interval,
-            next_due,
-            reviewed_at,
-            owner_id,
-            card_id,
-            i64::from(rating == crate::study::ReviewRating::Again)
-        ],
-    )?;
-    conn.execute(
-        "INSERT INTO flashcard_review
-             (owner_id, card_id, rating, previous_interval_days, next_due, reviewed_at,
-              previous_next_due, previous_lapses)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![
-            owner_id,
-            card_id,
-            rating.as_str(),
-            previous_interval,
-            next_due,
-            reviewed_at,
-            previous_due,
-            previous_lapses
-        ],
-    )?;
-    Ok(())
+    let reviewed_at = reviewed_at.max(0);
+    if review_undone(conn, owner_id, card_id, rating, reviewed_at)? {
+        return Ok(());
+    }
+    crate::study::undo_review_on(
+        conn,
+        owner_id,
+        card_id,
+        rating,
+        reviewed_at,
+        undone_at.max(0),
+    )
 }
 
 fn apply_preference(
@@ -1884,6 +2045,15 @@ fn operation_is_valid(operation: &SyncOperationInput) -> bool {
             SyncPayload::FlashcardUpdated { front, back, .. } => {
                 crate::study::validate_card_text(front).is_ok()
                     && crate::study::validate_card_text(back).is_ok()
+            }
+            SyncPayload::FlashcardReviewUndone {
+                card_id,
+                rating,
+                reviewed_at,
+            } => {
+                !card_id.trim().is_empty()
+                    && ReviewRating::parse(rating).is_some()
+                    && *reviewed_at >= 0
             }
             _ => true,
         }

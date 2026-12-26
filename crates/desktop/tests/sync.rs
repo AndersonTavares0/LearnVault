@@ -75,6 +75,7 @@ fn every_syncable_write_lands_in_the_durable_outbox() -> TestResult {
                 SyncPayload::FlashcardUpdated { .. } => "flashcard_updated",
                 SyncPayload::FlashcardDeleted { .. } => "flashcard_deleted",
                 SyncPayload::FlashcardReview { .. } => "flashcard_review",
+                SyncPayload::FlashcardReviewUndone { .. } => "flashcard_review_undone",
                 SyncPayload::Preference { .. } => "preference",
             })
             .collect();

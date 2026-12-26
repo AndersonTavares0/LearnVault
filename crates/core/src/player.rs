@@ -102,6 +102,7 @@ pub(crate) fn set_player_preference_on(
         return Err(Error::InvalidPlayerPreference);
     }
 
+    // Always newer than what it replaces, so a replay of the sync journal cannot revert it.
     conn.query_row(
         "INSERT INTO player_preference
                  (owner_id, video_speed, audio_speed, subtitle_language, updated_at)
@@ -110,7 +111,7 @@ pub(crate) fn set_player_preference_on(
                  video_speed = excluded.video_speed,
                  audio_speed = excluded.audio_speed,
                  subtitle_language = excluded.subtitle_language,
-                 updated_at = excluded.updated_at
+                 updated_at = MAX(player_preference.updated_at + 1, excluded.updated_at)
              RETURNING video_speed, audio_speed, subtitle_language, updated_at",
         params![
             owner_id,

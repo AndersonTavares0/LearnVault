@@ -275,6 +275,7 @@ with one of the payload kinds below:
 | `flashcard_updated` | `card_id`, `front`, `back`, `updated_at` |
 | `flashcard_deleted` | `card_id` |
 | `flashcard_review` | `card_id`, `rating` (string `"again"` or `"good"`, object `{"grade":"hard"}` or `{"grade":"easy"}`), `reviewed_at` |
+| `flashcard_review_undone` | `card_id`, `rating` (as in `flashcard_review`), `reviewed_at` of the undone review. Accepted, but no client sends it yet: an older peer refuses a batch or page that contains it |
 | `preference` | `video_speed`, `audio_speed` (percent of normal), `subtitle_language` |
 
 `op_id` is stable and globally unique: replaying a pushed operation is a duplicate and does
@@ -292,28 +293,33 @@ Conflict rules:
   `[0, 86400]` seconds; completion is monotonic: no incoming sync operation clears it, even a newer one;
 - **notes**: each synchronized version is identified by its `op_id`. The largest `op_id`
   (UUID v7, so the latest version) owns the note row and every other version is kept as a
-  conflict copy with the deterministic id `<note_id>~<op_id>`. No content is silently lost,
+  conflict copy with the deterministic id `<note_id>~<op_id>`. A deleted copy is not created again. No content is silently lost,
   and devices that saw the same versions converge on the same texts. Notes created before
   schema version 17 keep their row and never overwrite it;
 - **flashcards**: last write wins by `updated_at`, where a create counts as its
   `created_at`; an older create or edit never overwrites a newer one, and an edit always
   preserves the review schedule (`interval_days`, `next_due`);
-- **flashcard reviews**: append-only, applied in cursor order. A review whose card is still
-  unknown stays journaled and is applied once the card arrives;
+- **flashcard reviews**: identified by card, `reviewed_at` and `rating`, so a repeated one counts once,
+  and scheduled in the order they were made, whatever the order of arrival. An undone review never comes
+  back. A review whose card is still unknown stays journaled and is applied when the journal is pulled again from cursor 0;
 - **preferences**: last write wins by `client_at`; speeds are clamped to 50–300 and an
   invalid subtitle language is skipped.
 
 Every pushed `client_at` is clamped to the server receive time, so a device with a clock
-far ahead cannot keep winning last-write-wins until the real clock catches up. Payload
+far ahead cannot keep winning last-write-wins until the real clock catches up. A delete is never
+clamped below the instant of the note or card text it deletes. Payload
 instants (`created_at`, `updated_at`, `reviewed_at`) are reported by the device as-is.
 
 Deleting a note, bookmark or flashcard creates a `note_deleted` / `bookmark_deleted` /
 `flashcard_deleted` operation and a tombstone holding the delete instant; a create or
 update whose own instant is not newer than the tombstone is skipped, so a row deleted on
-one device is not resurrected by an older operation that arrives later.
+one device is not resurrected by an older operation that arrives later. A delete does not remove a note or
+card whose text is newer than it, and a deleted bookmark never comes back.
+
+Applying the journal again from cursor 0 changes nothing ([ADR 0007](../architecture/adr/0007-sync-replay-from-zero.md)).
 
 An operation that references media the server does not know is still recorded in the log
-and applied when the media appears; media that exists but is outside the user's course access
+and applied when the media appears and the journal is pulled again from cursor 0; media that exists but is outside the user's course access
 is refused as `404 media_not_found`. The push body accepts up to 200 operations and 4 MiB.
 
 ## Users, Avatars, Backup & Updates
