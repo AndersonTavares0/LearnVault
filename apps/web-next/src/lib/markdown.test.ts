@@ -146,6 +146,8 @@ describe('markdown', () => {
 			`[MDN](https://developer.mozilla.org/en-US/docs/Web/${'a'.repeat(60)} "MDN")`,
 			`[unclosed](https://example.com/${'a'.repeat(long)}`,
 			`[a](https://`.repeat(1500),
+			`${'[a]('.repeat(2500)})`,
+			`a | b\n${' '.repeat(long)}---`,
 			`![unclosed](https://example.com/${'a'.repeat(long)}`,
 			`![a](https://`.repeat(1500),
 			`${'['.repeat(long)}](${'a'.repeat(long)}`,
