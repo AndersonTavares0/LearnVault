@@ -164,6 +164,33 @@ describe('PdfReader', () => {
 		expect(studyDrafts.get().values['mark-edit:a1']).toEqual({ text: 'new unsaved note' });
 	});
 
+	it('clears a mark note draft when a save succeeds after unmount or after another mutation starts', async () => {
+		let resolveNote!: (value: PdfAnnotation) => void;
+		const saved = mark('a1', 2);
+		vi.spyOn(transport, 'listPdfAnnotations').mockResolvedValue([saved]);
+		const update = vi.spyOn(transport, 'updatePdfAnnotation')
+			.mockImplementationOnce(() => new Promise<PdfAnnotation>((resolve) => { resolveNote = resolve; }))
+			.mockResolvedValue({ ...saved, color: 'pink' });
+
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		client.setQueryData(keys.session, { user: admin, error: '' });
+		const view = render(<QueryClientProvider client={client}><PdfReader file={file} courseId="c" initialPage={null} onPage={vi.fn()} preferences={createDefaultPlayerPreferences()} onPreferencesChange={vi.fn()} /></QueryClientProvider>);
+		await screen.findByText('of 5');
+		const field = await screen.findByRole('textbox', { name: 'Note for the mark on page 2' });
+		fireEvent.change(field, { target: { value: 'saved before leaving' } });
+		fireEvent.blur(field);
+		await waitFor(() => expect(update).toHaveBeenCalledWith('a1', { content: 'saved before leaving' }));
+
+		// Trigger a second mutation (colour change) and unmount before the note save replies.
+		fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Color of the mark on page 2' })).getByRole('radio', { name: 'Pink' }));
+		await waitFor(() => expect(update).toHaveBeenCalledWith('a1', { color: 'pink' }));
+		view.unmount();
+		expect(studyDrafts.get().values['mark-edit:a1']).toEqual({ text: 'saved before leaving' });
+
+		resolveNote({ ...saved, content: 'saved before leaving' });
+		await waitFor(() => expect(studyDrafts.get().values['mark-edit:a1']).toBeUndefined());
+	});
+
 	it('shows only the marks of the current page when asked', async () => {
 		vi.spyOn(transport, 'listPdfAnnotations').mockResolvedValue([mark('a1', 4), mark('a2', 2)]);
 		await open();
