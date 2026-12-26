@@ -3,7 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { transport, type StudyProgress } from '@/lib/transport';
-import { keys, useFavorites, useRecent, useSetLessonsCompleted } from './data';
+import { keys, useFavorites, useRecent, useSetLessonCompleted, useSetLessonsCompleted } from './data';
 
 const lesson = (n: number): StudyProgress => ({ mediaId: `m${n}`, positionSeconds: 1, completed: n % 2 === 0, updatedAt: 1000 - n, recorded: true });
 
@@ -55,5 +55,22 @@ describe('useSetLessonsCompleted', () => {
 		const recent = client.getQueryData<StudyProgress[]>(keys.recent)!;
 		expect(recent.filter((item) => item.completed).map((item) => item.mediaId)).toEqual(['m1']);
 		expect(recent).toHaveLength(2);
+	});
+});
+
+describe('useSetLessonCompleted', () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	it('updates the lesson header as well as the outline', async () => {
+		const done = { ...lesson(1), completed: true };
+		vi.spyOn(transport, 'setCompleted').mockResolvedValue(done);
+		const client = new QueryClient();
+		client.setQueryData(['progress', 'm1'], lesson(1));
+		const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+		const { result } = renderHook(() => useSetLessonCompleted(), { wrapper });
+
+		await result.current.mutateAsync({ mediaId: 'm1', completed: true });
+		expect(client.getQueryData(['progress', 'm1'])).toEqual(done);
+		expect(client.getQueryData(keys.recent)).toEqual([done]);
 	});
 });

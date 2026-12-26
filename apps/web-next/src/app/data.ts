@@ -150,6 +150,7 @@ export function useSetLessonCompleted() {
 		mutationFn: ({ mediaId, completed }: { mediaId: string; completed: boolean }) => transport.setCompleted(mediaId, completed),
 		onSuccess: (updated) => {
 			client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [updated, ...items.filter((item) => item.mediaId !== updated.mediaId)]);
+			client.setQueryData(['progress', updated.mediaId], updated);
 			void client.invalidateQueries({ queryKey: keys.rewards });
 		}
 	});
