@@ -239,7 +239,7 @@ export function AppShell() {
 								title="LearnVault"
 								aria-label={tr('LearnVault home', 'Início do LearnVault')}
 								className={cn(
-									'inline-flex min-h-10 items-center gap-2 rounded-lg font-reading text-[19px] font-semibold tracking-tight transition-colors hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+									'inline-flex min-h-10 items-center gap-2 rounded-lg font-reading text-[1.1875rem] font-semibold tracking-tight transition-colors hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
 									collapsed && 'lg:sr-only'
 								)}
 							>
@@ -254,7 +254,7 @@ export function AppShell() {
 								aria-label={collapsed ? tr('Expand sidebar', 'Expandir barra lateral') : tr('Collapse sidebar', 'Compactar barra lateral')}
 								title={collapsed ? tr('Expand sidebar', 'Expandir barra lateral') : tr('Collapse sidebar', 'Compactar barra lateral')}
 								onClick={toggleCollapsed}
-								className="hidden size-8 shrink-0 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-muted pointer-coarse:size-11 lg:inline-flex"
+								className="hidden size-8 shrink-0 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-muted touch:size-11 lg:inline-flex"
 							>
 								{collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
 							</Button>
@@ -271,11 +271,11 @@ export function AppShell() {
 											to={item.to}
 											end={item.end}
 											title={collapsed ? item.label : undefined}
-											className={({ isActive }) => cn(NAV_ITEM, collapsed ? 'lg:size-9 lg:justify-center lg:px-0 pointer-coarse:lg:size-11' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}
+											className={({ isActive }) => cn(NAV_ITEM, collapsed ? 'lg:size-9 lg:justify-center lg:px-0 touch:lg:size-11' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}
 										>
 											{({ isActive }) => (
 												<>
-													<item.icon className={cn('size-[18px] shrink-0', isActive ? ICON_ON : ICON_OFF)} strokeWidth={1.75} aria-hidden="true" />
+													<item.icon className={cn('size-4.5 shrink-0', isActive ? ICON_ON : ICON_OFF)} strokeWidth={1.75} aria-hidden="true" />
 													<span className={cn(collapsed && 'lg:sr-only')}>{item.label}</span>
 													{badge > 0 && !collapsed && <span className="ml-auto rounded-md bg-due-soft px-1.5 py-px text-xs font-medium text-due-text tabular-nums">{badge}</span>}
 												</>
@@ -290,10 +290,10 @@ export function AppShell() {
 							{!locked && <MobileSearchButton />}
 							{!locked && !wide && <FocusMenu collapsed={collapsed} />}
 							{!locked && (
-								<NavLink to="/settings" title={collapsed ? tr('Settings', 'Configurações') : undefined} className={({ isActive }) => cn(NAV_ITEM, 'hidden lg:flex', collapsed ? 'lg:size-9 lg:justify-center lg:px-0 pointer-coarse:lg:size-11' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}>
+								<NavLink to="/settings" title={collapsed ? tr('Settings', 'Configurações') : undefined} className={({ isActive }) => cn(NAV_ITEM, 'hidden lg:flex', collapsed ? 'lg:size-9 lg:justify-center lg:px-0 touch:lg:size-11' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}>
 									{({ isActive }) => (
 										<>
-											<Settings className={cn('size-[18px] shrink-0', isActive ? ICON_ON : ICON_OFF)} strokeWidth={1.75} aria-hidden="true" />
+											<Settings className={cn('size-4.5 shrink-0', isActive ? ICON_ON : ICON_OFF)} strokeWidth={1.75} aria-hidden="true" />
 											<span className={cn(collapsed && 'lg:sr-only')}>{tr('Settings', 'Configurações')}</span>
 										</>
 									)}
@@ -450,7 +450,7 @@ function InProgress() {
 			<ul className="space-y-0.5">
 				{courses.map((entry) => (
 					<li key={entry.courseId}>
-						<Link to={routerPath(href('course', entry.courseId))} className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-secondary-foreground transition-colors pointer-coarse:h-11 hover:bg-foreground/[0.04] hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+						<Link to={routerPath(href('course', entry.courseId))} className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-secondary-foreground transition-colors touch:h-11 hover:bg-foreground/[0.04] hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 							<span aria-hidden="true" className={`cloth-tick cover-g${coverIndex(entry.courseId, entry.course.title)} h-4 w-1.5 shrink-0 rounded-[2px]`} />
 							<span className="min-w-0 flex-1 truncate">{entry.course.title}</span>
 							{entry.total > 0 && <span aria-hidden="true" className="text-xs text-muted-foreground tabular-nums">{Math.round((entry.done / entry.total) * 100)}%</span>}

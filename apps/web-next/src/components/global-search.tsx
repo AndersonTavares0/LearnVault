@@ -160,10 +160,10 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	];
 	const matched = ready ? matchActions(actions, query) : { only: false, actions: [] as PaletteAction[] };
 	const sections = useMemo(() => {
-		const all: { id: string; tab: Tab; label: string; hint?: string; fresh?: boolean; items: Item[] }[] = [
+		const all: { id: string; tab: Tab; label: string; hint?: string; items: Item[] }[] = [
 			{ id: 'lessons', tab: 'lessons', label: tr('Lessons', 'Aulas'), items: results.lessons.map((lesson) => ({ kind: 'lesson' as const, lesson })) },
 			{ id: 'courses', tab: 'lessons', label: tr('Courses', 'Cursos'), items: results.courses.map((course) => ({ kind: 'course' as const, course })) },
-			{ id: 'transcripts', tab: 'transcripts', label: tr('Transcripts', 'Transcrições'), fresh: true, hint: tr('jumps to the exact moment', 'pula para o momento exato'), items: hits.map((hit) => ({ kind: 'cue' as const, hit })) },
+			{ id: 'transcripts', tab: 'transcripts', label: tr('Transcripts', 'Transcrições'), hint: tr('jumps to the exact moment', 'pula para o momento exato'), items: hits.map((hit) => ({ kind: 'cue' as const, hit })) },
 			{ id: 'notes', tab: 'notes', label: tr('Your notes', 'Suas notas'), items: results.notes.map((note) => ({ kind: 'note' as const, note })) },
 			{ id: 'cards', tab: 'cards', label: tr('Flashcards', 'Cartões'), items: flashcards.map((card) => ({ kind: 'flashcard' as const, card })) },
 			{ id: 'marks', tab: 'marks', label: tr('Marks', 'Marcadores'), items: bookmarks.map((mark) => ({ kind: 'bookmark' as const, mark })) },
@@ -356,9 +356,9 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 			<div ref={box} onPointerDown={(event) => { if (overlay && event.target === box.current) close(true); }} role={overlay ? 'dialog' : undefined} aria-modal={overlay || undefined} aria-label={overlay ? tr('Search library and study tools', 'Buscar na biblioteca e nas ferramentas de estudo') : undefined} className={cn('relative', overlay
 				? 'fixed inset-0 z-50 flex flex-col bg-[rgba(25,29,26,.38)] p-4 lg:items-center lg:pt-[88px]'
 				: collapsed ? 'hidden' : 'hidden w-44 lg:block lg:w-full')}>
-				<div className={cn(overlay && 'w-full overflow-hidden rounded-[14px] bg-popover shadow-[0_30px_80px_-30px_rgba(0,0,0,.55)] lg:max-w-[720px]')}>
+				<div className={cn(overlay && 'w-full overflow-hidden rounded-xl bg-popover shadow-[0_30px_80px_-30px_rgba(0,0,0,.55)] lg:max-w-[720px]')}>
 				<div className={cn('relative flex items-center', overlay && 'h-14 border-b border-border lg:h-[60px]')}>
-					<Search className={cn('pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 text-muted-foreground', overlay ? 'left-4 lg:left-[18px]' : 'left-3')} aria-hidden="true" />
+					<Search className={cn('pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 text-muted-foreground', overlay ? 'left-4 lg:left-4.5' : 'left-3')} aria-hidden="true" />
 					<Input
 						ref={input}
 						type="search"
@@ -390,7 +390,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 						className={cn('pl-9 [&::-webkit-search-cancel-button]:hidden', overlay ? 'h-full rounded-none border-0 bg-transparent pr-14 pl-11 text-base shadow-none focus-visible:ring-0 lg:pr-20 lg:pl-12 lg:text-lg dark:bg-transparent' : query ? 'pr-10' : 'pr-16')}
 					/>
 					{!overlay && !query && shortcut && (
-						<kbd aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded-[5px] border border-border-strong bg-card px-1.5 py-px font-mono text-[11px] font-medium text-secondary-foreground lg:block">{shortcut}</kbd>
+						<kbd aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded-[5px] border border-border-strong bg-card px-1.5 py-px font-mono text-2xs font-medium text-secondary-foreground lg:block">{shortcut}</kbd>
 					)}
 					{!overlay && query && (
 						<Button type="button" variant="ghost" size="icon-xs" onClick={() => { updateQuery(''); setActive(-1); input.current?.focus(); }} aria-label={tr('Clear search', 'Limpar busca')} className="absolute top-1/2 right-1 hidden -translate-y-1/2 text-muted-foreground hover:text-foreground lg:inline-flex">
@@ -404,11 +404,11 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 							onKeyDown={(event) => { if (dismiss(event)) return; if (event.key === 'Tab' && !event.shiftKey) { event.preventDefault(); input.current?.focus(); } }}
 							onClick={() => close(true)}
 							title={tr('Close search (Esc)', 'Fechar busca (Esc)')}
-							className="absolute top-1/2 right-1 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:right-[18px] lg:size-auto lg:min-h-6"
+							className="absolute top-1/2 right-1 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:right-4.5 lg:size-auto lg:min-h-6"
 						>
 							<span className="sr-only">{tr('Close search', 'Fechar busca')}</span>
 							<X className="size-4 lg:hidden" aria-hidden="true" />
-							<kbd aria-hidden="true" className="hidden rounded-[5px] border border-border-strong bg-card px-1.5 py-px font-mono text-[11px] font-medium text-secondary-foreground lg:inline-block">Esc</kbd>
+							<kbd aria-hidden="true" className="hidden rounded-[5px] border border-border-strong bg-card px-1.5 py-px font-mono text-2xs font-medium text-secondary-foreground lg:inline-block">Esc</kbd>
 						</button>
 					)}
 				</div>
@@ -419,12 +419,11 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 				)}
 				{showPanel && (
 					<>
-					<div role="tablist" aria-label={tr('Search scope', 'Escopo da busca')} className="flex flex-wrap items-center gap-0.5 border-b border-border/60 px-3 py-2">
+					<div role="tablist" aria-label={tr('Search scope', 'Escopo da busca')} className="flex items-center gap-0.5 overflow-x-auto border-b border-border/60 px-3 py-2 [scrollbar-width:none]">
 						{tabs.map((entry) => (
-							<button key={entry.id} type="button" role="tab" aria-selected={tab === entry.id} tabIndex={-1} onClick={() => { setTab(entry.id); setActive(-1); }} className={cn('inline-flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-[13px] transition-colors pointer-coarse:h-11', tab === entry.id ? 'bg-[var(--segment)] font-medium text-foreground' : 'text-secondary-foreground hover:text-foreground')}>
+							<button key={entry.id} type="button" role="tab" aria-selected={tab === entry.id} tabIndex={-1} onClick={() => { setTab(entry.id); setActive(-1); }} className={cn('inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs whitespace-nowrap transition-colors touch:h-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', tab === entry.id ? 'bg-[var(--segment)] font-medium text-foreground' : 'text-secondary-foreground hover:text-foreground')}>
 								{entry.label}
-								{entry.id === 'transcripts' && <span className="inline-flex h-[18px] items-center rounded-[5px] bg-ink-blue-soft px-1.5 text-[11px] font-semibold text-ink-blue-text">{tr('NEW', 'NOVO')}</span>}
-								{entry.count > 0 && <span className="font-mono text-xs text-muted-foreground tabular-nums">{entry.count}</span>}
+								{entry.count > 0 && <span className="text-xs text-muted-foreground tabular-nums">{entry.count}</span>}
 							</button>
 						))}
 						<span aria-hidden="true" className="ml-auto hidden items-center gap-1.5 text-xs text-muted-foreground lg:flex"><Kbd>Tab</Kbd>{tr('switch', 'troca')}</span>
@@ -457,7 +456,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 
 /** A key cap, like the board's chips. */
 function Kbd({ children }: { children: ReactNode }) {
-	return <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] border border-b-2 border-border-strong bg-card px-1.5 font-mono text-[11px] font-medium text-secondary-foreground">{children}</kbd>;
+	return <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] border border-b-2 border-border-strong bg-card px-1.5 font-mono text-2xs font-medium text-secondary-foreground">{children}</kbd>;
 }
 
 type Resume = ReturnType<typeof findResume>;
@@ -466,36 +465,36 @@ function ItemRow({ item, pdfNoteIds, query, resume }: { item: Item; pdfNoteIds: 
 	const icon = (node: ReactNode) => <span className="shrink-0 text-muted-foreground group-aria-selected/option:text-primary" aria-hidden="true">{node}</span>;
 	const body = (children: ReactNode) => <span className="min-w-0 flex-1">{children}</span>;
 	const sub = (text: string) => <span className="block text-xs text-muted-foreground">{text}</span>;
-	const time = (text: string, blue = false) => <span className={cn('w-12 shrink-0 font-mono text-xs tabular-nums', blue ? 'text-ink-blue-text' : 'text-secondary-foreground')}>{text}</span>;
+	const time = (text: string, blue = false) => <span className={cn('w-12 shrink-0 text-xs tabular-nums', blue ? 'text-ink-blue-text' : 'text-secondary-foreground')}>{text}</span>;
 	if (item.kind === 'note') {
 		const { note } = item;
 		const pdf = pdfNoteIds.has(note.noteId);
 		return (<>
 			{time(formatNotePosition(note.positionSeconds, pdf), true)}
-			{body(<><Marked text={note.snippet} className="font-reading text-[15px] text-ink-blue-text" />{sub(`${note.lessonTitle} · ${note.courseTitle}`)}</>)}
+			{body(<><Marked text={note.snippet} className="text-sm text-foreground" />{sub(`${note.lessonTitle} · ${note.courseTitle}`)}</>)}
 		</>);
 	}
 	if (item.kind === 'flashcard') {
 		const { card } = item;
 		return (<>
-			{icon(<Layers className="size-[18px]" />)}
+			{icon(<Layers className="size-4.5" />)}
 			{body(<><Marked text={card.snippet} className="text-sm text-foreground" />{sub(`${card.lessonTitle} · ${card.courseTitle}${card.positionSeconds !== null ? ` · ${formatDuration(card.positionSeconds)}` : ''}`)}</>)}
 		</>);
 	}
 	if (item.kind === 'bookmark') {
 		const { mark } = item;
 		return (<>
-			{icon(<Bookmark className="size-[18px]" />)}
+			{icon(<Bookmark className="size-4.5" />)}
 			{body(<><Marked text={mark.snippet} className="text-sm text-foreground" />{sub(`${mark.lessonTitle} · ${mark.courseTitle} · ${mark.kind === 'pdf' ? tr(`Page ${mark.positionSeconds}`, `Página ${mark.positionSeconds}`) : formatDuration(mark.positionSeconds)}`)}</>)}
 		</>);
 	}
-	if (item.kind === 'course') return (<>{icon(<BookOpen className="size-[18px]" />)}{body(<><span className="block"><Highlight text={item.course.title} query={query} /></span>{sub(tr('Course', 'Curso'))}</>)}</>);
+	if (item.kind === 'course') return (<>{icon(<BookOpen className="size-4.5" />)}{body(<><span className="block"><Highlight text={item.course.title} query={query} /></span>{sub(tr('Course', 'Curso'))}</>)}</>);
 	if (item.kind === 'lesson') {
 		const stopped = resume?.mediaId === item.lesson.mediaId ? tr(`stopped at ${formatDuration(resume.position)}`, `parou em ${formatDuration(resume.position)}`) : '';
-		return (<>{icon(<Play className="size-[18px]" />)}{body(<><span className="block"><Highlight text={item.lesson.title} query={query} /></span>{sub([item.lesson.courseTitle, lessonModule(item.lesson.path, item.lesson.courseTitle), stopped].filter(Boolean).join(' · '))}</>)}</>);
+		return (<>{icon(<Play className="size-4.5" />)}{body(<><span className="block"><Highlight text={item.lesson.title} query={query} /></span>{sub([item.lesson.courseTitle, lessonModule(item.lesson.path, item.lesson.courseTitle), stopped].filter(Boolean).join(' · '))}</>)}</>);
 	}
-	if (item.kind === 'cue') return (<>{time(formatDuration(item.hit.start))}{body(<><Marked text={`“…${item.hit.text}…”`} query={query} className="font-reading text-[15px] text-foreground" />{sub(item.hit.lessonTitle)}</>)}</>);
-	return (<>{icon(item.action.id === 'resume' ? <Play className="size-[18px]" /> : <Zap className="size-[18px]" />)}{body(<span className="block">{item.action.label}</span>)}</>);
+	if (item.kind === 'cue') return (<>{time(formatDuration(item.hit.start))}{body(<><Marked text={`“…${item.hit.text}…”`} query={query} className="text-sm text-foreground" />{sub(item.hit.lessonTitle)}</>)}</>);
+	return (<>{icon(item.action.id === 'resume' ? <Play className="size-4.5" /> : <Zap className="size-4.5" />)}{body(<span className="block">{item.action.label}</span>)}</>);
 };
 
 /** The most recent unfinished lesson that is still in the catalog. */
@@ -508,13 +507,13 @@ function findResume(recent: readonly { mediaId: string; completed: boolean; posi
 	return null;
 }
 
-function Sections({ visible, cursor, query, resume, pdfNoteIds, onPick }: { visible: { id: string; label: string; hint?: string; fresh?: boolean; items: Item[] }[]; cursor: number; query: string; resume: Resume; pdfNoteIds: ReadonlySet<string>; onPick: (item: Item) => void }) {
+function Sections({ visible, cursor, query, resume, pdfNoteIds, onPick }: { visible: { id: string; label: string; hint?: string; items: Item[] }[]; cursor: number; query: string; resume: Resume; pdfNoteIds: ReadonlySet<string>; onPick: (item: Item) => void }) {
 	let offset = 0;
 	return visible.map((section) => {
 		const start = offset;
 		offset += section.items.length;
 		return (
-			<Group key={section.id} label={section.label} count={section.items.length} hint={section.hint} fresh={section.fresh}>
+			<Group key={section.id} label={section.label} count={section.items.length} hint={section.hint}>
 				{section.items.map((item, position) => (
 					<Option key={itemKey(item)} id={`global-search-${start + position}`} active={cursor === start + position} hint={rowHint(item, resume)} onClick={() => onPick(item)}>
 						<ItemRow item={item} pdfNoteIds={pdfNoteIds} query={query} resume={resume} />
@@ -530,13 +529,12 @@ const rowHint = (item: Item, resume: Resume): string => item.kind === 'action' ?
 
 const itemKey = (item: Item): string => item.kind === 'note' ? `n${item.note.noteId}` : item.kind === 'flashcard' ? `f${item.card.cardId}` : item.kind === 'bookmark' ? `b${item.mark.bookmarkId}` : item.kind === 'course' ? `c${item.course.courseId}` : item.kind === 'lesson' ? `l${item.lesson.mediaId}` : item.kind === 'cue' ? `t${item.hit.courseId}${item.hit.lessonPath}${item.hit.start}` : `a${item.action.id}`;
 
-function Group({ label, count, hint, fresh, children }: { label: string; count: number; hint?: string; fresh?: boolean; children: ReactNode }) {
+function Group({ label, count, hint, children }: { label: string; count: number; hint?: string; children: ReactNode }) {
 	return (
 		<div role="group" aria-label={label}>
 			<p className="flex items-center gap-2 px-4 pt-3 pb-1.5 text-xs font-medium text-muted-foreground">
 				{label}
-				{fresh && <span className="inline-flex h-[18px] items-center rounded-[5px] bg-ink-blue-soft px-1.5 text-[11px] font-semibold text-ink-blue-text">{tr('NEW', 'NOVO')}</span>}
-				<span className="font-mono tabular-nums">{count}</span>
+				<span className="tabular-nums">{count}</span>
 				{hint && <span className="font-normal">· {hint}</span>}
 			</p>
 			{children}
@@ -558,7 +556,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
 	return <>{highlightParts(text, query).map((part, index) => part.marked ? <mark key={index} className={MARK}>{part.text}</mark> : <span key={index}>{part.text}</span>)}</>;
 }
 
-const MARK = 'rounded-[3px] bg-reward-tint px-0.5 text-inherit';
+const MARK = 'rounded-[3px] bg-[var(--segment)] px-0.5 font-semibold text-inherit';
 
 /** Splits an FTS5 snippet into plain and highlighted segments. */
 function segments(text: string): { text: string; marked: boolean }[] {
