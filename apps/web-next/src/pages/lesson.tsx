@@ -168,35 +168,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 
 	// One saver keeps writes ordered per lesson; every successful save updates the cache even
 	// after navigating away, and a failed or coalesced position stays in the durable outbox.
-	const recentInvalidated = useRef(false);
-	const saver = useMemo(() => createPositionSaver(async (id, seconds) => {
-		const at = nextAttemptAt();
-		try {
-			const saved = await transport.recordPosition(id, seconds);
-			clearPosition(id, at);
-			const savedId = saved.mediaId;
-			client.setQueryData(['progress', savedId], saved);
-			let missingRecent = false;
-			client.setQueryData<StudyProgress[]>(keys.recent, (items) => {
-				if (items === undefined) {
-					missingRecent = true;
-					return undefined;
-				}
-				return [saved, ...items.filter((item) => item.mediaId !== savedId)];
-			});
-			// Never seed an unloaded history with one row; invalidate it once until loaded.
-			if (missingRecent && !recentInvalidated.current) {
-				recentInvalidated.current = true;
-				void client.invalidateQueries({ queryKey: keys.recent });
-			} else if (!missingRecent) {
-				recentInvalidated.current = false;
-			}
-			return saved;
-		} catch (cause) {
-			queuePosition({ mediaId: id, positionSeconds: seconds, at });
-			throw cause;
-		}
-	}), [client]);
+	const saver = useMemo(() => createLessonPositionSaver(client), [client]);
 	const recordPosition = async (id: string, seconds: number) => {
 		if (!studySyncSupported) return;
 		const state = client.getQueryState<StudyProgress>(['progress', id]);
@@ -850,6 +822,38 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			</div>
 		</div>
 	);
+}
+
+/** Serializes position saves per lesson, updating caches for every response without seeding an unloaded history. */
+function createLessonPositionSaver(client: ReturnType<typeof useQueryClient>) {
+	let recentInvalidated = false;
+	return createPositionSaver(async (id, seconds) => {
+		const at = nextAttemptAt();
+		try {
+			const saved = await transport.recordPosition(id, seconds);
+			clearPosition(id, at);
+			const savedId = saved.mediaId;
+			client.setQueryData(['progress', savedId], saved);
+			let missingRecent = false;
+			client.setQueryData<StudyProgress[]>(keys.recent, (items) => {
+				if (items === undefined) {
+					missingRecent = true;
+					return undefined;
+				}
+				return [saved, ...items.filter((item) => item.mediaId !== savedId)];
+			});
+			if (missingRecent && !recentInvalidated) {
+				recentInvalidated = true;
+				void client.invalidateQueries({ queryKey: keys.recent });
+			} else if (!missingRecent) {
+				recentInvalidated = false;
+			}
+			return saved;
+		} catch (cause) {
+			queuePosition({ mediaId: id, positionSeconds: seconds, at });
+			throw cause;
+		}
+	});
 }
 
 /** The modules and lessons whose titles contain the text; a module is kept when one of its lessons matches. */
