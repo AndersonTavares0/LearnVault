@@ -256,6 +256,38 @@ export function displayLessonTitle(title: string, moduleTitle?: string | null): 
 	return moduleTitle && /^(lesson|aula)$/i.test(title.trim()) ? moduleTitle : title;
 }
 
+// The server cleans course, module and lesson titles; this is its rule (`clean_title` in crates/core/src/catalog.rs)
+// for the names it sends as they are on disk. The two change together.
+const SEPARATORS = '[._\\- •\\t|｜–—]*';
+const leadingSeparators = new RegExp(`^${SEPARATORS}`);
+const isPadded = (number: string) => number.length > 1 && number.startsWith('0');
+
+/** Rest of the title after its ordering number, or null when the number belongs to the title ("100 Days of Code"). */
+function stripOrderingNumber(title: string, first: boolean): string | null {
+	const number = /^\d*/.exec(title)![0];
+	if (!number || /^(19|20)\d\d$/.test(number)) return null;
+	let end = number.length;
+	// Section numbers such as "1.2" or "01-02" are one prefix; "01.3D" and "01-100 Days" are not.
+	for (let part; (part = /^[.\-_](\d+)(?=[._\- •\t|｜–—])/.exec(title.slice(end))) && (part[1].length <= 2 || isPadded(part[1]));) end += part[0].length;
+	const after = title.slice(end);
+	const rest = after.replace(leadingSeparators, '');
+	const separator = after.slice(0, after.length - rest.length);
+	const lowercase = /^\p{Lowercase}/u.test(rest);
+	const ordering = isPadded(number) ? true
+		: separator.trim() === '' ? first && separator !== '' && number.length < 3 && !lowercase
+			: separator === '-' ? first && !(lowercase && rest.includes(' ')) // "3-phase motors", but not "1-intro"
+				: separator !== '.' || !/^\d/.test(rest); // "3.5mm audio"
+	return ordering ? rest : null;
+}
+
+/** Title without ordering prefixes ("01 - ", "1.2 "); empty when the name is only numbers and separators. */
+export function cleanTitle(name: string): string {
+	if (/^[\d._\- •\t|｜–—]*$/.test(name)) return '';
+	let title = name.replace(leadingSeparators, '');
+	for (let rest, first = true; (rest = stripOrderingNumber(title, first)) !== null; first = false) title = rest;
+	return title.trim();
+}
+
 /**
  * Removes numeric prefixes and separators of category folders for a readable display.
  *
@@ -263,9 +295,7 @@ export function displayLessonTitle(title: string, moduleTitle?: string | null): 
  *     "02. Interface Design" -> "Interface Design"
  */
 export function formatCategoryName(folder: string): string {
-	const trimmed = folder.trim();
-	const cleaned = trimmed.replace(/^\d+[\s._-]+/, '').trim();
-	return cleaned || trimmed;
+	return cleanTitle(folder) || folder.trim();
 }
 
 /** Total probed playback duration (in seconds) across all available media files in a node subtree. */
@@ -305,11 +335,13 @@ export function lessonPageCount(node: CatalogNode | Lesson): number | null {
 	return null;
 }
 
-/** Concise total duration label such as "1h 24m" or "12 min". */
-export function formatTotalDuration(seconds: number): string {
-	const mins = Math.max(1, Math.round(seconds / 60));
-	const hours = Math.floor(mins / 60);
-	const rem = mins % 60;
-	if (hours > 0) return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`;
-	return `${mins} min`;
+/** "0 min", "35 min", "2 h", "1 h 5 min". */
+export function formatMinutes(total: number): string {
+	const minutes = Math.max(0, Math.round(total));
+	const hours = Math.floor(minutes / 60);
+	const rest = minutes % 60;
+	return hours === 0 ? `${rest} min` : rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
+
+/** Length of a course or module: at least "1 min". */
+export const formatTotalDuration = (seconds: number): string => formatMinutes(Math.max(1, seconds / 60));

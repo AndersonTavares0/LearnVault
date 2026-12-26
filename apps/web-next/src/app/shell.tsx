@@ -518,10 +518,11 @@ function MobileTabs({ due, hidden }: { due: number; hidden?: boolean }) {
 	];
 	return (
 		<nav data-app-chrome aria-label={tr('Sections', 'Seções')} className={cn('fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden', hidden && 'max-sm:hidden')}>
-			<ul className="grid grid-cols-5">
+			{/* Each tab is as wide as its label needs, so "My learning" stays on one line at 320 px with extra large text. */}
+			<ul className="flex">
 				{tabs.map((item) => (
-					<li key={item.to}>
-						<NavLink to={item.to} end={item.end} className={({ isActive }) => cn('flex min-h-[60px] flex-col items-center justify-center gap-[3px] px-0.5 text-center text-2xs transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset', isActive || item.also?.some((path) => pathname === path) ? 'font-semibold text-primary' : 'text-muted-foreground')}>
+					<li key={item.to} className="min-w-11 flex-auto">
+						<NavLink to={item.to} end={item.end} className={({ isActive }) => cn('flex min-h-[60px] flex-col items-center justify-center gap-[3px] text-center text-2xs whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset', isActive || item.also?.some((path) => pathname === path) ? 'font-semibold text-primary' : 'text-muted-foreground')}>
 							<span className="relative">
 								<item.icon className="size-[22px]" strokeWidth={1.75} aria-hidden="true" />
 								{item.badge ? <span className="absolute -top-1 left-[22px] grid h-[1.125rem] min-w-5 place-items-center rounded-full bg-due-soft px-1 text-2xs font-medium text-due-text tabular-nums"><span className="sr-only">{tr(`${item.badge} due, `, `${item.badge} para hoje, `)}</span><span aria-hidden="true">{item.badge > 99 ? '99+' : item.badge}</span></span> : null}

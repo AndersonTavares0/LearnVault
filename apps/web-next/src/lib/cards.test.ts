@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	aboutReviewTime,
 	cardStage,
 	cardsToClozeTsv,
 	cardsToMarkdown,
@@ -279,5 +280,11 @@ describe('parseCardsWithColumns', () => {
 	it('lists the rows it leaves out and why', () => {
 		const { invalid } = parseCardsWithColumns('#separator:tab\n\tback only\nfront only\t\nok\tfine');
 		expect(invalid).toEqual([{ front: '', back: 'back only', reason: 'front' }, { front: 'front only', back: '', reason: 'back' }]);
+	});
+});
+
+describe('aboutReviewTime', () => {
+	it('rounds a long review to five minutes', () => {
+		expect([1, 27, 180, 501].map(aboutReviewTime)).toEqual(['about 1 min', 'about 9 min', 'about 1 h', 'about 2 h 45 min']);
 	});
 });

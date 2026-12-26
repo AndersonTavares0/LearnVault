@@ -101,6 +101,16 @@ describe('My learning', () => {
 		expect(resume.getByRole('link', { name: 'Resume 2 at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
 	});
 
+	it('resumes a loose PDF without giving it a lesson number', async () => {
+		const pdf = { name: 'Handout.pdf', path: 'm/Handout.pdf', kind: 'supplementary', size: 1, mediaId: 'p1' } as const;
+		const nodes = [{ ...course('rust', 'Rust from zero', [lesson('r1', 'Ownership')]), looseFiles: [pdf] }];
+		renderApp('/', { catalog: { ...catalog, nodes }, rewards, recent: [{ mediaId: 'p1', positionSeconds: 4, completed: false, updatedAt: 2, recorded: true }] });
+		const resume = within(await screen.findByRole('region', { name: 'Continue learning' }));
+		expect(resume.getByRole('link', { name: 'Resume on page 4' })).toBeTruthy();
+		expect(resume.queryByText(/^Lesson \d/)).toBeNull();
+		expect(resume.queryByText('This is the last lesson of the course.')).toBeNull();
+	});
+
 	it('filters by progress and offers to clear when nothing matches', async () => {
 		renderApp('/library', { catalog, recent: [{ mediaId: 'a1', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }] });
 		const courses = await screen.findByRole('region', { name: 'Your library' });
@@ -310,11 +320,15 @@ describe('Sign in', () => {
 		const today = await screen.findByRole('region', { name: 'Today' });
 		const ring = within(today).getByRole('list', { name: '3 of 7 days studied this week' });
 		expect(ring.children).toHaveLength(7);
-		expect(within(today).getAllByText('studied')).toHaveLength(3);
-		expect(within(today).getByText('3/3 days')).toBeTruthy();
+		expect(within(today).getAllByText(/, studied$/)).toHaveLength(3);
+		expect(within(today).getByText('3 of 3 days')).toBeTruthy();
 		expect(within(today).getByText('Weekly goal')).toBeTruthy();
 		expect(within(today).getByText('Goal reached')).toBeTruthy();
 		expect(today.textContent).toContain('2 days in a row');
+		cleanup();
+		// Past the goal the count stands alone: "5 of 3" reads like a mistake.
+		renderApp('/', { catalog, rewards: { ...rewards, study: { ...rewards.study!, weekActiveDays: 5, days } } });
+		expect(within(await screen.findByRole('region', { name: 'Today' })).getByText('5 days')).toBeTruthy();
 	});
 
 	it('honors the continue, goal and streak settings in the top strip', async () => {

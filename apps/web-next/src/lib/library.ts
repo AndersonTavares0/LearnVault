@@ -2,6 +2,7 @@ import { courseProgress, getCourseProgressStatus } from './catalog';
 import { resolveCourseCategory, type CourseCategoryMap } from './course-categories';
 import { getLocale } from './i18n';
 import { defaultLessonPath } from './navigation';
+import { findLessonPdf } from './pdf';
 import { findLesson, findLessonLocations, type LessonLocation } from './router';
 import { filterCatalog } from './search';
 import { courseIdOf, type Catalog, type CatalogNode, type StudyProgress } from './transport';
@@ -17,7 +18,7 @@ export type CourseEntry = {
 	total: number;
 	favorite: boolean;
 	/** Lesson to open from the card: the resume point, else the first available lesson. */
-	next: { path: string; title: string } | null;
+	next: { path: string; title: string; /** It has a saved position, so the learner stopped there. */ started: boolean } | null;
 	/** Unix timestamp of the last progress update in this course, or 0. */
 	lastStudiedAt: number;
 };
@@ -67,7 +68,7 @@ export function buildLibrary(input: {
 			done,
 			total,
 			favorite: input.favoriteCourseIds.has(courseId),
-			next: nextPath && nextLesson ? { path: nextPath, title: nextLesson.title } : null,
+			next: nextPath && nextLesson ? { path: nextPath, title: nextLesson.title, started: started.has(nextLesson.media[0]?.mediaId ?? findLessonPdf(nextLesson)?.mediaId ?? '') } : null,
 			lastStudiedAt: lastStudied.get(courseId) ?? 0
 		};
 	});

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { studyDrafts } from '@/components/player/study-drafts';
 import { transport } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
 
@@ -40,5 +41,20 @@ describe('phone tab bar and "Você"', () => {
 		fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
 		await vi.waitFor(() => expect(router.state.location.pathname).toBe('/login'));
 		expect(logout).toHaveBeenCalledTimes(2);
+	});
+
+	it('warns about unsaved text and forgets it once the server confirms the sign-out', async () => {
+		vi.spyOn(transport, 'logout').mockReset().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+		const { router } = renderApp('/you');
+		studyDrafts.set({ owner: 'u1', values: { 'note:one': 'Half a thought', 'card:one': { front: 'Q', back: '' } } });
+		fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Sign out' }));
+		const warning = await screen.findByRole('alertdialog', { name: 'Some study data is not saved yet' });
+		expect(warning.textContent).toContain('Text you wrote in a lesson');
+		fireEvent.click(within(warning).getByRole('button', { name: 'Sign out anyway' }));
+		const failed = await screen.findByRole('alertdialog', { name: 'You are still signed in' });
+		expect(Object.keys(studyDrafts.get().values)).toHaveLength(2);
+		fireEvent.click(within(failed).getByRole('button', { name: 'Try again' }));
+		await vi.waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+		expect(studyDrafts.get()).toEqual({ owner: null, values: {} });
 	});
 });

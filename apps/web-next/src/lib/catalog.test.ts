@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setLocale } from './i18n';
-import { collectMaterials, countCatalogFiles, countCatalogNode, countMissingVideos, courseProgress, formatCategoryName, formatCount, formatCourseCardMeta, formatCourseMeta, formatLessonCounts, formatLessonMeta, getCourseProgressStatus, isLessonMissing, lessonStudyMediaId } from './catalog';
+import { formatMinutes, collectMaterials, countCatalogFiles, countCatalogNode, countMissingVideos, courseProgress, formatCategoryName, formatCount, formatCourseCardMeta, formatCourseMeta, formatLessonCounts, formatLessonMeta, getCourseProgressStatus, isLessonMissing, lessonStudyMediaId } from './catalog';
 import type { CatalogCounts } from './catalog';
 import type { CatalogNode, FileEntry } from './transport';
 
@@ -374,6 +374,17 @@ describe('getCourseProgressStatus', () => {
 });
 
 describe('formatCategoryName', () => {
+	// The cases of `title_tests` in crates/core/src/catalog.rs: both sides must clean a name the same way.
+	it.each([
+		['01 Intro', 'Intro'], ['1.2 - X', 'X'], ['01.Intro', 'Intro'], ['01_Intro', 'Intro'], ['1-intro', 'intro'], ['1-Introdução ao curso', 'Introdução ao curso'],
+		['3 Vetores', 'Vetores'], ['01 intro', 'intro'], ['01Intro', 'Intro'], ['100 - Intro', 'Intro'], ['01 - 02 - Intro', 'Intro'], ['01-02 Intro', 'Intro'], ['- 1. Intro', 'Intro'],
+		['4. ｜Gere o seu Guia', 'Gere o seu Guia'], ['02 — Introdução', 'Introdução'], ['01.3D Modelling', '3D Modelling'], ['01 - 7 Habits', '7 Habits'], ['01-100 Days', '100 Days']
+	])('drops the ordering prefix of "%s"', (name, title) => expect(formatCategoryName(name)).toBe(title));
+
+	it.each(['3D Modelling', '2FA', '7zip', '1º Ano', '100% Python', '100 Days of Code', '365 dias', '1984 George Orwell', '2024 - ENEM', '2024.1 - Cálculo', '2024-01-15 Aula', '7 dicas de estudo', '3-phase motors', '3.5mm audio'])('keeps the number of "%s"', (name) => {
+		for (const prefix of ['', '01 - ', '1. ']) expect(formatCategoryName(prefix + name)).toBe(name);
+	});
+
 	it('strips leading numeric prefixes and separators', () => {
 		expect(formatCategoryName('01 - Programacao e Desenvolvimento')).toBe('Programacao e Desenvolvimento');
 		expect(formatCategoryName('02. Design de Interfaces')).toBe('Design de Interfaces');
@@ -406,5 +417,11 @@ describe('courseProgress', () => {
 		expect(courseProgress(progressCourse, new Set())).toEqual({ done: 0, total: 2 });
 		expect(courseProgress(progressCourse, new Set(['b.mp4']))).toEqual({ done: 1, total: 2 });
 		expect(courseProgress(progressCourse, new Set(['b.mp4', 'c.mp4', 'g.mp4']))).toEqual({ done: 2, total: 2 });
+	});
+});
+
+describe('formatMinutes', () => {
+	it('reads as hours from an hour on', () => {
+		expect([0, 35, 60, 65, 167].map(formatMinutes)).toEqual(['0 min', '35 min', '1 h', '1 h 5 min', '2 h 47 min']);
 	});
 });

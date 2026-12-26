@@ -26,6 +26,8 @@ type Props = {
 	lesson: Lesson;
 	courseId: string;
 	initialPosition: number | null;
+	/** The learner asked for this position (a link names it), so it is kept even at the end of the lesson. */
+	exactPosition?: boolean;
 	preferredMediaId?: string;
 	onSelectMedia?: () => void;
 	preferences: PlayerPreferences;
@@ -89,7 +91,7 @@ function useCaptions(subtitle: FileEntry | null, courseId: string) {
 	return { src: null, message, download: url };
 }
 
-export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onTime, onDuration, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, transcriptOpen = false, onTranscript, handle, audioHeading }: Props) {
+export function MediaPlayer({ lesson, courseId, initialPosition, exactPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onTime, onDuration, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, transcriptOpen = false, onTranscript, handle, audioHeading }: Props) {
 	const lessonPreference = preferences.lessons[lessonPreferenceKey(courseId, lesson.path)] ?? {};
 	const available = (files: FileEntry[]) => files.filter((file) => file.availability?.trim().toLowerCase() !== 'missing');
 	const playable = selectPlayableMedia(lesson.media, preferredMediaId ?? lessonPreference.mediaId);
@@ -180,14 +182,14 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const activeSource = playable && transcode ? transport.transcodeUrl(playable, courseId, transcode.offset, transcode.reencode) ?? source : source;
 	const absoluteTime = () => (media.current?.currentTime ?? 0) + (transcode?.offset ?? 0);
 
-	// Applies the saved position once the element knows its duration. A position inside the
+	// Applies the start position once the element knows its duration. A saved one inside the
 	// last two seconds means the lesson was finished, so playback starts from the beginning.
 	const applyStart = (position: number) => {
 		const element = media.current;
 		if (!element || !Number.isFinite(position) || position <= 0) return;
 		const key = `${activeSource}@${position}`;
 		if (appliedStart.current === key) return;
-		const target = resumeTarget(position, element.duration);
+		const target = resumeTarget(position, element.duration, exactPosition);
 		element.currentTime = target;
 		appliedStart.current = key;
 		lastKnown.current = target;

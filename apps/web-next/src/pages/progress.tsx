@@ -6,12 +6,12 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { ActivityHeatmap, type DayActivity } from '@/components/activity-heatmap';
 import { FilterGroup } from '@/components/filter-group';
-import { WeekMarks } from '@/components/week-marks';
+import { WeekMarks, goalDays } from '@/components/week-marks';
 import { routerPath } from '@/components/course-card';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useLocale } from '@/hooks/use-locale';
 import { buildGamification, type Badge } from '@/lib/gamification';
-import { formatCount } from '@/lib/catalog';
+import { formatCount, formatMinutes } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import { buildLibrary } from '@/lib/library';
 import { studySyncSupported } from '@/lib/player';
@@ -35,14 +35,6 @@ const localDayKey = (seconds: number) => dayKey(new Date(seconds * 1000));
 const parseDay = (day: string) => new Date(`${day}T12:00:00`);
 const weekday = (day: string) => parseDay(day).toLocaleDateString(getLocale(), { weekday: 'short' });
 const shortDate = (day: string) => parseDay(day).toLocaleDateString(getLocale(), { day: 'numeric', month: 'short' });
-
-/** "0 min", "35 min", "2 h", "1 h 5 min". */
-function formatMinutes(total: number): string {
-	const minutes = Math.max(0, Math.round(total));
-	const hours = Math.floor(minutes / 60);
-	const rest = minutes % 60;
-	return hours === 0 ? `${rest} min` : rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
-}
 
 /** "25:00" or "1:02:03". */
 function formatClock(seconds: number): string {
@@ -203,7 +195,7 @@ export function ProgressPage() {
 				<div className="flex min-w-0 flex-col gap-3">
 					<div>
 						<h2 className={heading}>{tr('Weekly goal', 'Meta da semana')}</h2>
-						<p className="mt-1 text-[1.75rem] leading-tight font-semibold tabular-nums">{study.weekActiveDays > goal ? formatCount(study.weekActiveDays, tr('day', 'dia'), tr('days', 'dias')) : tr(`${study.weekActiveDays} of ${goal} ${goal === 1 ? 'day' : 'days'}`, `${study.weekActiveDays} de ${goal} ${goal === 1 ? 'dia' : 'dias'}`)}</p>
+						<p className="mt-1 text-[1.75rem] leading-tight font-semibold tabular-nums">{goalDays(study.weekActiveDays, goal)}</p>
 						<p className={cn(caption, 'mt-1')}>
 							{missing === 0 ? tr(`Goal of ${goal} reached`, `Meta de ${goal} atingida`) : tr(`${missing} to go`, `${missing === 1 ? 'Falta' : 'Faltam'} ${missing}`)}
 							{' · '}{tr(`streak ${formatCount(study.currentStreak, 'day', 'days')}, best ${study.longestStreak}`, `sequência de ${formatCount(study.currentStreak, 'dia', 'dias')}, recorde ${study.longestStreak}`)}

@@ -111,7 +111,7 @@ test('optional encrypted backup handles wrong passphrases safely and restores wh
 		expect(data.status).not.toBe('running');
 	}).toPass({ timeout: 10_000 });
 	await page.locator('#backup-file').setInputFiles(lvPath);
-	const restorePassword = page.getByLabel('Backup password').last();
+	const restorePassword = page.getByLabel('Backup password', { exact: true });
 	await restorePassword.fill('wrong passphrase attempt');
 	await page.getByRole('button', { name: 'Restore from this backup…' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Replace and restore' }).click();

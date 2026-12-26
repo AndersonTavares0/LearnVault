@@ -85,7 +85,6 @@ export function useToggleCourseFavorite() {
 	});
 }
 
-/** Reindexes the library and refreshes everything that depends on the catalog. */
 /** Refreshes the local courses and every remote source (see `refreshLibrary`). */
 export function useRescan() {
 	const client = useQueryClient();
@@ -125,8 +124,6 @@ export function useImportCourse() {
 export function useSignIn() {
 	const client = useQueryClient();
 	return useMutation({
-		// "always": try even when the browser reports no network, or the form would wait without a word.
-		networkMode: 'always',
 		mutationFn: ({ username, password }: { username: string; password: string }) => transport.login(username, password),
 		onSuccess: (user) => {
 			// An expired session leaves the last user's lists cached, and they count as fresh for a while.
@@ -144,8 +141,6 @@ export function useSignOut() {
 	const client = useQueryClient();
 	return useMutation({
 		mutationFn: () => transport.logout(),
-		// Offline, the default would hold the request in silence instead of failing.
-		networkMode: 'always',
 		onSuccess: () => {
 			client.clear();
 			client.setQueryData(keys.session, { user: null, error: '' });
@@ -172,15 +167,15 @@ export function useSetLessonsCompleted() {
 	const client = useQueryClient();
 	return useMutation({
 		mutationFn: async ({ mediaIds, completed }: { mediaIds: string[]; completed: boolean }) => {
-			const updated: StudyProgress[] = [];
-			for (const mediaId of mediaIds) updated.push(await transport.setCompleted(mediaId, completed));
-			return updated;
-		},
-		onSuccess: (updated) => {
-			const byId = new Map(updated.map((item) => [item.mediaId, item]));
-			client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [...updated, ...items.filter((item) => !byId.has(item.mediaId))]);
-			for (const item of updated) client.setQueryData(['progress', item.mediaId], item);
-			void client.invalidateQueries({ queryKey: keys.rewards });
+			const updated = new Map<string, StudyProgress>();
+			try {
+				for (const mediaId of mediaIds) updated.set(mediaId, await transport.setCompleted(mediaId, completed));
+			} finally {
+				// When the batch stops halfway, the lessons already saved still show it.
+				client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [...updated.values(), ...items.filter((item) => !updated.has(item.mediaId))]);
+				for (const [mediaId, item] of updated) client.setQueryData(['progress', mediaId], item);
+				void client.invalidateQueries({ queryKey: keys.rewards });
+			}
 		}
 	});
 }

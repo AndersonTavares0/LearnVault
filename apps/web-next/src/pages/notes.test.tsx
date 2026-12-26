@@ -157,7 +157,7 @@ describe('Pomodoro menu', () => {
 		expect(await screen.findByRole('link', { name: 'Resume Rust' })).toBeTruthy();
 		cleanup();
 		renderApp('/notes', { catalog });
-		expect(await screen.findByRole('link', { name: 'Browse your library' })).toBeTruthy();
+		expect((await screen.findByRole('link', { name: 'Browse your library' })).getAttribute('href')).toBe('/library');
 		expect(screen.queryByRole('link', { name: /^Resume/ })).toBeNull();
 	});
 

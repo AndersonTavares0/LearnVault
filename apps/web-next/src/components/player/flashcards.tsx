@@ -260,7 +260,7 @@ export function Flashcards({
 					<div className="flex flex-wrap items-center gap-2">
 						{form.cloze && (
 							<Button type="button" variant="outline" onClick={applyCloze} aria-keyshortcuts="Control+Shift+C" title={tr('Wrap selected text as a blank (Ctrl+Shift+C)', 'Transformar a seleção em lacuna (Ctrl+Shift+C)')}>
-								{tr('Cloze', 'Lacuna')} <span className="font-mono text-2xs text-muted-foreground">Ctrl ⇧ C</span>
+								{tr('Cloze', 'Lacuna')} <kbd aria-hidden="true" className="font-mono text-2xs text-muted-foreground touch:hidden">Ctrl ⇧ C</kbd>
 							</Button>
 						)}
 						{position !== null && <span className="text-xs text-muted-foreground">{tr('linked to', 'ligado a')} <span className={timeChip}>{formatDuration(position)}</span></span>}

@@ -158,6 +158,14 @@ describe('lesson page', () => {
 		expect(outline.getByRole('link', { name: /One/ }).closest('details')?.open).toBe(false);
 	});
 
+	it('numbers a module in the outline only when its title does not', async () => {
+		const inModule = (moduleTitle: string, title: string) : CatalogNode => ({ title: moduleTitle, path: `c/${moduleTitle}`, role: 'module', files: [], looseFiles: [], children: [{ title, path: `c/${moduleTitle}/${title}`, role: 'lesson', files: [media(`${title}.mp4`)], looseFiles: [], children: [] }] });
+		const modules: Catalog = { complete: true, looseFiles: [], nodes: [{ title: 'Course', path: '', role: 'course', courseId: 'c', files: [], looseFiles: [], children: [inModule('Módulo 1', 'One'), inModule('Basics', 'Two'), inModule('Week 3: Loops', 'Three')] }] };
+		renderApp('/course/c/c%2FBasics%2FTwo', { catalog: modules });
+		const outline = await screen.findByRole('complementary', { name: 'Course outline' });
+		expect([...outline.querySelectorAll('summary span.truncate')].map((title) => title.textContent)).toEqual(['Módulo 1', 'Module 2 · Basics (current module)', 'Week 3: Loops']);
+	});
+
 	it('finds a lesson in the course content and says when nothing matches', async () => {
 		renderApp('/course/c/c%2FOne', { catalog });
 		fireEvent.click(await screen.findByRole('tab', { name: 'Contents' }));

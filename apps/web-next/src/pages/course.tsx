@@ -235,8 +235,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	// "Vídeo, PDF": the kinds of lesson this course holds, for the meta line.
 	const kinds = [...new Set([...lessons.map(lessonKindLabel), ...(documents.length > 0 ? ['PDF'] : [])])].join(', ');
 	const cards = useQuery({ queryKey: ['flashcards', 'all'], enabled: studySyncSupported, queryFn: () => transport.listFlashcards() });
-	const courseMediaIds = useMemo(() => new Set(lessons.map((node) => lessonMediaId(node))), [lessons]);
-	const courseCards = (cards.data ?? []).filter((card) => courseMediaIds.has(card.mediaId));
+	const courseCards = (cards.data ?? []).filter((card) => findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId === courseId);
 	const [now] = useState(() => Math.floor(Date.now() / 1000));
 	const dueCards = courseCards.filter((card) => !card.suspended && card.nextDue <= now).length;
 	const progressPercent = lessons.length > 0 ? Math.round((doneLessons / lessons.length) * 100) : 0;

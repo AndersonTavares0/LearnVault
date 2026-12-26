@@ -44,6 +44,18 @@ describe('course page', () => {
 		expect(screen.getByRole('note').textContent).toContain('1 lesson without media.');
 	});
 
+	it('says beside the lesson when its completion or favorite was not saved', async () => {
+		vi.spyOn(transport, 'setCompleted').mockRejectedValue(new Error('offline'));
+		vi.spyOn(transport, 'setLessonFavorite').mockRejectedValue(new Error('offline'));
+		for (const action of ['Mark “Ownership” as completed', 'Add “Ownership” to favorites']) {
+			renderApp('/course/rust', { catalog });
+			fireEvent.click(await screen.findByRole('button', { name: action }));
+			expect((await screen.findByRole('alert')).textContent).toBe('Not saved. Try again.');
+			cleanup();
+		}
+		vi.restoreAllMocks();
+	});
+
 	it('gives the course a compact header with a labeled progress that matches the single lesson total', async () => {
 		const sourced: Catalog = { complete: true, looseFiles: [], nodes: [{ ...catalog.nodes[0], sourceFolder: '/library/rust' }] };
 		renderApp('/course/rust', { catalog: sourced, recent: [{ mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }] });
