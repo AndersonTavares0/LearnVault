@@ -4,19 +4,20 @@ import { Link } from 'react-router';
 import { useSession } from '@/app/data';
 import { safeStorage } from '@/app/preferences';
 import { useSignOutFlow } from '@/app/sign-out';
+import { UserAvatar, userDisplayLabel } from '@/components/user-avatar';
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
 import { appearanceStore, resolveTheme, updateAppearance } from '@/lib/appearance';
 import { tr } from '@/lib/i18n';
 import { transportKind } from '@/lib/transport';
 
-const ROW = 'flex min-h-12 w-full items-center gap-3 border-b border-[var(--study-rule)] px-4 text-left text-[15px] last:border-b-0 hover:bg-[var(--sheet-soft)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset';
+const ROW = 'flex min-h-12 w-full py-2 items-center gap-3 border-b border-[var(--study-rule)] px-4 text-left text-base last:border-b-0 hover:bg-[var(--sheet-soft)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset';
 
 function Row({ icon: Icon, children, to, onClick, value }: { icon: LucideIcon; children: ReactNode; to?: string; onClick?: () => void; value?: string }) {
 	const body = (
 		<>
-			<Icon className="size-[18px] shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
-			<span className="min-w-0 flex-1 truncate">{children}</span>
+			<Icon className="size-4.5 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+			<span className="min-w-0 flex-1 wrap-anywhere">{children}</span>
 			{value && <span className="text-sm text-muted-foreground">{value}</span>}
 			{to && <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
 		</>
@@ -27,7 +28,7 @@ function Row({ icon: Icon, children, to, onClick, value }: { icon: LucideIcon; c
 function Group({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<section className="flex flex-col gap-2">
-			<h2 className="text-[15px] font-semibold">{title}</h2>
+			<h2 className="text-base font-semibold">{title}</h2>
 			<div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card">{children}</div>
 		</section>
 	);
@@ -43,14 +44,15 @@ export function YouPage() {
 	const look = useStore(appearanceStore);
 	const { requestSignOut, dialog } = useSignOutFlow(user?.userId ?? '');
 	const dark = resolveTheme(look.theme) === 'dark';
-	const name = user?.username ?? '';
+	const name = userDisplayLabel(user);
+	const handle = user?.displayName?.trim() && user?.username ? `@${user.username}` : '';
 	return (
 		<div className="flex flex-col gap-6">
 			<header className="flex items-center gap-3">
-				<span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-[var(--brand)] text-base font-semibold text-[var(--brand-fg)]">{name.trim().slice(0, 2).toUpperCase() || '?'}</span>
+				<UserAvatar user={user} size="md" className="bg-[var(--brand)] text-[var(--brand-fg)] dark:bg-[var(--brand)] dark:text-[var(--brand-fg)]" />
 				<div className="flex min-w-0 flex-col">
 					<h1 className="study-page-title truncate">{tr('You', 'Você')}</h1>
-					<p className="truncate text-sm text-muted-foreground">{name}{user?.isAdmin && ` · ${tr('Administrator', 'Administrador')}`}</p>
+					<p className="truncate text-sm text-muted-foreground">{name}{handle && ` · ${handle}`}{user?.isAdmin && ` · ${tr('Administrator', 'Administrador')}`}</p>
 				</div>
 			</header>
 			<Group title={tr('Study', 'Estudo')}>

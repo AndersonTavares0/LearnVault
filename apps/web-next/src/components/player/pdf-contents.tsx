@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 const THUMB_WIDTH = 104;
 
 type Props = {
-	doc: PDFDocumentProxy;
+	doc: PDFDocumentProxy | null;
 	page: number;
 	pages: number;
 	/** The table of contents, or `null` while it is being read. */
@@ -24,10 +24,14 @@ type Props = {
 export function PdfContents({ doc, page, pages, outline, onGo, course }: Props) {
 	const hasOutline = (outline?.length ?? 0) > 0;
 	const [chosen, setChosen] = useState<'outline' | 'pages' | 'course' | null>(null);
-	const shown = chosen ?? (outline !== null && !hasOutline ? 'pages' : 'outline');
+	const tabs: ['outline' | 'pages' | 'course', string][] = [
+		...(doc ? [['outline', tr('Outline', 'Sumário')], ['pages', tr('Pages', 'Páginas')]] as ['outline' | 'pages', string][] : []),
+		...(course ? [['course', tr('Course', 'Curso')] as ['course', string]] : [])
+	];
+	const fallback = !doc ? 'course' : outline !== null && !hasOutline ? 'pages' : 'outline';
+	const shown = chosen && tabs.some(([value]) => value === chosen) ? chosen : fallback;
 	const active = hasOutline ? activeOutlineIndex(outline!, page) : -1;
 	const list = useRef<HTMLOListElement>(null);
-	const tabs: ['outline' | 'pages' | 'course', string][] = [['outline', tr('Outline', 'Sumário')], ['pages', tr('Pages', 'Páginas')], ...(course ? [['course', tr('Course', 'Curso')] as ['course', string]] : [])];
 
 	// The thumbnails follow the current page by moving themselves, never the page around them.
 	useEffect(() => {
@@ -41,7 +45,7 @@ export function PdfContents({ doc, page, pages, outline, onGo, course }: Props) 
 			<div role="tablist" aria-label={tr('Contents', 'Conteúdo')} className="mb-2 flex border-b border-border px-2">
 				{tabs.map(([value, label]) => (
 					<button key={value} type="button" role="tab" id={`pdf-left-${value}`} aria-selected={shown === value} aria-controls="pdf-left-panel" onClick={() => setChosen(value)}
-						className={cn('-mb-px mr-4 inline-flex h-10 items-center border-b-2 px-0.5 text-[13px] font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', shown === value ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>{label}</button>
+						className={cn('-mb-px mr-4 inline-flex h-10 items-center border-b-2 touch:h-11 px-0.5 text-xs font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', shown === value ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>{label}</button>
 				))}
 			</div>
 			<div id="pdf-left-panel" role="tabpanel" aria-labelledby={`pdf-left-${shown}`} className="min-h-0 flex-1 overflow-y-auto px-1 pb-3">
@@ -53,19 +57,19 @@ export function PdfContents({ doc, page, pages, outline, onGo, course }: Props) 
 						{outline!.map((item, index) => (
 							<li key={`${index}-${item.title}`} style={{ paddingInlineStart: `${item.depth * 0.9}rem` }}>
 								{item.page === null ? (
-									<span className="block px-2.5 py-2 text-[13px] text-muted-foreground">{item.title}</span>
+									<span className="block px-2.5 py-2 text-xs text-muted-foreground">{item.title}</span>
 								) : (
 									<button type="button" aria-current={index === active ? 'location' : undefined} onClick={() => onGo(item.page!)}
-										className={cn('flex min-h-8 w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-[13px] hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', index === active && 'bg-accent font-medium text-ink-blue-text')}>
+										className={cn('flex min-h-8 w-full touch:min-h-11 items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', index === active && 'bg-accent font-medium text-ink-blue-text')}>
 										<span className="min-w-0 flex-1 truncate">{item.title}</span>
-										<span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">{item.page}</span>
+										<span className="shrink-0 text-2xs text-muted-foreground">{item.page}</span>
 									</button>
 								)}
 							</li>
 						))}
 					</ol>
 				)}
-				{shown === 'pages' && outline !== null && (
+				{shown === 'pages' && doc && outline !== null && (
 					<ol ref={list} aria-label={tr('Pages', 'Páginas')} className="grid max-h-full grid-cols-2 gap-2 overflow-y-auto">
 						{Array.from({ length: pages }, (_, index) => index + 1).map((number) => (
 							<li key={number}>
@@ -115,7 +119,7 @@ function Thumbnail({ doc, page, current, onGo }: { doc: PDFDocumentProxy; page: 
 
 	return (
 		<button ref={holder} type="button" aria-label={tr(`Go to page ${page}`, `Ir para a página ${page}`)} aria-current={current ? 'page' : undefined} onClick={() => onGo(page)}
-			className={cn('flex min-h-11 w-full flex-col items-center gap-1 rounded-lg border border-transparent p-1.5 font-mono text-[11px] text-muted-foreground hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', current && 'border-ink-blue bg-ink-blue-soft text-ink-blue-text')}>
+			className={cn('flex min-h-11 w-full flex-col items-center gap-1 rounded-lg border border-transparent p-1.5 text-2xs text-muted-foreground hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', current && 'border-ink-blue bg-ink-blue-soft text-ink-blue-text')}>
 			<canvas ref={canvas} aria-hidden="true" className="block h-auto bg-white shadow-xs" style={{ width: THUMB_WIDTH, minHeight: 40 }} />
 			<span className="tabular-nums">{page}</span>
 		</button>

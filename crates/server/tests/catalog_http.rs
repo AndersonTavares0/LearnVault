@@ -423,6 +423,160 @@ async fn admin_rescan_populates_the_authenticated_catalog() {
 }
 
 #[tokio::test]
+async fn async_rescan_returns_job_handle_and_keeps_terminal_result_after_lock_release() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = temp.path().join("library");
+    fs::create_dir_all(library.join("Course")).unwrap();
+    fs::write(library.join("Course/lesson.mp4"), b"video").unwrap();
+    let mut cfg = Config::from_args([
+        "learnvault-server",
+        "--database",
+        temp.path().join("catalog.sqlite").to_str().unwrap(),
+        "--library-root",
+        library.to_str().unwrap(),
+    ])
+    .unwrap();
+    cfg.admin_username = Some("admin".to_owned());
+    cfg.admin_password = Some("uma senha local muito segura".to_owned());
+    cfg.cookie_secure = false;
+    let app = build_router(AppState::initialize(cfg).await.unwrap());
+    let cookie = login(&app).await;
+
+    let accepted = app
+        .clone()
+        .oneshot(
+            Request::post("/api/admin/catalog/rescan")
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie)
+                .header("prefer", "respond-async")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), StatusCode::ACCEPTED);
+    assert_private_no_store(&accepted);
+    assert_eq!(accepted.headers()["preference-applied"], "respond-async");
+    let location = accepted.headers()["location"].to_str().unwrap().to_owned();
+    assert!(location.starts_with("/api/admin/catalog/rescan/"));
+    let accepted: serde_json::Value =
+        serde_json::from_slice(&accepted.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let id = accepted["id"].as_str().unwrap();
+    assert_eq!(location, format!("/api/admin/catalog/rescan/{id}"));
+
+    let anonymous = app
+        .clone()
+        .oneshot(Request::get(&location).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+    assert_private_no_store(&anonymous);
+
+    let result = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::get(&location)
+                        .header("cookie", &cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_private_no_store(&response);
+            let body: serde_json::Value =
+                serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            if body["complete"] == true {
+                break body;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("async job should reach a terminal result");
+    assert!(result["result"]["scan_id"].as_i64().unwrap() > 0);
+    assert_eq!(result["result"]["courses"], 1);
+
+    let later_sync = app
+        .clone()
+        .oneshot(
+            Request::post("/api/admin/catalog/rescan")
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(later_sync.status(), StatusCode::OK);
+    let old_result = app
+        .clone()
+        .oneshot(
+            Request::get(&location)
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let old_result: serde_json::Value =
+        serde_json::from_slice(&old_result.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    assert_eq!(old_result["result"]["scan_id"], result["result"]["scan_id"]);
+
+    let created = app
+        .clone()
+        .oneshot(
+            Request::post("/api/admin/users")
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"username":"student","password":"uma senha de aluno segura"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let student_login = app
+        .clone()
+        .oneshot(
+            Request::post("/api/login")
+                .header("origin", "http://localhost")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"username":"student","password":"uma senha de aluno segura"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(student_login.status(), StatusCode::OK);
+    let student_cookie = student_login.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let forbidden = app
+        .oneshot(
+            Request::get(&location)
+                .header("cookie", student_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+    assert_private_no_store(&forbidden);
+}
+
+#[tokio::test]
 async fn catalog_reports_database_errors_without_caching_or_leaking_paths() {
     let temp = tempfile::tempdir().unwrap();
     let course = temp.path().join("course");
@@ -911,4 +1065,59 @@ async fn rescan_discovers_new_library_folders_and_imports_by_relative_name() {
         .await
         .unwrap();
     assert_eq!(escape.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn the_catalog_is_gzipped_on_request_and_media_never_is() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = temp.path().join("library");
+    let module = library.join("Course").join("01 Intro");
+    fs::create_dir_all(&module).unwrap();
+    for lesson in 0..20 {
+        fs::write(module.join(format!("{lesson:02} Lesson.mp4")), [b'x'; 4096]).unwrap();
+    }
+    let mut cfg = config(&temp);
+    cfg.library_root = Some(library);
+    let app = build_router(AppState::initialize(cfg).await.unwrap());
+    let cookie = login(&app).await;
+    course_rescan(&app, &cookie).await;
+    let get = async |path: &str, name: &str, value: &str| {
+        app.clone()
+            .oneshot(
+                Request::get(path)
+                    .header("cookie", &cookie)
+                    .header("accept-encoding", "gzip")
+                    .header(name, value)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    };
+
+    let response = get("/api/catalog", "x-test", "1").await;
+    assert_eq!(response.headers()["content-encoding"], "gzip");
+    assert_eq!(response.headers()["vary"], "accept-encoding");
+    assert!(!response.headers().contains_key("content-length"));
+    let etag = response.headers()["etag"].to_str().unwrap().to_owned();
+    assert!(etag.starts_with("W/"), "one tag covers both encodings");
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let catalog: serde_json::Value =
+        serde_json::from_reader(flate2::read::GzDecoder::new(&body[..])).unwrap();
+    let course = catalog["nodes"][0]["course_id"].as_str().unwrap();
+
+    let strong = etag.trim_start_matches("W/");
+    for tags in [&etag, strong, "*", &format!("\"other\", {strong}")] {
+        let revalidated = get("/api/catalog", "if-none-match", tags).await;
+        assert_eq!(revalidated.status(), StatusCode::NOT_MODIFIED, "{tags}");
+        assert!(!revalidated.headers().contains_key("content-encoding"));
+    }
+
+    let media = format!("/api/media?course={course}&path=01%20Intro/00%20Lesson.mp4");
+    for (range, status) in [("x-test", 200), ("range", 206)] {
+        let response = get(&media, range, "bytes=0-2047").await;
+        assert_eq!(response.status(), status);
+        assert!(!response.headers().contains_key("content-encoding"));
+        assert!(response.headers().contains_key("content-length"));
+    }
 }

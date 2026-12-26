@@ -333,13 +333,18 @@ jobs:
   windows-core:
     name: Windows core tests
     runs-on: windows-latest
-    timeout-minutes: 20
-    needs: [change-scope]
+    timeout-minutes: 40
+    needs: [change-scope, web-artifacts]
     if: ${{ needs['change-scope'].outputs.docs_release_only != 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The desktop crate embeds this build at compile time.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spa-desktop-build
+          path: crates/desktop/frontend-dist
       - name: Install Rust toolchain
         run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Cache Cargo registry and target
@@ -349,7 +354,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: rust-${{ runner.os }}-1.99.0-core-${{ hashFiles('Cargo.lock') }}
+          key: rust-${{ runner.os }}-1.99.0-core-desktop-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             rust-${{ runner.os }}-1.99.0-core-
       - name: Check formatting
@@ -358,6 +363,9 @@ jobs:
         run: cargo clippy -p learnvault-core --all-targets --locked -- -D warnings
       - name: Run core tests
         run: cargo test -p learnvault-core --locked
+      # Windows-only desktop code (cfg(windows)) is compiled nowhere else before a release.
+      - name: Run desktop tests
+        run: cargo test -p learnvault-desktop --locked
 
   desktop:
     name: Desktop crate compile and guards

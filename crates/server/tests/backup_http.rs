@@ -360,6 +360,43 @@ async fn plain_restore_round_trip_replaces_data_and_signs_everyone_out() {
 }
 
 #[tokio::test]
+async fn a_good_backup_replaces_a_damaged_live_database() {
+    let temp = TempDir::new().unwrap();
+    let (app, cookie) = app_with_marker(&temp).await;
+    set_marker(&temp, "lib-before");
+    let backup = plain_backup(&app, &cookie).await;
+    let live = temp.path().join("learnvault.sqlite");
+    // Damages a table that the restore request itself never reads.
+    let page: usize = {
+        let db = Database::open(&live).unwrap();
+        db.connection()
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+            .unwrap();
+        db.connection()
+            .query_row(
+                "SELECT rootpage FROM sqlite_master WHERE name = 'media_bookmark'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap() as usize
+    };
+    let mut bytes = std::fs::read(&live).unwrap();
+    bytes[(page - 1) * 4096..page * 4096].fill(0xAA);
+    std::fs::write(&live, &bytes).unwrap();
+
+    let (status, json) = restore(&app, &cookie, "http://localhost", None, backup).await;
+
+    assert_eq!(status, StatusCode::OK, "{json}");
+    let safety = std::fs::read(temp.path().join(json["safety_copy"].as_str().unwrap())).unwrap();
+    assert_eq!(
+        safety[(page - 1) * 4096..page * 4096],
+        bytes[(page - 1) * 4096..page * 4096]
+    );
+    assert!(has_marker(&temp, "lib-before"));
+    still_serving(&app, &login(&app).await).await;
+}
+
+#[tokio::test]
 async fn encrypted_round_trip_and_rejections_leave_the_database_untouched() {
     let temp = TempDir::new().unwrap();
     let (app, cookie) = app_with_marker(&temp).await;

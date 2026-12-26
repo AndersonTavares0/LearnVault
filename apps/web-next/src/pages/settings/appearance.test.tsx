@@ -51,14 +51,6 @@ describe('AppearanceSettings', () => {
 		expect(saved().font).toBe(expected);
 	});
 
-	it('saves the reading background as the reader theme of the signed-in person', () => {
-		render(<AppearanceSettings userId="u1" />);
-		press('Reading background', 'Night');
-		const stored = Object.entries(localStorage).find(([key]) => key.includes('u1'));
-		expect(JSON.parse(stored![1]).pdfTheme).toBe('night');
-		expect(group('Reading background').getByRole('button', { name: 'Night' }).getAttribute('aria-pressed')).toBe('true');
-	});
-
 	it('marks only the current option of a group as pressed', () => {
 		render(<AppearanceSettings />);
 		const pressed = group('Density').getAllByRole('button').filter((button) => button.getAttribute('aria-pressed') === 'true');

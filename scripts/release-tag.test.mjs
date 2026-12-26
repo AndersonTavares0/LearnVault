@@ -25,6 +25,9 @@ function fixture(t) {
     return { directory, git, commit };
 }
 
+// The step pipes through jq, which GitHub runners have and Windows usually does not. CI never skips.
+const needsJq = { skip: process.platform === 'win32' && spawnSync('bash', ['-c', 'command -v jq']).status !== 0 && 'jq is not installed' };
+
 test('manual release repair only runs from main', t => {
     const { directory } = fixture(t);
     for (const [ref, expected] of [['refs/heads/main', 0], ['refs/heads/feature', 1]]) {
@@ -41,7 +44,7 @@ test('manual release repair only runs from main', t => {
     assert.equal(releaseEvent.status, 0, releaseEvent.stderr);
 });
 
-test('release repair rejects missing and draft targets, and reports pre-releases, without creating or publishing releases', t => {
+test('release repair rejects missing and draft targets, and reports pre-releases, without creating or publishing releases', needsJq, t => {
     const { directory } = fixture(t);
     const script = runBlock('Require an existing published release');
     const wrapped = `gh() { printf '%s' "$GH_RESULT"; }\n${script}`;
@@ -105,6 +108,35 @@ test('manual repair does not move latest or publish before the post-build tag ch
     const assetCheck = workflow.indexOf('- name: Confirm release tag did not move');
     const upload = workflow.indexOf('- name: Upload assets to the published release');
     assert.ok(checksum < assetCheck && assetCheck < upload, 'asset tag is checked immediately before upload');
+});
+
+test('only the newest published release of a minor line moves the minor tag', t => {
+    const { directory } = fixture(t);
+    const script = runBlock('Check whether this is the newest release of its minor line');
+    const published = ['v0.10.0', 'v0.9.10', 'v0.9.9', 'v0.9.2', 'v10.9.99', 'v0.9.11-rc.1'].join('\n');
+    for (const [tag, releases, newest] of [
+        ['v0.9.10', published, true],
+        ['v0.9.9', published, false],
+        ['v0.10.0', published, true],
+        ['v0.9.11', published, true], // the release list may not show a new release yet
+        ['v0.8.0', '', true]
+    ]) {
+        const output = join(directory, `line-${tag}`);
+        const result = spawnSync('bash', ['-c', `gh() { printf '%s' "$GH_RESULT"; }\n${script}`], {
+            cwd: directory, encoding: 'utf8',
+            env: { PATH: process.env.PATH, GITHUB_REPOSITORY: 'owner/repo', RELEASE_TAG: tag, GH_RESULT: releases, GITHUB_OUTPUT: output }
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(readFileSync(output, 'utf8').trim(), `newest=${newest}`, tag);
+    }
+    const unread = spawnSync('bash', ['-c', `gh() { return 1; }\n${script}`], {
+        cwd: directory, encoding: 'utf8',
+        env: { PATH: process.env.PATH, GITHUB_REPOSITORY: 'owner/repo', RELEASE_TAG: 'v0.9.9', GITHUB_OUTPUT: join(directory, 'line-unread') }
+    });
+    assert.notEqual(unread.status, 0, 'an unreadable release list must stop before any tag moves');
+    const container = workflow.slice(workflow.indexOf('\n  container:\n'), workflow.indexOf('\n  publish:\n'));
+    assert.match(container, /pattern=\{\{major\}\}\.\{\{minor\}\},.*steps\.minor-line\.outputs\.newest == 'true'/);
+    assert.ok(container.indexOf('id: minor-line') < container.indexOf('id: meta'));
 });
 
 test('release resolution uses the requested tag when dispatch HEAD has advanced', t => {
@@ -329,7 +361,7 @@ test('partial-publication alert does not run rollback path text as shell command
     assert.match(run, /\.github\/workflows\/rollback\.yml/);
 });
 
-test('a release must be published and not a draft; a pre-release is flagged so it keeps the moving tags', t => {
+test('a release must be published and not a draft; a pre-release is flagged so it keeps the moving tags', needsJq, t => {
     const { directory } = fixture(t);
     const script = runBlock('Require an existing published release');
     const output = join(directory, 'kind-output');

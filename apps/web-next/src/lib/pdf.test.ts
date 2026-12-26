@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeOutlineIndex, MAX_OUTLINE_DEPTH, MAX_OUTLINE_ITEMS, readOutline, type OutlineSource, clampPage, containsText, foldText, markHits, quoteWithPage, findLessonPdf, formatFileSize, isPdf, lessonPdfId, marksToMarkdown, markToEditorValues, nextPage, PDF_MARK_COLORS, pageAt, pagesMatching, pageScroll, pageWindow, pdfCommand, sanitizeQuote, selectionBoxes, stepZoom } from './pdf';
+import { activeOutlineIndex, MAX_OUTLINE_DEPTH, MAX_OUTLINE_ITEMS, readOutline, type OutlineSource, clampPage, containsText, exportAnnotatedPdf, foldText, markHits, quoteWithPage, findLessonPdf, formatFileSize, isPdf, lessonPdfId, marksToMarkdown, markToEditorValues, nextPage, PDF_MARK_COLORS, pageAt, pagesMatching, pageScroll, pageWindow, pdfCommand, sanitizeQuote, selectionBoxes, stepZoom } from './pdf';
 import type { FileEntry, Lesson, PdfAnnotation } from './transport';
 
 const file = (name: string, extra: Partial<FileEntry> = {}): FileEntry => ({ name, path: `c/${name}`, size: 1, mediaId: name, kind: 'material', availability: 'available', ...extra });
@@ -276,6 +276,38 @@ describe('markToEditorValues', () => {
 		const [one] = markToEditorValues({ ...item, kind: 'underline' }, [0, 0, 400, 300], 0);
 		expect(one.value.rect[3] - one.value.rect[1]).toBeCloseTo(4.5);
 		expect(one.value.rect[1]).toBeCloseTo(210);
+	});
+});
+
+describe('exportAnnotatedPdf', () => {
+	const mark = (annotationId: string, page: number): PdfAnnotation => ({
+		annotationId, mediaId: 'm', page, kind: 'highlight', color: 'yellow',
+		rects: [{ x: 0.1, y: 0.2, width: 0.5, height: 0.1 }], quote: '', content: '', createdAt: 1, updatedAt: 1
+	});
+
+	it('does not re-export marks deleted before a second save and leaves annotationStorage clean', async () => {
+		const entries = new Map<string, unknown>();
+		const snapshots: string[][] = [];
+		const doc = {
+			annotationStorage: {
+				setValue: (key: string, value: unknown) => { entries.set(key, value); },
+				remove: (key: string) => { entries.delete(key); },
+				resetModified: () => undefined,
+				[Symbol.iterator]: () => entries[Symbol.iterator]()
+			},
+			getPage: async () => ({ view: [0, 0, 400, 300] }),
+			saveDocument: async () => {
+				snapshots.push([...entries.keys()]);
+				return new Uint8Array([1, 2, 3]);
+			}
+		};
+
+		await exportAnnotatedPdf(doc, [mark('m1', 1), mark('m2', 2)]);
+		await exportAnnotatedPdf(doc, [mark('m2', 2)]);
+
+		expect(snapshots[0]).toEqual(['pdfjs_internal_editor_m1_0', 'pdfjs_internal_editor_m2_0']);
+		expect(snapshots[1]).toEqual(['pdfjs_internal_editor_m2_0']);
+		expect(entries.size).toBe(0);
 	});
 });
 

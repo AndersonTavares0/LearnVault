@@ -7,7 +7,7 @@ export function SettingsGroup({ title, description, children, className }: { tit
 	const id = useId();
 	return (
 		<section aria-labelledby={title ? id : undefined} className={cn('space-y-1', className)}>
-			{title && <h3 id={id} className="pb-1 text-[15px] font-semibold">{title}</h3>}
+			{title && <h3 id={id} className="pb-1 text-base font-semibold">{title}</h3>}
 			{description && <p className="text-sm text-muted-foreground">{description}</p>}
 			<div className="divide-y divide-[var(--study-rule)] overflow-hidden rounded-xl border border-[var(--study-rule)] bg-card px-5">{children}</div>
 		</section>
@@ -32,12 +32,12 @@ export function SettingsRow({ label, help, htmlFor, group = false, children, cla
 }
 
 /** Segmented single choice; keeps `aria-pressed` buttons inside a named group. */
-export function Segmented<T extends string>({ label, help, options, value, text, disabled = false, onChange }: { label: string; help?: ReactNode; options: readonly T[]; value: T; text: (value: T) => string; disabled?: boolean; onChange: (value: T) => void }) {
+export function Segmented<T extends string>({ label, help, options, value, text, disabled = false, equalRow = false, onChange }: { label: string; help?: ReactNode; options: readonly T[]; value: T; text: (value: T) => string; disabled?: boolean; equalRow?: boolean; onChange: (value: T) => void }) {
 	return (
 		<SettingsRow label={label} help={help} group>
-			<div className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
+			<div className={cn('gap-0.5 rounded-lg bg-muted p-0.5', equalRow ? 'grid w-full grid-flow-col auto-cols-fr sm:inline-flex sm:w-auto' : 'inline-flex flex-wrap')}>
 				{options.map((option) => (
-					<button key={option} type="button" aria-pressed={option === value} disabled={disabled} onClick={() => onChange(option)} className={cn('min-h-9 min-w-9 rounded-md px-3 text-sm transition-colors focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50', option === value ? 'bg-card font-semibold text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{text(option)}</button>
+					<button key={option} type="button" aria-pressed={option === value} disabled={disabled} onClick={() => onChange(option)} className={cn('min-h-9 rounded-md touch:min-h-11 text-sm transition-colors focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50', equalRow ? 'min-w-0 px-0 sm:min-w-9 sm:px-3 sm:touch:min-w-10' : 'min-w-9 px-3 touch:min-w-10', option === value ? 'bg-card font-semibold text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{text(option)}</button>
 				))}
 			</div>
 		</SettingsRow>

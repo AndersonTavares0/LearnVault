@@ -404,7 +404,7 @@ pub(crate) async fn media_transcode(
             .into_response();
     }
 
-    let Some(stream_permit) = state.try_acquire_media_stream() else {
+    let Some(stream_permit) = state.try_acquire_transcode() else {
         return service_unavailable();
     };
 

@@ -78,7 +78,7 @@ export function ShortcutsDialog({ keys = true }: { keys?: boolean } = {}) {
 					{shortcutGroups().map(([group, rows]) => (
 						<dl key={group} className="flex flex-col gap-1.5">
 							<p className="mb-0.5 text-xs font-semibold text-muted-foreground">{group}</p>
-							{rows.map(([label, keys]) => <div key={label} className="flex min-h-[26px] items-center gap-2 text-[13px]"><dt className="flex-1">{label}</dt><dd className="flex gap-[3px]">{keys.map((key) => <kbd key={key} className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-[5px] border border-b-2 border-border-strong bg-card px-1.5 font-mono text-[11px] font-medium text-secondary-foreground">{key}</kbd>)}</dd></div>)}
+							{rows.map(([label, keys]) => <div key={label} className="flex min-h-[26px] items-center gap-2 text-xs"><dt className="flex-1">{label}</dt><dd className="flex gap-[3px]">{keys.map((key) => <kbd key={key} className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-[5px] border border-b-2 border-border-strong bg-card px-1.5 font-mono text-2xs font-medium text-secondary-foreground">{key}</kbd>)}</dd></div>)}
 						</dl>
 					))}
 				</div>

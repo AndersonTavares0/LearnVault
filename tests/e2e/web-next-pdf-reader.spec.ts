@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildPdf } from './fixtures/make-pdf';
-import { collectCspViolations, createTest, expectNoAxeViolations, setTheme, signIn } from './web-next-support';
+import { chooseModuleAction, collectCspViolations, createTest, expectNoAxeViolations, setTheme, signIn } from './web-next-support';
 
 // Continuous reading, keyboard shortcuts and night mode in the PDF reader, behind the real
 // server and its CSP. Fixtures are generated in memory, so no PDF is committed.
@@ -71,7 +71,7 @@ async function openReader(page: Page, origin: string, name = 'Continuous') {
 	}
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.getByRole('link', { name: 'Course' }).first().click();
-	await page.getByRole('button', { name: 'Expand all' }).click();
+	await chooseModuleAction(page, 'Expand all');
 	await page.getByRole('link', { name: new RegExp(name) }).first().click();
 	await expect(reader(page)).toBeVisible();
 	await expect(page.locator('[data-page="1"] .pdf-text-layer')).toContainText('Page one: ownership.', { timeout: 15_000 });
@@ -263,7 +263,7 @@ test('a mark is exported as an annotated PDF and sent to the lesson notes', asyn
 	await page.getByRole('button', { name: 'Send mark on page 1 to notes' }).click();
 	await expect(page.getByText('Saved to the lesson notes.')).toBeVisible();
 	await page.goto(`${origin}/#/notes`);
-	const noteSource = page.getByRole('link', { name: 'Continuous · Page 1' });
+	const noteSource = page.getByRole('listitem').filter({ hasText: /— .+, p\. 1/ }).getByRole('link', { name: 'Continuous · Page 1' });
 	await expect(noteSource).toHaveAttribute('href', /\?t=1$/);
 	await noteSource.click();
 	await expect(pageField(page)).toHaveValue('1');

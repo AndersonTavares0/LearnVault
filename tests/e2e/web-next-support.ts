@@ -13,12 +13,39 @@ export const PASSWORD = 'uma senha local muito segura';
 /** Home greets by time of day ("Good evening, admin", "Boa noite, admin"). */
 export const HOME_GREETING = /^(Good (morning|afternoon|evening)|Bom dia|Boa tarde|Boa noite)/;
 
-export async function signIn(page: Page, origin: string) {
+export async function signIn(page: Page, origin: string, username = 'admin', password = PASSWORD) {
 	await page.goto(`${origin}/#/login`);
-	await page.getByLabel('Username', { exact: true }).fill('admin');
-	await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+	await page.getByLabel('Username', { exact: true }).fill(username);
+	await page.getByLabel('Password', { exact: true }).fill(password);
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: HOME_GREETING })).toBeVisible();
+}
+
+export type Lesson = { path: string; mediaId: string; courseId: string; url: string };
+
+/** Signs in, waits until the first index has `count` lessons, and returns them in library order. */
+export async function signInWithLessons(page: Page, origin: string, count: number): Promise<Lesson[]> {
+	type Node = { role: string; path: string; course_id?: string; files: { media_id: string; kind: string }[]; children: Node[] };
+	let lessons: Lesson[] = [];
+	await signIn(page, origin);
+	await expect.poll(async () => {
+		const { nodes } = await (await page.request.get(`${origin}/api/catalog`)).json() as { nodes: Node[] };
+		const collect = (node: Node, courseId: string): Lesson[] => [
+			...(node.role === 'lesson' ? [{ path: node.path, courseId, mediaId: node.files.find((file) => file.kind === 'media')!.media_id, url: `${origin}/#/course/${courseId}/${encodeURIComponent(node.path)}` }] : []),
+			...node.children.flatMap((child) => collect(child, courseId))
+		];
+		lessons = nodes.flatMap((course) => collect(course, course.course_id!));
+		return lessons.length;
+	}, { timeout: 15_000 }).toBe(count);
+	await page.reload();
+	return lessons;
+}
+
+/** Opens a lesson and waits for its note editor. */
+export async function openLesson(page: Page, lesson: Lesson) {
+	await page.goto(lesson.url);
+	// Attached, not visible: on a phone the tools rest in a closed sheet.
+	await expect(page.locator('#note-draft')).toBeAttached();
 }
 
 /** Sets the app theme regardless of the current or system theme. */
@@ -28,6 +55,12 @@ export async function setTheme(page: Page, theme: 'light' | 'dark') {
 		await page.getByRole('button', { name: theme === 'dark' ? 'Switch to the dark theme' : 'Switch to the light theme' }).click();
 	}
 	await expect(html).toHaveAttribute('data-theme', theme);
+}
+
+/** Picks a section of Settings from the phone's list. */
+export async function chooseSettingsSection(page: Page, section: string) {
+	await page.getByRole('combobox', { name: /^(Settings section|Seção dos ajustes)$/ }).click();
+	await page.getByRole('option', { name: section, exact: true }).click();
 }
 
 /** Fails on any WCAG 2.2 AA issue axe can detect on the current page. */
@@ -41,6 +74,12 @@ export function collectCspViolations(page: Page): string[] {
 	page.on('console', (message) => { if (message.type() === 'error' && /Content Security Policy/.test(message.text())) violations.push(message.text()); });
 	return violations;
 }
+/** The course page keeps Expand all, Collapse all and Reorder in one menu. */
+export async function chooseModuleAction(page: Page, name: string) {
+	await page.getByRole('button', { name: 'Module actions' }).click();
+	await page.getByRole('menuitem', { name }).click();
+}
+
 /** The default library: two lessons whose media is not playable (enough for navigation tests). */
 export async function basicLibrary(library: string) {
 	for (const lesson of ['01 Ownership', '02 Borrowing']) {

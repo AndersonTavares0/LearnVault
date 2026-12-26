@@ -57,7 +57,7 @@ export function BreakOverlay({ phase, mode, remainingSeconds, running, notes, re
 			{phase === 'break' ? (
 				<>
 					<p className="text-sm text-[#A8AAAD]">{tr(`Round done. ${modeLabel(mode)}.`, `Rodada concluída. ${modeLabel(mode)}.`)}</p>
-					<p className="font-mono text-7xl leading-none font-normal tracking-tight tabular-nums sm:text-[96px]" aria-label={tr(`${clock} remaining`, `${clock} restantes`)}>{clock}</p>
+					<p className="text-7xl leading-none font-normal tracking-tight sm:text-8xl" aria-label={tr(`${clock} remaining`, `${clock} restantes`)}>{clock}</p>
 					<h2 className="max-w-[460px] font-reading text-xl leading-normal font-normal text-balance">{message}</h2>
 					<div className="flex gap-1.5" role="img" aria-label={tr(`Focus ${filled} of ${settings.longEvery}`, `Foco ${filled} de ${settings.longEvery}`)}>
 						{Array.from({ length: settings.longEvery }, (_, index) => <i key={index} className={cn('h-1 w-7 rounded-sm', index < filled ? 'bg-[#D6D7D9]' : 'bg-[#3A3C3F]')} />)}
@@ -78,7 +78,7 @@ export function BreakOverlay({ phase, mode, remainingSeconds, running, notes, re
 				</>
 			)}
 			<p className="mt-4 text-xs text-[#A8AAAD] sm:absolute sm:bottom-6 sm:mt-0">
-				{resumeAt !== undefined && <>{tr('When you return, the lesson continues from ', 'Ao voltar, a aula continua de ')}<span className="font-mono">{formatClock(resumeAt)}</span>{' · '}</>}
+				{resumeAt !== undefined && <>{tr('When you return, the lesson continues from ', 'Ao voltar, a aula continua de ')}{formatClock(resumeAt)}{' · '}</>}
 				{tr('Esc closes', 'Esc fecha')}
 			</p>
 		</div>,

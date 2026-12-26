@@ -98,6 +98,7 @@ pub(crate) async fn media(
     let path = query.path;
     let lookup_path = path.clone();
     let library_id = course.id.clone();
+    let user_id = user.user_id.clone();
     // Avoids holding resources just to return 503 under saturation.
     if !state.has_blocking_capacity() {
         return service_unavailable();
@@ -134,7 +135,7 @@ pub(crate) async fn media(
     let stream_permit = if method == Method::HEAD {
         None
     } else {
-        match state.try_acquire_media_stream() {
+        match state.try_acquire_media_stream(&user_id) {
             Some(permit) => Some(permit),
             None => return service_unavailable(),
         }
@@ -267,6 +268,7 @@ async fn remote_media(
         return service_unavailable();
     };
     let lookup_path = path;
+    let user_id = user.user_id.clone();
     let lookup = tokio::task::spawn_blocking(move || {
         let _blocking_task = blocking_task;
         if !learnvault_core::can_user_access_course(
@@ -305,7 +307,7 @@ async fn remote_media(
     let permit = if method == Method::HEAD {
         None
     } else {
-        match state.try_acquire_media_stream() {
+        match state.try_acquire_media_stream(&user_id) {
             Some(permit) => Some(permit),
             None => return service_unavailable(),
         }

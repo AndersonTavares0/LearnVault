@@ -85,8 +85,11 @@ describe('sync settings', () => {
 		expect((screen.getByRole('button', { name: 'Sync now' }) as HTMLButtonElement).disabled).toBe(true);
 
 		finish({ pushed: 2, pulled: 1, pending: 0, error: null });
-		expect(await screen.findByText('Last sync: 2 sent, 1 received, 0 pending.')).toBeTruthy();
-		expect(screen.getByText('Everything is synced.')).toBeTruthy();
+		expect(await screen.findByText('Last sync: 2 sent to server, 1 received, 0 waiting.')).toBeTruthy();
+		expect(screen.getByText('No changes waiting to upload.')).toBeTruthy();
+		expect(screen.queryByText('Everything is synced.')).toBeNull();
+		expect(screen.getByText(/only appear on the other side when both devices share the same library database/)).toBeTruthy();
+		expect(screen.getByText(/Favorites, PDF marks, focus sessions and goals are not synced/)).toBeTruthy();
 		expect((screen.getByRole('button', { name: 'Sync now' }) as HTMLButtonElement).disabled).toBe(false);
 	});
 

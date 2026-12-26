@@ -13,8 +13,8 @@ describe('buildLibrary', () => {
 	it('derives progress, status and the next lesson per course', () => {
 		const library = buildLibrary({ catalog, recent: [progress('r1', true), progress('a1', false)], favoriteCourseIds: new Set(['go']) });
 		const rust = library.entries.find((entry) => entry.courseId === 'rust')!;
-		expect(rust).toMatchObject({ status: 'in_progress', done: 1, total: 2 });
-		expect(library.entries.find((entry) => entry.courseId === 'art')!.next?.path).toBe('lessons/a1');
+		expect(rust).toMatchObject({ status: 'in_progress', done: 1, total: 2, next: { path: 'lessons/r2', started: false } });
+		expect(library.entries.find((entry) => entry.courseId === 'art')!.next).toMatchObject({ path: 'lessons/a1', started: true });
 		expect(library.entries.find((entry) => entry.courseId === 'go')!).toMatchObject({ status: 'not_started', favorite: true, next: { path: 'lessons/g1' } });
 		expect(library.counts).toEqual({ all: 3, in_progress: 2, not_started: 1, completed: 0, favorites: 1 });
 		expect(library.categories).toEqual(['Design', 'Dev']);
@@ -32,6 +32,11 @@ describe('buildLibrary', () => {
 	it('lists one resume card per course, newest first, skipping completed lessons', () => {
 		const library = buildLibrary({ catalog, recent: [progress('r2', false), progress('r1', false), progress('g1', true), progress('a2', false)], favoriteCourseIds: new Set() });
 		expect(library.resume.map((entry) => [entry.location.courseId, entry.progress.mediaId])).toEqual([['rust', 'r2'], ['art', 'a2']]);
+	});
+
+	it('does not resume a lesson whose completion was undone before it was ever watched', () => {
+		const library = buildLibrary({ catalog, recent: [progress('r2', false, 0), progress('r1', false)], favoriteCourseIds: new Set() });
+		expect(library.resume.map((entry) => entry.progress.mediaId)).toEqual(['r1']);
 	});
 
 	it('records the newest study time per course', () => {

@@ -1,13 +1,15 @@
 //! HTTP endpoints of the catalog, of the administrative rescan and of the course registry.
 
 use std::{
+    collections::VecDeque,
     fs::{File, OpenOptions},
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use axum::{
     Json,
-    extract::State,
+    extract::{Path as AxumPath, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -130,7 +132,7 @@ struct CatalogFileResponse {
     page_count: Option<i64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Debug)]
 pub(crate) struct RescanResponse {
     pub(crate) scan_id: i64,
     pub(crate) complete: bool,
@@ -147,6 +149,62 @@ pub(crate) struct RescanResponse {
     /// Unregistered course folders discovered under `--library-root`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) discovered: Vec<crate::courses::DiscoveredCourse>,
+}
+
+const RESCAN_JOB_RETENTION: Duration = Duration::from_secs(5 * 60);
+const MAX_RESCAN_JOBS: usize = 32;
+
+#[derive(Default, Debug)]
+pub(crate) struct ManualRescanJobs {
+    jobs: VecDeque<ManualRescanJob>,
+    #[cfg(test)]
+    pub(crate) test_worker_gate: Option<std::sync::Arc<tokio::sync::Notify>>,
+}
+
+#[derive(Debug)]
+struct ManualRescanJob {
+    id: String,
+    changed: Instant,
+    result: Option<Result<RescanResponse, &'static str>>,
+}
+
+impl ManualRescanJobs {
+    fn prune(&mut self) {
+        self.jobs
+            .retain(|job| job.result.is_none() || job.changed.elapsed() < RESCAN_JOB_RETENTION);
+    }
+
+    fn insert(&mut self, id: String) -> bool {
+        self.prune();
+        while self.jobs.len() >= MAX_RESCAN_JOBS {
+            let Some(position) = self.jobs.iter().position(|job| job.result.is_some()) else {
+                return false;
+            };
+            self.jobs.remove(position);
+        }
+        self.jobs.push_back(ManualRescanJob {
+            id,
+            changed: Instant::now(),
+            result: None,
+        });
+        true
+    }
+
+    fn finish(&mut self, id: &str, result: Result<RescanResponse, &'static str>) {
+        if let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) {
+            job.changed = Instant::now();
+            job.result = Some(result);
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct RescanJobResponse {
+    complete: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<RescanResponse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<&'static str>,
 }
 
 pub(crate) async fn catalog(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -185,18 +243,21 @@ pub(crate) async fn catalog(State(state): State<AppState>, headers: HeaderMap) -
             .into_iter()
             .filter(|course| is_allowed(&course.id))
             .collect();
-        build_course_catalog(
+        let catalog = build_course_catalog(
             &database,
             &filtered_courses,
             &sources,
             &is_allowed,
             &orders,
             &covers,
-        )
+        )?;
+        // Serializing and hashing megabytes needs neither the database nor a Tokio thread.
+        drop(database);
+        Ok::<_, learnvault_core::Error>(catalog_response(&headers, catalog))
     })
     .await
     {
-        Ok(Ok(catalog)) => catalog_response(&headers, catalog),
+        Ok(Ok(response)) => response,
         Ok(Err(_)) | Err(_) => internal_error("catalog unavailable"),
     }
 }
@@ -205,22 +266,26 @@ pub(crate) async fn catalog(State(state): State<AppState>, headers: HeaderMap) -
 ///
 /// The response is still always revalidated (`private, no-cache`), so a `304`
 /// never serves stale data: it only avoids retransmitting the whole tree when nothing changed.
-/// The hash covers the serialized body, which includes the ordering and the covers applied.
+/// The hash covers the serialized body, which includes the ordering and the covers applied. The
+/// tag is weak because the same content goes out both plain and compressed.
 fn catalog_response(request: &HeaderMap, catalog: CatalogResponse) -> Response {
     let Ok(body) = serde_json::to_string(&catalog) else {
         return internal_error("catalog unavailable");
     };
-    let etag = HeaderValue::from_str(&format!("\"{}\"", crate::auth::hash_session_token(&body)))
-        .unwrap_or_else(|_| HeaderValue::from_static("\"0\""));
+    let etag = HeaderValue::from_str(&format!("W/\"{}\"", crate::auth::hash_session_token(&body)))
+        .unwrap_or_else(|_| HeaderValue::from_static("W/\"0\""));
+    // Weak comparison: a proxy or client may send the tag back without the `W/`.
     let matches = request
-        .get(header::IF_NONE_MATCH)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| {
-            let current = etag.to_str().unwrap_or_default();
-            value
-                .split(',')
-                .map(str::trim)
-                .any(|candidate| candidate == current)
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .any(|candidate| {
+            candidate == "*"
+                || etag.to_str().is_ok_and(|current| {
+                    current.trim_start_matches("W/") == candidate.trim_start_matches("W/")
+                })
         });
     let mut response = if matches {
         StatusCode::NOT_MODIFIED.into_response()
@@ -235,6 +300,9 @@ fn catalog_response(request: &HeaderMap, catalog: CatalogResponse) -> Response {
             .into_response()
     };
     response.headers_mut().insert(header::ETAG, etag);
+    response
+        .headers_mut()
+        .insert(header::VARY, HeaderValue::from_static("accept-encoding"));
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, no-cache"),
@@ -469,27 +537,95 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
         return service_unavailable();
     }
     let Ok(_local_lock) = state.rescan_lock.clone().try_lock_owned() else {
-        return status_private_no_store(StatusCode::CONFLICT);
+        return rescan_busy();
     };
 
-    let courses = state.courses_snapshot();
-    let discovered = match state.config.library_root.clone() {
-        Some(root) => {
-            let Some(discover_permit) = state.try_acquire_blocking_task() else {
-                return service_unavailable();
-            };
-            let existing = courses.clone();
-            match tokio::task::spawn_blocking(move || {
-                let _discover_permit = discover_permit;
-                crate::courses::discover_unregistered_courses(&root, &existing)
-            })
-            .await
-            {
-                Ok(found) => found,
-                Err(_) => return internal_error("rescan failed"),
-            }
+    if prefers_async(&headers) {
+        let file_lock = match acquire_rescan_file_lock(&state).await {
+            Ok(file) => file,
+            Err(RescanFailure::Busy) => return rescan_busy(),
+            Err(RescanFailure::Capacity) => return service_unavailable(),
+            Err(RescanFailure::Failed) => return internal_error("rescan failed"),
+        };
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        if !state.manual_rescan_jobs.lock().await.insert(id.clone()) {
+            return service_unavailable();
         }
-        None => Vec::new(),
+        let worker_state = state.clone();
+        let worker_id = id.clone();
+        tokio::spawn(async move {
+            let covers_dir = crate::covers::covers_dir(&worker_state.config.database_path);
+            #[cfg(test)]
+            let test_worker_gate = {
+                worker_state
+                    .manual_rescan_jobs
+                    .lock()
+                    .await
+                    .test_worker_gate
+                    .clone()
+            };
+            #[cfg(test)]
+            if let Some(gate) = test_worker_gate {
+                gate.notified().await;
+            }
+            worker_state.restore_returned_courses().await;
+            let courses = worker_state.courses_snapshot();
+            if !courses.is_empty() {
+                worker_state.indexer.start_manual(courses.len()).await;
+            }
+            let result = async {
+                let discovered = discover_courses(&worker_state, &courses)
+                    .await
+                    .map_err(|_| "rescan_failed")?;
+                if courses.is_empty() && discovered.is_empty() {
+                    return Err("no_courses_registered");
+                }
+                let mut summary = if courses.is_empty() {
+                    empty_rescan_response(Vec::new())
+                } else {
+                    run_rescan_courses(&worker_state, &courses, &covers_dir)
+                        .await
+                        .map_err(|_| "rescan_failed")?
+                };
+                summary.discovered = discovered;
+                Ok(summary)
+            }
+            .await;
+            let error = match &result {
+                Err(_) => Some("indexing_failed"),
+                Ok(summary) if summary.failed_courses > 0 => Some("indexing_failed"),
+                _ => None,
+            };
+            if !courses.is_empty() {
+                worker_state.indexer.finish_manual(error).await;
+            }
+            drop(file_lock);
+            drop(_local_lock);
+            worker_state
+                .manual_rescan_jobs
+                .lock()
+                .await
+                .finish(&worker_id, result);
+        });
+        let mut response = private_no_store(
+            (StatusCode::ACCEPTED, Json(serde_json::json!({"id": id}))).into_response(),
+        );
+        if let Ok(location) = HeaderValue::from_str(&format!("/api/admin/catalog/rescan/{id}")) {
+            response.headers_mut().insert(header::LOCATION, location);
+        }
+        response.headers_mut().insert(
+            "preference-applied",
+            HeaderValue::from_static("respond-async"),
+        );
+        return response;
+    }
+
+    state.restore_returned_courses().await;
+    let courses = state.courses_snapshot();
+    let discovered = match discover_courses(&state, &courses).await {
+        Ok(found) => found,
+        Err(RescanFailure::Capacity) => return service_unavailable(),
+        Err(RescanFailure::Busy | RescanFailure::Failed) => return internal_error("rescan failed"),
     };
     if courses.is_empty() && discovered.is_empty() {
         return private_no_store(
@@ -504,38 +640,15 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
     }
 
     if courses.is_empty() {
-        return private_no_store(
-            Json(RescanResponse {
-                scan_id: 0,
-                complete: true,
-                courses: 0,
-                failed_courses: 0,
-                inserted: 0,
-                updated: 0,
-                marked_missing: 0,
-                preserved: 0,
-                ambiguous_count: 0,
-                discovered,
-            })
-            .into_response(),
-        );
+        return private_no_store(Json(empty_rescan_response(discovered)).into_response());
     }
 
     let covers_dir = crate::covers::covers_dir(&state.config.database_path);
-    let lock_path = rescan_lock_path(&state.config.database_path);
-    let Some(lock_permit) = state.try_acquire_blocking_task() else {
-        return service_unavailable();
-    };
-    let _file_lock = match tokio::task::spawn_blocking(move || {
-        let _lock_permit = lock_permit;
-        try_rescan_file_lock(&lock_path)
-    })
-    .await
-    {
-        Ok(Ok(file)) => file,
-        Ok(Err(RescanFailure::Busy)) => return status_private_no_store(StatusCode::CONFLICT),
-        Ok(Err(RescanFailure::Capacity)) => return service_unavailable(),
-        Ok(Err(RescanFailure::Failed)) | Err(_) => return internal_error("rescan failed"),
+    let _file_lock = match acquire_rescan_file_lock(&state).await {
+        Ok(file) => file,
+        Err(RescanFailure::Busy) => return rescan_busy(),
+        Err(RescanFailure::Capacity) => return service_unavailable(),
+        Err(RescanFailure::Failed) => return internal_error("rescan failed"),
     };
 
     state.indexer.start_manual(courses.len()).await;
@@ -558,9 +671,135 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
             summary.discovered = discovered;
             private_no_store(Json(summary).into_response())
         }
-        Err(RescanFailure::Busy) => status_private_no_store(StatusCode::CONFLICT),
+        Err(RescanFailure::Busy) => rescan_busy(),
         Err(RescanFailure::Capacity) => service_unavailable(),
         Err(RescanFailure::Failed) => internal_error("rescan failed"),
+    }
+}
+
+fn prefers_async(headers: &HeaderMap) -> bool {
+    headers
+        .get("prefer")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value.split(',').any(|preference| {
+                preference
+                    .trim()
+                    .split(';')
+                    .next()
+                    .is_some_and(|directive| directive.trim().eq_ignore_ascii_case("respond-async"))
+            })
+        })
+}
+
+async fn acquire_rescan_file_lock(state: &AppState) -> Result<File, RescanFailure> {
+    let permit = state
+        .try_acquire_blocking_task()
+        .ok_or(RescanFailure::Capacity)?;
+    let lock_path = rescan_lock_path(&state.config.database_path);
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        try_rescan_file_lock(&lock_path)
+    })
+    .await
+    .map_err(|_| RescanFailure::Failed)?
+}
+
+async fn discover_courses(
+    state: &AppState,
+    courses: &[RegisteredCourse],
+) -> Result<Vec<crate::courses::DiscoveredCourse>, RescanFailure> {
+    let Some(root) = state.config.library_root.clone() else {
+        return Ok(Vec::new());
+    };
+    let permit = state
+        .try_acquire_blocking_task()
+        .ok_or(RescanFailure::Capacity)?;
+    let existing = courses.to_vec();
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        crate::courses::discover_unregistered_courses(&root, &existing)
+    })
+    .await
+    .map_err(|_| RescanFailure::Failed)
+}
+
+fn empty_rescan_response(discovered: Vec<crate::courses::DiscoveredCourse>) -> RescanResponse {
+    RescanResponse {
+        scan_id: 0,
+        complete: true,
+        courses: 0,
+        failed_courses: 0,
+        inserted: 0,
+        updated: 0,
+        marked_missing: 0,
+        preserved: 0,
+        ambiguous_count: 0,
+        discovered,
+    }
+}
+
+fn rescan_busy() -> Response {
+    private_no_store(
+        (
+            StatusCode::CONFLICT,
+            Json(ErrorResponse {
+                error: "rescan_in_progress",
+            }),
+        )
+            .into_response(),
+    )
+}
+
+pub(crate) async fn rescan_job(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    headers: HeaderMap,
+) -> Response {
+    let user = match authenticated_user(&state, &headers).await {
+        Ok(Some(user)) => user,
+        Err(StateError::Capacity) => return service_unavailable(),
+        Ok(None) | Err(_) => return status_private_no_store(StatusCode::UNAUTHORIZED),
+    };
+    if !user.is_admin {
+        return status_private_no_store(StatusCode::FORBIDDEN);
+    }
+    if user.must_change_credentials {
+        return credentials_required();
+    }
+    let outcome = {
+        let mut jobs = state.manual_rescan_jobs.lock().await;
+        jobs.prune();
+        let Some(job) = jobs.jobs.iter().find(|job| job.id == id) else {
+            return status_private_no_store(StatusCode::NOT_FOUND);
+        };
+        job.result.clone()
+    };
+    match outcome {
+        None => private_no_store(
+            Json(RescanJobResponse {
+                complete: false,
+                result: None,
+                error: None,
+            })
+            .into_response(),
+        ),
+        Some(Ok(summary)) => private_no_store(
+            Json(RescanJobResponse {
+                complete: true,
+                result: Some(summary),
+                error: None,
+            })
+            .into_response(),
+        ),
+        Some(Err(error)) => private_no_store(
+            Json(RescanJobResponse {
+                complete: true,
+                result: None,
+                error: Some(error),
+            })
+            .into_response(),
+        ),
     }
 }
 

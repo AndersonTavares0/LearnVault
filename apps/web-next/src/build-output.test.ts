@@ -25,7 +25,8 @@ function readBundles(root: string): string {
 
 function buildOutputsIfNeeded(...scripts: string[]): void {
 	if (process.env.LEARNVAULT_PREBUILT_OUTPUTS === '1') return;
-	for (const script of scripts) execFileSync('pnpm', ['run', script], { cwd: process.cwd(), stdio: 'pipe', shell: true });
+	// Vitest sets NODE_ENV=test, which would bundle the development build of React and leave it in the output folders.
+	for (const script of scripts) execFileSync('pnpm', ['run', script], { cwd: process.cwd(), stdio: 'pipe', shell: true, env: { ...process.env, NODE_ENV: 'production' } });
 }
 
 describe('production shell contract', () => {
@@ -50,6 +51,21 @@ describe('production shell contract', () => {
 		expect(desktop).not.toContain('/api/media?course=');
 		expect(http).toContain('/api/media?course=');
 		expect(http).not.toContain('learnvault-media');
+	}, 60_000);
+
+	it('keeps the screens and the PDF engine out of the opening scripts', () => {
+		buildOutputsIfNeeded('build');
+		const shell = readFileSync(join(HTTP_ROOT, '200.html'), 'utf8');
+		const assets = [...shell.matchAll(/(?:src|href)="\/(_app\/[^"]+)"/g)].map((match) => match[1]);
+		// The server answers 503 to a file when four are already being opened, and a page whose stylesheet
+		// is refused stays unstyled: the shell asks for the entry and the styles only.
+		expect(assets.map((name) => name.split('.').pop()).sort()).toEqual(['css', 'js']);
+		const entry = assets.find((name) => name.endsWith('.js'))!;
+		const imported = [...readFileSync(join(HTTP_ROOT, entry), 'utf8').matchAll(/(?:from|import)\s*["`']\.\/([^"`']+\.js)["`']/g)].map((match) => `_app/immutable/${match[1]}`);
+		expect(imported.length).toBeGreaterThan(0);
+		// 960 kB after the four interface completion packages (906 kB when the screens were split, 1,250 kB before). The server sends them uncompressed.
+		const opening = new Set([entry, ...imported]);
+		expect([...opening].reduce((sum, name) => sum + readFileSync(join(HTTP_ROOT, name)).byteLength, 0)).toBeLessThan(1_000_000);
 	}, 60_000);
 
 	it('makes no third-party requests from the shell or styles', () => {

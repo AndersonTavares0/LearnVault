@@ -1,16 +1,21 @@
 use std::{
+    collections::HashMap,
     fs::File,
+    io::{Cursor, Read},
     path::{Component, Path, PathBuf},
-    time::Duration,
+    pin::Pin,
+    sync::Mutex,
+    time::{Duration, SystemTime},
 };
 
 use axum::{
     body::{Body, Bytes},
     extract::State,
-    http::{HeaderValue, StatusCode, Uri, header},
+    http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
-use tokio::io::AsyncReadExt;
+use flate2::{Compression, write::GzEncoder};
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio_util::io::StreamReader;
 
 use crate::{AppState, stream::idle_timeout_stream};
@@ -21,7 +26,7 @@ const MAX_SPA_FILE_SIZE: u64 = 16 * 1024 * 1024;
 const SPA_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Delivers SPA files without letting the request leave the configured root.
-pub(crate) async fn serve(State(state): State<AppState>, uri: Uri) -> Response {
+pub(crate) async fn serve(State(state): State<AppState>, uri: Uri, headers: HeaderMap) -> Response {
     let Some(root) = state.config.web_root.as_deref() else {
         return error_no_store(StatusCode::NOT_FOUND);
     };
@@ -53,7 +58,7 @@ pub(crate) async fn serve(State(state): State<AppState>, uri: Uri) -> Response {
         return error_no_store(StatusCode::PAYLOAD_TOO_LARGE);
     }
 
-    match open_file(&state, root, &target, false).await {
+    match open_file(&state, root, &target, accepts_gzip(&headers)).await {
         Ok(response) => return response,
         Err(FileError::TooLarge) => return error_no_store(StatusCode::PAYLOAD_TOO_LARGE),
         Err(FileError::Busy) => return error_no_store(StatusCode::SERVICE_UNAVAILABLE),
@@ -154,7 +159,7 @@ async fn open_file(
     state: &AppState,
     root: &Path,
     target: &Path,
-    shell: bool,
+    accepts_gzip: bool,
 ) -> Result<Response, FileError> {
     let Some(blocking_task) = state.try_acquire_blocking_task() else {
         return Err(FileError::Busy);
@@ -162,37 +167,115 @@ async fn open_file(
     let root = root.to_owned();
     let open_root = root.clone();
     let target = target.to_owned();
-    let opened = tokio::task::spawn_blocking(move || {
+    let cache = state.spa_gzip.clone();
+    let (opened, compressible, gzip) = tokio::task::spawn_blocking(move || {
         let _blocking_task = blocking_task;
-        open_checked_file(&open_root, &target)
+        let mut opened = open_checked_file(&open_root, &target)?;
+        let compressible = is_immutable_asset(&open_root, &opened.path)
+            && matches!(
+                opened
+                    .path
+                    .extension()
+                    .and_then(|extension| extension.to_str()),
+                Some("js" | "mjs" | "css" | "svg" | "json")
+            );
+        let gzip = if compressible && accepts_gzip {
+            gzip_once(&cache, &mut opened)?
+        } else {
+            None
+        };
+        Ok((opened, compressible, gzip))
     })
     .await
     .map_err(|_| FileError::Busy)??;
     // Only reserve a stream after confirming that the file exists. Extensionless SPA routes
     // first check for a possible asset and then fall back to the shell; consuming the
     // asset reservation in that check would make slow assets block the fallback.
-    let Some(stream_permit) = state.try_acquire_spa_stream(shell) else {
+    let Some(stream_permit) = state.try_acquire_spa_stream(false) else {
         return Err(FileError::Busy);
     };
 
-    let stream = idle_timeout_stream(
-        tokio::fs::File::from_std(opened.file).take(opened.size),
-        stream_permit,
-        SPA_STREAM_IDLE_TIMEOUT,
-    );
-    Ok(file_response(
-        Body::from_stream(stream),
-        &root,
-        &opened.path,
-        shell,
-        opened.size,
-    ))
+    let compressed = gzip.is_some();
+    let (reader, size): (Pin<Box<dyn AsyncRead + Send>>, u64) = match gzip {
+        Some(bytes) => {
+            let size = bytes.len() as u64;
+            (Box::pin(Cursor::new(bytes)), size)
+        }
+        None => (
+            Box::pin(tokio::fs::File::from_std(opened.file).take(opened.size)),
+            opened.size,
+        ),
+    };
+    let stream = idle_timeout_stream(reader, stream_permit, SPA_STREAM_IDLE_TIMEOUT);
+    let mut response = file_response(Body::from_stream(stream), &root, &opened.path, false, size);
+    if compressible {
+        response
+            .headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+    }
+    if compressed {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    }
+    Ok(response)
+}
+
+/// Size and modification time of a file, so an asset caught halfway through a copy is not kept.
+type FileStamp = (u64, Option<SystemTime>);
+
+/// Compressed assets by path. `None` means that a request is compressing that version right now.
+pub(crate) type GzipCache = Mutex<HashMap<PathBuf, (FileStamp, Option<Bytes>)>>;
+
+/// Compressed bytes of an immutable asset, produced once per version of the file. While one
+/// request compresses, the others get `None` and send the plain file instead of repeating the
+/// work or waiting in a blocking slot.
+fn gzip_once(cache: &GzipCache, opened: &mut OpenedFile) -> Result<Option<Bytes>, FileError> {
+    let stamp = (opened.size, opened.modified);
+    {
+        let mut cache = cache.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some((cached, bytes)) = cache.get(&opened.path)
+            && *cached == stamp
+        {
+            return Ok(bytes.clone());
+        }
+        cache.insert(opened.path.clone(), (stamp, None));
+    }
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
+    let compressed = std::io::copy(&mut (&mut opened.file).take(opened.size), &mut encoder)
+        .and_then(|_| encoder.finish());
+    let mut cache = cache.lock().unwrap_or_else(|error| error.into_inner());
+    let Ok(bytes) = compressed.map(Bytes::from) else {
+        cache.remove(&opened.path);
+        return Err(FileError::Missing);
+    };
+    cache.insert(opened.path.clone(), (stamp, Some(bytes.clone())));
+    Ok(Some(bytes))
+}
+
+/// True when `Accept-Encoding` lists `gzip` without refusing it (`q=0`).
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|coding| {
+            let (name, weight) = coding.split_once(';').unwrap_or((coding, "q=1"));
+            name.trim().eq_ignore_ascii_case("gzip")
+                && weight
+                    .trim()
+                    .strip_prefix("q=")
+                    .and_then(|weight| weight.parse::<f32>().ok())
+                    .is_some_and(|weight| weight > 0.0)
+        })
 }
 
 struct OpenedFile {
     file: File,
     path: PathBuf,
     size: u64,
+    modified: Option<SystemTime>,
 }
 
 enum FileError {
@@ -220,6 +303,7 @@ fn open_checked_file(root: &Path, target: &Path) -> Result<OpenedFile, FileError
         file,
         path: resolved,
         size: metadata.len(),
+        modified: metadata.modified().ok(),
     })
 }
 
@@ -292,4 +376,41 @@ fn mime(path: &Path) -> header::HeaderValue {
         _ => "application/octet-stream",
     };
     header::HeaderValue::from_static(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_asset_is_compressed_by_one_request_at_a_time_and_again_when_it_changes() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let asset = root.join("app.js");
+        let cache = GzipCache::default();
+        let request = || {
+            let mut opened = open_checked_file(&root, &asset).ok().unwrap();
+            gzip_once(&cache, &mut opened).ok().unwrap()
+        };
+        let unzip = |bytes: Bytes| {
+            let mut plain = String::new();
+            flate2::read::GzDecoder::new(&bytes[..])
+                .read_to_string(&mut plain)
+                .unwrap();
+            plain
+        };
+
+        std::fs::write(&asset, "partial").unwrap();
+        assert_eq!(unzip(request().unwrap()), "partial");
+
+        // The copy finished: the version kept from the partial file no longer applies.
+        std::fs::write(&asset, "partial and the rest").unwrap();
+        assert_eq!(unzip(request().unwrap()), "partial and the rest");
+
+        // Another request is compressing this version: the plain file is sent meanwhile.
+        for (_, bytes) in cache.lock().unwrap().values_mut() {
+            *bytes = None;
+        }
+        assert!(request().is_none());
+    }
 }

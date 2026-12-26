@@ -1,5 +1,5 @@
 import { Flame } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { useLocale } from '@/hooks/use-locale';
 import { cn } from '@/lib/utils';
@@ -12,11 +12,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/app/shell';
 import { AboutSettings } from './about';
-import { Segmented, SettingsGroup, SettingsRow } from './rows';
+import { Segmented, SettingsGroup, SettingsRow, SettingsSelect } from './rows';
 import { AppearanceSettings } from './appearance';
 import { BackupSettings } from './backup';
 import { AvatarSettings, CredentialsForm, ProfileNameForm, SessionsList } from './account';
 import { FocusSettings } from './focus';
+import { PlaybackSettings } from './playback';
 import { SourceSettings } from './sources';
 import { SyncSettings } from './sync';
 import { UpdateSettings } from './updates';
@@ -44,6 +45,7 @@ export function SettingsPage() {
 		{ id: 'appearance', label: tr('Appearance', 'Aparência') },
 		{ id: 'profile', label: tr('Profile', 'Perfil') },
 		...(studySyncSupported ? [{ id: 'study', label: tr('Study habits', 'Hábitos de estudo') }] : []),
+		{ id: 'playback', label: tr('Playback', 'Reprodução') },
 		{ id: 'focus', label: tr('Focus timer', 'Timer de foco') },
 		...(!server || admin ? [{ id: 'updates', label: tr('Updates', 'Atualizações') }] : []),
 		...(!server ? [{ id: 'sync', label: tr('Sync', 'Sincronização') }] : []),
@@ -86,10 +88,8 @@ export function SettingsPage() {
 			{/* Buttons, not `#id` links: the hash belongs to the router. */}
 			<nav aria-label={tr('Settings sections', 'Seções dos ajustes')} className="mb-6 lg:sticky lg:top-6 lg:mb-0 lg:self-start">
 				<div className="space-y-2 lg:hidden">
-					<label htmlFor="settings-section" className="block text-sm font-medium">{tr('Settings section', 'Seção dos ajustes')}</label>
-					<select id="settings-section" value={active} onChange={(event) => goTo(event.target.value)} className="h-11 w-full rounded-lg border border-[var(--study-rule)] bg-card px-3 pr-8 text-sm hover:border-[var(--border-strong)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-						{sections.map((section) => <option key={section.id} value={section.id}>{section.label}</option>)}
-					</select>
+					<p aria-hidden="true" className="text-sm font-medium">{tr('Settings section', 'Seção dos ajustes')}</p>
+					<SettingsSelect label={tr('Settings section', 'Seção dos ajustes')} options={sections.map((section) => ({ value: section.id, label: section.label }))} value={active} onChange={goTo} className="w-full" />
 				</div>
 				<div className="hidden lg:block">
 					{[{ title: tr('You', 'Você'), items: sections.filter((section) => !serverIds.includes(section.id)) }, { title: tr('Server · administrator', 'Servidor · administrador'), items: sections.filter((section) => serverIds.includes(section.id)) }].map((group, index) => group.items.length > 0 && (
@@ -97,7 +97,7 @@ export function SettingsPage() {
 							<li aria-hidden="true" className="px-3 pb-1 text-xs text-muted-foreground">{group.title}</li>
 							{group.items.map((section) => (
 								<li key={section.id}>
-									<button type="button" aria-current={active === section.id ? 'page' : undefined} onClick={() => goTo(section.id)} className={cn('flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[13px] whitespace-nowrap transition-colors hover:bg-muted', active === section.id ? 'bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]' : 'text-secondary-foreground hover:text-foreground')}>
+									<button type="button" aria-current={active === section.id ? 'page' : undefined} onClick={() => goTo(section.id)} className={cn('flex min-h-9 w-full items-center rounded-lg px-3 text-left text-sm whitespace-nowrap transition-colors hover:bg-muted', active === section.id ? 'bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]' : 'text-secondary-foreground hover:text-foreground')}>
 										{section.label}
 									</button>
 								</li>
@@ -108,7 +108,7 @@ export function SettingsPage() {
 			</nav>
 			<div className="min-w-0 max-w-[720px] space-y-7">
 			<Section id="appearance" title={tr('Appearance', 'Aparência')} description={tr('Language, colour and what My learning shows. Kept in this browser only.', 'Idioma, cor e o que o Início mostra. Guardado só neste navegador.')}>
-				<AppearanceSettings userId={user?.userId} />
+				<AppearanceSettings />
 			</Section>
 			{server && user && (
 				<Section id="profile" title={tr('Profile', 'Perfil')} description={tr(`Signed in as ${user.displayName ? `${user.displayName} (@${user.username})` : user.username}${admin ? ' (administrator)' : ''}.`, `Conectado como ${user.displayName ? `${user.displayName} (@${user.username})` : user.username}${admin ? ' (administrador)' : ''}.`)}>
@@ -127,6 +127,9 @@ export function SettingsPage() {
 				</Section>
 			)}
 			{!locked && (<>
+			<Section id="playback" title={tr('Playback', 'Reprodução')} description={tr('Speeds follow your account; everything else is kept in this browser.', 'As velocidades seguem sua conta; o restante fica guardado neste navegador.')}>
+				<PlaybackSettings userId={user?.userId} />
+			</Section>
 			<Section id="focus" title={tr('Focus timer', 'Timer de foco')} description={tr('Block lengths, alarm and automation for the Pomodoro timer.', 'Duração dos blocos, alarme e automação do timer Pomodoro.')}>
 				<FocusSettings />
 			</Section>
@@ -142,7 +145,7 @@ export function SettingsPage() {
 			)}
 			{server && admin && (
 				<>
-					<Section id="users" title={tr('Accounts and course access', 'Contas e acesso a cursos')} actions={<Button aria-expanded={newUser} onClick={() => setNewUser(true)}>{tr('Invite person', 'Convidar pessoa')}</Button>} description={tr('Each account has its own progress, notes, flashcards and favourites.', 'Cada conta tem seu próprio progresso, notas, flashcards e favoritos.')}>
+					<Section id="users" title={tr('Accounts and course access', 'Contas e acesso a cursos')} actions={<Button variant="outline" aria-expanded={newUser} onClick={() => setNewUser(true)}>{tr('Invite person', 'Convidar pessoa')}</Button>} description={tr('Each account has its own progress, notes, flashcards and favourites.', 'Cada conta tem seu próprio progresso, notas, flashcards e favoritos.')}>
 						<UserSettings courses={catalog.data?.nodes ?? []} creating={newUser} onCreatingChange={setNewUser} />
 					</Section>
 					<Section id="sources" title={tr('Remote sources', 'Fontes remotas')} actions={<Button variant="outline" aria-expanded={newSource} onClick={() => setNewSource(true)}>{tr('Add source', 'Adicionar fonte')}</Button>} description={tr('Read-only WebDAV or SMB folders outside this machine.', 'Pastas WebDAV ou SMB somente leitura fora desta máquina.')}>
@@ -171,14 +174,54 @@ function WeeklyGoal() {
 	const setGoal = useSetWeeklyGoal();
 	const setDailyGoal = useSetDailyFocusGoal();
 	const [dailyDraft, setDailyDraft] = useState<string | null>(null);
+	const [dailySaved, setDailySaved] = useState(false);
+	const savedTimer = useRef<number | null>(null);
+	const dailySeq = useRef(0);
+	const lastSubmittedDaily = useRef<number | null>(null);
+	const commitDailyRef = useRef<() => void>(() => {});
+	const dailyGoal = rewards.data ? (rewards.data.dailyFocusMinutes ?? rewards.data.missions.find((mission) => mission.id === 'focus-fifty')?.target ?? 50) : null;
+	const dailyValue = dailyGoal === null ? '' : (dailyDraft ?? String(dailyGoal));
+	const parsedDaily = Number(dailyValue);
+	const dailyValid = dailyGoal !== null && /^\d+$/.test(dailyValue) && Number.isInteger(parsedDaily) && parsedDaily >= 5 && parsedDaily <= 600;
+	const saveDaily = (minutes: number) => {
+		lastSubmittedDaily.current = minutes;
+		const seq = ++dailySeq.current;
+		setDailyGoal.mutate(minutes, {
+			onSuccess: (saved) => {
+				if (dailySeq.current !== seq) return;
+				lastSubmittedDaily.current = saved;
+				setDailyDraft((current) => (current === String(minutes) ? String(saved) : current));
+				setDailySaved(true);
+				if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
+				savedTimer.current = window.setTimeout(() => setDailySaved(false), 3000);
+			},
+			onError: () => {
+				if (dailySeq.current === seq) lastSubmittedDaily.current = null;
+			}
+		});
+	};
+	const commitDaily = () => {
+		if (dailyGoal === null) return;
+		if (!dailyValid) {
+			setDailyDraft(String(lastSubmittedDaily.current ?? dailyGoal));
+			return;
+		}
+		if (parsedDaily !== (lastSubmittedDaily.current ?? dailyGoal)) saveDaily(parsedDaily);
+	};
+	useEffect(() => { commitDailyRef.current = commitDaily; });
+	useEffect(() => {
+		const flush = () => commitDailyRef.current();
+		window.addEventListener('pagehide', flush);
+		return () => {
+			window.removeEventListener('pagehide', flush);
+			flush();
+			if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
+		};
+	}, []);
 	if (rewards.isPending && !rewards.data) return <p role="status" className="text-sm text-muted-foreground">{tr('Loading weekly goal…', 'Carregando meta semanal…')}</p>;
 	if (rewards.error && !rewards.data) return <p role="alert" className="text-sm text-destructive">{rewards.error.message}</p>;
 	if (!rewards.data) return null;
 	const goal = rewards.data.weeklyGoal;
-	const dailyGoal = rewards.data.dailyFocusMinutes ?? rewards.data.missions.find((mission) => mission.id === 'focus-fifty')?.target ?? 50;
-	const dailyValue = dailyDraft ?? String(dailyGoal);
-	const parsedDaily = Number(dailyValue);
-	const dailyValid = Number.isInteger(parsedDaily) && parsedDaily >= 5 && parsedDaily <= 600;
 	const study = rewards.data.study;
 	const activeThisWeek = Math.min(study.weekActiveDays, goal);
 	const pace = goal <= 2
@@ -188,26 +231,20 @@ function WeeklyGoal() {
 			: tr('High consistency — builds a daily study habit.', 'Alta consistência — cria hábito diário.');
 		return (
 		<SettingsGroup>
-			<Segmented label={tr('Weekly goal, in study days', 'Meta semanal, em dias de estudo')} help={pace} options={GOAL_DAYS} value={String(goal)} text={(value) => value} disabled={setGoal.isPending} onChange={(value) => setGoal.mutate(Number(value))} />
-			<SettingsRow label={tr('This week', 'Nesta semana')} help={<span className="inline-flex items-center gap-1.5"><Flame className="size-3.5" aria-hidden="true" />{tr(`${study.currentStreak}d streak`, `${study.currentStreak}d seguidos`)}</span>}>
+			<Segmented label={tr('Weekly goal, in study days', 'Meta semanal, em dias de estudo')} help={pace} options={GOAL_DAYS} value={String(goal)} text={(value) => value} disabled={setGoal.isPending} equalRow onChange={(value) => setGoal.mutate(Number(value))} />
+			<SettingsRow label={tr('This week', 'Nesta semana')} help={<span className="inline-flex items-center gap-1.5"><Flame className="size-3.5" aria-hidden="true" />{study.currentStreak === 1 ? tr('1 day in a row', '1 dia seguido') : tr(`${study.currentStreak} days in a row`, `${study.currentStreak} dias seguidos`)}</span>}>
 				<p className="text-2xl font-semibold tabular-nums">{activeThisWeek}/{goal} <span className="text-sm font-medium text-muted-foreground">{tr('days', 'dias')}</span></p>
 				<div aria-hidden="true" className="flex w-24 gap-1">
 					{Array.from({ length: goal }, (_, index) => (
-						<span key={index} className={cn('h-1.5 flex-1 rounded-full', index < activeThisWeek ? 'bg-primary' : 'bg-border')} />
+						<span key={index} className={cn('h-1.5 flex-1 rounded-full', index < activeThisWeek ? 'bg-ink-blue' : 'bg-[var(--segment)]')} />
 					))}
 				</div>
 				{setGoal.isError && <p role="alert" className="basis-full text-sm text-destructive">{setGoal.error instanceof Error ? setGoal.error.message : tr('Could not save weekly goal.', 'Não foi possível salvar a meta semanal.')}</p>}
 				{setGoal.isSuccess && <p role="status" className="basis-full text-sm font-medium">{tr(`Weekly goal set to ${setGoal.data} study days.`, `Meta semanal definida para ${setGoal.data} dias de estudo.`)}</p>}
 			</SettingsRow>
 			<SettingsRow label={tr('Daily focus goal', 'Meta diária de foco')} help={tr('Minutes per day shown on Progress and daily mission (5–600 min).', 'Minutos por dia exibidos em Progresso e na missão diária (5–600 min).')}>
-				<form
-					className="flex flex-wrap items-center gap-2"
-					onSubmit={(event) => {
-						event.preventDefault();
-						if (!dailyValid || setDailyGoal.isPending) return;
-						setDailyGoal.mutate(parsedDaily, { onSuccess: (saved) => setDailyDraft(String(saved)) });
-					}}
-				>
+				<div className="flex flex-wrap items-center gap-2">
+					{dailySaved && !setDailyGoal.isError && <span role="status" className="text-xs font-medium text-muted-foreground">{tr('Saved', 'Salvo')}</span>}
 					<Input
 						type="number"
 						min={5}
@@ -215,16 +252,26 @@ function WeeklyGoal() {
 						step={5}
 						value={dailyValue}
 						aria-label={tr('Daily focus goal in minutes', 'Meta diária de foco em minutos')}
-						onChange={(event) => setDailyDraft(event.target.value)}
-						className="h-9 w-24 font-mono tabular-nums"
+						onChange={(event) => {
+							setDailyDraft(event.target.value);
+						}}
+						onKeyDown={(event) => {
+							if (event.key === 'Enter') {
+								event.preventDefault();
+								commitDaily();
+							}
+						}}
+						onBlur={commitDaily}
+						className="w-24"
 					/>
 					<span className="text-xs text-muted-foreground">min</span>
-					<Button type="submit" size="sm" variant="outline" disabled={!dailyValid || parsedDaily === dailyGoal || setDailyGoal.isPending}>
-						{setDailyGoal.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}
-					</Button>
-				</form>
-				{setDailyGoal.isError && <p role="alert" className="basis-full text-sm text-destructive">{setDailyGoal.error instanceof Error ? setDailyGoal.error.message : tr('Could not save daily focus goal.', 'Não foi possível salvar a meta diária de foco.')}</p>}
-				{setDailyGoal.isSuccess && <p role="status" className="basis-full text-sm font-medium">{tr(`Daily focus goal set to ${setDailyGoal.data} min.`, `Meta diária de foco definida para ${setDailyGoal.data} min.`)}</p>}
+				</div>
+				{setDailyGoal.isError && (
+					<p role="alert" className="basis-full text-sm text-destructive">
+						{setDailyGoal.error instanceof Error ? setDailyGoal.error.message : tr('Could not save daily focus goal.', 'Não foi possível salvar a meta diária de foco.')}{' '}
+						{dailyValid && <button type="button" onClick={() => saveDaily(parsedDaily)} className="font-medium underline underline-offset-2">{tr('Try again', 'Tentar novamente')}</button>}
+					</p>
+				)}
 			</SettingsRow>
 		</SettingsGroup>
 	);
@@ -235,10 +282,10 @@ function Section({ id, title, description, actions, children }: { id: string; ti
 		<section id={id} aria-labelledby={`${id}-heading`} className="scroll-mt-6 space-y-3">
 			<div className="space-y-1">
 				<div className="flex items-center justify-between gap-3">
-					<h2 id={`${id}-heading`} className="text-[15px] font-semibold">{title}</h2>
+					<h2 id={`${id}-heading`} className="text-base font-semibold">{title}</h2>
 					{actions}
 				</div>
-				{description && <p className="max-w-[65ch] text-[13px] text-muted-foreground">{description}</p>}
+				{description && <p className="max-w-[65ch] text-sm text-muted-foreground">{description}</p>}
 			</div>
 			{children}
 		</section>

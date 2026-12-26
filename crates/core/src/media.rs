@@ -120,13 +120,11 @@ pub fn find_media_by_path(
 /// identity to the registered library, and the opening in [`open_media`] revalidates the corresponding
 /// root. It does not touch the file system.
 pub fn find_media_library_id(db: &Database, media_id: &str) -> Result<Option<String>> {
+    // Cached: whole-account lists ask this once per note or card.
     Ok(db
         .connection()
-        .query_row(
-            "SELECT library_id FROM media WHERE media_id = ?1",
-            [media_id],
-            |row| row.get::<_, String>(0),
-        )
+        .prepare_cached("SELECT library_id FROM media WHERE media_id = ?1")?
+        .query_row([media_id], |row| row.get::<_, String>(0))
         .optional()?)
 }
 

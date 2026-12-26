@@ -233,7 +233,9 @@ test('deploy scripts and configs exist and have proper security settings', () =>
     const caddyContent = readFileSync(caddyfilePath, 'utf8');
     assert.match(caddyContent, /Strict-Transport-Security/, 'must contain the HSTS header');
     assert.match(caddyContent, /X-Content-Type-Options/, 'must contain the X-Content-Type-Options header');
-    assert.match(caddyContent, /reverse_proxy\s+learnvault:8090/, 'must proxy to the learnvault container');
+    assert.match(caddyContent, /reverse_proxy\s+learnvault:\{\$PORT:8090\}/, 'must proxy to the port the learnvault container uses');
+    const proxyCompose = readFileSync(resolve(root, 'deploy/compose/compose.proxy.yaml'), 'utf8');
+    assert.match(proxyCompose, /^\s+PORT: \$\{PORT:-8090\}$/m, 'Caddy must receive the same PORT as the server');
 
     const updateScript = resolve(root, 'deploy/scripts/update.sh');
     assert.ok(existsSync(updateScript), 'update.sh deve existir');
@@ -276,6 +278,17 @@ test('deploy scripts and configs exist and have proper security settings', () =>
     const envExampleContent = readFileSync(envExamplePath, 'utf8');
     assert.match(envExampleContent, /ghcr\.io\/andersontavares0\/learnvault/, '.env.example must document the official GHCR repository');
     assert.match(updateContent, /ghcr\.io\/andersontavares0\/learnvault/, 'update.sh must use the official GHCR repository');
+});
+
+test('the Quadlet passes the administrator credentials to the container user', () => {
+    const unit = readFileSync(resolve(root, 'deploy/quadlet/learnvault.container'), 'utf8');
+    const container = unit.match(/^\[Container\]\n([\s\S]*?)(?=^\[)/m)?.[1] ?? '';
+    for (const name of ['username', 'password']) {
+        assert.match(container, new RegExp(`^Secret=learnvault_admin_${name},uid=10001,gid=10001,mode=0400$`, 'm'));
+        assert.match(container, new RegExp(`^Environment=ADMIN_${name.toUpperCase()}_FILE=/run/secrets/learnvault_admin_${name}$`, 'm'));
+    }
+    // Credentials and variables under [Service] reach only the podman process, never the server.
+    assert.doesNotMatch(unit, /^LoadCredential=/m);
 });
 
 test('release workflow mandates signed Windows updater assets and latest.json', () => {

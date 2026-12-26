@@ -1,15 +1,17 @@
-import { ChevronsUpDown, createLucideIcon, History, Keyboard, KeyRound, LogOut, Moon, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronLeft, ChevronsUpDown, createLucideIcon, History, Keyboard, KeyRound, LogOut, Moon, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { routerPath } from '@/components/course-card';
 import { DesktopTitlebar } from '@/components/desktop-titlebar';
 import { GlobalSearch } from '@/components/global-search';
+import { UserAvatar, userDisplayLabel } from '@/components/user-avatar';
 import { IndexingIndicator } from '@/components/indexing-indicator';
 import { OfflineBanner } from '@/components/offline-banner';
 import { UpdateNotice } from '@/components/update-notice';
 import { FocusMenu } from '@/components/focus-menu';
 import { Button } from '@/components/ui/button';
+import { Toaster } from '@/components/ui/toaster';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLocale } from '@/hooks/use-locale';
 import { useWide } from '@/hooks/use-wide';
@@ -24,11 +26,14 @@ import { focusSaved, setFocusOutboxScope } from '@/lib/pomodoro-store';
 import { playerPreferencesScope } from '@/lib/player-preferences';
 import { reviewSessionActive } from '@/lib/review-session';
 import { setProgressOutboxScope } from '@/lib/progress-outbox';
+import type { SessionBootstrap } from '@/lib/session';
 import { SESSION_EXPIRED_EVENT } from '@/lib/session-guard';
-import { studySyncSupported } from '@/lib/player';
-import { transport, transportKind } from '@/lib/transport';
+import { pageAccount, transportKind, type User } from '@/lib/transport';
+import { setDeleteOwner } from '@/lib/undo';
 import { cn } from '@/lib/utils';
-import { keys, useCatalog, useRecent, useSession } from './data';
+import { QueryFailure } from '@/components/query-failure';
+import { AccountChanged } from './account-changed';
+import { keys, useCatalog, useDueFlashcardCount, useRecent, useSession, SESSION_CHANGED_KEY } from './data';
 import { safeStorage } from './preferences';
 import { useSignOutFlow } from './sign-out';
 
@@ -49,17 +54,23 @@ const navItems = () => [
 	{ to: '/review', label: tr('Review', 'Revisão'), icon: ReviewGlyph },
 	{ to: '/notes', label: tr('Notes', 'Notas'), icon: NotesGlyph },
 	{ to: '/progress', label: tr('Progress', 'Progresso'), icon: ProgressGlyph },
-	{ to: '/history', label: tr('Watch history', 'Histórico'), icon: History, end: true }
+	{ to: '/history', label: tr('Watch history', 'Histórico de aulas'), icon: History, end: true }
 ];
 
 /** Cards due now, for the Review badge; the same query the Review page uses. */
 function useDueCount(enabled: boolean): number {
-	const due = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported && enabled, queryFn: () => transport.dueFlashcardCount() });
+	const client = useQueryClient();
+	const due = useDueFlashcardCount(enabled);
+	// Every card a screen creates, grades or deletes is written into a cached list; the count follows all of them.
+	useEffect(() => client.getQueryCache().subscribe((event) => {
+		const [scope, list] = event.query.queryKey;
+		if (scope === 'flashcards' && list !== 'due' && event.type === 'updated' && event.action.type === 'success' && event.action.manual) void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+	}), [client]);
 	return due.data ?? 0;
 }
 
-const NAV_ITEM = 'relative flex h-[34px] items-center rounded-[7px] text-sm font-medium whitespace-nowrap pointer-coarse:h-11 transition-colors duration-150 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
-const NAV_ON = 'bg-sidebar-accent font-medium text-foreground shadow-[0_0_0_1px_var(--border)]';
+const NAV_ITEM = 'relative flex h-9 items-center rounded-lg text-sm whitespace-nowrap touch:h-11 transition-colors duration-150 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+const NAV_ON = 'bg-sidebar-accent font-semibold text-foreground shadow-[0_0_0_1px_var(--border)]';
 const NAV_OFF = 'text-secondary-foreground hover:bg-foreground/[0.04] hover:text-foreground';
 const ICON_ON = 'text-foreground';
 const ICON_OFF = 'text-muted-foreground';
@@ -103,7 +114,6 @@ function DocumentLock() {
 const restoresScroll = (pathname: string) => pathname === '/' || pathname === '/library';
 
 function MainContent({ pathname, search, bare = false }: { pathname: string; search: string; bare?: boolean }) {
-	const appearance = useStore(appearanceStore);
 	const main = useRef<HTMLElement>(null);
 	const previousPath = useRef(pathname);
 	const libraryPositions = useRef(new Map<string, number>());
@@ -148,7 +158,7 @@ function MainContent({ pathname, search, bare = false }: { pathname: string; sea
 			if (positions.size > 20) positions.delete(positions.keys().next().value!);
 		} : undefined} className="app-scroll relative min-h-0 flex-1 overflow-y-auto scroll-pb-[calc(4.5rem+env(safe-area-inset-bottom))] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring lg:scroll-pb-4 print:overflow-visible [&_h1:focus]:outline-none">
 			{/* The phone tab bar floats over the bottom edge, hence the extra clearance. */}
-			<div data-app-main-inner className={bare ? 'h-full' : cn('mx-auto w-full px-5 pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-4 lg:pt-8 sm:pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-10', pathname === '/' && appearance.pageWidth === 'standard' ? 'max-w-[84rem]' : 'max-w-[var(--container-max,72.5rem)]')}>
+			<div data-app-main-inner className={bare ? 'h-full' : cn('mx-auto w-full px-5 pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-4 lg:pt-8 sm:pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-10', 'max-w-[var(--container-max,72.5rem)]')}>
 				<Outlet context={libraryBatchSizes} />
 			</div>
 		</main>
@@ -159,10 +169,42 @@ export function AppShell() {
 	useLocale();
 	const session = useSession();
 	const location = useLocation();
+	const client = useQueryClient();
+	const user = session.data?.user;
+	const userId = user?.userId ?? null;
+	const [sessionExpired, setSessionExpired] = useState(false);
+	// A 401, a refused account or a change in another tab re-reads the session; the lines below act on the answer.
+	useEffect(() => {
+		const onExpired = () => {
+			if (!userId || !client.getQueryData<SessionBootstrap>(keys.session)?.user) return;
+			setSessionExpired(true);
+			void client.invalidateQueries({ queryKey: keys.session }, { cancelRefetch: false }).then(() => {
+				if (client.getQueryData<SessionBootstrap>(keys.session)?.user) setSessionExpired(false);
+			});
+		};
+		const onStorage = (event: StorageEvent) => { if (event.key === SESSION_CHANGED_KEY) onExpired(); };
+		window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+		window.addEventListener('storage', onStorage);
+		return () => {
+			window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+			window.removeEventListener('storage', onStorage);
+		};
+	}, [client, userId]);
 
+	if (session.isPending) return <p role="status" className="p-8 text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>;
+	if (!user && session.data?.error) return <main id="main" className="grid min-h-dvh place-items-center p-8 text-center"><QueryFailure message={session.data.error} retry={() => void session.refetch()} /></main>;
+	if (!user) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}${location.hash}`, sessionExpired }} />;
+	const account = pageAccount();
+	if (account && account !== user.userId) return <AccountChanged username={user.username} retry={() => void session.refetch()} />;
+	return <AppFrame user={user} />;
+}
+
+function AppFrame({ user }: { user: User }) {
+	useLocale();
+	const location = useLocation();
 	const client = useQueryClient();
 	const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
-	const due = useDueCount(Boolean(session.data?.user) && !(transportKind === 'http' && session.data?.user?.mustChangeCredentials));
+	const due = useDueCount(!(transportKind === 'http' && user.mustChangeCredentials));
 	const sessionOn = useSyncExternalStore(reviewSessionActive.subscribe, reviewSessionActive.get);
 	const wide = useWide();
 	const toggleCollapsed = () => setCollapsed((current) => {
@@ -174,33 +216,25 @@ export function AppShell() {
 		}
 		return next;
 	});
-	const userId = session.data?.user?.userId ?? null;
-	const [sessionExpired, setSessionExpired] = useState(false);
+	const { userId } = user;
 	// Focus sessions and unsaved positions queue per user, so a shared browser never mixes accounts.
 	useEffect(() => {
 		const scope = playerPreferencesScope(transportKind, userId);
 		setFocusOutboxScope(scope);
 		setProgressOutboxScope(scope);
+		// Released on the way to sign-in, so signing back in reads the queue again and syncs it. The position
+		// queue stays: a closing lesson still saves into it after this cleanup.
+		return () => setFocusOutboxScope(null);
+	}, [userId]);
+	useEffect(() => {
+		setDeleteOwner(userId);
+		return () => setDeleteOwner(null);
 	}, [userId]);
 	useEffect(() => focusSaved.subscribe(() => {
 		void client.invalidateQueries({ queryKey: ['focus-summary'] });
 		void client.invalidateQueries({ queryKey: keys.rewards });
 	}), [client]);
-	// A 401 from any API call re-reads the session; the guard below sends the visitor to /login.
-	useEffect(() => {
-		const onExpired = () => {
-			if (!userId) return;
-			setSessionExpired(true);
-			void client.invalidateQueries({ queryKey: keys.session });
-		};
-		window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
-		return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
-	}, [client, userId]);
 
-	if (session.isPending) return <p role="status" className="p-8 text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>;
-	if (!session.data?.user) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}${location.hash}`, sessionExpired }} />;
-
-	const user = session.data.user;
 	// A temporary password only unlocks the account page: every other route would answer 403.
 	const locked = transportKind === 'http' && user.mustChangeCredentials;
 	// A lesson is a workspace of its own: its header replaces the rail and the top bar from lg.
@@ -226,7 +260,7 @@ export function AppShell() {
 						collapsed ? 'lg:w-[68px]' : 'lg:w-[232px]'
 					)}
 				>
-					{/* Phones: a slim bar with search and the focus timer. Everything else lives in the tab bar and "Você". */}
+					{/* Phones: where you are, or the way back, then search and the focus timer. The rest is in the tab bar and "Você". */}
 					<div className={cn('mx-auto flex h-12 max-w-[var(--container-max,88rem)] items-center gap-x-1 px-3 sm:px-8 lg:h-full lg:max-w-none lg:flex-col lg:gap-0.5 lg:pt-3.5 lg:pb-3', collapsed ? 'lg:items-center lg:px-2' : 'lg:items-stretch lg:px-2.5')}>
 						<div className={cn('hidden items-center lg:mb-3 lg:flex lg:h-10', collapsed ? 'lg:mb-2 lg:h-auto lg:flex-col lg:gap-1' : 'lg:justify-between lg:gap-1 lg:pr-1 lg:pl-2.5')}>
 							<Link
@@ -234,7 +268,7 @@ export function AppShell() {
 								title="LearnVault"
 								aria-label={tr('LearnVault home', 'Início do LearnVault')}
 								className={cn(
-									'inline-flex min-h-10 items-center gap-2 rounded-lg font-reading text-[19px] font-semibold tracking-tight transition-colors hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+									'inline-flex min-h-10 items-center gap-2 rounded-lg font-reading text-[1.1875rem] font-semibold tracking-tight transition-colors hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
 									collapsed && 'lg:sr-only'
 								)}
 							>
@@ -249,11 +283,12 @@ export function AppShell() {
 								aria-label={collapsed ? tr('Expand sidebar', 'Expandir barra lateral') : tr('Collapse sidebar', 'Compactar barra lateral')}
 								title={collapsed ? tr('Expand sidebar', 'Expandir barra lateral') : tr('Collapse sidebar', 'Compactar barra lateral')}
 								onClick={toggleCollapsed}
-								className="hidden size-8 shrink-0 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-muted pointer-coarse:size-11 lg:inline-flex"
+								className="hidden size-8 shrink-0 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-muted touch:size-11 lg:inline-flex"
 							>
 								{collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
 							</Button>
 						</div>
+						{!wide && <PhoneBarStart />}
 						{!locked && !wide && <GlobalSearch collapsed={collapsed} shortcut={searchShortcut()} />}
 						{!locked && (
 							<nav id="app-sidebar-nav" aria-label={tr('Main', 'Principal')} className={cn('hidden flex-col gap-0.5 lg:flex', collapsed && 'lg:w-full lg:items-center')}>
@@ -265,13 +300,13 @@ export function AppShell() {
 											to={item.to}
 											end={item.end}
 											title={collapsed ? item.label : undefined}
-											className={({ isActive }) => cn(NAV_ITEM, collapsed ? 'lg:size-9 lg:justify-center lg:px-0 pointer-coarse:lg:size-11' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}
+											className={({ isActive }) => cn(NAV_ITEM, collapsed ? 'lg:size-9 lg:justify-center lg:px-0 touch:lg:size-11' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}
 										>
 											{({ isActive }) => (
 												<>
-													<item.icon className={cn('size-[18px] shrink-0', isActive ? ICON_ON : ICON_OFF)} strokeWidth={1.75} aria-hidden="true" />
+													<item.icon className={cn('size-4.5 shrink-0', isActive ? ICON_ON : ICON_OFF)} strokeWidth={1.75} aria-hidden="true" />
 													<span className={cn(collapsed && 'lg:sr-only')}>{item.label}</span>
-													{badge > 0 && !collapsed && <span className="ml-auto rounded-[5px] bg-due-soft px-1.5 py-px font-mono text-[11px] text-due-text">{badge}</span>}
+													{badge > 0 && !collapsed && <span className="ml-auto rounded-md bg-due-soft px-1.5 py-px text-xs font-medium text-due-text tabular-nums">{badge}</span>}
 												</>
 											)}
 										</NavLink>
@@ -284,21 +319,21 @@ export function AppShell() {
 							{!locked && <MobileSearchButton />}
 							{!locked && !wide && <FocusMenu collapsed={collapsed} />}
 							{!locked && (
-								<NavLink to="/settings" title={collapsed ? tr('Settings', 'Configurações') : undefined} className={({ isActive }) => cn(NAV_ITEM, 'hidden lg:flex', collapsed ? 'lg:size-9 lg:justify-center lg:px-0 pointer-coarse:lg:size-11' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}>
+								<NavLink to="/settings" title={collapsed ? tr('Settings', 'Configurações') : undefined} className={({ isActive }) => cn(NAV_ITEM, 'hidden lg:flex', collapsed ? 'lg:size-9 lg:justify-center lg:px-0 touch:lg:size-11' : 'gap-2.5 px-2.5', isActive ? NAV_ON : NAV_OFF)}>
 									{({ isActive }) => (
 										<>
-											<Settings className={cn('size-[18px] shrink-0', isActive ? ICON_ON : ICON_OFF)} strokeWidth={1.75} aria-hidden="true" />
+											<Settings className={cn('size-4.5 shrink-0', isActive ? ICON_ON : ICON_OFF)} strokeWidth={1.75} aria-hidden="true" />
 											<span className={cn(collapsed && 'lg:sr-only')}>{tr('Settings', 'Configurações')}</span>
 										</>
 									)}
 								</NavLink>
 							)}
-							<AccountMenu username={user.username} userId={user.userId} isAdmin={Boolean(user.isAdmin)} collapsed={collapsed} />
+							<AccountMenu user={user} collapsed={collapsed} />
 						</div>
 					</div>
 				</header>
-				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-					{wide && !lessonRoute && !focusSession && <TopBar locked={locked} home={location.pathname === '/'} />}
+				<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+					{wide && !lessonRoute && !focusSession && <TopBar locked={locked} />}
 					{locked ? <CredentialsBanner /> : (
 						<>
 							<UpdateNotice isAdmin={Boolean(user.isAdmin)} />
@@ -307,6 +342,8 @@ export function AppShell() {
 						</>
 					)}
 					<MainContent key={user.userId} pathname={location.pathname} search={location.search} bare={focusSession} />
+					{/* Clears what holds the bottom edge: the grades of a review, the study sheet of a lesson, the tab bar. */}
+					<Toaster className={focusSession ? 'bottom-[calc(9rem+env(safe-area-inset-bottom))]' : cn('bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:bottom-6', lessonRoute && 'max-sm:bottom-[calc(5.5rem+env(safe-area-inset-bottom))]')} />
 				</div>
 				{!locked && !focusSession && <MobileTabs due={due} hidden={lessonRoute} />}
 			</div>
@@ -315,12 +352,12 @@ export function AppShell() {
 }
 
 /** Desktop top bar (56px): search with its shortcut hint, the focus timer, the theme toggle and the shortcut list. */
-function TopBar({ locked, home }: { locked: boolean; home: boolean }) {
+function TopBar({ locked }: { locked: boolean }) {
 	useLocale();
 	return (
-		<div data-app-topbar className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border bg-background px-6 print:hidden pointer-fine:[&_button.h-11]:h-9 pointer-fine:[&_button.size-11]:size-9 pointer-fine:[&_input]:h-9 dark:[&_input]:bg-card">
+		<div data-app-topbar className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border bg-background px-6 print:hidden">
 			<Crumb enabled={!locked} />
-			<div className={cn('ml-auto flex min-w-0 items-center', home ? 'flex-[0_1_15rem]' : 'flex-[0_1_26rem]')}>
+			<div className="ml-auto flex min-w-0 flex-[0_1_22rem] items-center">
 				{!locked && <GlobalSearch shortcut={searchShortcut()} />}
 			</div>
 			{!locked && <FocusMenu />}
@@ -339,11 +376,9 @@ function Crumb({ enabled }: { enabled: boolean }) {
 	let courseId = match[1];
 	try { courseId = decodeURIComponent(match[1]); } catch { /* malformed percent-encoding falls back to raw segment */ }
 	const course = findCourse(catalog.data ?? null, courseId);
-	let saved = '';
-	try { saved = safeStorage()?.getItem('learnvault-library-return') ?? ''; } catch { /* storage is optional */ }
 	return (
-		<nav aria-label={tr('Breadcrumb', 'Trilha')} className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
-			<Link to={saved ? `/library?${saved}` : '/library'} className="rounded-md hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('Library', 'Biblioteca')}</Link>
+		<nav aria-label={tr('Breadcrumb', 'Trilha')} className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+			<Link to={libraryPath()} className="rounded-md hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('Library', 'Biblioteca')}</Link>
 			{course && <><span aria-hidden="true">/</span><span className="truncate" aria-current="page">{course.title}</span></>}
 		</nav>
 	);
@@ -390,22 +425,24 @@ function SkipLink() {
 	);
 }
 
-/** Account row at the foot of the rail (Rail board): initials, name, role and the up/down chevrons. On phones the account lives in "Você". */
-function AccountMenu({ username, userId, isAdmin, collapsed = false }: { username: string; userId: string; isAdmin: boolean; collapsed?: boolean }) {
+/** Account row at the foot of the rail (Rail board): avatar, name, role and the up/down chevrons. On phones the account lives in "Você". */
+function AccountMenu({ user, collapsed = false }: { user: Pick<User, 'userId' | 'username' | 'displayName' | 'isAdmin' | 'avatarVersion'>; collapsed?: boolean }) {
 	useLocale();
 	const navigate = useNavigate();
-	const { requestSignOut, dialog } = useSignOutFlow(userId);
+	const { requestSignOut, dialog } = useSignOutFlow(user.userId);
+	const display = userDisplayLabel(user);
+	const isAdmin = Boolean(user.isAdmin);
 
 	return (
 		<>
 			<DropdownMenu>
-				<DropdownMenuTrigger render={<Button variant="ghost" size="icon" title={collapsed ? username : undefined} className={cn('max-lg:hidden', !collapsed && 'lg:h-12 lg:w-full lg:justify-start lg:gap-2.5 lg:px-2 lg:text-left')} aria-label={tr(`Account: ${username}`, `Conta: ${username}`)} />}>
+				<DropdownMenuTrigger render={<Button variant="ghost" size="icon" title={collapsed ? display : undefined} className={cn('max-lg:hidden', !collapsed && 'lg:h-12 lg:w-full lg:justify-start lg:gap-2.5 lg:px-2 lg:text-left')} aria-label={tr(`Account: ${display}`, `Conta: ${display}`)} />}>
 					{/* The initials are drawn by CSS so they stay out of the visible label, which must match "Account: <name>"; the role below it is drawn the same way. */}
-					<span data-initial={username.trim().slice(0, 2).toUpperCase() || '?'} className="grid size-7 shrink-0 place-items-center rounded-full bg-[#414346] text-xs font-semibold text-white before:content-[attr(data-initial)] dark:bg-[#34363A] dark:text-[#E9EAEB]" aria-hidden="true" />
+					<UserAvatar user={user} size="sm" />
 					{!collapsed && (
 						<>
 							<span className="flex min-w-0 flex-col text-left leading-tight">
-								<span className="truncate text-sm font-medium">{username}</span>
+								<span className="truncate text-sm font-medium">{display}</span>
 								{isAdmin && <span aria-hidden="true" data-role={tr('Administrator', 'Administrador')} className="truncate text-xs font-normal text-muted-foreground before:content-[attr(data-role)]" />}
 							</span>
 							<ChevronsUpDown className="ml-auto size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
@@ -415,7 +452,7 @@ function AccountMenu({ username, userId, isAdmin, collapsed = false }: { usernam
 				<DropdownMenuContent align="end" className="w-56">
 					{/* Base UI requires group labels inside a group. */}
 					<DropdownMenuGroup>
-						<DropdownMenuLabel className="truncate">{username}</DropdownMenuLabel>
+						<DropdownMenuLabel className="truncate">{display}</DropdownMenuLabel>
 					</DropdownMenuGroup>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem onClick={() => navigate('/settings#profile')}><UserRound />{tr('Profile', 'Perfil')}</DropdownMenuItem>
@@ -446,16 +483,36 @@ function InProgress() {
 			<ul className="space-y-0.5">
 				{courses.map((entry) => (
 					<li key={entry.courseId}>
-						<Link to={routerPath(href('course', entry.courseId))} className="flex h-[34px] items-center gap-2.5 rounded-[7px] px-2.5 text-[13px] text-secondary-foreground transition-colors pointer-coarse:h-11 hover:bg-foreground/[0.04] hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-							<span aria-hidden="true" className={`cover-plate cover-g${coverIndex(entry.courseId, entry.course.title)} h-3.5 w-1.5 shrink-0 rounded-[2px] shadow-none`} />
+						<Link to={routerPath(href('course', entry.courseId))} className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-secondary-foreground transition-colors touch:h-11 hover:bg-foreground/[0.04] hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+							<span aria-hidden="true" className={`cloth-tick cover-g${coverIndex(entry.courseId, entry.course.title)} h-4 w-1.5 shrink-0 rounded-[2px]`} />
 							<span className="min-w-0 flex-1 truncate">{entry.course.title}</span>
-							{entry.total > 0 && <span aria-hidden="true" className="font-mono text-[11px] text-muted-foreground">{Math.round((entry.done / entry.total) * 100)}%</span>}
+							{entry.total > 0 && <span aria-hidden="true" className="text-xs text-muted-foreground tabular-nums">{Math.round((entry.done / entry.total) * 100)}%</span>}
 						</Link>
 					</li>
 				))}
 			</ul>
 		</section>
 	);
+}
+
+/** Saved by the library, so every way back returns to the filter the learner left. */
+function libraryPath(): string {
+	try {
+		const saved = safeStorage()?.getItem('learnvault-library-return');
+		return saved ? `/library?${saved}` : '/library';
+	} catch {
+		return '/library';
+	}
+}
+
+/** The left of the phone bar: the wordmark on the five tabs, a way back on the pages below them. */
+function PhoneBarStart() {
+	const { pathname } = useLocation();
+	const style = 'inline-flex min-h-11 items-center rounded-lg px-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+	const back = /^\/course\/[^/]+$/.test(pathname) ? { to: libraryPath(), label: tr('Library', 'Biblioteca') }
+		: ['/notes', '/history', '/settings'].includes(pathname) ? { to: '/you', label: tr('You', 'Você') } : null;
+	if (back) return <Link to={back.to} aria-label={tr(`Back to ${back.label}`, `Voltar para ${back.label}`)} className={cn(style, 'gap-0.5 pl-0.5 text-sm font-medium')}><ChevronLeft className="size-5" strokeWidth={1.75} aria-hidden="true" />{back.label}</Link>;
+	return <Link to="/" aria-label={tr('LearnVault home', 'Início do LearnVault')} className={cn(style, 'font-reading text-lg font-semibold tracking-tight')}>LearnVault</Link>;
 }
 
 /** Phone search: the trigger the bottom bar used to carry; GlobalSearch listens for this event and opens its full-screen sheet. */
@@ -489,13 +546,14 @@ function MobileTabs({ due, hidden }: { due: number; hidden?: boolean }) {
 	];
 	return (
 		<nav data-app-chrome aria-label={tr('Sections', 'Seções')} className={cn('fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden', hidden && 'max-sm:hidden')}>
-			<ul className="grid grid-cols-5">
+			{/* Each tab is as wide as its label needs, so "My learning" stays on one line at 320 px with extra large text. */}
+			<ul className="flex">
 				{tabs.map((item) => (
-					<li key={item.to}>
-						<NavLink to={item.to} end={item.end} className={({ isActive }) => cn('flex min-h-[60px] flex-col items-center justify-center gap-[3px] px-0.5 text-center text-[11px] transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset', isActive || item.also?.some((path) => pathname === path) ? 'font-semibold text-primary' : 'text-muted-foreground')}>
+					<li key={item.to} className="min-w-11 flex-auto">
+						<NavLink to={item.to} end={item.end} className={({ isActive }) => cn('flex min-h-[60px] flex-col items-center justify-center gap-[3px] text-center text-2xs whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset', isActive || item.also?.some((path) => pathname === path) ? 'font-semibold text-primary' : 'text-muted-foreground')}>
 							<span className="relative">
 								<item.icon className="size-[22px]" strokeWidth={1.75} aria-hidden="true" />
-								{item.badge ? <span className="absolute -top-1 left-[22px] grid h-4 min-w-[18px] place-items-center rounded-full bg-due-soft px-1 font-mono text-[10px] font-medium text-due-text"><span className="sr-only">{tr(`${item.badge} due, `, `${item.badge} para hoje, `)}</span><span aria-hidden="true">{item.badge > 99 ? '99+' : item.badge}</span></span> : null}
+								{item.badge ? <span className="absolute -top-1 left-[22px] grid h-[1.125rem] min-w-5 place-items-center rounded-full bg-due-soft px-1 text-2xs font-medium text-due-text tabular-nums"><span className="sr-only">{tr(`${item.badge} due, `, `${item.badge} para hoje, `)}</span><span aria-hidden="true">{item.badge > 99 ? '99+' : item.badge}</span></span> : null}
 							</span>
 							{item.label}
 						</NavLink>

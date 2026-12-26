@@ -23,30 +23,50 @@ export type SaveResult =
  */
 export function createPositionSaver(save: (mediaId: string, position: number) => Promise<StudyProgress>) {
 	let saving = false;
-	let queued: { mediaId: string; position: number } | null = null;
+	const queued = new Map<string, number>();
 	let sequence = 0;
-	let applied = 0;
+	const applied = new Map<string, number>();
 
 	async function run(mediaId: string, position: number): Promise<SaveResult> {
-		sequence += 1;
-		const id = sequence;
+		let current: { mediaId: string; position: number } | null = { mediaId, position };
+		let result: SaveResult = { kind: 'stale' };
 		saving = true;
 		try {
-			const progress = await save(mediaId, position);
-			if (id < applied) return { kind: 'stale' };
-			applied = id;
-			return { kind: 'saved', progress };
-		} catch (cause) {
-			if (id < applied) return { kind: 'stale' };
-			return { kind: 'error', message: cause instanceof Error ? cause.message : tr('Error saving progress.', 'Erro ao salvar progresso.') };
+			while (current !== null) {
+				sequence += 1;
+				const id = sequence;
+				const targetMediaId = current.mediaId;
+				let stepResult: SaveResult;
+				try {
+					const progress = await save(targetMediaId, current.position);
+					const lastApplied = applied.get(targetMediaId) ?? 0;
+					if (id >= lastApplied) {
+						applied.set(targetMediaId, id);
+						stepResult = { kind: 'saved', progress };
+					} else {
+						stepResult = { kind: 'stale' };
+					}
+				} catch (cause) {
+					const lastApplied = applied.get(targetMediaId) ?? 0;
+					stepResult = id < lastApplied
+						? { kind: 'stale' }
+						: { kind: 'error', message: cause instanceof Error ? cause.message : tr('Error saving progress.', 'Erro ao salvar progresso.') };
+				}
+				if (targetMediaId === mediaId) result = stepResult;
+				// Always drain per mediaId so switching lessons never drops or overwrites an earlier lesson's queued position.
+				const next = queued.entries().next();
+				if (next.done) {
+					current = null;
+				} else {
+					const [nextMediaId, nextPosition] = next.value;
+					queued.delete(nextMediaId);
+					current = { mediaId: nextMediaId, position: nextPosition };
+				}
+			}
 		} finally {
 			saving = false;
-			// Always drain: a duplicate of the position just sent would otherwise stay
-			// pending and later replay over a newer position.
-			const next = queued;
-			queued = null;
-			if (next !== null) await run(next.mediaId, next.position);
 		}
+		return result;
 	}
 
 	return {
@@ -55,13 +75,13 @@ export function createPositionSaver(save: (mediaId: string, position: number) =>
 		},
 		request(mediaId: string, position: number): Promise<SaveResult> {
 			if (saving) {
-				queued = { mediaId, position };
+				queued.set(mediaId, position);
 				return Promise.resolve({ kind: 'queued' });
 			}
 			return run(mediaId, position);
 		},
 		reset() {
-			queued = null;
+			queued.clear();
 		}
 	};
 }

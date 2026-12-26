@@ -8,30 +8,13 @@ import { getLocale, tr } from '@/lib/i18n';
 import { transport, type User } from '@/lib/transport';
 import { SettingsRow } from './rows';
 import { keys } from '@/app/data';
-import { safeStorage } from '@/app/preferences';
+import { readAvatarVersion, UserAvatar, writeAvatarVersion } from '@/components/user-avatar';
+
+export { readAvatarVersion };
 
 const AVATAR_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const MIN_PASSWORD = 12;
-const avatarKey = (userId: string) => `learnvault_avatar_${userId}`;
-
-/** The avatar version busts the browser cache after an upload; it is per user and per browser. */
-export function readAvatarVersion(userId: string): number {
-	try {
-		return Number(safeStorage()?.getItem(avatarKey(userId)) ?? 0) || 0;
-	} catch {
-		return 0;
-	}
-}
-
-function writeAvatarVersion(userId: string, version: number) {
-	try {
-		if (version) safeStorage()?.setItem(avatarKey(userId), String(version));
-		else safeStorage()?.removeItem(avatarKey(userId));
-	} catch {
-		// Without storage the avatar still shows until the next reload.
-	}
-}
 
 /** Draws the chosen photo, centre-cropped, straight from the file: it never becomes a URL or markup. */
 function PreviewCanvas({ file, label }: { file: File; label: string }) {
@@ -55,20 +38,27 @@ function PreviewCanvas({ file, label }: { file: File; label: string }) {
 
 /** Profile photo, validated in the browser before upload; the server stays the authority. */
 export function AvatarSettings({ user }: { user: User }) {
+	const client = useQueryClient();
 	const input = useRef<HTMLInputElement>(null);
-	const [version, setVersion] = useState(() => readAvatarVersion(user.userId));
+	const [version, setVersion] = useState(() => (user.avatarVersion !== undefined ? (user.avatarVersion ?? 0) : readAvatarVersion(user.userId)));
 	const [preview, setPreview] = useState<File | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [message, setMessage] = useState('');
 
+	const setSessionAvatar = (next: number | null) => {
+		client.setQueryData<{ user: User | null; error: string }>(keys.session, (current) => (
+			current?.user ? { ...current, user: { ...current.user, avatarVersion: next } } : current
+		));
+	};
+
 	const upload = useMutation({
 		mutationFn: (file: File) => transport.uploadUserAvatar(file),
-		onSuccess: ({ version: next }) => { writeAvatarVersion(user.userId, next); setVersion(next); setPreview(null); setFailed(false); setMessage(tr('Photo updated.', 'Foto atualizada.')); },
+		onSuccess: ({ version: next }) => { writeAvatarVersion(user.userId, next); setSessionAvatar(next); setVersion(next); setPreview(null); setFailed(false); setMessage(tr('Photo updated.', 'Foto atualizada.')); },
 		onError: (error) => setMessage(error.message)
 	});
 	const remove = useMutation({
 		mutationFn: () => transport.deleteUserAvatar(),
-		onSuccess: () => { writeAvatarVersion(user.userId, 0); setVersion(0); setMessage(tr('Photo removed.', 'Foto removida.')); },
+		onSuccess: () => { writeAvatarVersion(user.userId, 0); setSessionAvatar(null); setVersion(0); setFailed(true); setMessage(tr('Photo removed.', 'Foto removida.')); },
 		onError: (error) => setMessage(error.message)
 	});
 
@@ -82,11 +72,13 @@ export function AvatarSettings({ user }: { user: User }) {
 		setPreview(file);
 	};
 
-	const src = version && !failed ? transport.userAvatarUrl(version) : '';
-	const initials = user.username.slice(0, 2).toUpperCase();
 	return (
 		<div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4">
-			{preview ? <PreviewCanvas file={preview} label={tr('Preview of the new photo', 'Prévia da nova foto')} /> : src ? <img src={src} alt={tr(`Photo of ${user.username}`, `Foto de ${user.username}`)} onError={() => setFailed(true)} className="size-16 rounded-full object-cover" /> : <span aria-hidden="true" className="grid size-16 place-items-center rounded-full bg-[#45505C] text-[22px] font-medium text-white">{initials}</span>}
+			{preview
+				? <PreviewCanvas file={preview} label={tr('Preview of the new photo', 'Prévia da nova foto')} />
+				: failed
+					? <UserAvatar user={user} size="lg" versionOverride={0} className="bg-[#45505C] font-medium dark:bg-[#45505C] dark:text-white" />
+					: <UserAvatar user={user} size="lg" versionOverride={version || undefined} onFailed={() => setFailed(true)} />}
 			<div className="min-w-0 flex-1 basis-48">
 				<p className="text-sm font-medium">{tr('Photo', 'Foto')}</p>
 				<p className="text-sm text-muted-foreground">{tr('PNG, JPEG or WebP up to 2 MB. Without a photo, your initials show.', 'PNG, JPG ou WebP até 2 MB. Sem foto, usamos suas iniciais.')}</p>
@@ -135,7 +127,7 @@ export function CredentialsForm({ user }: { user: User }) {
 	return (
 		<form onSubmit={submit} className="divide-y divide-[var(--study-rule)]">
 			<SettingsRow label={tr('Username', 'Usuário')} help={tr('Used to sign in.', 'Usado para entrar.')} htmlFor="new-username">
-				<Input id="new-username" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={username} onChange={(event) => setUsername(event.target.value)} className="w-full font-mono sm:w-60" />
+				<Input id="new-username" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={username} onChange={(event) => setUsername(event.target.value)} className="w-full sm:w-60" />
 			</SettingsRow>
 			<SettingsRow label={tr('Current password', 'Senha atual')} help={tr('Needed to change the username or password.', 'Necessária para trocar usuário ou senha.')}>
 				<div className="w-full sm:w-60"><PasswordField id="current-password" label={tr('Current password', 'Senha atual')} labelClassName="sr-only" autoComplete="current-password" required value={current} onChange={(event) => setCurrent(event.target.value)} /></div>
@@ -232,7 +224,7 @@ export function SessionsList() {
 	if (items.length === 0) return null;
 
 	return (
-		<div className="overflow-hidden rounded-[14px] border border-[var(--study-rule)] bg-card">
+		<div className="overflow-hidden rounded-xl border border-[var(--study-rule)] bg-card">
 			<div className="border-b border-[var(--study-rule)] px-5 py-3">
 				<h3 className="text-sm font-semibold">{tr('Active sessions', 'Sessões ativas')}</h3>
 				<p className="text-xs text-muted-foreground">{tr('Devices currently signed in to your account.', 'Dispositivos conectados à sua conta no momento.')}</p>
@@ -244,7 +236,7 @@ export function SessionsList() {
 							<p className="flex flex-wrap items-center gap-2 font-medium">
 								<span>{summarizeUserAgent(item.userAgent)}</span>
 								{item.isCurrent && (
-									<span className="rounded-md bg-ink-blue-soft px-1.5 py-0.5 text-[11px] font-medium text-ink-blue-text">
+									<span className="rounded-md bg-ink-blue-soft px-1.5 py-0.5 text-2xs font-medium text-ink-blue-text">
 										{tr('Current', 'Atual')}
 									</span>
 								)}

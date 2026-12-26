@@ -93,10 +93,12 @@ export function seekPercentPosition(duration: number, percent: number): number {
  *
  * Clamps the saved position to the known duration and avoids resuming less than two seconds from
  * the end: by then the lesson has already finished, so it restarts from zero instead of stopping at the final credits.
+ * A position the learner asked for (`exact`: "Resume at 9:59", a note's time) is kept, short of the very end.
  */
-export function resumeTarget(position: number, duration: number): number {
+export function resumeTarget(position: number, duration: number, exact = false): number {
 	if (!Number.isFinite(position) || position <= 0) return 0;
 	if (!Number.isFinite(duration) || duration <= 0) return position;
+	if (exact) return Math.min(position, Math.max(0, duration - 0.1));
 	const target = Math.min(position, Math.max(0, duration - 1));
 	return duration - target < 2 ? 0 : target;
 }
@@ -162,9 +164,11 @@ export function selectPlayableSubtitle(subtitles: FileEntry[], preferredSubtitle
 	return subtitles.find(available) ?? null;
 }
 
+// The file names below are not URLs: `#` and `?` are ordinary characters in them ("01 C# basics").
+
 /** Language tag of a sidecar subtitle (`aula.pt-BR.vtt` → `pt-BR`); null when it has none. */
 export function subtitleLanguage(name: string): string | null {
-	const stem = (name.split(/[?#]/, 1)[0] ?? '').replace(/\.[^.]+$/, '');
+	const stem = name.replace(/\.[^.]+$/, '');
 	const tag = stem.slice(stem.lastIndexOf('.') + 1);
 	if (tag === stem) return null;
 	const [primary, ...rest] = tag.split(/[-_]/);
@@ -179,17 +183,17 @@ export type MediaPlaybackKind = 'video' | 'audio';
  * transcoding when the browser has no native decoders.
  */
 export function requiresTranscodingProbe(fileName: string): boolean {
-	const ext = fileName.split(/[?#]/, 1)[0].split('.').pop()?.toLowerCase() ?? '';
+	const ext = fileName.split('.').pop()?.toLowerCase() ?? '';
 	return ['mkv', 'avi', 'wmv', 'flv', 'ts'].includes(ext);
 }
 
 export function mediaPlaybackKind(file: FileEntry): MediaPlaybackKind {
-	const extension = file.name.split(/[?#]/, 1)[0].split('.').pop()?.toLowerCase();
+	const extension = file.name.split('.').pop()?.toLowerCase();
 	return extension && ['aac', 'flac', 'm4a', 'mp3', 'oga', 'ogg', 'opus', 'wav', 'weba', 'wma'].includes(extension) ? 'audio' : 'video';
 }
 
 export function subtitleFormat(path: string): 'vtt' | 'srt' | 'ass' | 'sub' | 'unsupported' {
-	const extension = path.split(/[?#]/, 1)[0].split('.').pop()?.toLowerCase();
+	const extension = path.split('.').pop()?.toLowerCase();
 	if (extension === 'vtt') return 'vtt';
 	if (extension === 'srt') return 'srt';
 	if (extension === 'ass' || extension === 'ssa') return 'ass';

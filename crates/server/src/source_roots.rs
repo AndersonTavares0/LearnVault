@@ -157,6 +157,8 @@ struct BrowseResponse {
     truncated: bool,
 }
 
+/// `root_keys` come from [`root_keys`]: like every stored key they are folded on Windows, so a raw
+/// prefix would not match there.
 fn folder_state(path: &str, root_keys: &[String]) -> &'static str {
     let Ok(key) = relative_path_key(path, KeyMode::for_host()) else {
         return "free";
@@ -564,7 +566,8 @@ pub(crate) fn apply_scan_by_roots(
 
 #[cfg(test)]
 mod tests {
-    use super::{clean_path, folder_state};
+    use super::{clean_path, folder_state, root_keys};
+    use learnvault_core::SourceRoot;
 
     #[test]
     fn client_paths_are_clean_relative_paths_or_refused() {
@@ -585,7 +588,10 @@ mod tests {
 
     #[test]
     fn a_folder_is_classified_against_the_existing_roots() {
-        let roots = vec!["Cursos/Rust".to_owned()];
+        let roots = root_keys(&[SourceRoot {
+            library_id: "rust".to_owned(),
+            prefix: "Cursos/Rust".to_owned(),
+        }]);
         assert_eq!(folder_state("Cursos/Rust", &roots), "root");
         assert_eq!(folder_state("Cursos/Rust/01 Intro", &roots), "inside_root");
         assert_eq!(folder_state("Cursos", &roots), "contains_root");

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
+import { keys } from '@/app/data';
 import { PasswordField } from '@/components/password-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,8 +23,8 @@ function syncFailure(code: string): string {
 
 function resultText(result: SyncResult): string {
 	return tr(
-		`Last sync: ${result.pushed} sent, ${result.pulled} received, ${result.pending} pending.`,
-		`Última sincronização: ${result.pushed} enviadas, ${result.pulled} recebidas, ${result.pending} pendentes.`
+		`Last sync: ${result.pushed} sent to server, ${result.pulled} received, ${result.pending} waiting.`,
+		`Última sincronização: ${result.pushed} enviadas ao servidor, ${result.pulled} recebidas, ${result.pending} aguardando.`
 	);
 }
 
@@ -55,7 +56,7 @@ export function SyncSettings() {
 	});
 	const syncNow = useMutation({
 		mutationFn: () => transport.syncNow!(),
-		onSuccess: () => state.refetch()
+		onSuccess: () => Promise.all([state.refetch(), client.invalidateQueries({ queryKey: keys.recent })])
 	});
 
 	if (!data) return state.error ? <p role="alert" className="text-sm text-destructive">{state.error.message}</p> : null;
@@ -95,7 +96,7 @@ export function SyncSettings() {
 			{data.signedIn && (
 				<div className="space-y-3 border-t border-[var(--study-rule)] pt-5">
 					<p className="text-sm">{tr(`Signed in to ${data.serverUrl}.`, `Conectado a ${data.serverUrl}.`)}</p>
-					<p className="text-sm text-muted-foreground">{data.pending === 0 ? tr('Everything is synced.', 'Tudo sincronizado.') : tr(`${data.pending} change(s) waiting to upload.`, `${data.pending} alteração(ões) aguardando envio.`)}</p>
+					<p className="text-sm text-muted-foreground">{data.pending === 0 ? tr('No changes waiting to upload.', 'Nenhuma alteração aguardando envio.') : tr(`${data.pending} change(s) waiting to upload.`, `${data.pending} alteração(ões) aguardando envio.`)}</p>
 					<p role="status" aria-live="polite" className="text-sm empty:hidden">{syncNow.isPending ? tr('Syncing your changes…', 'Sincronizando suas alterações…') : ''}</p>
 					{data.lastResult && !data.lastError && <p className="text-sm text-muted-foreground">{resultText(data.lastResult)}</p>}
 					{data.lastError && <p role="alert" className="text-sm text-destructive">{syncFailure(data.lastError)}</p>}
@@ -106,6 +107,11 @@ export function SyncSettings() {
 					<p className="text-sm text-muted-foreground">{tr('Signing out keeps the queue on this device; it uploads after you sign in again.', 'Sair mantém a fila neste dispositivo; ela é enviada quando você entrar novamente.')}</p>
 				</div>
 			)}
+
+			<div className="space-y-1.5 border-t border-[var(--study-rule)] pt-4 text-sm text-muted-foreground">
+				<p>{tr('Progress, notes, bookmarks, flashcards and playback speeds are sent. Progress, notes, bookmarks and cards only appear on the other side when both devices share the same library database.', 'Progresso, notas, marcadores, flashcards e velocidades de reprodução são enviados. Progresso, notas, marcadores e cartões só aparecem do outro lado quando os dois dispositivos compartilham o mesmo banco da biblioteca.')}</p>
+				<p>{tr('Favorites, PDF marks, focus sessions and goals are not synced.', 'Favoritos, marcações de PDF, sessões de foco e metas não são sincronizados.')}</p>
+			</div>
 		</div>
 	);
 }

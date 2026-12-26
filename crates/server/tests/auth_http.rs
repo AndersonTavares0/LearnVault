@@ -187,7 +187,7 @@ async fn login_rejects_when_blocking_capacity_is_saturated() {
     let state = AppState::initialize(config(&temp, true)).await.unwrap();
     let app = build_router(state.clone());
     let permits: Vec<_> = std::iter::from_fn(|| state.try_acquire_blocking_task()).collect();
-    assert_eq!(permits.len(), 4);
+    assert_eq!(permits.len(), 32);
 
     let response = app
         .oneshot(
@@ -227,6 +227,42 @@ async fn startup_without_credentials_creates_temporary_admin_that_must_change_pa
 
     assert_eq!(login.status(), StatusCode::OK);
     assert_eq!(body(login).await["must_change_credentials"], true);
+}
+
+#[tokio::test]
+async fn successful_logins_neither_consume_nor_reset_the_failure_budget() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = build_router(AppState::initialize(config(&temp, true)).await.unwrap());
+    let login = |username: &'static str, password: &'static str| {
+        let request = Request::post("/api/login")
+            .header("origin", "http://localhost")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                serde_json::json!({ "username": username, "password": password }).to_string(),
+            ))
+            .unwrap();
+        let app = app.clone();
+        async move { app.oneshot(request).await.unwrap().status() }
+    };
+    let valid = || login("admin", "uma senha local muito segura");
+
+    for _ in 0..7 {
+        assert_eq!(valid().await, StatusCode::OK);
+    }
+    // Owning one account must not buy extra guesses against another one.
+    for _ in 0..5 {
+        assert_eq!(
+            login("victim", "senha errada e longa").await,
+            StatusCode::UNAUTHORIZED
+        );
+        // The last failure exhausts the budget, for valid credentials too.
+        let _ = valid().await;
+    }
+    assert_eq!(
+        login("victim", "senha errada e longa").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(valid().await, StatusCode::TOO_MANY_REQUESTS);
 }
 
 #[tokio::test]
@@ -991,4 +1027,44 @@ async fn untrusted_x_forwarded_host_is_ignored_for_csrf() {
         .unwrap();
     assert_eq!(spoofed_pref.status(), StatusCode::FORBIDDEN);
     assert_eq!(body(spoofed_pref).await["error"], "csrf_failed");
+}
+
+#[tokio::test]
+async fn a_request_naming_another_account_is_refused_before_it_changes_anything() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = build_router(AppState::initialize(config(&temp, true)).await.unwrap());
+    let (_, cookie) = login(&app, "admin", "uma senha local muito segura").await;
+    let send = async |method: &str, goal: Option<u8>, cookie: &str, account: Option<&str>| {
+        let mut request = Request::builder()
+            .method(method)
+            .uri("/api/rewards/weekly-goal")
+            .header("content-type", "application/json")
+            .header("origin", "http://localhost")
+            .header("cookie", cookie);
+        if let Some(account) = account {
+            request = request.header("x-learnvault-user", account);
+        }
+        let payload = goal.map_or_else(Body::empty, |goal| {
+            Body::from(serde_json::json!({ "weekly_goal": goal }).to_string())
+        });
+        app.clone()
+            .oneshot(request.body(payload).unwrap())
+            .await
+            .unwrap()
+    };
+
+    let matching = send("PUT", Some(3), &cookie, Some("usr-admin")).await;
+    assert_eq!(matching.status(), StatusCode::OK);
+    let refused = send("PUT", Some(6), &cookie, Some("usr-other")).await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    assert_eq!(refused.headers()["cache-control"], "private, no-store");
+    assert_eq!(refused.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(body(refused).await["error"], "account_changed");
+    // Older clients, sync and media elements send no header.
+    let goal = send("GET", None, &cookie, None).await;
+    assert_eq!(goal.status(), StatusCode::OK);
+    assert_eq!(body(goal).await["weekly_goal"], 3);
+    // The header is not a credential: without the cookie it opens nothing.
+    let nobody = send("GET", None, "", Some("usr-admin")).await;
+    assert_eq!(nobody.status(), StatusCode::UNAUTHORIZED);
 }

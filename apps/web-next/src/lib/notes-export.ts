@@ -15,12 +15,6 @@ export function dayKey(updatedAt: number): string {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-/** Notes written since the start of the current week (Monday, local time). */
-export function notesThisWeek(notes: { updatedAt: number }[], now = new Date()): number {
-	const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)).getTime() / 1000;
-	return notes.filter((note) => note.updatedAt >= start).length;
-}
-
 function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
 	const groups = new Map<string, T[]>();
 	for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);

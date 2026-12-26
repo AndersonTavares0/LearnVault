@@ -347,10 +347,23 @@ fn roll_back_restore(
     }
     let (_staging_dir, mut staging_file) =
         learnvault_core::private_staging_file(database_path).ok()?;
-    let mut source = std::fs::File::open(dir.join(copy)).ok()?;
+    let mut source = std::fs::File::open(dir.join(&copy)).ok()?;
     std::io::copy(&mut source, staging_file.as_file_mut()).ok()?;
     staging_file.as_file().sync_all().ok()?;
     staging_file.persist(database_path).ok()?;
+    // Only the raw copy of a damaged database has a WAL of its own.
+    let copied_wal = dir.join(format!("{copy}-wal"));
+    if copied_wal.exists() {
+        let mut wal = database_path.as_os_str().to_owned();
+        wal.push("-wal");
+        let wal_path = std::path::PathBuf::from(wal);
+        let (_wal_staging_dir, mut wal_staging_file) =
+            learnvault_core::private_staging_file(&wal_path).ok()?;
+        let mut wal_source = std::fs::File::open(copied_wal).ok()?;
+        std::io::copy(&mut wal_source, wal_staging_file.as_file_mut()).ok()?;
+        wal_staging_file.as_file().sync_all().ok()?;
+        wal_staging_file.persist(&wal_path).ok()?;
+    }
     learnvault_core::Database::open(database_path).ok()
 }
 
@@ -649,6 +662,39 @@ mod tests {
             .unwrap();
         assert_eq!(found, 1);
         assert!(roll_back_restore(&live, &rollback_copies(&live)).is_none());
+    }
+
+    #[test]
+    fn roll_back_restore_stages_and_restores_copied_wal() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().join("learnvault.sqlite");
+        drop(learnvault_core::Database::open(&live).unwrap());
+
+        let before = rollback_copies(&live);
+        let rollback_name = "learnvault.rollback.20261226T000000Z.bak";
+        let rollback_db = dir.path().join(rollback_name);
+        let rollback_wal = dir.path().join(format!("{rollback_name}-wal"));
+        let wal_bytes = b"synthetic-wal-contents";
+        std::fs::copy(&live, &rollback_db).unwrap();
+        std::fs::write(&rollback_wal, wal_bytes).unwrap();
+
+        let reopened = roll_back_restore(&live, &before);
+        let live_wal = dir.path().join("learnvault.sqlite-wal");
+        assert_eq!(std::fs::read(&live_wal).unwrap(), wal_bytes);
+        // The synthetic WAL isn't a valid SQLite WAL header, so reopen may return None,
+        // but the file must have been staged and persisted atomically without leftovers.
+        drop(reopened);
+        let leftovers: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".learnvault-staging-")
+            })
+            .collect();
+        assert!(leftovers.is_empty());
     }
 
     #[tokio::test]

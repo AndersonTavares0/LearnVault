@@ -559,8 +559,8 @@ fn applying_the_same_plan_twice_is_idempotent() -> TestResult {
     assert_eq!(count(&db, "media"), 2);
     assert_eq!(
         count(&db, "scan"),
-        2,
-        "cada aplicação registra a sua varredura"
+        1,
+        "only the newest scan of the library is kept"
     );
     Ok(())
 }
@@ -641,8 +641,8 @@ fn a_missing_root_records_a_failed_scan_without_touching_the_library() -> TestRe
     }
     assert_eq!(
         scan_rows(&db),
-        vec![("completed".to_owned(), 1), ("failed".to_owned(), 0)],
-        "a tentativa fracassada entra no histórico como parcial"
+        vec![("failed".to_owned(), 0)],
+        "the failed attempt replaces the previous scan and is partial"
     );
     assert_eq!(
         library_available(&db, LIB),
@@ -953,5 +953,42 @@ fn a_failed_scan_history_write_preserves_the_original_failure() -> TestResult {
         0,
         "a transação do histórico também foi revertida"
     );
+    Ok(())
+}
+
+#[test]
+fn each_library_keeps_only_its_newest_scan() -> TestResult {
+    let mut db = Database::open_in_memory()?;
+    let mode = KeyMode::Sensitive;
+    let partial = outcome(Vec::new(), &["A", "B"]);
+    apply_scan(&mut db, "other", &partial, mode)?;
+    // History accumulated by earlier versions.
+    db.connection().execute_batch(
+        "INSERT INTO library (library_id, available) VALUES ('biblioteca-antiga', 1);
+         INSERT INTO scan (library_id, status, completed_at, complete)
+         VALUES ('biblioteca-antiga', 'completed', 1, 0), ('biblioteca-antiga', 'failed', 2, 0);
+         INSERT INTO scan_inaccessible (scan_id, relative_path)
+         SELECT scan_id, 'A' FROM scan WHERE library_id = 'biblioteca-antiga';",
+    )?;
+
+    apply_scan(&mut db, "biblioteca-antiga", &partial, mode)?;
+    let newest = apply_scan(&mut db, "biblioteca-antiga", &partial, mode)?;
+    assert_eq!(count(&db, "scan"), 2, "one per library");
+    assert_eq!(count(&db, "scan_inaccessible"), 4, "two areas per library");
+    let kept: i64 = db.connection().query_row(
+        "SELECT scan_id FROM scan WHERE library_id = 'biblioteca-antiga'",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(kept, newest.scan_id);
+
+    // A failure also replaces the previous scan: readers only look at the last attempt.
+    let missing = tempfile::tempdir()?.path().join("missing");
+    assert!(rescan(&mut db, "biblioteca-antiga", &missing).is_err());
+    assert_eq!(
+        scan_rows(&db),
+        vec![("completed".to_owned(), 0), ("failed".to_owned(), 0)]
+    );
+    assert_eq!(count(&db, "scan_inaccessible"), 2);
     Ok(())
 }

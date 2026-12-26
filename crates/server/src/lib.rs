@@ -51,12 +51,16 @@ use axum::{
         StatusCode,
         header::{CACHE_CONTROL, HeaderName, HeaderValue},
     },
-    middleware::{Next, from_fn, map_response},
+    middleware::{Next, from_fn, from_fn_with_state, map_response},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use tokio::net::TcpListener;
 use tower::ServiceBuilder;
+use tower_http::{
+    CompressionLevel,
+    compression::{CompressionLayer, predicate::SizeAbove},
+};
 
 /// Version shown by builds that carry neither an injected version nor a real manifest version.
 pub const DEV_VERSION: &str = "dev";
@@ -82,6 +86,12 @@ pub const VERSION: &str = resolve_version(
 pub fn build_router(state: AppState) -> Router {
     let inline_script_hashes = state.inline_script_hashes.clone();
     let inline_style_hashes = state.inline_style_hashes.clone();
+    // Opt-in per route, only for large JSON lists that neither echo the request nor carry a
+    // credential (BREACH). Media, covers, backups, search and account routes stay as they are;
+    // the SPA files have their own compress-once path in `spa`.
+    let compressed = CompressionLayer::new()
+        .quality(CompressionLevel::Fastest)
+        .compress_when(SizeAbove::new(1024));
     Router::new()
         .route("/api/healthz", get(health::healthz))
         .route("/api/login", axum::routing::post(auth::login))
@@ -112,11 +122,15 @@ pub fn build_router(state: AppState) -> Router {
             "/api/admin/users/{id}",
             axum::routing::patch(auth::update_user).delete(auth::delete_user),
         )
-        .route("/api/catalog", get(catalog::catalog))
+        .route(
+            "/api/catalog",
+            get(catalog::catalog).layer(compressed.clone()),
+        )
         .route("/api/search", get(search::search))
         .route("/api/indexing", get(indexing::status))
         .route("/api/indexing/cancel", post(indexing::cancel))
         .route("/api/admin/catalog/rescan", post(catalog::rescan))
+        .route("/api/admin/catalog/rescan/{id}", get(catalog::rescan_job))
         .route("/api/admin/courses", post(courses::import))
         .route(
             "/api/admin/courses/{id}",
@@ -152,7 +166,10 @@ pub fn build_router(state: AppState) -> Router {
             get(transcode::media_transcode).head(transcode::media_transcode),
         )
         .route("/api/study/recent", get(study::recent))
-        .route("/api/study/state", get(study::state))
+        .route(
+            "/api/study/state",
+            get(study::state).layer(compressed.clone()),
+        )
         .route("/api/study/summary", get(study::summary))
         // The sync batch carries up to 200 operations with note text, so it
         // has a limit of its own, far above the default of the small routes.
@@ -181,6 +198,7 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/study/notes",
             get(study::list_notes)
+                .layer(compressed.clone())
                 .post(study::create_note)
                 .layer(DefaultBodyLimit::max(STUDY_TEXT_BODY_LIMIT)),
         )
@@ -216,6 +234,7 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/study/flashcards",
             get(study::list_flashcards)
+                .layer(compressed)
                 .post(study::create_flashcard)
                 .layer(DefaultBodyLimit::max(STUDY_TEXT_BODY_LIMIT)),
         )
@@ -303,6 +322,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/update/history", get(update::update_history))
         .fallback(spa::serve)
         .layer(DefaultBodyLimit::max(8 * 1024))
+        .layer(from_fn_with_state(
+            state.clone(),
+            auth::refuse_other_account,
+        ))
         .layer(map_response(move |response| {
             security_headers(
                 response,
@@ -584,6 +607,99 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("private, no-store")
         );
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()["error"],
+            "rescan_in_progress"
+        );
+    }
+
+    #[tokio::test]
+    async fn async_rescan_accepts_before_the_worker_gate_is_released() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = AppState::initialize(config_fixture(&temp)).await.unwrap();
+        let gate = std::sync::Arc::new(tokio::sync::Notify::new());
+        state.manual_rescan_jobs.lock().await.test_worker_gate = Some(gate.clone());
+        let app = build_router(state);
+        let cookie = media_cookie(&app).await;
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post("/api/admin/catalog/rescan")
+                    .header("origin", "http://localhost")
+                    .header("cookie", &cookie)
+                    .header("prefer", "respond-async")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let payload: serde_json::Value =
+            serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        let route = format!(
+            "/api/admin/catalog/rescan/{}",
+            payload["id"].as_str().unwrap()
+        );
+        let pending = app
+            .clone()
+            .oneshot(
+                Request::get(&route)
+                    .header("cookie", &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let pending: serde_json::Value =
+            serde_json::from_slice(&pending.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(pending["complete"], false);
+
+        let busy = app
+            .clone()
+            .oneshot(
+                Request::post("/api/admin/catalog/rescan")
+                    .header("origin", "http://localhost")
+                    .header("cookie", &cookie)
+                    .header("prefer", "respond-async")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(busy.status(), StatusCode::CONFLICT);
+        let busy: serde_json::Value =
+            serde_json::from_slice(&busy.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(busy["error"], "rescan_in_progress");
+
+        gate.notify_one();
+        let result = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let response = app
+                    .clone()
+                    .oneshot(
+                        Request::get(&route)
+                            .header("cookie", &cookie)
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                let body: serde_json::Value = serde_json::from_slice(
+                    &response.into_body().collect().await.unwrap().to_bytes(),
+                )
+                .unwrap();
+                if body["complete"] == true {
+                    break body;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("worker should finish after releasing the test gate");
+        assert_eq!(result["error"], "no_courses_registered");
     }
 
     #[tokio::test]
@@ -1439,12 +1555,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn login_answers_busy_while_every_password_hash_slot_is_taken() {
+        let (app, _temp, state) = media_app().await;
+        let login = || {
+            app.clone().oneshot(
+                Request::post("/api/login")
+                    .header("origin", "http://localhost")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"username":"admin","password":"uma senha local muito segura"}"#,
+                    ))
+                    .unwrap(),
+            )
+        };
+        let slots: Vec<_> = std::iter::from_fn(|| state.try_acquire_password_hash()).collect();
+
+        let busy = login().await.unwrap();
+        assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(busy.headers()["cache-control"], "no-store");
+        assert!(!busy.headers().contains_key("set-cookie"));
+        let body = busy.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], br#"{"error":"server busy"}"#);
+
+        drop(slots);
+        assert_eq!(login().await.unwrap().status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn logout_does_not_claim_success_while_the_session_survives() {
+        let (app, _temp, state) = media_app().await;
+        let cookie = media_cookie(&app).await;
+        let send = |request: axum::http::request::Builder| {
+            app.clone().oneshot(
+                request
+                    .header("origin", "http://localhost")
+                    .header("cookie", &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+        };
+        let sql = |sql: &str| {
+            let database = state.database.try_lock().unwrap();
+            database.connection().execute_batch(sql).unwrap();
+        };
+        sql("CREATE TRIGGER keep BEFORE DELETE ON session
+             BEGIN SELECT RAISE(ABORT, 'keep'); END");
+
+        let failed = send(Request::post("/api/logout")).await.unwrap();
+        assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(!failed.headers().contains_key("set-cookie"));
+        let me = send(Request::get("/api/me")).await.unwrap();
+        assert_eq!(me.status(), StatusCode::OK);
+
+        sql("DROP TRIGGER keep");
+        let done = send(Request::post("/api/logout")).await.unwrap();
+        assert_eq!(done.status(), StatusCode::NO_CONTENT);
+        let me = send(Request::get("/api/me")).await.unwrap();
+        assert_eq!(me.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
     async fn media_stream_capacity_is_held_until_response_bodies_are_dropped() {
         let (app, _temp, _state) = media_app().await;
         let cookie = media_cookie(&app).await;
         let mut slow_responses = Vec::new();
 
-        for _ in 0..4 {
+        for _ in 0..16 {
             let response = app
                 .clone()
                 .oneshot(
@@ -1490,7 +1666,7 @@ mod tests {
         let cookie = media_cookie(&app).await;
         let mut idle_responses = Vec::new();
 
-        for _ in 0..4 {
+        for _ in 0..16 {
             let response = app
                 .clone()
                 .oneshot(

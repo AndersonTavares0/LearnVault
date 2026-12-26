@@ -30,6 +30,9 @@ const OPERATION_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_DIRECTORY_ENTRIES: usize = 100_000;
 /// Bytes per SMB read request; the protocol limits each response.
 const READ_CHUNK: usize = 1024 * 1024;
+/// Bytes per read of a media stream. A stalled stream holds up to three of these (one in the
+/// body, one queued, one waiting to be queued), so 1.5 MiB.
+const STREAM_CHUNK: u64 = 512 * 1024;
 /// `FILETIME` counts 100 ns intervals.
 const FILETIME_TICKS_PER_SECOND: u64 = 10_000_000;
 /// Seconds between 1601-01-01 (the `FILETIME` epoch) and 1970-01-01.
@@ -242,6 +245,15 @@ impl SmbSource {
         Ok(segments.join("/"))
     }
 
+    /// Path of a listed item, relative to the source like the paths [`Self::join`] receives.
+    fn entry_path(directory: &str, name: &str) -> String {
+        if directory.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{directory}/{name}")
+        }
+    }
+
     fn unc(base: &UncPath, path: &str) -> UncPath {
         if path.is_empty() {
             base.clone()
@@ -280,12 +292,12 @@ impl SmbSource {
             .create_file(&Self::unc(&base, &path), &Self::open_args())
             .await
             .map_err(|error| map_smb_error(&error))?;
-        let directory = match resource {
-            Resource::Directory(directory) => Arc::new(directory),
+        let handle = match resource {
+            Resource::Directory(handle) => Arc::new(handle),
             _ => return Err(SourceError::NotFound),
         };
         let listing = async {
-            let mut stream = Directory::query::<FileDirectoryInformation>(&directory, "*")
+            let mut stream = Directory::query::<FileDirectoryInformation>(&handle, "*")
                 .await
                 .map_err(|error| map_smb_error(&error))?;
             let mut entries = Vec::new();
@@ -306,11 +318,7 @@ impl SmbSource {
                     return Err(SourceError::Limit);
                 }
                 entries.push(SourceEntry {
-                    path: if path.is_empty() {
-                        name
-                    } else {
-                        format!("{path}/{name}")
-                    },
+                    path: Self::entry_path(directory, &name),
                     is_dir: item.file_attributes.directory(),
                     size: if item.file_attributes.directory() {
                         0
@@ -323,7 +331,7 @@ impl SmbSource {
             Ok(entries)
         }
         .await;
-        let _ = directory.close().await;
+        let _ = handle.close().await;
         listing
     }
 
@@ -383,12 +391,12 @@ impl SmbSource {
         length: u64,
     ) -> SourceResult<impl Stream<Item = Result<Vec<u8>, io::Error>> + Send + 'static> {
         let file = self.open_file(path).await?;
-        let (sender, receiver) = tokio::sync::mpsc::channel(4);
+        let (sender, receiver) = tokio::sync::mpsc::channel(1);
         tokio::spawn(async move {
             let mut position = start;
             let mut remaining = length;
             while remaining > 0 {
-                let chunk = remaining.min(READ_CHUNK as u64) as usize;
+                let chunk = remaining.min(STREAM_CHUNK) as usize;
                 let mut buffer = vec![0_u8; chunk];
                 let read = match tokio::time::timeout(
                     OPERATION_TIMEOUT,
@@ -573,6 +581,16 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    #[test]
+    fn listed_paths_can_be_joined_again_without_repeating_the_prefix() {
+        let source = SmbSource::new(parsed("smb://nas/share/Courses"), None, None).unwrap();
+        let folder = SmbSource::entry_path("", "Module 1");
+        assert_eq!(folder, "Module 1");
+        assert_eq!(source.join(&folder).unwrap(), "Courses/Module 1");
+        let file = SmbSource::entry_path(&folder, "01.mp4");
+        assert_eq!(source.join(&file).unwrap(), "Courses/Module 1/01.mp4");
     }
 
     #[test]

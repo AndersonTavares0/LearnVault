@@ -101,6 +101,16 @@ describe('My learning', () => {
 		expect(resume.getByRole('link', { name: 'Resume 2 at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
 	});
 
+	it('resumes a loose PDF without giving it a lesson number', async () => {
+		const pdf = { name: 'Handout.pdf', path: 'm/Handout.pdf', kind: 'supplementary', size: 1, mediaId: 'p1' } as const;
+		const nodes = [{ ...course('rust', 'Rust from zero', [lesson('r1', 'Ownership')]), looseFiles: [pdf] }];
+		renderApp('/', { catalog: { ...catalog, nodes }, rewards, recent: [{ mediaId: 'p1', positionSeconds: 4, completed: false, updatedAt: 2, recorded: true }] });
+		const resume = within(await screen.findByRole('region', { name: 'Continue learning' }));
+		expect(resume.getByRole('link', { name: 'Resume on page 4' })).toBeTruthy();
+		expect(resume.queryByText(/^Lesson \d/)).toBeNull();
+		expect(resume.queryByText('This is the last lesson of the course.')).toBeNull();
+	});
+
 	it('filters by progress and offers to clear when nothing matches', async () => {
 		renderApp('/library', { catalog, recent: [{ mediaId: 'a1', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }] });
 		const courses = await screen.findByRole('region', { name: 'Your library' });
@@ -248,14 +258,8 @@ describe('Sign in', () => {
 	it('starts the shelf on other courses when Continue already shows the sole active course', async () => {
 		renderApp('/', { catalog, recent: [{ mediaId: 'r1', positionSeconds: 12, completed: false, updatedAt: 2, recorded: true }] });
 		const shelf = await screen.findByRole('region', { name: 'On the shelf' });
-		const tabs = within(shelf).getByRole('group', { name: 'Shelf' });
-		expect(within(tabs).queryByRole('button', { pressed: true })).toBeNull();
 		expect(within(shelf).queryByRole('link', { name: /Rust from zero/ })).toBeNull();
 		expect(within(shelf).getByRole('link', { name: /Drawing basics/ })).toBeTruthy();
-		fireEvent.click(within(tabs).getByRole('button', { name: 'All' }));
-		expect(within(shelf).getByRole('link', { name: /Rust from zero/ })).toBeTruthy();
-		fireEvent.click(within(tabs).getByRole('button', { name: 'In progress' }));
-		expect(within(shelf).getByRole('link', { name: /Rust from zero/ })).toBeTruthy();
 	});
 
 	it('keeps Library access without an empty message when the only course is already shown in Continue', async () => {
@@ -266,13 +270,12 @@ describe('Sign in', () => {
 		expect(within(shelf).queryByRole('link', { name: /Rust from zero/ })).toBeNull();
 	});
 
-	it('puts Today and the bookmarks above the library and leaves nothing after the grid', async () => {
+	it('keeps Today and the bookmarks together in the side column, after the shelf', async () => {
 		renderApp('/', { catalog, rewards, favorites: { courseIds: [], mediaIds: ['r2'] } });
 		const library = await screen.findByRole('region', { name: 'On the shelf' });
 		const today = screen.getByRole('region', { name: 'Today' });
 		const bookmarks = screen.getByRole('region', { name: 'Your bookmarks' });
-		expect(today.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		expect(bookmarks.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(library.compareDocumentPosition(today) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(screen.queryByRole('complementary', { name: 'Your habit and bookmarks' })).toBeNull();
 		expect(screen.queryByRole('list', { name: 'Your habit' })).toBeNull();
 		expect(library.nextElementSibling).toBeNull();
@@ -298,15 +301,40 @@ describe('Sign in', () => {
 		expect(within(today).getByRole('link', { name: 'Progress' })).toBeTruthy();
 	});
 
-	it('hides the strip when every habit setting is off', async () => {
+	it('keeps Today cards due visible when every habit setting is off', async () => {
 		const previous = appearanceStore.get();
 		try {
 			updateAppearance({ showGoal: false, showStreak: false, showXp: false, showBadges: false }, null);
 			renderApp('/', { catalog, rewards });
 			await screen.findByRole('region', { name: 'On the shelf' });
-			expect(screen.queryByRole('region', { name: 'Today' })).toBeNull();
+			const today = screen.getByRole('region', { name: 'Today' });
+			expect(within(today).queryByText('Weekly goal')).toBeNull();
+			expect(within(today).queryByText('Streak')).toBeNull();
+			expect(within(today).queryByText(/Level 1/)).toBeNull();
+			expect(within(today).queryByText(/Badges/)).toBeNull();
 		} finally {
 			updateAppearance(previous, null);
+		}
+	});
+
+	it('shows Start here hero when courses exist and none are started', async () => {
+		renderApp('/', { catalog, recent: [] });
+		expect(await screen.findByRole('heading', { name: /Start here/ })).toBeTruthy();
+		expect(screen.getByRole('link', { name: /Start lesson/ })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Choose another course' }).getAttribute('href')).toBe('/library');
+	});
+
+	it('shows all-done hero when every course is complete', async () => {
+		const spy = vi.spyOn(transport, 'dueFlashcardCount').mockResolvedValue(7);
+		try {
+			renderApp('/', {
+				catalog: { complete: true, looseFiles: [], nodes: [course('rust', 'Rust from zero', [lesson('done-1', 'Intro')])] },
+				recent: [{ mediaId: 'done-1', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }]
+			});
+			expect(await screen.findByRole('heading', { name: 'You finished every course here' })).toBeTruthy();
+			expect(await screen.findByRole('link', { name: 'Review 7 cards' })).toBeTruthy();
+		} finally {
+			spy.mockRestore();
 		}
 	});
 
@@ -317,11 +345,15 @@ describe('Sign in', () => {
 		const today = await screen.findByRole('region', { name: 'Today' });
 		const ring = within(today).getByRole('list', { name: '3 of 7 days studied this week' });
 		expect(ring.children).toHaveLength(7);
-		expect(within(today).getAllByText('studied')).toHaveLength(3);
-		expect(within(today).getByText('3/3 days')).toBeTruthy();
+		expect(within(today).getAllByText(/, studied$/)).toHaveLength(3);
+		expect(within(today).getByText('3 of 3 days')).toBeTruthy();
 		expect(within(today).getByText('Weekly goal')).toBeTruthy();
 		expect(within(today).getByText('Goal reached')).toBeTruthy();
 		expect(today.textContent).toContain('2 days in a row');
+		cleanup();
+		// Past the goal the count stands alone: "5 of 3" reads like a mistake.
+		renderApp('/', { catalog, rewards: { ...rewards, study: { ...rewards.study!, weekActiveDays: 5, days } } });
+		expect(within(await screen.findByRole('region', { name: 'Today' })).getByText('5 days')).toBeTruthy();
 	});
 
 	it('honors the continue, goal and streak settings in the top strip', async () => {
@@ -424,6 +456,117 @@ describe('Sign in', () => {
 			fireEvent.click(await screen.findByRole('button', { name: 'Refresh courses' }));
 			expect(await screen.findByText('The library action failed. Try again.')).toBeTruthy();
 			expect(screen.queryByText('Failed to fetch')).toBeNull();
+		});
+
+		it('shows the server reason when importing a wrong folder path', async () => {
+			vi.spyOn(transport, 'rescan').mockResolvedValue({ discovered: [] });
+			vi.spyOn(transport, 'importCoursePath').mockRejectedValue(new Error('The specified folder does not exist or cannot be read on the server.'));
+			renderApp('/library', { catalog });
+			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Import a course' });
+			fireEvent.change(within(dialog).getByLabelText('Course folder on the server'), { target: { value: '/missing/folder' } });
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Import course' }));
+			expect(await within(dialog).findByRole('alert')).toHaveProperty('textContent', 'The specified folder does not exist or cannot be read on the server.');
+		});
+
+		it('stores the typed import category under the new courseId and focuses the new course', async () => {
+			const imported = course('cid-42', 'Go Basics', [lesson('g1', 'Packages')]);
+			let didImport = false;
+			vi.spyOn(transport, 'importCoursePath').mockImplementation(async () => { didImport = true; });
+			vi.spyOn(transport, 'rescan').mockResolvedValue({ discovered: [] });
+			vi.spyOn(transport, 'catalog').mockImplementation(async () => ({ ...catalog, nodes: didImport ? [...catalog.nodes, imported] : catalog.nodes }));
+			renderApp('/library', { catalog });
+			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Import a course' });
+			fireEvent.change(await within(dialog).findByLabelText('Course folder on the server'), { target: { value: '/courses/go-basics' } });
+			fireEvent.change(within(dialog).getByLabelText('Category (optional)'), { target: { value: 'Backend' } });
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Import course' }));
+
+			const link = await screen.findByRole('link', { name: 'Go Basics' });
+			await waitFor(() => expect(document.activeElement).toBe(link));
+			expect(screen.getByText(/Backend/)).toBeTruthy();
+			localStorage.removeItem('learnvault-course-categories');
+		});
+
+		it('lists discovered folders on open without remote scans or preselection, imports selected ones, and reports per-row errors', async () => {
+			const listSources = vi.spyOn(transport, 'listSources').mockResolvedValue([{ id: 's1', name: 'NAS', url: 'https://nas.example', username: null, hasPassword: false, credentialError: false }]);
+			const scanSource = vi.spyOn(transport, 'scanSource').mockResolvedValue({ complete: true, inserted: 0 });
+			vi.spyOn(transport, 'rescan').mockResolvedValue({
+				discovered: [
+					{ id: 'd1', folder: 'courses/go', title: 'Go Essentials' },
+					{ id: 'd2', folder: 'courses/bad', title: 'Broken Folder' }
+				]
+			});
+			vi.spyOn(transport, 'importCoursePath').mockImplementation(async (_path, folder) => {
+				if (folder === 'courses/bad') throw new Error('Permission denied.');
+			});
+			renderApp('/library', { catalog });
+			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Import a course' });
+			expect(await within(dialog).findByText('Found in your library folder')).toBeTruthy();
+			expect(listSources).not.toHaveBeenCalled();
+			expect(scanSource).not.toHaveBeenCalled();
+			const goCheckbox = within(dialog).getByRole('checkbox', { name: /Go Essentials/ }) as HTMLInputElement;
+			const badCheckbox = within(dialog).getByRole('checkbox', { name: /Broken Folder/ }) as HTMLInputElement;
+			expect(goCheckbox.checked).toBe(false);
+			expect(badCheckbox.checked).toBe(false);
+			fireEvent.click(goCheckbox);
+			fireEvent.click(badCheckbox);
+			expect(within(dialog).getByRole('button', { name: 'Import 2 courses' })).toBeTruthy();
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Import 2 courses' }));
+			expect(await within(dialog).findByText('Permission denied.')).toBeTruthy();
+			expect(within(dialog).queryByText('Go Essentials')).toBeNull();
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Another folder on the server' }));
+			expect(within(dialog).getByLabelText('Course folder on the server')).toBeTruthy();
+		});
+
+		it('shows the path field immediately during discovery and reports scan errors instead of "No new folders"', async () => {
+			let rejectScan!: (error: Error) => void;
+			vi.spyOn(transport, 'rescan').mockImplementation(() => new Promise((_resolve, reject) => { rejectScan = reject; }));
+			renderApp('/library', { catalog });
+			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Import a course' });
+			expect(within(dialog).getByLabelText('Course folder on the server')).toBeTruthy();
+			expect(within(dialog).getByText('Looking for folders…')).toBeTruthy();
+			rejectScan(new Error('Rescan is already running.'));
+			expect((await within(dialog).findByRole('alert')).textContent).toContain('Rescan is already running.');
+			expect(within(dialog).queryByText(/No new folders/)).toBeNull();
+		});
+
+		it('ignores uncompleted zero-position rows in the Continue hero', async () => {
+			const two = { ...catalog, nodes: [course('c1', 'Rust', [lesson('r1', 'Ownership')]), course('c2', 'Go', [lesson('g1', 'Channels')])] };
+			renderApp('/', {
+				catalog: two,
+				recent: [
+					{ mediaId: 'g1', positionSeconds: 0, completed: false, updatedAt: 100, recorded: true },
+					{ mediaId: 'r1', positionSeconds: 45, completed: false, updatedAt: 50, recorded: true }
+				]
+			});
+			expect(await screen.findByText('Continue · Rust')).toBeTruthy();
+			expect(screen.queryByText('Continue · Go')).toBeNull();
+		});
+
+		it('treats no_courses_registered on discovery as an empty list and refreshes catalog even if closed mid-scan', async () => {
+			const noCourses = Object.assign(new Error('No courses imported yet.'), { name: 'NoCoursesError' });
+			let resolveScan!: (value: { discovered: [] }) => void;
+			vi.spyOn(transport, 'rescan')
+				.mockRejectedValueOnce(noCourses)
+				.mockImplementationOnce(() => new Promise((resolve) => { resolveScan = resolve; }));
+			const { client } = renderApp('/library', { catalog });
+			const invalidate = vi.spyOn(client, 'invalidateQueries');
+			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Import a course' });
+			expect(await within(dialog).findByText(/No new folders/)).toBeTruthy();
+			expect(within(dialog).queryByRole('alert')).toBeNull();
+
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+			await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+			fireEvent.click(screen.getByRole('button', { name: 'Import course' }));
+			const dialog2 = await screen.findByRole('dialog', { name: 'Import a course' });
+			fireEvent.click(within(dialog2).getByRole('button', { name: 'Cancel' }));
+			await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+			resolveScan({ discovered: [] });
+			await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['catalog'] }));
 		});
 	});
 });

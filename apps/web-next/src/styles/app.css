@@ -4,14 +4,26 @@
 
 /* `dark:` utilities follow the theme the learner chose, not the system alone. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* A finger, or a phone-sized window: every control takes the 44px target here (DESIGN.md, "Controls"). */
+/* Block form: the one-line form splits at the comma and drops the width half. */
+@custom-variant touch {
+  @media (pointer: coarse), (width < 40rem) {
+    @slot;
+  }
+}
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/literata/opsz.css";
 @import "@fontsource-variable/literata/opsz-italic.css";
 @import "@fontsource-variable/geist-mono";
 
-/* Light by default; dark is a warm black. Accent colours come from the learner's choice (src/lib/appearance.ts). */
+/* Light by default; dark is a neutral charcoal. Accent colours come from the learner's choice (src/lib/appearance.ts). */
 
 @theme inline {
+  /* Sizes are rem so the Text size setting reaches every label. 2xs (12px) is the floor. */
+  --text-2xs: 0.75rem;
+  --text-2xs--line-height: 1.35;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
   --font-heading: var(--heading-font);
   --font-sans: var(--ui-font);
   --font-serif: var(--heading-font);
@@ -42,19 +54,11 @@
   --color-warning-tint: var(--warning-tint);
   --color-info: var(--info);
   --color-info-tint: var(--info-tint);
-  --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -92,7 +96,6 @@
   --ui-font: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   /* Reading room: titles are set like book titles, the interface stays in one quiet sans. */
   --heading-font: "Literata Variable", ui-serif, Georgia, serif;
-  /* The lamp: a soft pool of the accent behind whatever the learner should study next. */
   --brand: #2A2B2E;
   --brand-fg: #FFFFFF;
   /* Blue ink is the only accent hue: it means "yours" (where you stopped, notes, timestamps). */
@@ -135,7 +138,7 @@
   --destructive-foreground: #FFFFFF;
   --border: #E5E5E2;
   --border-strong: color-mix(in oklch, var(--foreground) 32%, var(--background));
-  --input: #8A8B8E;
+  --input: #838488; /* field edges: >=3:1 against every surface (WCAG 1.4.11) */
   --ring: var(--brand);
   --success: #2A2B2E;
   --success-tint: #ECECE9;
@@ -143,34 +146,16 @@
   --warning-tint: #F6EBD3;
   --info: #22408A;
   --info-tint: #E6ECF8;
-  --chart-1: var(--brand);
-  --chart-2: #5E6064;
-  --chart-3: var(--brand-soft);
-  --chart-4: #8A8B8E;
-  --chart-5: #1B1C1D;
   --sidebar: #EFEFEC;
   --sidebar-foreground: #1B1C1D;
-  --sidebar-primary: var(--brand);
-  --sidebar-primary-foreground: var(--brand-fg);
   --sidebar-accent: #FFFFFF;
   --sidebar-accent-foreground: #1B1C1D;
   --sidebar-border: var(--border);
-  --sidebar-ring: var(--brand);
   --panel: #EDEDEA;
   --panel-edge: var(--border);
-  --stat-amber-bg: #F6EBD3;
-  --stat-amber-border: #E9D6AC;
-  --stat-amber-ink: #6B4700;
-  --stat-violet-bg: #E6ECF8;
-  --stat-violet-border: #CBD6EF;
-  --stat-violet-ink: #22408A;
-  --stat-green-bg: #ECECE9;
-  --stat-green-border: #E5E5E2;
-  --stat-green-ink: #414346;
 }
 
-/* Graphite surfaces stay neutral; the warm accent identifies actions and state. */
-/* Dark: the same tokens at graphite values (DarkHome board): page #141516, sheet #1C1D1F, rail #18191B, rule #2C2E31. */
+/* Dark: the same tokens at graphite values: page #141516, sheet #1C1D1F, rail #18191B, rule #2C2E31. */
 :root[data-theme="dark"] {
   --background: #141516;
   --brand-deep: color-mix(in oklch, var(--brand) 85%, var(--foreground));
@@ -206,9 +191,6 @@
   --reward-fill: #E0AD4A;
   --reward-fill-fg: #1B1C1D;
   --reward-tint: #3A3020;
-  --chart-2: var(--muted-foreground);
-  --chart-4: var(--input);
-  --chart-5: var(--foreground);
   --sidebar: #18191B;
   --sidebar-foreground: var(--foreground);
   --sidebar-accent: #26282B;
@@ -217,30 +199,7 @@
   --panel: #26282B;
   --panel-edge: var(--border);
   --track: #727478;
-  --stat-amber-bg: #3A3020;
-  --stat-amber-border: #5A4A2A;
-  --stat-amber-ink: #E0AD4A;
-  --stat-violet-bg: #232B42;
-  --stat-violet-border: #3A4668;
-  --stat-violet-ink: #8FA8F0;
-  --stat-green-bg: #2C2E31;
-  --stat-green-border: #3A3C40;
-  --stat-green-ink: #C3C5C8;
 }
-
-/* Habit stats: scoped inside @layer components so Tailwind utility classes can override cleanly. */
-@layer components {
-  .stat-amber, .stat-violet, .stat-green { background: var(--card); border-color: var(--border); }
-  .stat-amber [data-stat-icon] { background: var(--stat-amber-bg); color: var(--stat-amber-ink); }
-  .stat-violet [data-stat-icon] { background: var(--stat-violet-bg); color: var(--stat-violet-ink); }
-  .stat-green [data-stat-icon] { background: var(--stat-green-bg); color: var(--stat-green-ink); }
-}
-
-/* A small tint and ink in one hue per course, for the code and footer of a card. */
-.tone { background: hsl(var(--hue) 45% 92%); color: hsl(var(--hue) 60% 22%); }
-.tone-ink { color: hsl(var(--hue) 60% 22%); }
-:root[data-theme="dark"] .tone { background: hsl(var(--hue) 28% 17%); color: hsl(var(--hue) 65% 74%); }
-:root[data-theme="dark"] .tone-ink { color: hsl(var(--hue) 65% 74%); }
 
 /*
  * Generated course covers: the only place gradients and the serif are allowed (DESIGN.md).
@@ -277,8 +236,32 @@
 :root[data-theme="dark"] .cover-g7 { --cover-from: oklch(0.41 0.09 45); --cover-to: oklch(0.41 0.09 45); }
 :root[data-theme="dark"] .cover-g8 { --cover-from: oklch(0.40 0.03 70); --cover-to: oklch(0.40 0.03 70); }
 :root[data-theme="dark"] .cover-g9 { --cover-from: oklch(0.34 0.07 280); --cover-to: oklch(0.34 0.07 280); }
-/* light */
-/* dark */
+/*
+ * On cloth: the book you have open. The same controls, drawn in the cover's cream ink. cover.test.ts keeps
+ * ink and sub at 4.5:1 on every cloth, and the inverse pair is the primary button.
+ */
+.on-cloth {
+  --foreground: var(--cover-ink);
+  --muted-foreground: var(--cover-sub);
+  --primary: var(--cover-ink);
+  --primary-foreground: var(--cover-from);
+  --ring: var(--cover-ink);
+  --card: transparent;
+  --muted: color-mix(in oklch, var(--cover-ink) 14%, transparent);
+  --brand-tint: var(--muted);
+  --study-rule: color-mix(in oklch, var(--cover-ink) 55%, transparent);
+  --border-strong: var(--cover-ink);
+  --segment: color-mix(in oklch, var(--cover-ink) 26%, transparent);
+  --ink-blue: var(--cover-ink);
+}
+.on-cloth a.bg-primary:hover { background: var(--cover-sub); }
+/* A course's colour as a small tick: the cloth is too dark to tell apart at 6px, so it is lifted. */
+.cloth-tick { background: var(--cover-from); }
+@supports (color: oklch(from red l c h)) { .cloth-tick { background: oklch(from var(--cover-from) 0.6 calc(c * 1.4) h); } }
+/* The ribbon reads on all ten cloths, so it is the light blue in both themes. */
+.cover-ribbon { background: #8FA8F0; }
+/* A white slide or scan glares on the dark page (issue #803). */
+:root[data-theme="dark"] .cover-image[data-light] { filter: brightness(0.74); }
 
 /* Headings use lining figures so counts line up with titles. */
 .font-heading, h1, h2, h3 { font-variant-numeric: lining-nums; }
@@ -305,65 +288,9 @@
 :root[data-page-width="standard"] { --container-max: 72.5rem; }
 :root[data-page-width="wide"] { --container-max: 96rem; }
 
-:root[data-surface="paper"] {
-  /* Caderno de estudo, light: neutral paper, white sheets, graphite ink. */
-  --background: #F7F7F5;
-  --foreground: #1B1C1D;
-  --card: #FFFFFF;
-  --card-foreground: #1B1C1D;
-  --popover: #FFFFFF;
-  --popover-foreground: #1B1C1D;
-  --secondary-foreground: #1B1C1D;
-  --accent-foreground: #1B1C1D;
-  --muted: #EDEDEA;
-  --muted-foreground: #5E6064;
-  --panel: #EDEDEA;
-  --border: #E5E5E2;
-  --border-strong: #D0D0CC;
-  --input: #8A8B8E;
-  --sidebar: #EFEFEC;
-  --sidebar-foreground: #1B1C1D;
-  --sidebar-accent-foreground: #1B1C1D;
-  --study-rule: #E5E5E2;
-  --track: #8A8B8E;
-  --success: #2A2B2E;
-  --success-tint: #ECECE9;
-  --sheet-soft: #FBFBFA;
-  --segment: #EDEDEA;
-  --due: #8A5A00;
-  --due-soft: #F6EBD3;
-  --due-text: #6B4700;
-}
-:root[data-theme="dark"][data-surface="paper"] {
-  /* Caderno de estudo, dark. */
-  --background: #141516;
-  --foreground: #E9EAEB;
-  --card: #1C1D1F;
-  --card-foreground: #E9EAEB;
-  --popover: #26282B;
-  --popover-foreground: #E9EAEB;
-  --secondary-foreground: #E9EAEB;
-  --accent-foreground: #E9EAEB;
-  --muted: #26282B;
-  --muted-foreground: #9B9DA0;
-  --panel: #26282B;
-  --border: #2C2E31;
-  --border-strong: #4A4C50;
-  --input: #7A7C80;
-  --sidebar: #18191B;
-  --sidebar-foreground: #E9EAEB;
-  --sidebar-accent-foreground: #E9EAEB;
-  --sidebar-border: #2C2E31;
-  --study-rule: #2C2E31;
-  --track: #727478;
-  --success: #E9EAEB;
-  --success-tint: #2C2E31;
-  --sheet-soft: #202224;
-  --segment: #2C2E31;
-  --due: #E0AD4A;
-  --due-soft: #3A3020;
-  --due-text: #E0AD4A;
-}
+/* Paper is the default surface: the root tokens plus its own solid rules and sheets. */
+:root[data-surface="paper"] { --border-strong: #D0D0CC; --study-rule: #E5E5E2; --sheet-soft: #FBFBFA; --segment: #EDEDEA; }
+:root[data-theme="dark"][data-surface="paper"] { --border-strong: #4A4C50; --study-rule: #2C2E31; --sheet-soft: #202224; --segment: #2C2E31; }
 :root[data-surface="warm"] {
   --background: #F5EFE6;
   --foreground: #231F1B;
@@ -434,54 +361,6 @@
   --panel: color-mix(in oklch, var(--brand-tone) 4%, #ECE0C6);
   --border: color-mix(in oklch, var(--brand-tone) 8%, #DDD0B4);
 }
-:root[data-surface="sage"] {
-  --background: color-mix(in oklch, var(--brand-tone) 2%, #F2F6F0);
-  --foreground: #1D2B21;
-  --card: #F9FBF8;
-  --card-foreground: #1D2B21;
-  --secondary-foreground: #1D2B21;
-  --accent-foreground: #1D2B21;
-  --muted: color-mix(in oklch, var(--brand-tone) 3%, #E6EDE4);
-  --muted-foreground: #4C5E50;
-  --panel: color-mix(in oklch, var(--brand-tone) 4%, #E8EFE6);
-  --border: color-mix(in oklch, var(--brand-tone) 8%, #D3DFD1);
-}
-:root[data-surface="nord"] {
-  --background: color-mix(in oklch, var(--brand-tone) 2%, #ECEFF4);
-  --foreground: #2E3440;
-  --card: #F8FAFC;
-  --card-foreground: #2E3440;
-  --secondary-foreground: #2E3440;
-  --accent-foreground: #2E3440;
-  --muted: color-mix(in oklch, var(--brand-tone) 3%, #E1E6EF);
-  --muted-foreground: #4C566A;
-  --panel: color-mix(in oklch, var(--brand-tone) 4%, #E4E9F2);
-  --border: color-mix(in oklch, var(--brand-tone) 8%, #CFD7E3);
-}
-:root[data-surface="rose"] {
-  --background: color-mix(in oklch, var(--brand-tone) 2%, #FAF4ED);
-  --foreground: #3E3A54;
-  --card: #FFFAF5;
-  --card-foreground: #3E3A54;
-  --secondary-foreground: #3E3A54;
-  --accent-foreground: #3E3A54;
-  --muted: color-mix(in oklch, var(--brand-tone) 3%, #F2E9E4);
-  --muted-foreground: #5E5974;
-  --panel: color-mix(in oklch, var(--brand-tone) 4%, #F4ECE7);
-  --border: color-mix(in oklch, var(--brand-tone) 8%, #E4D8DB);
-}
-:root[data-surface="solarized"] {
-  --background: color-mix(in oklch, var(--brand-tone) 2%, #FDF6E3);
-  --foreground: #2E3F44;
-  --card: #FFFDF5;
-  --card-foreground: #2E3F44;
-  --secondary-foreground: #2E3F44;
-  --accent-foreground: #2E3F44;
-  --muted: color-mix(in oklch, var(--brand-tone) 3%, #F1E9D2);
-  --muted-foreground: #4C6067;
-  --panel: color-mix(in oklch, var(--brand-tone) 4%, #F3EBD4);
-  --border: color-mix(in oklch, var(--brand-tone) 8%, #E4DBC0);
-}
 :root[data-theme="dark"][data-surface="stone"] {
   --background: color-mix(in oklch, var(--brand-tone) 5%, #0E1014);
   --foreground: #EEF1F6;
@@ -517,54 +396,6 @@
   --muted-foreground: #C7B69B;
   --panel: color-mix(in oklch, var(--brand-tone) 10%, #2B2217);
   --border: color-mix(in oklch, var(--brand-tone) 14%, #3E3123);
-}
-:root[data-theme="dark"][data-surface="sage"] {
-  --background: color-mix(in oklch, var(--brand-tone) 5%, #181F1A);
-  --foreground: #E5EFE6;
-  --card: color-mix(in oklch, var(--brand-tone) 4%, #202922);
-  --card-foreground: #E5EFE6;
-  --secondary-foreground: #E5EFE6;
-  --accent-foreground: #E5EFE6;
-  --muted: color-mix(in oklch, var(--brand-tone) 5%, #263028);
-  --muted-foreground: #B0C2B3;
-  --panel: color-mix(in oklch, var(--brand-tone) 10%, #27322A);
-  --border: color-mix(in oklch, var(--brand-tone) 14%, #36453A);
-}
-:root[data-theme="dark"][data-surface="nord"] {
-  --background: color-mix(in oklch, var(--brand-tone) 5%, #2E3440);
-  --foreground: #ECEFF4;
-  --card: color-mix(in oklch, var(--brand-tone) 4%, #353C4A);
-  --card-foreground: #ECEFF4;
-  --secondary-foreground: #ECEFF4;
-  --accent-foreground: #ECEFF4;
-  --muted: color-mix(in oklch, var(--brand-tone) 5%, #3B4252);
-  --muted-foreground: #C2CAD8;
-  --panel: color-mix(in oklch, var(--brand-tone) 10%, #3E4656);
-  --border: color-mix(in oklch, var(--brand-tone) 14%, #4C566A);
-}
-:root[data-theme="dark"][data-surface="rose"] {
-  --background: color-mix(in oklch, var(--brand-tone) 5%, #191724);
-  --foreground: #E0DEF4;
-  --card: color-mix(in oklch, var(--brand-tone) 4%, #211E30);
-  --card-foreground: #E0DEF4;
-  --secondary-foreground: #E0DEF4;
-  --accent-foreground: #E0DEF4;
-  --muted: color-mix(in oklch, var(--brand-tone) 5%, #26233A);
-  --muted-foreground: #B6B2CE;
-  --panel: color-mix(in oklch, var(--brand-tone) 10%, #28253C);
-  --border: color-mix(in oklch, var(--brand-tone) 14%, #3B3755);
-}
-:root[data-theme="dark"][data-surface="solarized"] {
-  --background: color-mix(in oklch, var(--brand-tone) 5%, #002B36);
-  --foreground: #EEE8D5;
-  --card: color-mix(in oklch, var(--brand-tone) 4%, #063542);
-  --card-foreground: #EEE8D5;
-  --secondary-foreground: #EEE8D5;
-  --accent-foreground: #EEE8D5;
-  --muted: color-mix(in oklch, var(--brand-tone) 5%, #073642);
-  --muted-foreground: #B2C3C7;
-  --panel: color-mix(in oklch, var(--brand-tone) 10%, #093E4C);
-  --border: color-mix(in oklch, var(--brand-tone) 14%, #175261);
 }
 
 :root[data-card-style="elevated"] [data-panel],
@@ -694,12 +525,10 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
 /* Caderno: tokens that every surface may use, with fallbacks for the non-paper surfaces. */
 :root { --sheet-soft: color-mix(in oklch, var(--card) 70%, var(--background)); --segment: var(--panel); --due: #8A5A00; --due-soft: #F6EBD3; --due-text: #6B4700; }
 :root[data-theme="dark"] { --due: #E0AD4A; --due-soft: #3A3020; --due-text: #E0AD4A; }
-/* A cloth book cover: 5:7, spine on the left, square spine corners. */
-.book-cover { aspect-ratio: 5 / 7; border-radius: 3px 8px 8px 3px !important; }
-/* Dot leader between a title and its figure, as in a table of contents. */
-.dot-leader { flex: 1 1 1.5rem; min-width: 1.5rem; margin: 0 8px; align-self: baseline; border-bottom: 1.5px dotted var(--border-strong); transform: translateY(-4px); }
+/* A cloth book cover: 3:4, spine on the left, square spine corners. The one cover ratio in the app. */
+.book-cover { aspect-ratio: 3 / 4; border-radius: 3px 8px 8px 3px !important; }
 
-/* Editorial study room primitives: hairline dividers, restrained paper surfaces, tabular monospaced figures. */
+/* Editorial study room primitives: hairline dividers, restrained paper surfaces. */
 .study-surface {
   background: var(--card);
   border: 1px solid var(--study-rule);
@@ -718,73 +547,17 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
 }
 .study-page-title {
   font-family: var(--heading-font);
-  font-size: clamp(1.625rem, 1.4rem + 0.9vw, 1.875rem);
+  font-size: clamp(1.75rem, 1.5rem + 1vw, 2.125rem);
   font-weight: 500;
-  line-height: 1.1;
-  letter-spacing: -0.025em;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
-.study-empty {
-  max-inline-size: 56ch;
-  padding: clamp(1rem, 3vw, 1.5rem);
-  border: 1px solid var(--study-rule);
-  border-radius: var(--radius);
-  background: var(--card);
-}
-.study-empty > * + * { margin-block-start: 0.5rem; }
-.study-empty a { display: inline-flex; align-items: center; min-height: 2.75rem; }
-.study-workspace-empty {
-  display: grid;
-  justify-items: start;
-  align-content: center;
-  gap: 0.875rem;
-  min-block-size: 19rem;
-  padding: clamp(1.25rem, 4vw, 3.5rem);
-  border-block: 1px solid var(--study-rule);
-  background: var(--card);
-}
-.study-workspace-icon {
-  box-sizing: content-box;
-  inline-size: 1.5rem;
-  block-size: 1.5rem;
-  padding: 0.75rem;
-  border-radius: var(--radius);
-  color: var(--primary);
-  background: var(--background);
-}
-.study-metrics > :nth-child(2) { border-inline-start: 1px solid var(--study-rule); }
-.study-metrics > :last-child {
-  grid-column: 1 / -1;
-  border-block-start: 1px solid var(--study-rule);
-}
-@media (width >= 40rem) {
-  .study-metrics > :last-child {
-    grid-column: auto;
-    border-block-start: 0;
-    border-inline-start: 1px solid var(--study-rule);
-  }
-}
-/* Times and counts: Geist Mono with tabular figures. */
-.study-timecode {
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Phone tab strip: scrolls by touch/keyboard without a scrollbar; a right-edge fade hints at more tabs. */
-.tab-scroll { scrollbar-width: none; }
-.tab-scroll::-webkit-scrollbar { display: none; }
 
 /* Base UI Select/Menu viewport scrollbar suppression without runtime <style> injection (CSP safe). */
 .base-ui-disable-scrollbar { scrollbar-width: none; }
 .base-ui-disable-scrollbar::-webkit-scrollbar { display: none; }
-@media (max-width: 639.98px) {
-  .tab-scroll {
-    mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
-  }
-}
 
 
 /* Lesson: from lg the content area is full width so the three columns and the panel fit beside the rail. */
@@ -797,17 +570,17 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
   html[data-lesson] [data-app-main-inner] { padding-top: 0; padding-bottom: 0; }
 }
 
-/* Phone course: the cover becomes a wide banner over the title, as the hero on the phone board. */
-@media (max-width: 639.98px) {
-  [data-course-hero] .book-cover { aspect-ratio: 2 / 1; width: 100%; border-radius: 10px !important; }
-  [data-course-hero] .book-cover p:last-child { font-size: 17px !important; }
-}
-
-/* Player seek bar: a thin track with a white fill and thumb, as on the lesson board. */
-.player-seek { appearance: none; background: transparent; accent-color: var(--primary); --seek-track: color-mix(in oklch, var(--foreground) 18%, transparent); --seek-fill: var(--foreground); --seek-thumb: var(--foreground); }
-.player-seek-video { --seek-track: rgba(255, 255, 255, .28); --seek-fill: #fff; --seek-thumb: #fff; }
-.player-seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(var(--seek-fill), var(--seek-fill)) 0 / var(--p, 0%) 100% no-repeat, var(--seek-track); }
-.player-seek::-moz-range-track { height: 4px; border-radius: 2px; background: var(--seek-track); }
+/* Player seek bar: a thin track with a white fill, 35% buffered layer and thumb, as on the lesson board. */
+.player-seek { appearance: none; background: transparent; accent-color: var(--primary); --seek-track: color-mix(in oklch, var(--foreground) 18%, transparent); --seek-buf: color-mix(in oklch, var(--foreground) 32%, transparent); --seek-fill: var(--foreground); --seek-thumb: var(--foreground); }
+.player-seek-video { --seek-track: rgba(255, 255, 255, .28); --seek-buf: rgba(255, 255, 255, .35); --seek-fill: #fff; --seek-thumb: #fff; }
+.player-seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(var(--seek-fill), var(--seek-fill)) 0 / var(--p, 0%) 100% no-repeat, linear-gradient(var(--seek-buf), var(--seek-buf)) 0 / var(--buf, 0%) 100% no-repeat, var(--seek-track); }
+.player-seek::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(var(--seek-buf), var(--seek-buf)) 0 / var(--buf, 0%) 100% no-repeat, var(--seek-track); }
 .player-seek::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--seek-fill); }
 .player-seek::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--seek-thumb); border: 0; box-shadow: 0 0 0 4px rgba(255, 255, 255, .18); }
 .player-seek::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--seek-thumb); border: 0; box-shadow: 0 0 0 4px rgba(255, 255, 255, .18); }
+
+/* Subtitle size from PlayerPreferences (`captionSize`). */
+[data-player][data-caption-size="small"] video::cue { font-size: 0.85em; }
+[data-player][data-caption-size="medium"] video::cue { font-size: 1em; }
+[data-player][data-caption-size="large"] video::cue { font-size: 1.3em; }
+[data-player][data-caption-size="xlarge"] video::cue { font-size: 1.6em; }

@@ -1,5 +1,6 @@
 import { Download, FileDown, MessageSquareText, NotebookPen, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { useDraft } from '@/components/player/study-drafts';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { marksToMarkdown, PDF_MARK_COLORS, sanitizeQuote } from '@/lib/pdf';
@@ -17,7 +18,7 @@ export function ColorSwatches({ value, onChange, label, size = 'md' }: { value: 
 		<div role="radiogroup" aria-label={label} className="flex items-center gap-1">
 			{MARK_COLORS.map((color) => (
 				<button key={color} type="button" role="radio" aria-checked={value === color} aria-label={colorName(color)} onClick={() => onChange(color)}
-					className={cn('grid place-items-center rounded-full focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none', size === 'sm' ? 'size-8' : 'size-11')}>
+					className={cn('grid place-items-center rounded-full focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none', size === 'sm' ? 'size-8 touch:size-11' : 'size-11')}>
 					<span className={cn('rounded-full border border-black/15', size === 'md' ? 'size-5' : 'size-4', value === color && 'ring-2 ring-foreground ring-offset-2 ring-offset-card')} style={{ backgroundColor: PDF_MARK_COLORS[color] }} />
 				</button>
 			))}
@@ -31,7 +32,7 @@ type Props = {
 	page: number;
 	/** Goes to the page of a mark; the id lets the reader flash that mark. */
 	onGo: (page: number, annotationId?: string) => void;
-	onChange: (annotationId: string, change: { color?: PdfAnnotationColor; content?: string }) => void;
+	onChange: (annotationId: string, change: { color?: PdfAnnotationColor; content?: string }, onSuccess?: () => void) => void;
 	onDelete: (annotationId: string) => void;
 	/** Puts back a mark that was deleted in this session. */
 	onRestore: (item: PdfAnnotation) => void;
@@ -65,11 +66,11 @@ export function PdfMarks({ title, items, page, onGo, onChange, onDelete, onResto
 			<div className="flex flex-wrap items-center gap-2">
 				<div role="group" aria-label={tr('Show marks', 'Mostrar marcações')} className="flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
 					{([['all', tr(`All (${items.length})`, `Todas (${items.length})`)], ['page', tr(`This page (${items.filter((item) => item.page === page).length})`, `Esta página (${items.filter((item) => item.page === page).length})`)]] as const).map(([value, text]) => (
-						<button key={value} type="button" aria-pressed={scope === value} onClick={() => setScope(value)} className={cn('min-h-7 rounded-md px-2.5 text-xs font-medium focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none', scope === value ? 'bg-card shadow-xs' : 'text-muted-foreground')}>{text}</button>
+						<button key={value} type="button" aria-pressed={scope === value} onClick={() => setScope(value)} className={cn('min-h-8 rounded-md px-2.5 touch:min-h-11 text-xs font-medium focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none', scope === value ? 'bg-card shadow-xs' : 'text-muted-foreground')}>{text}</button>
 					))}
 				</div>
-				<Button variant="outline" size="sm" className="ml-auto h-8 px-2.5 text-xs" disabled={items.length === 0} onClick={exportMarks}><Download />{tr('Export as Markdown', 'Exportar Markdown')}</Button>
-				{onExportPdf && <Button variant="outline" size="sm" className="h-8 px-2.5 text-xs" disabled={items.length === 0} onClick={onExportPdf}><FileDown />{tr('Save PDF with marks', 'Salvar PDF com marcações')}</Button>}
+				<Button variant="outline" size="xs" disabled={items.length === 0} onClick={exportMarks}><Download />{tr('Export as Markdown', 'Exportar Markdown')}</Button>
+				{onExportPdf && <Button variant="outline" size="xs" disabled={items.length === 0} onClick={onExportPdf}><FileDown />{tr('Save PDF with marks', 'Salvar PDF com marcações')}</Button>}
 			</div>
 			{items.length === 0 ? (
 				<p className="text-sm text-muted-foreground">{tr('No marks yet. Select text in the document to highlight it, underline it or attach a note.', 'Nenhuma marcação ainda. Selecione um texto no documento para destacá-lo, sublinhá-lo ou anexar uma nota.')}</p>
@@ -84,17 +85,17 @@ export function PdfMarks({ title, items, page, onGo, onChange, onDelete, onResto
 								<div className="flex flex-wrap items-center gap-2">
 									<span aria-hidden="true" className="size-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: PDF_MARK_COLORS[item.color] }} />
 									<span className="text-xs text-muted-foreground">{kindName(item.kind)}</span>
-									<button type="button" onClick={() => onGo(item.page, item.annotationId)} className="ml-auto min-h-6 rounded-sm px-1 font-mono text-xs text-foreground underline underline-offset-2 focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none">{tr(`Page ${item.page}`, `Página ${item.page}`)}</button>
+									<button type="button" onClick={() => onGo(item.page, item.annotationId)} className="ml-auto min-h-6 rounded-sm px-1 touch:min-h-11 text-xs text-foreground underline underline-offset-2 focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none">{tr(`Page ${item.page}`, `Página ${item.page}`)}</button>
 									<div className="flex basis-full items-center justify-end">
 										<ColorSwatches size="sm" label={tr(`Color of the mark on page ${item.page}`, `Cor da marcação da página ${item.page}`)} value={item.color} onChange={(color) => onChange(item.annotationId, { color })} />
-										<Button variant="ghost" size="icon" className="size-8" aria-label={tr(`Send mark on page ${item.page} to notes`, `Enviar marcação da página ${item.page} para as notas`)} onClick={() => onSendToNotes(item)}><NotebookPen /></Button>
-										<Button variant="ghost" size="icon" className="size-8" disabled={pending} aria-label={tr(`Delete mark on page ${item.page}`, `Excluir marcação da página ${item.page}`)} onClick={() => setConfirming(item)}><Trash2 /></Button>
+										<Button variant="ghost" size="icon-xs" aria-label={tr(`Send mark on page ${item.page} to notes`, `Enviar marcação da página ${item.page} para as notas`)} onClick={() => onSendToNotes(item)}><NotebookPen /></Button>
+										<Button variant="ghost" size="icon-xs" disabled={pending} aria-label={tr(`Delete mark on page ${item.page}`, `Excluir marcação da página ${item.page}`)} onClick={() => setConfirming(item)}><Trash2 /></Button>
 									</div>
 								</div>
-								{quote ? <blockquote className="font-reading text-[15px] leading-snug">{quote}</blockquote> : (
+								{quote ? <blockquote className="text-sm leading-snug">{quote}</blockquote> : (
 									<p className="text-sm text-muted-foreground">{tr('The selected text could not be extracted reliably. The mark is still saved on its page.', 'Não foi possível extrair o texto selecionado com segurança. A marcação continua salva na página.')}</p>
 								)}
-								<NoteField item={item} onSave={(content) => onChange(item.annotationId, { content })} />
+								<NoteField item={item} onSave={(content, onSuccess) => onChange(item.annotationId, { content }, onSuccess)} />
 							</li>
 						);
 					})}
@@ -125,14 +126,28 @@ export function PdfMarks({ title, items, page, onGo, onChange, onDelete, onResto
 }
 
 /** A note is saved when the field loses focus, and only if the text changed. A note keeps some text: the server refuses an empty one. */
-function NoteField({ item, onSave }: { item: PdfAnnotation; onSave: (content: string) => void }) {
-	const [text, setText] = useState(item.content);
+function NoteField({ item, onSave }: { item: PdfAnnotation; onSave: (content: string, onSuccess: () => void) => void }) {
+	const [draft, setDraft] = useDraft<{ text: string } | null>(`mark-edit:${item.annotationId}`, null);
+	const text = draft?.text ?? item.content;
 	const label = tr(`Note for the mark on page ${item.page}`, `Nota da marcação da página ${item.page}`);
+	const commit = () => {
+		if (item.kind === 'note' && !text.trim()) {
+			setDraft(null);
+			return;
+		}
+		// Keep the typed draft until the server confirms the save, so a failed request never loses it.
+		if (text !== item.content) onSave(text, () => setDraft((current) => (current?.text === text ? null : current)));
+		else setDraft(null);
+	};
 	return (
 		<div className="flex items-start gap-2">
 			<MessageSquareText className="mt-2.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 			<textarea aria-label={label} value={text} rows={item.kind === 'note' ? 3 : 2} maxLength={4000} placeholder={tr('Add a note…', 'Adicionar uma nota…')}
-				onChange={(event) => setText(event.target.value)} onBlur={() => (item.kind === 'note' && !text.trim() ? setText(item.content) : text !== item.content && onSave(text))}
+				onChange={(event) => {
+					const next = event.target.value;
+					setDraft(next === item.content ? null : { text: next });
+				}}
+				onBlur={commit}
 				className="min-h-11 w-full resize-y rounded-xl border border-input bg-background px-3 py-2 text-sm focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />
 		</div>
 	);

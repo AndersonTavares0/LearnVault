@@ -2,30 +2,31 @@ import { PageSkeleton } from '@/components/skeleton';
 import { Award, BookOpen, CirclePlay, GraduationCap, Library, Lock, Trophy, type LucideIcon } from 'lucide-react';
 import { QueryFailure } from '@/components/query-failure';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { ActivityHeatmap, type DayActivity } from '@/components/activity-heatmap';
-import { Panel } from '@/components/panel';
+import { FilterGroup } from '@/components/filter-group';
+import { WeekMarks, goalDays } from '@/components/week-marks';
 import { routerPath } from '@/components/course-card';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useLocale } from '@/hooks/use-locale';
 import { buildGamification, type Badge } from '@/lib/gamification';
+import { formatCount, formatMinutes } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import { buildLibrary } from '@/lib/library';
 import { studySyncSupported } from '@/lib/player';
 import { href, findLessonLocations } from '@/lib/router';
 import { cn } from '@/lib/utils';
-import { useCatalog, useClaimMission, useFavorites, useFocusSessions, useFocusSummary, useRecent, useRewards } from '@/app/data';
+import { useCatalog, useClaimMission, useFavorites, useFlashcards, useFocusSessions, useFocusSummary, useRecent, useRewards } from '@/app/data';
 import { PageHeader } from '@/app/shell';
 import { transport, type FocusSessionRecord } from '@/lib/transport';
 
 type Period = 'week' | 'month' | 'year';
 type ChartDay = { day: string; label: string; minutes: number; active: boolean; today?: boolean };
 
-const sheet = 'rounded-xl p-5 sm:px-6 sm:py-5';
-const heading = 'font-sans text-[15px] font-semibold';
+const block = 'min-w-0 border-t border-[var(--study-rule)] pt-5';
+const heading = 'text-base font-semibold';
 const caption = 'text-xs text-muted-foreground';
-const mono = 'font-mono tabular-nums';
 /** Fallback daily focus goal when the server sends no "fifty minutes" mission. */
 const DAILY_GOAL_MINUTES = 50;
 
@@ -34,16 +35,6 @@ const localDayKey = (seconds: number) => dayKey(new Date(seconds * 1000));
 const parseDay = (day: string) => new Date(`${day}T12:00:00`);
 const weekday = (day: string) => parseDay(day).toLocaleDateString(getLocale(), { weekday: 'short' });
 const shortDate = (day: string) => parseDay(day).toLocaleDateString(getLocale(), { day: 'numeric', month: 'short' });
-
-/** Hours and minutes, short: "1h 5m", "35m". */
-function formatMinutes(total: number): string {
-	const minutes = Math.max(0, Math.round(total));
-	const hours = Math.floor(minutes / 60);
-	return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
-}
-
-/** "6 h 40": the big stat form. */
-const formatHours = (total: number) => `${Math.floor(total / 60)} h ${String(Math.round(total % 60)).padStart(2, '0')}`;
 
 /** "25:00" or "1:02:03". */
 function formatClock(seconds: number): string {
@@ -77,8 +68,8 @@ function buildPeriodDays(period: Period, today: string, weekDays: ChartDay[], da
 }
 
 /**
- * Progress: a compact dashboard. Period switch and four stats up top, the study-days heatmap, focus per day
- * beside the recent sessions, then missions, level with badges, and the course table.
+ * Progress: the weekly goal leads, with the period's numbers beside it. Below, open sections: study days, focus per
+ * day beside the recent sessions, then missions, level with badges, and the course table.
  */
 export function ProgressPage() {
 	useLocale();
@@ -89,7 +80,7 @@ export function ProgressPage() {
 	const recent = useRecent();
 	const favorites = useFavorites();
 	const claim = useClaimMission();
-	const cards = useQuery({ queryKey: ['flashcards', 'all'], enabled: studySyncSupported, queryFn: () => transport.listFlashcards() });
+	const cards = useFlashcards('all');
 	const cardStats = useQuery({
 		queryKey: ['flashcards', 'stats'],
 		enabled: studySyncSupported && typeof transport.flashcardStats === 'function',
@@ -187,52 +178,58 @@ export function ProgressPage() {
 	const average = focusDays.length > 0 ? focusDays.reduce((sum, [, minutes]) => sum + minutes, 0) / focusDays.length : 0;
 
 	return (
-		<div className="space-y-5">
+		<div className="space-y-8">
 			<PageHeader
 				title={tr('Progress', 'Progresso')}
 				description={rangeText}
 				actions={
-					<div role="group" aria-label={tr('Period', 'Período')} className="inline-flex rounded-lg bg-[var(--segment)] p-0.5">
-						{([['week', tr('Week', 'Semana')], ['month', tr('Month', 'Mês')], ['year', tr('Year', 'Ano')]] as const).map(([value, text]) => (
-							<button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)} className={cn('min-h-11 rounded-md px-3 text-[13px] font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:outline-none', period === value ? 'bg-card text-foreground shadow-2xs' : 'text-secondary-foreground hover:text-foreground')}>{text}</button>
-						))}
-					</div>
+					<FilterGroup label={tr('Period', 'Período')} value={period} onChange={setPeriod} options={[
+						{ value: 'week', label: tr('Week', 'Semana') },
+						{ value: 'month', label: tr('Month', 'Mês') },
+						{ value: 'year', label: tr('Year', 'Ano') }
+					]} />
 				}
 			/>
 
-			<section aria-label={tr('Summary', 'Resumo')} className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-				<StatCard label={tr('Study time', 'Tempo de estudo')} value={formatHours(periodMinutes)} note={tr(`from the focus timer · ${periodNote}`, `pelo timer de foco · ${periodNote}`)} />
-				<StatCard label={tr('Streak', 'Sequência')} value={tr(`${study.currentStreak} ${study.currentStreak === 1 ? 'day' : 'days'}`, `${study.currentStreak} ${study.currentStreak === 1 ? 'dia' : 'dias'}`)}
-					bar={Math.min(1, study.weekActiveDays / goal)}
-					note={<>
-						{tr(`weekly goal ${Math.min(study.weekActiveDays, goal)} of ${goal} days`, `meta da semana ${Math.min(study.weekActiveDays, goal)} de ${goal} dias`)}
-						{' · '}{missing === 0 ? tr('goal reached', 'meta atingida') : tr(`${missing} to go`, `faltam ${missing}`)}
-						<span className="mt-1 block">{tr(`best ${study.longestStreak}`, `recorde ${study.longestStreak}`)} · {tr('a day counts with 1 lesson, 5 min of video or 1 review', 'o dia conta com 1 aula, 5 min de vídeo ou 1 revisão')}</span>
-					</>} />
-				<StatCard label={tr('Lessons finished', 'Aulas concluídas')} value={String(rewards.data.completedLessons)} note={tr('in total', 'no total')} />
-				<StatCard label={tr('Cards reviewed', 'Cartões revisados')} value={cards.data ? String(reviewed) : '—'} note={cards.data ? tr(`of ${cards.data.length} cards · ${dueCards} due`, `de ${cards.data.length} cartões · ${dueCards} para revisar`) : tr('cards unavailable', 'cartões indisponíveis')} />
+			<section aria-label={tr('Summary', 'Resumo')} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] lg:gap-12">
+				<div className="flex min-w-0 flex-col gap-3">
+					<div>
+						<h2 className={heading}>{tr('Weekly goal', 'Meta da semana')}</h2>
+						<p className="mt-1 text-[1.75rem] leading-tight font-semibold tabular-nums">{goalDays(study.weekActiveDays, goal)}</p>
+						<p className={cn(caption, 'mt-1')}>
+							{missing === 0 ? tr(`Goal of ${goal} reached`, `Meta de ${goal} atingida`) : tr(`${missing} to go`, `${missing === 1 ? 'Falta' : 'Faltam'} ${missing}`)}
+							{' · '}{tr(`streak ${formatCount(study.currentStreak, 'day', 'days')}, best ${study.longestStreak}`, `sequência de ${formatCount(study.currentStreak, 'dia', 'dias')}, recorde ${study.longestStreak}`)}
+						</p>
+					</div>
+					<WeekMarks days={study.days} today={study.today} label={tr('Study days this week', 'Dias de estudo desta semana')} />
+				</div>
+				<dl className="divide-y divide-[var(--study-rule)] max-sm:border-t max-sm:border-[var(--study-rule)] sm:grid sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+					<Stat label={tr('Study time', 'Tempo de estudo')} value={focus.data ? formatMinutes(periodMinutes) : '—'} note={focusFailed ? tr('focus time unavailable', 'tempo de foco indisponível') : tr(`focus timer, ${periodNote}`, `timer de foco, ${periodNote}`)} />
+					<Stat label={tr('Lessons finished', 'Aulas concluídas')} value={rewards.data.completedLessons.toLocaleString(getLocale())} note={tr('in total', 'no total')} />
+					<Stat label={tr('Cards reviewed', 'Cartões revisados')} value={cards.data ? reviewed.toLocaleString(getLocale()) : '—'} note={cards.data ? `${formatCount(cards.data.length, tr('card', 'cartão'), tr('cards', 'cartões'))}, ${tr(`${dueCards} due`, `${dueCards} para revisar`)}` : tr('cards unavailable', 'cartões indisponíveis')} />
+				</dl>
 			</section>
 
-			<Panel className={sheet}>
+			<div className={block}>
 				<ActivityHeatmap
 					today={study.today}
 					activeDays={study.activeDaysYear}
 					activity={dayActivity}
 					aside={<>
-						<div><p className={caption}>{tr('Longest day', 'Dia mais longo')}</p><p><span className={mono}>{longest ? formatMinutes(longest[1]) : '—'}</span>{longest && <> {tr('on', 'em')} {shortDate(longest[0])}</>}</p></div>
-						<div><p className={caption}>{tr('Average on focus days', 'Média nos dias de foco')}</p><p className={mono}>{average > 0 ? formatMinutes(average) : '—'}</p></div>
+						<div><p className={caption}>{tr('Longest day', 'Dia mais longo')}</p><p className="tabular-nums">{longest ? formatMinutes(longest[1]) : '—'}{longest && <> {tr('on', 'em')} {shortDate(longest[0])}</>}</p></div>
+						<div><p className={caption}>{tr('Average on focus days', 'Média nos dias de foco')}</p><p className="tabular-nums">{average > 0 ? formatMinutes(average) : '—'}</p></div>
 					</>}
 				/>
-			</Panel>
+			</div>
 
-			<div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
-				<Panel className={sheet}><section aria-labelledby="focus-heading" className="space-y-2">
+			<div className="grid gap-8 lg:grid-cols-[1.3fr_1fr] lg:gap-12">
+				<section aria-labelledby="focus-heading" className={cn(block, 'space-y-2')}>
 					<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
 						<h2 id="focus-heading" className={heading}>{tr('Focus per day', 'Foco por dia')}</h2>
 						<p className={cn(caption, 'min-w-0')}>
-							{period === 'year' ? tr('minutes in the focus timer, by month', 'minutos no timer de foco, por mês') : tr(`minutes in the focus timer · line = daily goal of ${dailyGoal} min`, `minutos no timer de foco · linha = meta diária de ${dailyGoal} min`)}
+							{period === 'year' ? tr('minutes by month', 'minutos por mês') : tr(`daily goal ${dailyGoal} min`, `meta diária de ${dailyGoal} min`)}
 						</p>
-						{focus.data && <p className={cn(caption, 'ml-auto')}><span className={cn(mono, 'text-foreground')}>{formatMinutes(periodMinutes)}</span> · <span className={mono}>{formatMinutes(focus.data.totalMinutes)}</span> {tr('in total', 'no total')}</p>}
+						{focus.data && <p className={cn(caption, 'ml-auto tabular-nums')}>{formatMinutes(focus.data.totalMinutes)} {tr('in total', 'no total')}</p>}
 					</div>
 					{focus.isPending ? (
 						<p role="status" className="text-sm text-muted-foreground">{tr('Loading focus statistics…', 'Carregando estatísticas de foco…')}</p>
@@ -243,20 +240,19 @@ export function ProgressPage() {
 						</div>
 					) : (
 						<>
-							<FocusBars period={period} days={chartDays} goal={period === 'year' ? 0 : dailyGoal} />
-							{noFocus && (
+							{noFocus ? (
 								<p className="text-sm text-muted-foreground">
 									<span className="font-medium text-foreground">{tr('No focus time yet', 'Ainda sem tempo de foco')}</span>{'. '}
 									{tr('Start the Pomodoro timer in a lesson and each session shows up here, day by day.', 'Inicie o cronômetro Pomodoro numa aula e cada sessão aparece aqui, dia a dia.')}{' '}
 									<Link to={focusHref} className="font-medium text-foreground underline underline-offset-4">{tr('Start a focus session', 'Iniciar uma sessão de foco')}</Link>
 								</p>
-							)}
+							) : <FocusBars period={period} days={chartDays} goal={period === 'year' ? 0 : dailyGoal} />}
 							{period !== 'week' && sessionsCapped && <p className={caption}>{tr('Counts the 100 most recent sessions.', 'Conta as 100 sessões mais recentes.')}</p>}
 						</>
 					)}
-				</section></Panel>
+				</section>
 
-				<Panel className={sheet}><section aria-labelledby="sessions-heading" className="flex h-full flex-col">
+				<section aria-labelledby="sessions-heading" className={cn(block, 'flex h-full flex-col')}>
 					<h2 id="sessions-heading" className={heading}>{tr('Recent sessions', 'Sessões recentes')}</h2>
 					{sessions.isError ? (
 						<div className="mt-2 space-y-2">
@@ -266,48 +262,43 @@ export function ProgressPage() {
 					) : !focusFailed && (sessions.data?.length ?? 0) > 0 ? (
 						<FocusSessionLog sessions={sessions.data!} expanded={showAllSessions} onToggle={() => setShowAllSessions((value) => !value)} />
 					) : !focusFailed && <p className="mt-1 text-sm text-muted-foreground">{tr('No sessions yet.', 'Ainda sem sessões.')}</p>}
-					<Link to={routerPath(href('history'))} className="mt-3 w-fit rounded-sm py-2 text-[13px] text-secondary-foreground underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('See all history', 'Ver todo o histórico')}</Link>
-				</section></Panel>
+				</section>
 			</div>
 
-			<div className="grid gap-4 lg:grid-cols-3">
-				<Panel className={sheet}><section aria-labelledby="missions-heading" className="flex flex-col gap-3">
+			<div className="grid gap-8 lg:grid-cols-3 lg:gap-10">
+				<section aria-labelledby="missions-heading" className={cn(block, 'flex flex-col gap-3')}>
 					<div className="flex items-baseline gap-2">
 						<h2 id="missions-heading" className={heading}>{tr('Today’s missions', 'Missões de hoje')}</h2>
 						<span className={cn(caption, 'ml-auto')}>{tr('renew every day', 'renovam todo dia')}</span>
 					</div>
 					<ul className="space-y-3">
-						{game.missions.map((mission) => {
-							const done = mission.progress >= mission.target;
-							return (
-								<li key={mission.id} className="flex items-center gap-3">
-									<div className="min-w-0 flex-1">
-										<p className={cn('text-sm', mission.claimed && 'text-muted-foreground')}>{mission.title}</p>
-										<Bar value={mission.progress / mission.target} className="mt-1.5" />
-										<p className={cn(caption, 'mt-0.5')}>{done ? tr('done', 'feito') : tr(`${mission.target - mission.progress} to go`, `faltam ${mission.target - mission.progress}`)}</p>
-									</div>
-									{mission.claimed ? (
-										<span className={cn(caption, 'shrink-0')}>{tr(`Claimed · ${mission.rewardXp} XP`, `Resgatada · ${mission.rewardXp} XP`)}</span>
-									) : done ? (
-										<Button size="sm" className="min-h-11 shrink-0" disabled={claim.isPending} onClick={() => claim.mutate(mission.id)}>{tr(`Claim ${mission.rewardXp} XP`, `Pegar ${mission.rewardXp} XP`)}</Button>
-									) : (
-										<span className={cn(mono, 'shrink-0 text-sm text-secondary-foreground')}>{Math.min(mission.progress, mission.target)}/{mission.target}</span>
-									)}
-								</li>
-							);
-						})}
+						{game.missions.map((mission) => (
+							<li key={mission.id} className="flex min-h-11 items-center gap-3">
+								<div className="min-w-0 flex-1">
+									<p className={cn('text-sm', mission.claimed && 'text-muted-foreground')}>{mission.title}</p>
+									<Bar value={mission.progress / mission.target} className="mt-1.5" />
+								</div>
+								{mission.claimed ? (
+									<span className={cn(caption, 'shrink-0')}>{tr(`Claimed · ${mission.rewardXp} XP`, `Resgatada · ${mission.rewardXp} XP`)}</span>
+								) : mission.progress >= mission.target ? (
+									<Button variant="outline" className="shrink-0" disabled={claim.isPending} onClick={() => claim.mutate(mission.id)}>{tr(`Claim ${mission.rewardXp} XP`, `Pegar ${mission.rewardXp} XP`)}</Button>
+								) : (
+									<span className="shrink-0 text-sm text-secondary-foreground tabular-nums">{Math.min(mission.progress, mission.target)}/{mission.target}</span>
+								)}
+							</li>
+						))}
 					</ul>
-				</section></Panel>
+				</section>
 
 				<LevelPanel game={game} />
 
 				{(catalog.isError && !catalog.data) || (recent.isError && !recent.data) ? (
-					<Panel className={sheet}><QueryFailure message={tr('Could not load course progress.', 'Não foi possível carregar o progresso dos cursos.')} retry={() => {
+					<div className={block}><QueryFailure message={tr('Could not load course progress.', 'Não foi possível carregar o progresso dos cursos.')} retry={() => {
 						if (catalog.isError) void catalog.refetch();
 						if (recent.isError) void recent.refetch();
-					}} /></Panel>
+					}} /></div>
 				) : catalog.isPending || recent.isPending ? (
-					<Panel className={sheet}><p role="status" className="text-sm text-muted-foreground">{tr('Loading course progress…', 'Carregando o progresso dos cursos…')}</p></Panel>
+					<div className={block}><p role="status" className="text-sm text-muted-foreground">{tr('Loading course progress…', 'Carregando o progresso dos cursos…')}</p></div>
 				) : <CoursesPanel entries={library.entries} weekLessons={weekLessons} />}
 			</div>
 		</div>
@@ -315,16 +306,16 @@ export function ProgressPage() {
 }
 
 function Bar({ value, className }: { value: number; className?: string }) {
-	return <div aria-hidden="true" className={cn('h-0.5 overflow-hidden rounded-full bg-border', className)}><i className="block h-full bg-primary" style={{ width: `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%` }} /></div>;
+	return <div aria-hidden="true" className={cn('h-1 overflow-hidden rounded-full bg-[var(--segment)]', className)}><i className="block h-full rounded-full bg-ink-blue" style={{ width: `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%` }} /></div>;
 }
 
-function StatCard({ label, value, note, bar }: { label: string; value: string; note: ReactNode; bar?: number }) {
+/** One quiet number: a row on the phone, a column from 640 px. */
+function Stat({ label, value, note }: { label: string; value: string; note: string }) {
 	return (
-		<div className="min-w-0 rounded-xl border border-[var(--study-rule)] bg-card px-4 py-4 sm:px-5">
-			<p className={caption}>{label}</p>
-			<p className="mt-1.5 font-mono text-[26px] leading-tight font-medium tracking-tight tabular-nums sm:text-[30px]">{value}</p>
-			{bar !== undefined && <Bar value={bar} className="mt-3" />}
-			<p className={cn(caption, bar !== undefined ? 'mt-2' : 'mt-3.5')}>{note}</p>
+		<div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3 sm:flex sm:flex-col sm:items-start sm:gap-1 sm:px-5 sm:py-0 sm:first:pl-0">
+			<dt className="text-sm text-secondary-foreground">{label}</dt>
+			<dd className="row-span-2 text-xl font-semibold tabular-nums max-sm:col-start-2 max-sm:row-start-1">{value}</dd>
+			<dd className={cn(caption, 'max-sm:col-start-1')}>{note}</dd>
 		</div>
 	);
 }
@@ -337,7 +328,7 @@ function CoursesPanel({ entries, weekLessons }: { entries: LibraryEntries; weekL
 	const started = entries.filter((entry) => entry.status !== 'not_started').sort((a, b) => (b.lastStudiedAt ?? 0) - (a.lastStudiedAt ?? 0));
 	const active = entries.filter((entry) => entry.status === 'in_progress').length;
 	return (
-		<Panel className={sheet}><section aria-labelledby="courses-heading" className="flex flex-col gap-1">
+		<section aria-labelledby="courses-heading" className={cn(block, 'flex flex-col gap-1')}>
 			<div className="flex items-baseline gap-2">
 				<h2 id="courses-heading" className={heading}>{tr('Courses', 'Cursos')}</h2>
 				<span className={cn(caption, 'ml-auto')}>{tr(`${active} in progress · ${finished} completed`, `${active} em andamento · ${finished} concluídos`)}</span>
@@ -349,7 +340,7 @@ function CoursesPanel({ entries, weekLessons }: { entries: LibraryEntries; weekL
 					<thead>
 						<tr className="border-b border-border text-xs font-medium text-muted-foreground">
 							<th scope="col" className="py-2 text-left font-medium">{tr('Course', 'Curso')}</th>
-							<th scope="col" className="w-[92px] py-2 text-left font-medium">{tr('Done', 'Feito')}</th>
+							<th scope="col" className="w-24 py-2 text-left font-medium">{tr('Done', 'Feito')}</th>
 							<th scope="col" className="w-14 py-2 text-right font-medium">{tr('Week', 'Semana')}<span className="sr-only"> {tr('(lessons finished)', '(aulas concluídas)')}</span></th>
 						</tr>
 					</thead>
@@ -358,26 +349,26 @@ function CoursesPanel({ entries, weekLessons }: { entries: LibraryEntries; weekL
 							const percent = entry.total > 0 ? Math.round((entry.done / entry.total) * 100) : 0;
 							const week = weekLessons.get(entry.courseId) ?? 0;
 							return (
-								<tr key={entry.courseId} className="h-11 border-b border-[var(--sidebar)] last:border-b-0">
+								<tr key={entry.courseId} className="h-11 border-b border-[var(--study-rule)] last:border-b-0">
 									<td className="max-w-0 truncate pr-2.5">
 										<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="rounded-sm text-foreground underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{entry.course.title}</Link>
 									</td>
 									<td className="whitespace-nowrap">
-										<Bar value={percent / 100} className="inline-block w-[52px] align-middle" />
-										<span className={cn(mono, 'ml-1.5 text-xs text-secondary-foreground')}>{percent}%<span className="sr-only"> {tr(`${entry.done} of ${entry.total} lessons`, `${entry.done} de ${entry.total} aulas`)}</span></span>
+										<Bar value={percent / 100} className="inline-block w-12 align-middle" />
+										<span className="ml-1.5 text-xs text-secondary-foreground tabular-nums">{percent}%<span className="sr-only"> {tr(`${entry.done} of ${entry.total} lessons`, `${entry.done} de ${entry.total} aulas`)}</span></span>
 									</td>
-									<td className={cn(mono, 'text-right text-[13px] text-secondary-foreground')}>{week > 0 ? week : '—'}</td>
+									<td className="text-right text-xs text-secondary-foreground tabular-nums">{week > 0 ? week : '—'}</td>
 								</tr>
 							);
 						})}
 					</tbody>
 				</table>
 			)}
-			<div className="mt-2 flex flex-wrap items-center gap-1">
+			<div className="mt-2 -ml-3 flex flex-wrap items-center gap-1">
 				<Link to={routerPath(href('history'))} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{tr('Watch history', 'Histórico de aulas')}</Link>
-				<Link to={routerPath(href('home'))} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{tr('All courses', 'Todos os cursos')}</Link>
+				<Link to="/library" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{tr('All courses', 'Todos os cursos')}</Link>
 			</div>
-		</section></Panel>
+		</section>
 	);
 }
 
@@ -395,20 +386,15 @@ function LevelPanel({ game }: { game: ReturnType<typeof buildGamification> }) {
 	const earned = game.badges.filter((badge) => badge.earned).length;
 	const { level } = game;
 	return (
-		<Panel className={sheet}><section aria-labelledby="level-heading" className="flex flex-col gap-3">
-			<div className="flex items-baseline gap-2">
-				<h2 id="level-heading" className={heading}>{tr(`Level ${level.level}`, `Nível ${level.level}`)}</h2>
-				<span className={cn(caption, mono, 'ml-auto')}>{level.xp} / {level.nextLevelXp} XP</span>
-			</div>
-			<div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-border"><i className="block h-full bg-primary" style={{ width: `${Math.round(level.progress * 100)}%` }} /></div>
-			<p className={cn(caption, 'tabular-nums')}>{level.xp > 0
-				? tr(`Level ${level.level} · ${level.title} · ${level.xp} XP · ${level.xpToNext} XP to the next level`, `Nível ${level.level} · ${level.title} · ${level.xp} XP · ${level.xpToNext} XP para o próximo nível`)
-				: tr(`Level ${level.level} · ${level.title} · 0 of ${level.xpToNext} XP until the next level`, `Nível ${level.level} · ${level.title} · 0 de ${level.xpToNext} XP para o próximo nível`)}</p>
-			<h3 id="badges-heading" className="text-[13px] font-semibold" aria-label={tr(`Badges, ${earned} of ${game.badges.length}`, `Emblemas, ${earned} de ${game.badges.length}`)}>{tr('Badges', 'Emblemas')}<span className="ml-2 font-normal text-muted-foreground tabular-nums">{tr(`${earned} of ${game.badges.length}`, `${earned} de ${game.badges.length}`)}</span></h3>
+		<section aria-labelledby="level-heading" className={cn(block, 'flex flex-col gap-3')}>
+			<h2 id="level-heading" className={heading}>{tr(`Level ${level.level}`, `Nível ${level.level}`)} · {level.title}</h2>
+			<Bar value={level.progress} />
+			<p className={cn(caption, 'tabular-nums')}>{tr(`${level.xp} of ${level.nextLevelXp} XP to the next level`, `${level.xp} de ${level.nextLevelXp} XP para o próximo nível`)}</p>
+			<h3 id="badges-heading" className="text-sm font-semibold" aria-label={tr(`Badges, ${earned} of ${game.badges.length}`, `Emblemas, ${earned} de ${game.badges.length}`)}>{tr('Badges', 'Emblemas')}<span className="ml-2 font-normal text-muted-foreground tabular-nums">{tr(`${earned} of ${game.badges.length}`, `${earned} de ${game.badges.length}`)}</span></h3>
 			<ul aria-labelledby="badges-heading" className="grid grid-cols-3 gap-2">
 				{game.badges.map((badge) => <BadgeTile key={badge.id} badge={badge} />)}
 			</ul>
-		</section></Panel>
+		</section>
 	);
 }
 
@@ -417,11 +403,11 @@ function BadgeTile({ badge }: { badge: Badge }) {
 	const Icon = badge.earned ? (BADGE_ICONS[badge.id] ?? Award) : Lock;
 	return (
 		<li title={badge.description} className={cn('flex min-w-0 flex-col items-center gap-1.5 rounded-[10px] px-1 py-2.5 text-center', badge.earned ? 'bg-brand-tint text-foreground' : 'border border-dashed border-[var(--study-rule)] text-muted-foreground')}>
-			<Icon aria-hidden="true" className={cn('size-[22px]', badge.earned ? 'text-primary' : 'text-muted-foreground')} />
+			<Icon aria-hidden="true" className={cn('size-5.5', badge.earned ? 'text-ink-blue-text' : 'text-muted-foreground')} />
 			<span className="text-xs leading-tight wrap-anywhere">{badge.title}</span>
 			{badge.earned ? <span className="sr-only">{tr('Earned', 'Conquistada')}</span> : (
 				<>
-					<span aria-hidden="true" className={cn(mono, 'text-[11px]')}>{badge.progress}/{badge.target}</span>
+					<span aria-hidden="true" className="text-2xs tabular-nums">{badge.progress}/{badge.target}</span>
 					<span className="sr-only">{tr(`Locked, ${badge.progress} of ${badge.target}`, `Bloqueada, ${badge.progress} de ${badge.target}`)}</span>
 				</>
 			)}
@@ -430,49 +416,35 @@ function BadgeTile({ badge }: { badge: Badge }) {
 }
 
 /**
- * Focus minutes per day (or per month) as plain bars, like the board: value above each bar, an amber dashed
- * line at the daily goal, today outlined. The same numbers sit in a table for screen readers; the bars are decoration.
+ * Focus minutes per day (or per month) as plain bars, like the board: value above each bar, a dashed line
+ * at the daily goal, today's label in bold. The same numbers sit in a table for screen readers; the bars are decoration.
  */
 function FocusBars({ period, days, goal }: { period: Period; days: ChartDay[]; goal: number }) {
 	const PLOT = 150;
 	const scaleMax = Math.max(1, goal, ...days.map((day) => day.minutes));
 	const px = (minutes: number) => Math.round((minutes / scaleMax) * PLOT);
 	const dense = days.length > 12;
-	const gap = dense ? 'gap-0.5 sm:gap-1' : 'gap-1.5 sm:gap-[18px]';
+	const gap = dense ? 'gap-0.5 sm:gap-1' : 'gap-1.5 sm:gap-4.5';
 	const label = period === 'week' ? tr('Focus minutes by day', 'Minutos de foco por dia') : period === 'month' ? tr('Focus minutes by day, last 30 days', 'Minutos de foco por dia, últimos 30 dias') : tr('Focus minutes by month', 'Minutos de foco por mês');
 	return (
 		<div>
 			<div aria-hidden="true" className={cn('relative mt-3 flex h-[180px] items-end border-b border-[var(--border-strong)] px-1', gap)}>
 				{goal > 0 && (
 					<>
-						<div className="absolute right-0 left-0 border-t border-dashed border-warning" style={{ bottom: px(goal) }} />
-						<span className={cn(mono, 'absolute right-0 text-[11px] text-warning')} style={{ bottom: px(goal) + 3 }}>{goal}</span>
+						<div className="absolute right-0 left-0 border-t border-dashed border-muted-foreground" style={{ bottom: px(goal) }} />
+						<span className="absolute right-0 text-2xs text-muted-foreground tabular-nums" style={{ bottom: px(goal) + 3 }}>{goal}</span>
 					</>
 				)}
 				{days.map((day) => (
 					<div key={day.day} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
-						{!dense && <span className={cn(mono, 'text-[11px] text-secondary-foreground')}>{day.minutes}</span>}
-						<i
-							className={cn('block w-full max-w-11 rounded-t', goal > 0 && day.minutes >= goal ? 'bg-primary' : 'bg-[color-mix(in_oklch,var(--primary)_35%,var(--muted))]', day.today && 'outline-[1.5px] outline-offset-2 outline-foreground')}
-							style={{ height: day.minutes > 0 ? Math.max(2, px(day.minutes)) : 0 }}
-						/>
+						{!dense && <span className="text-2xs text-secondary-foreground tabular-nums">{day.minutes}</span>}
+						<i className="block w-full max-w-11 rounded-t bg-ink-blue" style={{ height: day.minutes > 0 ? Math.max(2, px(day.minutes)) : 0 }} />
 					</div>
 				))}
 			</div>
-			{period === 'week' ? (
-				<ol aria-label={tr('Study days this week', 'Dias de estudo desta semana')} className={cn('flex px-1 pt-1.5 text-xs text-muted-foreground', gap)}>
-					{days.map((day) => (
-						<li key={day.day} className={cn('flex min-w-0 flex-1 flex-col items-center gap-1', day.today && 'font-semibold text-foreground')}>
-							<span>{day.label}<span className="sr-only">{day.active ? tr(', studied', ', estudou') : tr(', no study', ', sem estudo')}</span></span>
-							<span aria-hidden="true" className={cn('size-1 rounded-full', day.active ? 'bg-primary' : 'bg-transparent')} />
-						</li>
-					))}
-				</ol>
-			) : (
-				<div aria-hidden="true" className={cn('flex px-1 pt-1.5 text-xs text-muted-foreground', gap)}>
-					{days.map((day, index) => <span key={day.day} className="min-w-0 flex-1 text-center whitespace-nowrap">{dense && index % 5 !== 4 ? '' : day.label}</span>)}
-				</div>
-			)}
+			<div aria-hidden="true" className={cn('flex px-1 pt-1.5 text-xs text-muted-foreground', gap)}>
+				{days.map((day, index) => <span key={day.day} className={cn('min-w-0 flex-1 text-center whitespace-nowrap', !dense && day.today && 'font-semibold text-foreground')}>{dense && index % 5 !== 4 ? '' : day.label}</span>)}
+			</div>
 			<div className="sr-only">
 				<table aria-label={label}>
 					<caption>{label}</caption>
@@ -504,18 +476,18 @@ function FocusSessionLog({ sessions, expanded, onToggle }: { sessions: FocusSess
 		<div>
 			<ul className="mt-1">
 				{visible.map((session) => (
-					<li key={session.id} className="flex min-h-12 items-center gap-3 border-b border-[var(--sidebar)] py-1.5">
-						<time dateTime={new Date(session.endedAt * 1000).toISOString()} className={cn(mono, 'w-[84px] shrink-0 text-xs text-muted-foreground')}>{whenLabel(session.endedAt)}</time>
+					<li key={session.id} className="flex min-h-12 items-center gap-3 border-b border-[var(--study-rule)] py-1.5 last:border-b-0">
+						<time dateTime={new Date(session.endedAt * 1000).toISOString()} className="w-24 shrink-0 text-xs text-muted-foreground tabular-nums">{whenLabel(session.endedAt)}</time>
 						<span className="min-w-0 flex-1 text-sm">
 							<span className="block truncate">{kindLabel(session.kind)}</span>
 							<span className={caption}>{session.completed ? tr('Completed', 'Concluída') : tr('Stopped early', 'Encerrada antes')}</span>
 						</span>
-						<span className={cn(mono, 'text-[13px]')}>{formatClock(session.actualSeconds)}</span>
+						<span className="text-sm tabular-nums">{formatClock(session.actualSeconds)}</span>
 					</li>
 				))}
 			</ul>
 			{sessions.length > 5 && (
-				<Button variant="ghost" size="sm" className="mt-1" onClick={onToggle}>{expanded ? tr('Show less', 'Mostrar menos') : tr(`Show ${Math.min(20, sessions.length)}`, `Mostrar ${Math.min(20, sessions.length)}`)}</Button>
+				<Button variant="ghost" size="sm" className="mt-1 -ml-3" onClick={onToggle}>{expanded ? tr('Show less', 'Mostrar menos') : tr(`Show ${Math.min(20, sessions.length)}`, `Mostrar ${Math.min(20, sessions.length)}`)}</Button>
 			)}
 		</div>
 	);

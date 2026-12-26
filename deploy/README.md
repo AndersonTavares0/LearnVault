@@ -30,6 +30,7 @@ This directory contains the official deployment artifacts for **LearnVault** in 
 - `compose/compose.updater.yaml`: Optional (opt-in) companion service for automatic updates.
 - `compose/Caddyfile`: Reverse proxy configuration tuned for HTTP Range streaming.
 - `compose/.env.example`: Environment variable template.
+- `quadlet/learnvault.container`: Rootless Podman unit ([first start](../docs/operations/distribution.md#first-start-with-podman-quadlet)).
 - `container/Containerfile`: Multi-stage OCI definition (Node.js + Rust on Alpine).
 - `scripts/backup.sh`: Transactional backup utility.
 - `scripts/restore.sh`: Safe restore utility with validation.
@@ -53,6 +54,15 @@ Edit the `.env` file and set your administrator credentials and paths:
 - `DATA_DIR`: Where the database and metadata are stored.
 - `LIBRARY_DIR`: Folder on the host, mounted read-only at `/library`. It sets the root the server is allowed to read and, on the first start, registers each course folder directly under it as a course — no manual import step. A folder that keeps the media files directly in the root is registered as a single course instead. Importing a subfolder also works (for example when your course folders are nested one level deeper); folders added after the first start are not registered automatically.
 
+The container runs as UID 10001 and must be able to write to the data and cache folders. Docker creates missing bind-mount folders as root, so create them first (paths from `.env.example`):
+
+```sh
+mkdir -p ../../data ../../cache
+sudo chown -R 10001:10001 ../../data ../../cache
+```
+
+Do not change the owner of your course folder: UID 10001 only needs to read it.
+
 ### 2. Run with Docker Compose
 
 By default Compose uses the official image published on the GitHub Container Registry (GHCR), so a new release is one `docker compose pull && docker compose up -d` away (or automatic, with the opt-in updater below). You can also pin a version or build the image yourself:
@@ -61,8 +71,9 @@ By default Compose uses the official image published on the GitHub Container Reg
 # Option A: the official image (the default; recommended for production)
 docker compose up -d
 
-# Option B: pin a version
-LEARNVAULT_IMAGE=ghcr.io/andersontavares0/learnvault:0.9.2 docker compose up -d
+# Option B: pin a version. Set it in .env so later commands use the same image:
+#   LEARNVAULT_IMAGE=ghcr.io/andersontavares0/learnvault:0.9.2
+docker compose up -d
 
 # Option C: build the image from the source code (contributors)
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
@@ -86,7 +97,7 @@ For deployments exposed on the local network or on the internet with your own do
 DOMAIN=courses.example.com docker compose -f compose.yaml -f compose.proxy.yaml up -d
 ```
 
-Caddy automatically handles SSL/TLS certificate renewal, zstd/gzip compression and protective headers (HSTS, CSP, X-Frame-Options, X-Content-Type-Options).
+Caddy automatically handles SSL/TLS certificate renewal and protective headers (HSTS, CSP, X-Frame-Options, X-Content-Type-Options). LearnVault compresses its own responses, so the proxy does not.
 
 ---
 
@@ -125,10 +136,18 @@ briefly and started again even if the backup is rejected; an already stopped ser
 
 ### Manual update with safe rollback
 
-When a new version is published, you can run the update script:
+The script checks the image signature with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) and stops if it is missing. It can install cosign by itself only on Alpine, as in the updater container. On Debian and Ubuntu, install the official package first (use `arm64` in the file name on ARM):
 
 ```sh
-../../deploy/scripts/update.sh [optional-version]
+COSIGN_VERSION=$(curl -fsSL https://api.github.com/repos/sigstore/cosign/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+curl -fLO "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign_${COSIGN_VERSION}_amd64.deb"
+sudo dpkg -i "cosign_${COSIGN_VERSION}_amd64.deb"
+```
+
+When a new version is published, run the update script. It writes its lock and history to the data folder, which belongs to UID 10001, so it needs `sudo`:
+
+```sh
+sudo ../../deploy/scripts/update.sh [optional-version]
 ```
 
 The script:
@@ -139,6 +158,7 @@ The script:
 5. Checks the `healthcheck` for 60 seconds.
 6. **Rolls back automatically**: if the new container fails the healthcheck or the migration is incompatible, the pre-update database is restored and the previous image runs again.
 7. Writes a log entry to `/data/update-history.json`.
+8. Keeps the new version for later `docker compose up -d` runs. If the project uses a floating tag (`latest`, `stable` or the minor line), the script points that tag at the new image on this machine. If `LEARNVAULT_IMAGE` in `.env` pins a version, the script leaves it alone and prints `ACTION NEEDED` with the line to set. Change the pin before the next `docker compose up -d`: an older image may refuse a migrated database. With the automatic updater, check for that message in `docker logs learnvault-updater`.
 
 The updater uses the project name and ordered Compose files recorded on the running container, for both upgrade and rollback. Keep all deployment overlays (such as `compose.secrets.yaml` and `compose.proxy.yaml`) in the Compose directory mounted into the companion. Keep service settings in the project `.env`, not in one-off shell exports or `--env-file` arguments. If the installed service settings cannot be reproduced, the updater stops without replacing it. Use manual builds for `compose.build.yaml`; that overlay pins the local image and cannot apply a registry update.
 

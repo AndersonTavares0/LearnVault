@@ -202,6 +202,7 @@ impl Indexer {
                 _ = self.inner.wake.notified() => tokio::time::sleep(DEBOUNCE).await,
                 _ = timer.tick() => {}
             }
+            app.restore_returned_courses().await;
             if let Some(watch) = watch.as_mut() {
                 watch.sync(&app.courses_snapshot());
             }

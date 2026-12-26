@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	aboutReviewTime,
 	cardStage,
 	cardsToClozeTsv,
 	cardsToMarkdown,
@@ -13,7 +14,8 @@ import {
 	isApkgFile,
 	parseCards,
 	parseCardsDetailed,
-	parseCardsWithColumns
+	parseCardsWithColumns,
+	upcomingDueByDay
 } from './cards';
 
 describe('card exchange', () => {
@@ -102,7 +104,7 @@ describe('card exchange', () => {
 	it('walks inert HTML nodes for nested formatting and ignores unsupported attributes', () => {
 		const bodyBefore = document.body.innerHTML;
 		const parsed = parseCardsDetailed('#html:true\n"<ol start=""4""><li><strong>First</strong> item</li><li>Second <em>item</em></li></ol>"\t"<p>Keep <span title=""two > one"">text</span>.</p>"');
-		expect(parsed.cards).toEqual([{ front: '1. **First** item\n2. Second *item*', back: 'Keep text.' }]);
+		expect(parsed.cards).toEqual([{ front: '4. **First** item\n5. Second *item*', back: 'Keep text.' }]);
 		expect(document.body.innerHTML).toBe(bodyBefore);
 	});
 
@@ -190,6 +192,12 @@ describe('card exchange', () => {
 			cards: [{ front: '{{c1::RAII}} ties lifetime to scope.', back: 'C++ and Rust idiom', cloze: true, tags: ['idioms'] }]
 		});
 		expect(cardsToTsv([{ front: '```rs\nlet x = 1;\n```', back: 'ok' }])).toContain('<code class=""language-rs"">');
+		expect(cardsToTsv([{ front: '[Docs](https://example.com) [Sec](#sec) [Bad](javascript:alert(1))', back: '1. a\n\n2. b' }])).toContain(
+			'"<a href=""https://example.com/"">Docs</a> Sec [Bad](javascript:alert(1))"\t"<ol><li>a</li></ol><ol start=""2""><li>b</li></ol>"'
+		);
+		expect(parseCards('#html:true\n"<a href=""https://example.com/"">Docs</a> and <a href=""javascript:alert(1)"">Bad</a>"\t"<ol start=""3""><li>third</li><li>fourth</li></ol>"')).toEqual([
+			{ front: '[Docs](https://example.com/) and Bad', back: '3. third\n4. fourth' }
+		]);
 	});
 
 	it('exports cards to structured Markdown', () => {
@@ -279,5 +287,31 @@ describe('parseCardsWithColumns', () => {
 	it('lists the rows it leaves out and why', () => {
 		const { invalid } = parseCardsWithColumns('#separator:tab\n\tback only\nfront only\t\nok\tfine');
 		expect(invalid).toEqual([{ front: '', back: 'back only', reason: 'front' }, { front: 'front only', back: '', reason: 'back' }]);
+	});
+});
+
+describe('aboutReviewTime', () => {
+	it('rounds a long review to five minutes', () => {
+		expect([1, 27, 180, 501].map(aboutReviewTime)).toEqual(['about 1 min', 'about 9 min', 'about 1 h', 'about 2 h 45 min']);
+	});
+});
+
+describe('upcomingDueByDay', () => {
+	it('buckets overdue and future due cards into 7 local days and skips suspended', () => {
+		const noon = Math.floor(new Date(2026, 4, 10, 12, 0, 0).getTime() / 1000);
+		const days = upcomingDueByDay([
+			{ nextDue: noon - 86_400 },
+			{ nextDue: noon + 60 },
+			{ nextDue: noon + 86_400 },
+			{ nextDue: noon + 3 * 86_400 },
+			{ nextDue: noon + 10 * 86_400 },
+			{ nextDue: noon, suspended: true }
+		], noon, 'en');
+		expect(days).toHaveLength(7);
+		expect(days[0]).toMatchObject({ label: 'Today', count: 2, isToday: true });
+		expect(days[1].count).toBe(1);
+		expect(days[2].count).toBe(0);
+		expect(days[3].count).toBe(1);
+		expect(days.reduce((s, d) => s + d.count, 0)).toBe(4);
 	});
 });

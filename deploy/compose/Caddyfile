@@ -4,7 +4,8 @@
 }
 
 {$DOMAIN:localhost} {
-    encode zstd gzip
+    # No `encode` here: LearnVault compresses the responses that are safe to compress, and
+    # leaves search, sign-in and account responses plain on purpose
 
     # Recommended OWASP security headers for self-hosting
     header {
@@ -16,7 +17,7 @@
     }
 
     # Reverse proxy to the LearnVault container
-    reverse_proxy learnvault:8090 {
+    reverse_proxy learnvault:{$PORT:8090} {
         header_up X-Forwarded-Proto {scheme}
         header_up X-Forwarded-Host {host}
         header_up X-Real-IP {remote_host}

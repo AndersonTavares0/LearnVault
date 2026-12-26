@@ -120,6 +120,46 @@ async fn course_import_rescan_and_removal_flow() {
         "no_courses_registered"
     );
 
+    let accepted = app
+        .clone()
+        .oneshot(
+            Request::post("/api/admin/catalog/rescan")
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie)
+                .header("prefer", "respond-async")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), StatusCode::ACCEPTED);
+    let accepted = json_body(accepted).await;
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::get(format!(
+                        "/api/admin/catalog/rescan/{}",
+                        accepted["id"].as_str().unwrap()
+                    ))
+                    .header("cookie", &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+                )
+                .await
+                .unwrap();
+            let body = json_body(response).await;
+            if body["complete"] == true {
+                break body;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("job should finish");
+    assert_eq!(result["error"], "no_courses_registered");
+
     // Importing without an origin is refused as CSRF; with an origin, it registers the course.
     let no_origin = app
         .clone()
@@ -901,4 +941,36 @@ async fn course_description_is_admin_and_csrf_gated_validated_and_exposed_in_cat
         .unwrap();
     assert_eq!(cleared.status(), StatusCode::OK);
     assert!(json_body(cleared).await["description"].is_null());
+}
+
+#[tokio::test]
+async fn a_rescan_brings_back_a_course_whose_drive_was_absent_at_start() {
+    let temp = tempfile::tempdir().unwrap();
+    let course = temp.path().join("drive");
+    std::fs::create_dir(&course).unwrap();
+    std::fs::write(course.join("01.mp4"), b"video").unwrap();
+    let registry = serde_json::json!({ "version": 1, "courses": [
+        { "id": "library-1", "path": course.canonicalize().unwrap() }
+    ]});
+    std::fs::write(temp.path().join("courses.json"), registry.to_string()).unwrap();
+    let unplugged = temp.path().join("unplugged");
+    std::fs::rename(&course, &unplugged).unwrap();
+    let app = build_router(AppState::initialize(config(&temp)).await.unwrap());
+    let cookie = login(&app).await;
+    std::fs::rename(&unplugged, &course).unwrap();
+
+    let rescan = app
+        .oneshot(
+            Request::post("/api/admin/catalog/rescan")
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rescan.status(), StatusCode::OK);
+    let json = json_body(rescan).await;
+    assert_eq!(json["courses"], 1);
+    assert_eq!(json["inserted"], 1);
 }

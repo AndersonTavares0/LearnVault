@@ -21,19 +21,17 @@ export function AudioStage({ courseId, title, context, action, chapters = [], no
 	return (
 		<section className="@container/audio overflow-hidden rounded-xl border border-border bg-card">
 			<div className="grid @min-[56rem]/audio:grid-cols-[minmax(0,1fr)_340px]">
-				<div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:gap-7 lg:p-8">
-					{course && <CourseCover course={course} profile={session.data?.user?.userId ?? ''} total={0} className="book-cover w-[132px] shrink-0 shadow-[inset_5px_0_0_rgba(0,0,0,.22),0_10px_24px_-14px_rgba(0,0,0,.45)] ring-0 sm:w-[200px]" />}
-					<div className="min-w-0 flex-1 space-y-4">
-						<div className="flex items-start gap-3">
-							<div className="min-w-0 flex-1 space-y-1">
-								{context && <p className="text-[13px] text-muted-foreground">{context}</p>}
-								{/* The page's own heading carries the name for assistive technology. */}
-								<p aria-hidden="true" className="font-heading text-[28px] leading-tight font-medium tracking-[-0.015em] text-balance [overflow-wrap:anywhere]">{title}</p>
-							</div>
-							{action}
+				<div className={cn('grid content-center gap-4 p-4 sm:gap-x-7 lg:p-8', course && 'grid-cols-[4.5rem_minmax(0,1fr)] sm:grid-cols-[11rem_minmax(0,1fr)]')}>
+					{course && <CourseCover course={course} profile={session.data?.user?.userId ?? ''} className="w-full self-start sm:row-span-2" />}
+					<div className="flex min-w-0 items-start gap-3 self-end max-sm:self-center">
+						<div className="min-w-0 flex-1 space-y-1">
+							{context && <p className="text-xs text-muted-foreground">{context}</p>}
+							{/* The page's own heading carries the name for assistive technology. */}
+							<p aria-hidden="true" className="font-heading text-xl leading-tight font-medium tracking-[-0.015em] text-balance [overflow-wrap:anywhere] sm:text-2xl">{title}</p>
 						</div>
-						{children}
+						{action}
 					</div>
+					<div className={cn('min-w-0', course && 'max-sm:col-span-2')}>{children}</div>
 				</div>
 				<aside aria-label={tr('Chapters', 'Capítulos')} className="flex flex-col gap-0.5 border-t border-border bg-[var(--sheet-soft)] px-6 py-5 @min-[56rem]/audio:border-t-0 @min-[56rem]/audio:border-l">
 					<h2 className="mb-2 text-sm font-semibold">{tr('Chapters', 'Capítulos')}</h2>
@@ -44,10 +42,10 @@ export function AudioStage({ courseId, title, context, action, chapters = [], no
 							{items.map((chapter) => (
 								<li key={chapter.id}>
 									<button type="button" disabled={!onSeek} onClick={() => onSeek?.(chapter.positionSeconds)} aria-current={chapter.id === activeId ? 'location' : undefined} aria-label={tr(`Play from ${formatDuration(chapter.positionSeconds)}: ${chapter.label}`, `Reproduzir de ${formatDuration(chapter.positionSeconds)}: ${chapter.label}`)}
-										className={cn('-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center rounded-[7px] px-2 text-left text-[13px] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:min-h-9', chapter.id === activeId ? 'bg-ink-blue-soft font-semibold text-ink-blue-text' : chapter.positionSeconds < now ? 'text-muted-foreground hover:text-foreground' : 'hover:bg-accent')}>
+										className={cn('-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center rounded-[7px] px-2 text-left text-sm focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:min-h-9 touch:min-h-11', chapter.id === activeId ? 'bg-ink-blue-soft font-semibold text-ink-blue-text' : chapter.positionSeconds < now ? 'text-muted-foreground hover:text-foreground' : 'hover:bg-accent')}>
 										<span className="min-w-0 truncate">{chapter.label}</span>
 										<span aria-hidden="true" className="mx-2.5 min-w-3 flex-1 -translate-y-1 border-b border-dotted border-border-strong" />
-										<span className="font-mono text-xs tabular-nums text-muted-foreground">{formatDuration(chapter.positionSeconds)}</span>
+										<span className="text-xs text-muted-foreground">{formatDuration(chapter.positionSeconds)}</span>
 									</button>
 								</li>
 							))}

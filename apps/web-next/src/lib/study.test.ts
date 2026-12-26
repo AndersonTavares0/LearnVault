@@ -45,7 +45,7 @@ describe('position saver', () => {
 		resolve(progress('m1', 10));
 		await new Promise((r) => setTimeout(r, 0));
 		resolve(progress('m1', 30));
-		await first;
+		expect(await first).toEqual({ kind: 'saved', progress: progress('m1', 30) });
 
 		expect(save).toHaveBeenCalledTimes(2);
 		expect(save).toHaveBeenLastCalledWith('m1', 30);
@@ -114,5 +114,24 @@ describe('position saver', () => {
 		await saver.request('m1', 200);
 
 		expect(save.mock.calls).toEqual([['m1', 100], ['m1', 100], ['m1', 200]]);
+	});
+
+	it('queues per mediaId so switching lessons never drops an earlier lesson position', async () => {
+		const { save, resolve } = deferredSave();
+		const saver = createPositionSaver(save);
+
+		const first = saver.request('m1', 10);
+		expect(await saver.request('m1', 40)).toEqual({ kind: 'queued' });
+		expect(await saver.request('m2', 5)).toEqual({ kind: 'queued' });
+
+		resolve(progress('m1', 10));
+		await new Promise((r) => setTimeout(r, 0));
+		resolve(progress('m1', 40));
+		await new Promise((r) => setTimeout(r, 0));
+		resolve(progress('m2', 5));
+
+		// Caller for m1 receives m1's last result, not m2's.
+		expect(await first).toEqual({ kind: 'saved', progress: progress('m1', 40) });
+		expect(save.mock.calls).toEqual([['m1', 10], ['m1', 40], ['m2', 5]]);
 	});
 });
