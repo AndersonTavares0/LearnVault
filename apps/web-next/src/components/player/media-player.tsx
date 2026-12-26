@@ -955,7 +955,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		singleTapTimer.current = setTimeout(() => {
 			singleTapTimer.current = null;
 			lastTap.current = null;
-			if (fullscreen) {
+			if (fullscreen && !media.current?.paused) {
 				if (wasVisibleOnDown.current) {
 					if (idleTimer.current) clearTimeout(idleTimer.current);
 					setIdle(true);

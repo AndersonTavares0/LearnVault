@@ -201,6 +201,7 @@ describe('MediaPlayer preferences', () => {
 			act(() => { document.dispatchEvent(new Event('fullscreenchange')); });
 
 			vi.useFakeTimers();
+			Object.defineProperty(video, 'paused', { value: false, configurable: true });
 			fireEvent.play(video);
 			act(() => { vi.advanceTimersByTime(3000); });
 			expect(player.hasAttribute('data-controls-hidden')).toBe(true);
@@ -218,6 +219,14 @@ describe('MediaPlayer preferences', () => {
 			act(() => { vi.advanceTimersByTime(300); });
 			expect(player.hasAttribute('data-controls-hidden')).toBe(true);
 			expect(pause).not.toHaveBeenCalled();
+
+			// Paused in fullscreen -> tap starts playback instead of trying to hide controls.
+			Object.defineProperty(video, 'paused', { value: true, configurable: true });
+			const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
+			fireEvent.pointerDown(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			fireEvent.pointerUp(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			act(() => { vi.advanceTimersByTime(300); });
+			expect(play).toHaveBeenCalledTimes(1);
 		} finally {
 			delete (document as { fullscreenElement?: unknown }).fullscreenElement;
 			window.matchMedia = origMatchMedia;
