@@ -67,7 +67,8 @@ described below. The desktop application is single-user and has no accounts.
   background scheduler (`crates/core/src/auth.rs`, `crates/server/src/state.rs`).
 - A `401` from any `/api` call other than `/api/login` raises `learnvault:session-expired`; the SPA
   re-reads the session and returns to the sign-in screen instead of showing stale or empty pages
-  (`apps/web-next/src/lib/session-guard.ts`).
+  (`apps/web-next/src/lib/session-guard.ts`). Only a `401` from `/api/me` ends the session on screen; any
+  other failure keeps it, or offers a retry when nothing is loaded yet.
 - All tabs of a browser share one cookie, so another tab can sign in as someone else. A page belongs to the first
   account it saw until that account signs out there, and names it in `X-LearnVault-User` on every API call except
   `/api/me` and `/api/login`. The server compares it with the owner of the cookie before any handler runs and answers

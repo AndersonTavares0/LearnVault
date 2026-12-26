@@ -81,6 +81,13 @@ describe('transport contract', () => {
 			vi.unstubAllGlobals();
 		}
 	});
+	it('says the session ended only when the server says so', async () => {
+		const fetchMock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 })).mockResolvedValueOnce(new Response(null, { status: 503 }));
+		vi.stubGlobal('fetch', fetchMock);
+		await expect(new HttpTransport().me()).resolves.toBeNull();
+		await expect(new HttpTransport().me()).rejects.toThrow();
+		vi.unstubAllGlobals();
+	});
 	it('turns an unreachable server into a readable error and keeps cancellations as they are', async () => {
 		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
 		await expect(new HttpTransport().catalog()).rejects.toThrow(/(Cannot reach the LearnVault server|Não foi possível falar com o servidor)/);

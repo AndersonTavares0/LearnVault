@@ -14,6 +14,13 @@ describe('session bootstrap', () => {
 		expect(session.error).toBe('Could not connect to the service.');
 	});
 
+	it('keeps the user on screen when a later check fails', async () => {
+		const session = await resolveSession(() => Promise.reject(new Error('503')), 'http', user);
+
+		expect(session.user).toBe(user);
+		expect(session.error).toBe('Could not connect to the service.');
+	});
+
 	it('uses the server session on HTTP', async () => {
 		const session = await resolveSession(async () => user);
 

@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { transport, type Catalog, type CatalogNode, type FileEntry, type StudyNote } from '@/lib/transport';
-import { renderApp } from '@/test/render-app';
+import { SESSION_EXPIRED_EVENT } from '@/lib/session-guard';
+import { admin, renderApp } from '@/test/render-app';
+import { keys } from './data';
 
 const media = (id: string): FileEntry => ({ name: `${id}.mp4`, path: `${id}.mp4`, size: 1, mediaId: id, kind: 'media', availability: 'available' });
 const lesson = (id: string, title: string): CatalogNode => ({ title, path: `m/${id}`, role: 'lesson', files: [media(id)], looseFiles: [], children: [] });
@@ -73,6 +75,27 @@ describe('app shell', () => {
 		resolveNotes([]);
 		const heading = await screen.findByRole('heading', { level: 1, name: 'Notes' });
 		await waitFor(() => expect(document.activeElement).toBe(userMoved ? search : heading));
+	});
+
+	it('offers a retry instead of the sign-in form when the session cannot be read', async () => {
+		vi.spyOn(transport, 'me').mockRejectedValueOnce(new Error('503')).mockResolvedValueOnce(admin);
+		const { client, router } = renderApp('/library', { user: null });
+		act(() => client.setQueryData(keys.session, { user: null, error: 'Could not connect to the service.' }));
+		await act(() => router.navigate('/library'));
+		fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+		await waitFor(() => expect(transport.me).toHaveBeenCalledOnce());
+		fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+		expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeTruthy();
+		expect(router.state.location.pathname).toBe('/library');
+	});
+
+	it('keeps the session when the check after a 401 fails', async () => {
+		const me = vi.spyOn(transport, 'me').mockRejectedValue(new Error('503'));
+		renderApp('/library');
+		await screen.findByRole('heading', { level: 1, name: 'Library' });
+		await act(async () => { window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT)); });
+		await waitFor(() => expect(me).toHaveBeenCalled());
+		expect(screen.getByRole('heading', { level: 1, name: 'Library' })).toBeTruthy();
 	});
 
 	it('scrolls the content region instead of the document', () => {

@@ -528,7 +528,8 @@ impl AppState {
         })
         .await
         .map_err(StateError::Blocking)?
-        .map_err(StateError::Database)
+        // Callers answer 503 to this one and 401 to the rest: a failed read must not look like a sign-out.
+        .map_err(|_: CoreError| StateError::Capacity)
     }
 
     pub(crate) async fn create_session(

@@ -1383,7 +1383,9 @@ function orderErrorMessage(status: number): string {
 export class HttpTransport implements Transport {
 	async me() {
 		const response = await request('/api/me');
-		if (!response.ok) return null;
+		if (response.status === 401) return null;
+		// Any other failure says nothing about the session, so it must not look like a sign-out.
+		if (!response.ok) throw new Error(tr('Could not check your session.', 'Não foi possível verificar sua sessão.'));
 		const user = normalizeUser(await response.json());
 		account ??= user.userId;
 		return user;
@@ -1393,6 +1395,7 @@ export class HttpTransport implements Transport {
 		if (!response.ok) {
 			// The server limits attempts per username over a 60-second window (crates/server/src/state.rs).
 			if (response.status === 429) throw new Error(tr('Too many sign-in attempts. Wait a minute and try again.', 'Muitas tentativas de entrada. Aguarde um minuto e tente de novo.'));
+			if (response.status === 503) throw new Error(tr('The server is busy. Try again in a moment.', 'O servidor está ocupado. Tente de novo em instantes.'));
 			throw new Error(response.status === 401 ? tr('Incorrect username or password.', 'Usuário ou senha incorretos.') : tr('Could not sign in.', 'Não foi possível entrar.'));
 		}
 		const user = normalizeUser(await response.json());

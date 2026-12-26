@@ -29,6 +29,7 @@ import { SESSION_EXPIRED_EVENT } from '@/lib/session-guard';
 import { studySyncSupported } from '@/lib/player';
 import { pageAccount, transport, transportKind, type User } from '@/lib/transport';
 import { cn } from '@/lib/utils';
+import { QueryFailure } from '@/components/query-failure';
 import { AccountChanged } from './account-changed';
 import { keys, useCatalog, useRecent, useSession, SESSION_CHANGED_KEY } from './data';
 import { safeStorage } from './preferences';
@@ -189,6 +190,7 @@ export function AppShell() {
 	}, [client, userId]);
 
 	if (session.isPending) return <p role="status" className="p-8 text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>;
+	if (!user && session.data?.error) return <main id="main" className="grid min-h-dvh place-items-center p-8 text-center"><QueryFailure message={session.data.error} retry={() => void session.refetch()} /></main>;
 	if (!user) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}${location.hash}`, sessionExpired }} />;
 	const account = pageAccount();
 	if (account && account !== user.userId) return <AccountChanged username={user.username} retry={() => void session.refetch()} />;

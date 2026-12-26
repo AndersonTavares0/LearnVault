@@ -315,8 +315,7 @@ pub(crate) async fn login(
     }
     let user = match state.user(request.username).await {
         Ok(user) => user,
-        Err(StateError::Capacity) => return no_store(service_unavailable()),
-        Err(_) => return no_store(invalid_credentials()),
+        Err(_) => return no_store(service_unavailable()),
     };
     let password = request.password;
     // An unknown user verifies against a dummy hash so both paths cost the same Argon2 time.
@@ -354,8 +353,7 @@ pub(crate) async fn login(
     {
         Ok(true) => state.refund_login_attempt(&source, reserved_at).await,
         Ok(false) => return no_store(invalid_credentials()),
-        Err(StateError::Capacity) => return no_store(service_unavailable()),
-        Err(_) => return no_store(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+        Err(_) => return no_store(service_unavailable()),
     }
     let mut response = Json(UserResponse {
         user_id: user.user_id,
@@ -1427,5 +1425,69 @@ mod tests {
             &bad,
             &trusted_proxies,
         ));
+    }
+
+    #[tokio::test]
+    async fn a_failing_database_is_neither_a_sign_out_nor_a_wrong_password() {
+        use crate::{AppState, Config, build_router};
+        use axum::{
+            body::Body,
+            http::{Request, StatusCode},
+        };
+        use tower::ServiceExt;
+
+        const PASSWORD: &str = "uma senha local muito segura";
+        let temp = tempfile::tempdir().unwrap();
+        let database = temp.path().join("learnvault.sqlite");
+        let mut config = Config::from_args([
+            "learnvault-server",
+            "--database",
+            database.to_str().unwrap(),
+        ])
+        .unwrap();
+        config.admin_username = Some("admin".to_owned());
+        config.admin_password = Some(PASSWORD.to_owned());
+        let state = AppState::initialize(config).await.unwrap();
+        let app = build_router(state.clone());
+        let login = async |password: &str| {
+            let request = Request::post("/api/login")
+                .header("content-type", "application/json")
+                .header("origin", "http://localhost")
+                .body(Body::from(
+                    serde_json::json!({ "username": "admin", "password": password }).to_string(),
+                ))
+                .unwrap();
+            app.clone().oneshot(request).await.unwrap()
+        };
+        let get = async |path: &str, cookie: &str| {
+            let request = Request::get(path).header("cookie", cookie);
+            app.clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap()
+                .status()
+        };
+        let run = async |sql: &str| {
+            let database = state.database.lock().await;
+            database.connection().execute_batch(sql).unwrap();
+        };
+        let cookie = login(PASSWORD).await.headers()["set-cookie"].clone();
+        let cookie = cookie.to_str().unwrap();
+
+        run("ALTER TABLE user RENAME TO user_away").await;
+        assert_eq!(
+            get("/api/me", cookie).await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            get("/api/study/notes", cookie).await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            login(PASSWORD).await.status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        run("ALTER TABLE user_away RENAME TO user").await;
+        assert_eq!(get("/api/me", cookie).await, StatusCode::OK);
     }
 }

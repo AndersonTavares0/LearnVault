@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshLibrary } from '@/lib/library-refresh';
-import { resolveSession } from '@/lib/session';
+import { resolveSession, type SessionBootstrap } from '@/lib/session';
 import { studySyncSupported } from '@/lib/player';
 import { STUDY_NOT_AVAILABLE, transport, transportKind, type MediaBookmark, type MissionId, type NewPdfAnnotation, type PdfAnnotationColor, type RewardSummary, type StudyFavorites, type StudyProgress } from '@/lib/transport';
 
@@ -14,7 +14,7 @@ export const keys = {
 };
 
 export function useSession() {
-	return useQuery({ queryKey: keys.session, queryFn: () => resolveSession(() => transport.me(), transportKind), staleTime: Infinity, retry: false });
+	return useQuery({ queryKey: keys.session, queryFn: ({ client }) => resolveSession(() => transport.me(), transportKind, client.getQueryData<SessionBootstrap>(keys.session)?.user), staleTime: Infinity, retry: false });
 }
 
 export function useCatalog(enabled = true) {
