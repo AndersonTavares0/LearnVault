@@ -259,12 +259,18 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			if (!latest) return;
 			if (remote.completed || (remote.recorded && remote.positionSeconds >= latest.positionSeconds)) {
 				clearPosition(mediaId, latest.at);
+				// Another device is ahead of what is on screen: hold, or the next tick would overwrite it.
+				const here = currentPosRef.current.mediaId === mediaId ? currentPosRef.current.value : 0;
+				if (!remote.completed && requestedPosition === null && remote.positionSeconds > minSaved && here > minMoved && here < remote.positionSeconds) {
+					setHeldResume({ mediaId, savedAt: remote.positionSeconds });
+				}
 				return;
 			}
 			void recordPosition(mediaId, latest.positionSeconds);
 		};
 		void flush();
-		const onVisibility = () => { if (document.visibilityState === 'visible') void flush(); };
+		// Without cached progress a refetch goes back to "loading", which would close an open PDF; "Try again" recovers that case.
+		const onVisibility = () => { if (document.visibilityState === 'visible' && client.getQueryData(['progress', mediaId])) void flush(); };
 		document.addEventListener('visibilitychange', onVisibility);
 		return () => {
 			active = false;
@@ -555,7 +561,8 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						return;
 					}
 					void saver.request(mediaId, at).then((result) => {
-						if (result.kind !== 'error') clearHold();
+						// A late answer must not release the hold of the lesson opened meanwhile.
+						if (result.kind !== 'error' && currentPosRef.current.mediaId === mediaId) clearHold();
 					});
 				}}
 				className="inline-flex min-h-8 items-center text-sm text-foreground underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current touch:min-h-11 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
