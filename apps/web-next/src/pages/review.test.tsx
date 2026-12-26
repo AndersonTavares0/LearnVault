@@ -508,4 +508,16 @@ describe('review', () => {
 		expect(text).not.toContain('front a');
 		vi.unstubAllGlobals();
 	});
+
+	it('ignores keys pressed inside the card menu portal so they never grade the card', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1)]);
+		const review = vi.spyOn(transport, 'reviewFlashcard').mockResolvedValue(card('a', 'own', future));
+		renderApp('/review?course=rust&start=1', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: 'More card actions' }));
+		const menuItem = await screen.findByRole('menuitem', { name: 'Suspend' });
+		fireEvent.keyDown(menuItem, { key: ' ' });
+		fireEvent.keyDown(menuItem, { key: '3' });
+		expect(review).not.toHaveBeenCalled();
+	});
 });

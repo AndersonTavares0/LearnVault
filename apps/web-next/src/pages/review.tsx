@@ -448,7 +448,9 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 	};
 	const onKeyDown = (event: KeyboardEvent) => {
 		const targetEl = event.target as HTMLElement | null;
-		const inField = Boolean(targetEl?.closest('input, textarea, select'));
+		// Portal menus and dialogs bubble through React; ignore keys pressed outside the session DOM.
+		if (!targetEl || !wrapper.current?.contains(targetEl)) return;
+		const inField = Boolean(targetEl.closest('input, textarea, select'));
 		if (sessionEditing) {
 			if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
 				event.preventDefault();
