@@ -129,11 +129,25 @@ describe('settings', () => {
 		await waitFor(() => expect(create).toHaveBeenCalledWith('bia', 'a long passphrase', ['go']));
 	});
 
-	it('saves Pomodoro durations at once', async () => {
+	it('saves Pomodoro durations on blur and reports when storage refuses the write', async () => {
 		renderApp('/settings#focus', { catalog, user: student });
-		fireEvent.change(await screen.findByLabelText('Focus (minutes)'), { target: { value: '45' } });
+		const input = await screen.findByLabelText('Focus (minutes)');
+		fireEvent.change(input, { target: { value: '5' } });
+		expect(pomodoro.get().settings.focusMinutes).not.toBe(5);
+		fireEvent.change(input, { target: { value: '45' } });
+		fireEvent.blur(input);
 		expect(pomodoro.get().settings.focusMinutes).toBe(45);
 		expect(await screen.findByText('Saved')).toBeTruthy();
+
+		const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+		try {
+			fireEvent.change(input, { target: { value: '50' } });
+			fireEvent.blur(input);
+			expect((await within(document.getElementById('focus')!).findByRole('alert')).textContent).toContain('Could not save.');
+			expect(within(document.getElementById('focus')!).queryByText('Saved')).toBeNull();
+		} finally {
+			setItem.mockRestore();
+		}
 	});
 
 	it('lets a cleared Pomodoro field be retyped without a leading zero', async () => {
@@ -143,6 +157,7 @@ describe('settings', () => {
 		expect(input.value).toBe('');
 		expect(input.getAttribute('aria-invalid')).toBe('true');
 		fireEvent.change(input, { target: { value: '30' } });
+		fireEvent.blur(input);
 		expect(input.value).toBe('30');
 		expect(pomodoro.get().settings.focusMinutes).toBe(30);
 	});
