@@ -30,6 +30,7 @@ This directory contains the official deployment artifacts for **LearnVault** in 
 - `compose/compose.updater.yaml`: Optional (opt-in) companion service for automatic updates.
 - `compose/Caddyfile`: Reverse proxy configuration tuned for HTTP Range streaming.
 - `compose/.env.example`: Environment variable template.
+- `quadlet/learnvault.container`: Rootless Podman unit ([first start](../docs/operations/distribution.md#first-start-with-podman-quadlet)).
 - `container/Containerfile`: Multi-stage OCI definition (Node.js + Rust on Alpine).
 - `scripts/backup.sh`: Transactional backup utility.
 - `scripts/restore.sh`: Safe restore utility with validation.

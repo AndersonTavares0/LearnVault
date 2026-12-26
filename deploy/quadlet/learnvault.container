@@ -19,6 +19,11 @@ Environment=CACHE_DIR=/cache
 Environment=LIBRARY_DIR=/library
 Environment=COOKIE_SECURE=true
 EnvironmentFile=%h/stacks/learnvault/learnvault.env
+# Podman secrets, readable only by the container user (create them before the first start).
+Secret=learnvault_admin_username,uid=10001,gid=10001,mode=0400
+Secret=learnvault_admin_password,uid=10001,gid=10001,mode=0400
+Environment=ADMIN_USERNAME_FILE=/run/secrets/learnvault_admin_username
+Environment=ADMIN_PASSWORD_FILE=/run/secrets/learnvault_admin_password
 Volume=/home/media/stacks/learnvault/data:/data:rw
 Volume=/mnt/scratch/learnvault-cache:/cache:rw
 Volume=/mnt/cursos:/library:ro
@@ -34,10 +39,6 @@ HealthStartPeriod=20s
 [Service]
 Restart=always
 TimeoutStartSec=900
-LoadCredential=admin_username:%h/stacks/learnvault/secrets/admin_username
-LoadCredential=admin_password:%h/stacks/learnvault/secrets/admin_password
-Environment=ADMIN_USERNAME_FILE=%d/admin_username
-Environment=ADMIN_PASSWORD_FILE=%d/admin_password
 
 [Install]
 WantedBy=default.target

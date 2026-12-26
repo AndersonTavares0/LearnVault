@@ -278,6 +278,17 @@ test('deploy scripts and configs exist and have proper security settings', () =>
     assert.match(updateContent, /ghcr\.io\/andersontavares0\/learnvault/, 'update.sh must use the official GHCR repository');
 });
 
+test('the Quadlet passes the administrator credentials to the container user', () => {
+    const unit = readFileSync(resolve(root, 'deploy/quadlet/learnvault.container'), 'utf8');
+    const container = unit.match(/^\[Container\]\n([\s\S]*?)(?=^\[)/m)?.[1] ?? '';
+    for (const name of ['username', 'password']) {
+        assert.match(container, new RegExp(`^Secret=learnvault_admin_${name},uid=10001,gid=10001,mode=0400$`, 'm'));
+        assert.match(container, new RegExp(`^Environment=ADMIN_${name.toUpperCase()}_FILE=/run/secrets/learnvault_admin_${name}$`, 'm'));
+    }
+    // Credentials and variables under [Service] reach only the podman process, never the server.
+    assert.doesNotMatch(unit, /^LoadCredential=/m);
+});
+
 test('release workflow mandates signed Windows updater assets and latest.json', () => {
     const releaseWfPath = resolve(root, '.github/workflows/release.yml');
     assert.ok(existsSync(releaseWfPath), 'release.yml deve existir');
