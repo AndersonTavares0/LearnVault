@@ -942,3 +942,35 @@ async fn course_description_is_admin_and_csrf_gated_validated_and_exposed_in_cat
     assert_eq!(cleared.status(), StatusCode::OK);
     assert!(json_body(cleared).await["description"].is_null());
 }
+
+#[tokio::test]
+async fn a_rescan_brings_back_a_course_whose_drive_was_absent_at_start() {
+    let temp = tempfile::tempdir().unwrap();
+    let course = temp.path().join("drive");
+    std::fs::create_dir(&course).unwrap();
+    std::fs::write(course.join("01.mp4"), b"video").unwrap();
+    let registry = serde_json::json!({ "version": 1, "courses": [
+        { "id": "library-1", "path": course.canonicalize().unwrap() }
+    ]});
+    std::fs::write(temp.path().join("courses.json"), registry.to_string()).unwrap();
+    let unplugged = temp.path().join("unplugged");
+    std::fs::rename(&course, &unplugged).unwrap();
+    let app = build_router(AppState::initialize(config(&temp)).await.unwrap());
+    let cookie = login(&app).await;
+    std::fs::rename(&unplugged, &course).unwrap();
+
+    let rescan = app
+        .oneshot(
+            Request::post("/api/admin/catalog/rescan")
+                .header("origin", "http://localhost")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rescan.status(), StatusCode::OK);
+    let json = json_body(rescan).await;
+    assert_eq!(json["courses"], 1);
+    assert_eq!(json["inserted"], 1);
+}

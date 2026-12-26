@@ -448,9 +448,9 @@ fn parse_release(body: &str) -> Result<ReleaseInfo, ()> {
         if trimmed.is_empty() {
             None
         } else if trimmed.len() > 16 * 1024 {
-            let mut truncated = trimmed[..16 * 1024].to_string();
-            truncated.push_str("\n\n...(conteúdo truncado)");
-            Some(truncated)
+            // The limit may fall inside a multi-byte character.
+            let end = trimmed.floor_char_boundary(16 * 1024);
+            Some(format!("{}\n\n…", &trimmed[..end]))
         } else {
             Some(trimmed.to_string())
         }
@@ -754,6 +754,14 @@ mod tests {
             parsed.changelog.as_deref(),
             Some("### Funcionalidades\n- Novo recurso")
         );
+    }
+
+    #[test]
+    fn long_release_notes_are_cut_between_characters() {
+        let body = format!("a{}", "ç".repeat(16 * 1024));
+        let payload = serde_json::json!({ "tag_name": "v0.4.0", "body": body }).to_string();
+        let changelog = parse_release(&payload).unwrap().changelog.unwrap();
+        assert_eq!(changelog, format!("a{}\n\n…", "ç".repeat(8191)));
     }
 
     #[test]

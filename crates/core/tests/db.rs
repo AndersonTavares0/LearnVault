@@ -715,6 +715,74 @@ fn restore_fails_when_destination_cannot_be_checkpointed_without_replacing_it() 
 }
 
 #[test]
+fn restore_replaces_a_damaged_destination_and_keeps_its_bytes() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let backup_path = dir.path().join("backup.sqlite");
+    let backup = Database::open_in_memory()?;
+    backup.connection().execute(
+        "INSERT INTO library (library_id, available) VALUES ('restored-row', 1)",
+        [],
+    )?;
+    backup.backup_to(&backup_path)?;
+    let healthy = dir.path().join("healthy.sqlite");
+    let live = Database::open(&healthy)?;
+    live.connection()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?;
+    preserve_wal_on_close(&live)?;
+    live.connection().execute(
+        "INSERT INTO library (library_id, available) VALUES ('wal-only-row', 1)",
+        [],
+    )?;
+    drop(live);
+    let intact = std::fs::read(&healthy)?;
+    let wal = std::fs::read(appended_sidecar(&healthy, "-wal"))?;
+    assert!(!wal.is_empty());
+
+    let mut pages = intact.clone();
+    pages[4096 * 3..4096 * 12].fill(0xAA);
+    let mut header = intact.clone();
+    header[..100].fill(0);
+    let half = intact[..intact.len() / 2].to_vec();
+    for (name, damaged) in [
+        ("pages", pages),
+        ("header", header),
+        ("half", half),
+        ("empty", Vec::new()),
+    ] {
+        let case = dir.path().join(name);
+        std::fs::create_dir(&case)?;
+        let target_path = case.join("target.sqlite");
+        std::fs::write(&target_path, &damaged)?;
+        std::fs::write(appended_sidecar(&target_path, "-wal"), &wal)?;
+
+        // A bad backup is still refused before anything is touched.
+        assert!(Database::restore_from(dir.path(), &target_path).is_err());
+        let not_a_backup = dir.path().join("not-a-backup.sqlite");
+        std::fs::write(&not_a_backup, "text")?;
+        assert!(Database::restore_from(&not_a_backup, &target_path).is_err());
+        assert_eq!(std::fs::read(&target_path)?, damaged, "{name}");
+        assert_eq!(std::fs::read_dir(&case)?.count(), 2, "{name}");
+
+        Database::restore_from(&backup_path, &target_path)?;
+
+        let kept = std::fs::read_dir(&case)?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| path.to_string_lossy().ends_with(".bak"))
+            .expect("the damaged database is kept");
+        assert_eq!(std::fs::read(&kept)?, damaged, "{name}");
+        assert_eq!(std::fs::read(appended_sidecar(&kept, "-wal"))?, wal);
+        let restored: i64 = Database::open(&target_path)?.connection().query_row(
+            "SELECT COUNT(*) FROM library WHERE library_id = 'restored-row'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(restored, 1, "{name}");
+    }
+    Ok(())
+}
+
+#[test]
 fn restore_rejects_a_too_new_schema_version() -> TestResult {
     let dir = tempfile::tempdir()?;
     let backup_path = dir.path().join("future.sqlite");

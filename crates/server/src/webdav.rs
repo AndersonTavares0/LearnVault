@@ -40,6 +40,7 @@ const PROPFIND_BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   <d:prop>
     <d:resourcetype/>
     <d:getcontentlength/>
+    <d:getlastmodified/>
   </d:prop>
 </d:propfind>"#;
 
@@ -740,8 +741,16 @@ mod tests {
                             return;
                         }
                         request.extend_from_slice(&chunk[..read]);
-                        if request.windows(4).any(|window| window == b"\r\n\r\n") {
-                            break;
+                        // A PROPFIND body may arrive after its headers.
+                        let text = String::from_utf8_lossy(&request).to_ascii_lowercase();
+                        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                            let length = head
+                                .split_once("content-length: ")
+                                .and_then(|(_, rest)| rest.lines().next()?.parse().ok())
+                                .unwrap_or(0);
+                            if body.len() >= length {
+                                break;
+                            }
                         }
                     }
                     let request = String::from_utf8_lossy(&request);
@@ -999,6 +1008,27 @@ mod tests {
             summary,
             vec![("Modulo1", true, 0), ("Modulo1/aula.mp4", false, 10)]
         );
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_server_that_answers_only_the_requested_properties_gives_the_modified_time() {
+        let (address, task) = server(|request| {
+            let date = if request.contains("<d:getlastmodified/>") {
+                "<D:getlastmodified>Wed, 21 Oct 2015 07:28:00 GMT</D:getlastmodified>"
+            } else {
+                ""
+            };
+            let xml = format!(
+                r#"<D:multistatus xmlns:D="DAV:"><D:response><D:href>/dav/aula.mp4</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>10</D:getcontentlength>{date}</D:prop></D:propstat></D:response></D:multistatus>"#
+            );
+            response("207 Multi-Status", &[("content-type", "application/xml")], &xml)
+        })
+        .await;
+
+        let client = WebDavClient::new(base_url(address), None, None).unwrap();
+        let entries = client.list_directory("").await.unwrap();
+        assert_eq!(entries[0].mtime, 1_445_412_480);
         task.abort();
     }
 

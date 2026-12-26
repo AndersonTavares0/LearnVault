@@ -4,6 +4,8 @@ The Rust server (`crates/server`) exposes the HTTP endpoints below. The React SP
 
 The course registry is stored in `courses.json` next to the database. Catalog responses never include the absolute path of a course root: courses have opaque IDs, and files are listed by relative path with their metadata. Rescans revalidate each root and reject detected tampering.
 
+A course whose folder is absent when the server starts (for example on a disconnected drive) is left out of the catalog but stays in `courses.json`. It returns with the same ID on the next rescan or automatic indexing round after the folder is back, and `DELETE /api/admin/courses/{id}` still removes it. When `courses.json`, `sources.json` or `catalog-order.json` is corrupted or has an unknown version, the server starts without that data and, before the next write, copies the original to `<name>.unreadable-N` in the same directory; if the copy fails, nothing is written. The desktop application does the same with `library.json` and `catalog-order.json`.
+
 The session cookie has the `Secure` flag by default and travels only over HTTPS. For local development without TLS, pass `--insecure-http`; never use it in production. Guarded writes accept an HTTP(S) `Origin` matching `Host`. If `Origin` is missing or unreadable as header text, the server checks the HTTP(S) `Referer` origin instead. `Host` defaults to `localhost` when absent. A failed check returns `403 csrf_failed`.
 
 `X-LearnVault-User: <user_id>` is an optional request header with the account the client believes is signed in. When the session cookie opens another account, the server returns `409 {"error":"account_changed"}` before the endpoint runs and changes nothing; read `GET /api/me` without the header to learn who is signed in. The header grants nothing: without a valid cookie the answer is still `401`. Requests without it are handled as usual.
@@ -353,7 +355,7 @@ Restore detects the magic: a `.lvbackup` is decrypted, anything else must start 
 | Status | Code | Cause |
 | --- | --- | --- |
 | `400` | `backup_decrypt_failed` | Wrong or missing passphrase, tampered or truncated file (deliberately indistinguishable) |
-| `400` | `backup_integrity_failed` | SQLite integrity check failed or the file is unreadable |
+| `400` | `backup_integrity_failed` | The backup's SQLite integrity check failed or the file is unreadable |
 | `400` | `backup_schema_too_new` | Backup comes from a newer LearnVault |
 | `400` | `backup_not_learnvault` | Not SQLite, or not a LearnVault schema |
 | `400` | `backup_legacy` | Legacy Go database; use `migrate-go` |
@@ -364,7 +366,7 @@ Restore detects the magic: a `.lvbackup` is decrypted, anything else must start 
 | `422` | `invalid_backup_database` | Non-loopback listener would restore default `admin/admin` or forced-change credentials |
 | `503` | `server busy` | Server capacity saturated or another backup/restore is running |
 
-On success the previous database is kept next to the live one as `<name>.rollback.<timestamp>.bak` (reported as `safety_copy`; delete it manually when no longer needed), every session is deleted so everyone signs in again, and the response has the usual `private, no-store` policy. The course registry, ordering and remote-source files next to the database are not part of a backup and are not changed by a restore.
+On success the previous database is kept next to the live one as `<name>.rollback.<timestamp>.bak` (reported as `safety_copy`; delete it manually when no longer needed). If the previous database is damaged, the copy holds its raw bytes, with its write-ahead log in `<copy>-wal` when there is one, and the restore continues. Every session is deleted so everyone signs in again, and the response has the usual `private, no-store` policy. The course registry, ordering and remote-source files next to the database are not part of a backup and are not changed by a restore.
 
 ## Search
 
