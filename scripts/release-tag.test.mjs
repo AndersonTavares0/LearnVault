@@ -25,6 +25,9 @@ function fixture(t) {
     return { directory, git, commit };
 }
 
+// The step pipes through jq, which GitHub runners have and Windows usually does not. CI never skips.
+const needsJq = { skip: process.platform === 'win32' && spawnSync('bash', ['-c', 'command -v jq']).status !== 0 && 'jq is not installed' };
+
 test('manual release repair only runs from main', t => {
     const { directory } = fixture(t);
     for (const [ref, expected] of [['refs/heads/main', 0], ['refs/heads/feature', 1]]) {
@@ -41,7 +44,7 @@ test('manual release repair only runs from main', t => {
     assert.equal(releaseEvent.status, 0, releaseEvent.stderr);
 });
 
-test('release repair rejects missing and draft targets, and reports pre-releases, without creating or publishing releases', t => {
+test('release repair rejects missing and draft targets, and reports pre-releases, without creating or publishing releases', needsJq, t => {
     const { directory } = fixture(t);
     const script = runBlock('Require an existing published release');
     const wrapped = `gh() { printf '%s' "$GH_RESULT"; }\n${script}`;
@@ -329,7 +332,7 @@ test('partial-publication alert does not run rollback path text as shell command
     assert.match(run, /\.github\/workflows\/rollback\.yml/);
 });
 
-test('a release must be published and not a draft; a pre-release is flagged so it keeps the moving tags', t => {
+test('a release must be published and not a draft; a pre-release is flagged so it keeps the moving tags', needsJq, t => {
     const { directory } = fixture(t);
     const script = runBlock('Require an existing published release');
     const output = join(directory, 'kind-output');
