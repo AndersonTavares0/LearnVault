@@ -28,25 +28,35 @@ export function createPositionSaver(save: (mediaId: string, position: number) =>
 	let applied = 0;
 
 	async function run(mediaId: string, position: number): Promise<SaveResult> {
-		sequence += 1;
-		const id = sequence;
+		let current: { mediaId: string; position: number } | null = { mediaId, position };
+		let result: SaveResult = { kind: 'stale' };
 		saving = true;
 		try {
-			const progress = await save(mediaId, position);
-			if (id < applied) return { kind: 'stale' };
-			applied = id;
-			return { kind: 'saved', progress };
-		} catch (cause) {
-			if (id < applied) return { kind: 'stale' };
-			return { kind: 'error', message: cause instanceof Error ? cause.message : tr('Error saving progress.', 'Erro ao salvar progresso.') };
+			while (current !== null) {
+				sequence += 1;
+				const id = sequence;
+				try {
+					const progress = await save(current.mediaId, current.position);
+					if (id >= applied) {
+						applied = id;
+						result = { kind: 'saved', progress };
+					} else {
+						result = { kind: 'stale' };
+					}
+				} catch (cause) {
+					result = id < applied
+						? { kind: 'stale' }
+						: { kind: 'error', message: cause instanceof Error ? cause.message : tr('Error saving progress.', 'Erro ao salvar progresso.') };
+				}
+				// Always drain: a duplicate of the position just sent would otherwise stay
+				// pending and later replay over a newer position.
+				current = queued;
+				queued = null;
+			}
 		} finally {
 			saving = false;
-			// Always drain: a duplicate of the position just sent would otherwise stay
-			// pending and later replay over a newer position.
-			const next = queued;
-			queued = null;
-			if (next !== null) await run(next.mediaId, next.position);
 		}
+		return result;
 	}
 
 	return {

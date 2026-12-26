@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { studyDrafts } from '@/components/player/study-drafts';
+import { clearProgressOutbox } from '@/lib/progress-outbox';
 import { fakePdfjs } from '@/test/fake-pdfjs';
 import { transport, type Catalog, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
@@ -15,6 +16,7 @@ const catalog: Catalog = { complete: true, looseFiles: [], nodes: [{ title: 'Cou
 const progress = (mediaId: string, positionSeconds = 0): StudyProgress => ({ mediaId, positionSeconds, completed: false, updatedAt: 1, recorded: positionSeconds > 0 });
 
 beforeEach(() => {
+	clearProgressOutbox();
 	localStorage.clear();
 	vi.spyOn(transport, 'mediaCapabilities').mockResolvedValue({ transcoding: false });
 	vi.spyOn(transport, 'studyProgress').mockImplementation(async (id) => progress(id, id === 'reading' ? 3 : 0));
@@ -76,5 +78,14 @@ describe('PDF lesson', () => {
 		renderApp('/course/c/c%2FVideo', { catalog });
 		expect(await screen.findByLabelText('Lesson player: Video')).toBeTruthy();
 		expect(screen.queryByText('PDF document')).toBeNull();
+	});
+
+	it('does not mount the PDF reader or overwrite the saved page when progress fails to load', async () => {
+		vi.spyOn(transport, 'studyProgress').mockRejectedValueOnce(new Error('offline'));
+		const record = vi.spyOn(transport, 'recordPosition').mockResolvedValue(progress('reading', 1));
+		renderApp('/course/c/c%2FReading', { catalog });
+		expect(await screen.findByText('Could not load your progress for this lesson.')).toBeTruthy();
+		expect(screen.queryByLabelText('Page')).toBeNull();
+		expect(record).not.toHaveBeenCalled();
 	});
 });

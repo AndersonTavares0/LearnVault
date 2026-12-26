@@ -163,8 +163,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		if (!studySyncSupported) return;
 		const result = await saver.request(id, seconds);
 		if (result.kind === 'saved') {
-			client.setQueryData(['progress', id], result.progress);
-			client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [result.progress, ...items.filter((item) => item.mediaId !== id)]);
+			const savedId = result.progress.mediaId;
+			client.setQueryData(['progress', savedId], result.progress);
+			client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [result.progress, ...items.filter((item) => item.mediaId !== savedId)]);
 		}
 	};
 
@@ -426,7 +427,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 				{saveFailure}
 				{progress.isError && <QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />}
 				{localPosition !== null && <p role="status" aria-live="polite" className="px-3 py-1 text-sm text-muted-foreground">{tr('Progress is not saved yet. It will retry when the connection is back.', 'O progresso ainda não foi salvo. Vamos tentar de novo quando a conexão voltar.')}</p>}
-				{!studySyncSupported || !progress.isPending ? (
+				{studySyncSupported && pdf.mediaId && progress.isPending ? (
+					<p role="status" className="p-4 text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>
+				) : !studySyncSupported || !pdf.mediaId || progress.data || pdfResumeAt !== null ? (
 					<ErrorBoundary key={pdf.mediaId ?? pdf.path}>
 						<PdfReader key={`${pdf.path}:${requestedPosition ?? ''}`} file={pdf} courseId={courseId} initialPage={pdfResumeAt} onPage={(page, pages) => { setPdfAt({ page, pages }); if (pdf.mediaId) void recordPosition(pdf.mediaId, page); }} preferences={preferences} onPreferencesChange={savePreferences} course={outline} leftOpen={contentOpen} onLeftOpen={setContentOpen} rightOpen={panelOpen} onRightOpen={setPanelOpen} openTab={cardSeed ? { id: 'cards', key: cardSeed.key } : undefined} tabs={[
 							{ id: 'contents', label: tr('Contents', 'Conteúdo'), content: outline },
@@ -434,7 +437,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							...(cardsPanel ? [{ id: 'cards', label: tr('Cards', 'Cartões'), count: cardCount, content: cardsPanel }] : [])
 						]} />
 					</ErrorBoundary>
-				) : <p role="status" className="p-4 text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>}
+				) : null}
 			</div>
 		);
 	}

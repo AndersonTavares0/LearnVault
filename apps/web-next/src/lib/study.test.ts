@@ -45,7 +45,7 @@ describe('position saver', () => {
 		resolve(progress('m1', 10));
 		await new Promise((r) => setTimeout(r, 0));
 		resolve(progress('m1', 30));
-		await first;
+		expect(await first).toEqual({ kind: 'saved', progress: progress('m1', 30) });
 
 		expect(save).toHaveBeenCalledTimes(2);
 		expect(save).toHaveBeenLastCalledWith('m1', 30);
