@@ -421,7 +421,8 @@ describe('lesson page', () => {
 			expect(screen.getByRole('button', { name: 'Play from 1:23' })).toBeTruthy();
 		});
 
-		it('asks before deleting a rail note and keeps it on cancel', async () => {
+		it('deletes a rail note with Undo and keeps it when undone', async () => {
+			setDeleteOwner('u1');
 			vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
 			vi.mocked(transport.listNotes).mockResolvedValue([
 				{ noteId: 'n-delete', mediaId: 'one.mp4', positionSeconds: 83, content: 'Keep me', createdAt: 1, updatedAt: 1 }
@@ -430,16 +431,16 @@ describe('lesson page', () => {
 			renderApp('/course/c/c%2FOne', { catalog });
 			fireEvent.click(await screen.findByRole('tab', { name: 'Notes 1' }));
 			fireEvent.click(await screen.findByRole('button', { name: 'Delete note at 1:23' }));
-			const dialog = await screen.findByRole('alertdialog');
 			expect(remove).not.toHaveBeenCalled();
-			fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+			expect(screen.queryByText('Keep me')).toBeNull();
+			fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+			expect(await screen.findByText('Keep me')).toBeTruthy();
 			expect(remove).not.toHaveBeenCalled();
-			expect(screen.queryByRole('alertdialog')).toBeNull();
 
 			fireEvent.click(screen.getByRole('button', { name: 'Delete note at 1:23' }));
-			fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete note' }));
+			await act(async () => { await flushDeletes(); });
 			await waitFor(() => expect(remove).toHaveBeenCalledWith('n-delete'));
-			await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+			setDeleteOwner(null);
 		});
 
 		it('can show and hide the course outline and toggle live transcript in the right sidebar', async () => {
@@ -476,7 +477,8 @@ describe('lesson page', () => {
 			await waitFor(() => expect(create).toHaveBeenCalledWith('one.mp4', 'Question', 'Answer', 65));
 		});
 
-		it('asks before deleting a card', async () => {
+		it('deletes a card with Undo', async () => {
+			setDeleteOwner('u1');
 			vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
 			vi.mocked(transport.listFlashcards).mockResolvedValue([{ cardId: 'card-1', mediaId: 'one.mp4', positionSeconds: null, front: 'Question', back: 'Answer', intervalDays: 0, nextDue: 1, createdAt: 1, updatedAt: 1 }]);
 			const remove = vi.spyOn(transport, 'deleteFlashcard').mockResolvedValue(undefined);
@@ -484,9 +486,14 @@ describe('lesson page', () => {
 			fireEvent.click(await screen.findByRole('tab', { name: /^Cards/ }));
 			fireEvent.click(await screen.findByRole('button', { name: 'Delete card: Question' }));
 			expect(remove).not.toHaveBeenCalled();
-			fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete card' }));
+			expect(screen.queryByText('Question')).toBeNull();
+			fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+			expect(await screen.findByText('Question')).toBeTruthy();
+
+			fireEvent.click(screen.getByRole('button', { name: 'Delete card: Question' }));
+			await act(async () => { await flushDeletes(); });
 			await waitFor(() => expect(remove).toHaveBeenCalledWith('card-1'));
-			await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+			setDeleteOwner(null);
 		});
 
 		it('turns a saved note into a card seeded with its content and timestamp', async () => {
