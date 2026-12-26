@@ -37,7 +37,7 @@ import { formatDuration, studySyncSupported } from '@/lib/player';
 import { findCourse, findLessonLocation, findLessonLocations, href, type LessonLocation } from '@/lib/router';
 import { courseIdOf, isCredentialsChange, transport, transportKind, type Catalog, type CatalogNode, type DiscoveredCourse, type RewardSummary, type StudyProgress } from '@/lib/transport';
 import { cn } from '@/lib/utils';
-import { refreshMessage } from '@/lib/library-refresh';
+import { isNoCourses, refreshMessage } from '@/lib/library-refresh';
 import { keys, useBookmarks, useCatalog, useDueFlashcardCount, useFavorites, useImportCourse, useNotes, usePdfAnnotations, useRecent, useRescan, useRewards, useSession } from '@/app/data';
 import { safeStorage } from '@/app/preferences';
 
@@ -1048,6 +1048,8 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 		// Discovery runs only the catalog rescan, never every remote source one by one.
 		void transport.rescan().then(
 			(outcome) => {
+				// Always refresh the catalog when a scan completes, even if the dialog closed meanwhile.
+				void client.invalidateQueries({ queryKey: keys.catalog });
 				if (scanId.current !== id) return;
 				setScanning(false);
 				const list = outcome && 'discovered' in outcome ? outcome.discovered ?? [] : [];
@@ -1055,12 +1057,16 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 				onDiscovered?.(list);
 				// Never preselect discovered folders, so one click cannot silently import everything.
 				setSelected(new Set());
-				void client.invalidateQueries({ queryKey: keys.catalog });
 			},
 			(error) => {
 				if (scanId.current !== id) return;
 				setScanning(false);
 				setFound([]);
+				if (isNoCourses(error)) {
+					onDiscovered?.([]);
+					setSelected(new Set());
+					return;
+				}
 				setScanError(failure(error));
 			}
 		);
