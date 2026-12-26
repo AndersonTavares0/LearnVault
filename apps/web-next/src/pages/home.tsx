@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { flushSync } from 'react-dom';
 import { useWide } from '@/hooks/use-wide';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router';
-import { CourseCard, routerPath } from '@/components/course-card';
+import { CourseCard, routerPath, type CourseResume } from '@/components/course-card';
 import { lessonKindLabel, lessonLabels, lessonMediaId } from '@/components/curriculum';
 import { QueryFailure } from '@/components/query-failure';
 
@@ -34,7 +34,7 @@ import { buildLibrary, type CourseEntry, type LibraryFilter } from '@/lib/librar
 import { LIBRARY_VIEW_STORAGE_KEY, parseLibraryView, persistLibrarySort, persistLibraryView, readLibrarySort, type LibrarySort, type LibraryView } from '@/lib/library-view';
 import { lessonPdfId } from '@/lib/pdf';
 import { formatDuration, studySyncSupported } from '@/lib/player';
-import { findCourse, findLessonLocation, href, type LessonLocation } from '@/lib/router';
+import { findCourse, findLessonLocation, findLessonLocations, href, type LessonLocation } from '@/lib/router';
 import { courseIdOf, isCredentialsChange, transport, transportKind, type Catalog, type CatalogNode, type DiscoveredCourse, type RewardSummary, type StudyProgress } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { refreshMessage } from '@/lib/library-refresh';
@@ -95,6 +95,20 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 		() => buildLibrary({ catalog: catalog.data, recent: recent.data ?? [], favoriteCourseIds: favoriteIds, courseCategories: customCategories, query, filter, category }),
 		[catalog.data, recent.data, favoriteIds, customCategories, query, filter, category]
 	);
+	// Same last-opened source as ResumeHero and CourseOverview (includes PDFs and text lessons).
+	const resumeByCourse = useMemo(() => {
+		const map = new Map<string, CourseResume>();
+		const items = recent.data ?? [];
+		if (!catalog.data || items.length === 0) return map;
+		const locations = findLessonLocations(catalog.data, items.map((item) => item.mediaId));
+		for (const item of items) {
+			if (item.completed) continue;
+			const location = locations.get(item.mediaId);
+			if (!location || map.has(location.courseId)) continue;
+			map.set(location.courseId, { path: location.lesson.path, title: location.lesson.title, started: item.positionSeconds > 0, position: item.positionSeconds > 0 ? item.positionSeconds : null });
+		}
+		return map;
+	}, [catalog.data, recent.data]);
 
 	const setParam = (key: string, value: string | null) => {
 		const next = new URLSearchParams(params);
@@ -263,7 +277,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 				) : library.visible.length === 0 ? (
 					<EmptyResults filter={query || category ? 'all' : filter} onClear={() => setParams({}, { replace: true })} />
 				) : view === 'shelf' ? (
-					<Shelf key={resultsKey} resultsKey={resultsKey} entries={sorted} profile={profile} canManage={Boolean(user?.isAdmin)} activeId={activeId} />
+					<Shelf key={resultsKey} resultsKey={resultsKey} entries={sorted} profile={profile} canManage={Boolean(user?.isAdmin)} activeId={activeId} resumeByCourse={resumeByCourse} />
 				) : (
 					<div>
 						{view === 'list' && (
@@ -283,6 +297,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 							profile={profile}
 							canManage={Boolean(user?.isAdmin)}
 							activeId={activeId}
+							resumeByCourse={resumeByCourse}
 							variant={view === 'covers' ? 'grid' : view}
 							className={view === 'covers' ? 'grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-x-6' : view === 'compact' ? 'divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]' : ''}
 						/>
@@ -637,12 +652,13 @@ function LibrarySkeleton({ mode }: { mode: 'home' | 'library' }) {
 	);
 }
 
-function CourseList({ batchKey, entries, profile, canManage, activeId, variant, className }: {
+function CourseList({ batchKey, entries, profile, canManage, activeId, resumeByCourse, variant, className }: {
 	batchKey: string;
 	entries: CourseEntry[];
 	profile: string;
 	canManage: boolean;
 	activeId: string | null;
+	resumeByCourse: ReadonlyMap<string, CourseResume>;
 	variant: 'grid' | 'list' | 'compact';
 	className: string;
 }) {
@@ -664,7 +680,7 @@ function CourseList({ batchKey, entries, profile, canManage, activeId, variant, 
 	return (
 		<>
 			<ul ref={list} className={className}>
-				{entries.slice(0, limit).map((entry) => <CourseCard key={entry.courseId} entry={entry} profile={profile} canManage={canManage} variant={variant} active={entry.courseId === activeId} />)}
+				{entries.slice(0, limit).map((entry) => <CourseCard key={entry.courseId} entry={entry} profile={profile} canManage={canManage} variant={variant} active={entry.courseId === activeId} resume={resumeByCourse.get(entry.courseId)} />)}
 			</ul>
 			{entries.length > limit && (
 				<Button type="button" variant="outline" className="mt-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground" onClick={showMore}>
@@ -676,7 +692,7 @@ function CourseList({ batchKey, entries, profile, canManage, activeId, variant, 
 }
 
 /** Courses grouped into shelves by study status. */
-function Shelf({ resultsKey, entries, profile, canManage, activeId }: { resultsKey: string; entries: CourseEntry[]; profile: string; canManage: boolean; activeId: string | null }) {
+function Shelf({ resultsKey, entries, profile, canManage, activeId, resumeByCourse }: { resultsKey: string; entries: CourseEntry[]; profile: string; canManage: boolean; activeId: string | null; resumeByCourse: ReadonlyMap<string, CourseResume> }) {
 	const groups = [
 		{ status: 'in_progress', label: tr('In progress', 'Em andamento') },
 		{ status: 'not_started', label: tr('Not started', 'Por iniciar') },
@@ -693,7 +709,7 @@ function Shelf({ resultsKey, entries, profile, canManage, activeId }: { resultsK
 							<h3 className="text-base font-semibold">{label}</h3>
 							<span className="text-sm text-muted-foreground tabular-nums">{items.length}</span>
 						</div>
-						<CourseList batchKey={`${resultsKey}:${status}`} entries={items} profile={profile} canManage={canManage} activeId={activeId} variant="grid" className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-x-6" />
+						<CourseList batchKey={`${resultsKey}:${status}`} entries={items} profile={profile} canManage={canManage} activeId={activeId} resumeByCourse={resumeByCourse} variant="grid" className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-x-6" />
 					</section>
 				);
 			})}

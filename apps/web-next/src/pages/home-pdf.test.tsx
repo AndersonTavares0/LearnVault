@@ -40,4 +40,27 @@ describe('Library PDF resume', () => {
 
 		expect((await screen.findByLabelText('Page') as HTMLInputElement).value).toBe('3');
 	});
+
+	it('resumes the last-opened PDF from the library card, matching Home and Course', async () => {
+		const video: FileEntry = { name: 'intro.mp4', path: 'c/intro.mp4', size: 100, mediaId: 'v1', kind: 'media', availability: 'available' };
+		const mixed: Catalog = {
+			complete: true,
+			looseFiles: [],
+			nodes: [{
+				title: 'Course', path: 'c', role: 'course', courseId: 'c', files: [], looseFiles: [],
+				children: [
+					{ title: 'Intro', path: 'c/Intro', role: 'lesson', files: [video], looseFiles: [], children: [] },
+					reading
+				]
+			}]
+		};
+		renderApp('/library', {
+			catalog: mixed,
+			recent: [{ mediaId: 'reading', positionSeconds: 3, completed: false, updatedAt: 1, recorded: true }]
+		});
+
+		const link = await screen.findByRole('link', { name: 'Resume Course: Reading' });
+		expect(link.getAttribute('href')).toContain('c%2FReading');
+		expect(link.getAttribute('href')).toContain('t=3');
+	});
 });
