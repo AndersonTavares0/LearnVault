@@ -75,7 +75,7 @@ describe('PdfMarks', () => {
 		expect(onExportPdf).toHaveBeenCalled();
 	});
 
-	it('keeps unsaved mark note edits across unmount and clears the draft on save', () => {
+	it('keeps unsaved mark note edits across unmount and clears the draft only after save succeeds', () => {
 		const items = [mark('a1', 2, 'Ownership moves values.')];
 		const first = show(items);
 		const field = screen.getByRole('textbox', { name: 'Note for the mark on page 2' }) as HTMLTextAreaElement;
@@ -89,7 +89,14 @@ describe('PdfMarks', () => {
 		expect(restored.value).toBe('still typing this');
 
 		fireEvent.blur(restored);
-		expect(second.onChange).toHaveBeenCalledWith('a1', { content: 'still typing this' });
+		expect(second.onChange).toHaveBeenCalledWith('a1', { content: 'still typing this' }, expect.any(Function));
+		// Before confirmation (or on a failed save), the typed text must stay in the draft and field.
+		expect(studyDrafts.get().values['mark-edit:a1']).toEqual({ text: 'still typing this' });
+		expect(restored.value).toBe('still typing this');
+
+		// Once save succeeds, the draft clears.
+		const onSuccess = second.onChange.mock.calls[0][2] as () => void;
+		onSuccess();
 		expect(studyDrafts.get().values['mark-edit:a1']).toBeUndefined();
 	});
 });

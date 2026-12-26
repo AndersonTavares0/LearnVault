@@ -8,11 +8,11 @@ export type Inline = { text: string; bold?: boolean; italic?: boolean; underline
 export type Block =
 	| { kind: 'paragraph'; lines: Inline[][] }
 	| { kind: 'heading'; level: 2 | 3; inlines: Inline[] }
-	| { kind: 'list'; ordered: boolean; items: Inline[][] }
+	| { kind: 'list'; ordered: boolean; start?: number; items: Inline[][] }
 	| { kind: 'code'; language?: string; code: string };
 
-export type DocumentListItem = { inlines: Inline[]; checked?: boolean; children?: DocumentListBlock };
-export type DocumentListBlock = { kind: 'list'; ordered: boolean; items: DocumentListItem[] };
+export type DocumentListItem = { inlines: Inline[]; checked?: boolean; children?: DocumentListBlock[] };
+export type DocumentListBlock = { kind: 'list'; ordered: boolean; start?: number; items: DocumentListItem[] };
 export type DocumentBlock =
 	| { kind: 'paragraph'; lines: Inline[][] }
 	| { kind: 'heading'; level: 1 | 2 | 3 | 4; inlines: Inline[] }
@@ -37,29 +37,147 @@ export function safeHref(raw: string): string | null {
 	return null;
 }
 
-// Inline code runs first so markers inside code stay literal.
-// Underline needs a boundary on both sides, so a name like __init__ or snake__case stays as typed.
-const TOKEN = /(`[^`\n]+`|!\[[^\]\n]*\]\((?:[^()\s\n]+|\([^()\s\n]*\))+\)|\[[^\]\n]+\]\((?:[^()\s\n]+|\([^()\s\n]*\))+\)|\*\*[^*\n]+\*\*|(?<![\p{L}\p{N}_])__[^_\n]+__(?![\p{L}\p{N}_])|\*[^*\s\n][^*\n]*\*)/gu;
+// Linear-time inline scanner so untrusted or malformed text can never backtrack catastrophically.
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
+/** Parses `(url)` or `(url "title")` with at most one level of balanced parentheses, in linear time. */
+function parseLinkTarget(text: string, openParen: number): { url: string; end: number } | null {
+	let pos = openParen + 1;
+	const urlStart = pos;
+	while (pos < text.length) {
+		const ch = text[pos];
+		if (ch === '(') {
+			pos += 1;
+			while (pos < text.length && text[pos] !== '(' && text[pos] !== ')' && !/\s/.test(text[pos])) pos += 1;
+			if (text[pos] !== ')') return null;
+			pos += 1;
+		} else if (ch === ')' || /\s/.test(ch)) {
+			break;
+		} else {
+			pos += 1;
+		}
+	}
+	const urlEnd = pos;
+	if (urlEnd === urlStart) return null;
+	if (text[pos] === ' ' || text[pos] === '\t') {
+		while (text[pos] === ' ' || text[pos] === '\t') pos += 1;
+		if (text[pos] !== '"') return null;
+		pos += 1;
+		while (pos < text.length && text[pos] !== '"' && text[pos] !== '\n') pos += 1;
+		if (text[pos] !== '"') return null;
+		pos += 1;
+		while (text[pos] === ' ' || text[pos] === '\t') pos += 1;
+	}
+	if (text[pos] !== ')') return null;
+	return { url: text.slice(urlStart, urlEnd), end: pos + 1 };
+}
 
 export function parseInline(text: string): Inline[] {
-	return text.split(TOKEN).filter(Boolean).map((part) => {
-		if (part.startsWith('`') && part.endsWith('`') && part.length > 2) return { text: part.slice(1, -1), code: true };
-		if (part.startsWith('![') && part.endsWith(')')) {
-			const match = /^!\[([^\]\n]*)\]\((.+)\)$/.exec(part);
-			if (match) return { text: match[1].trim(), image: true };
+	const out: Inline[] = [];
+	let plain = '';
+	const flushPlain = () => {
+		if (plain) {
+			out.push({ text: plain });
+			plain = '';
 		}
-		if (part.startsWith('[') && part.endsWith(')')) {
-			const match = /^\[([^\]\n]+)\]\((.+)\)$/.exec(part);
-			if (match) {
-				const href = safeHref(match[2]);
-				return href ? { text: match[1], href } : { text: match[1] };
+	};
+
+	let noTick = false;
+	let noDoubleStar = false;
+	let noDoubleUnder = false;
+	let noStar = false;
+	let noBracket = false;
+	let noCloseParen = false;
+	let bracketFailUntil = -1;
+
+	let i = 0;
+	while (i < text.length) {
+		const ch = text[i];
+
+		if (ch === '`' && !noTick) {
+			const close = text.indexOf('`', i + 1);
+			if (close === -1) noTick = true;
+			else if (close > i + 1 && !text.slice(i + 1, close).includes('\n')) {
+				flushPlain();
+				out.push({ text: text.slice(i + 1, close), code: true });
+				i = close + 1;
+				continue;
 			}
 		}
-		if (part.startsWith('**') && part.endsWith('**') && part.length > 4) return { text: part.slice(2, -2), bold: true };
-		if (part.startsWith('__') && part.endsWith('__') && part.length > 4) return { text: part.slice(2, -2), underline: true };
-		if (part.startsWith('*') && part.endsWith('*') && part.length > 2) return { text: part.slice(1, -1), italic: true };
-		return { text: part };
-	});
+
+		const isImage = ch === '!' && text[i + 1] === '[';
+		if ((isImage || ch === '[') && !noBracket && !noCloseParen && i >= bracketFailUntil) {
+			const labelStart = isImage ? i + 2 : i + 1;
+			const closeBracket = text.indexOf(']', labelStart);
+			if (closeBracket === -1) {
+				noBracket = true;
+			} else if ((isImage || closeBracket > labelStart) && !text.slice(labelStart, closeBracket).includes('\n') && text[closeBracket + 1] === '(') {
+				if (text.indexOf(')', closeBracket + 2) === -1) {
+					noCloseParen = true;
+				} else {
+					const target = parseLinkTarget(text, closeBracket + 1);
+					if (target) {
+						flushPlain();
+						if (isImage) {
+							out.push({ text: text.slice(labelStart, closeBracket).trim(), image: true });
+						} else {
+							const href = safeHref(target.url);
+							if (href) out.push({ text: text.slice(labelStart, closeBracket), href });
+							else out.push({ text: text.slice(i, target.end) });
+						}
+						i = target.end;
+						continue;
+					}
+					bracketFailUntil = closeBracket;
+				}
+			} else {
+				bracketFailUntil = closeBracket;
+			}
+		}
+
+		if (ch === '*' && text[i + 1] === '*' && !noDoubleStar) {
+			const close = text.indexOf('**', i + 2);
+			if (close === -1) noDoubleStar = true;
+			else if (close > i + 2 && !text.slice(i + 2, close).includes('\n') && !text.slice(i + 2, close).includes('*')) {
+				flushPlain();
+				out.push({ text: text.slice(i + 2, close), bold: true });
+				i = close + 2;
+				continue;
+			}
+		}
+
+		// Underline needs a boundary on both sides, so a name like __init__ or snake__case stays as typed.
+		if (ch === '_' && text[i + 1] === '_' && !noDoubleUnder && (i === 0 || !WORD_CHAR.test(text[i - 1]))) {
+			const close = text.indexOf('__', i + 2);
+			if (close === -1) noDoubleUnder = true;
+			else {
+				const inner = text.slice(i + 2, close);
+				const after = close + 2 < text.length ? text[close + 2] : '';
+				if (inner.length > 0 && !inner.includes('\n') && !inner.includes('_') && !(after && WORD_CHAR.test(after))) {
+					flushPlain();
+					out.push({ text: inner, underline: true });
+					i = close + 2;
+					continue;
+				}
+			}
+		}
+
+		if (ch === '*' && !noStar && i + 1 < text.length && text[i + 1] !== '*' && !/\s/.test(text[i + 1])) {
+			const close = text.indexOf('*', i + 1);
+			if (close === -1) noStar = true;
+			else if (close > i + 1 && !text.slice(i + 1, close).includes('\n')) {
+				flushPlain();
+				out.push({ text: text.slice(i + 1, close), italic: true });
+				i = close + 1;
+				continue;
+			}
+		}
+
+		plain += ch;
+		i += 1;
+	}
+	flushPlain();
+	return out;
 }
 
 export function parseMarkdown(source: string): Block[] {
@@ -82,14 +200,15 @@ export function parseMarkdown(source: string): Block[] {
 		}
 		const heading = /^(#{2,3}) (.+)$/.exec(line);
 		const bullet = /^[-*] (.+)$/.exec(line);
-		const numbered = /^\d+\. (.+)$/.exec(line);
+		const numbered = /^(\d+)\. (.+)$/.exec(line);
 		const last = blocks.at(-1);
 		if (heading) blocks.push({ kind: 'heading', level: heading[1].length as 2 | 3, inlines: parseInline(heading[2]) });
 		else if (bullet || numbered) {
 			const ordered = Boolean(numbered);
-			const item = parseInline((bullet ?? numbered)![1]);
+			const start = numbered ? Number(numbered[1]) : undefined;
+			const item = parseInline(bullet ? bullet[1] : numbered![2]);
 			if (last?.kind === 'list' && last.ordered === ordered) last.items.push(item);
-			else blocks.push({ kind: 'list', ordered, items: [item] });
+			else blocks.push({ kind: 'list', ordered, ...(start && start !== 1 ? { start } : {}), items: [item] });
 		} else if (line.trim() === '') {
 			blocks.push({ kind: 'paragraph', lines: [] });
 		} else if (last?.kind === 'paragraph' && last.lines.length > 0) last.lines.push(parseInline(line));
@@ -179,6 +298,7 @@ export function parseDocumentMarkdown(source: string): DocumentBlock[] {
 		if (listMatch) {
 			const indent = listMatch[1].replace(/\t/g, '  ').length;
 			const ordered = Boolean(listMatch[3]);
+			const start = ordered ? Number(listMatch[3]) : undefined;
 			let body = listMatch[4];
 			let checked: boolean | undefined;
 			if (!ordered) {
@@ -192,22 +312,35 @@ export function parseDocumentMarkdown(source: string): DocumentBlock[] {
 
 			while (listStack.length > 0 && indent < listStack.at(-1)!.indent) listStack.pop();
 			const top = listStack.at(-1);
+			const newList = (): DocumentListBlock => ({ kind: 'list', ordered, ...(start && start !== 1 ? { start } : {}), items: [item] });
+			const appendChild = (parentItem: DocumentListItem) => {
+				const existing = parentItem.children?.at(-1);
+				if (existing && existing.ordered === ordered) {
+					existing.items.push(item);
+					listStack.push({ indent, list: existing });
+				} else {
+					const childList = newList();
+					parentItem.children = [...(parentItem.children ?? []), childList];
+					listStack.push({ indent, list: childList });
+				}
+			};
 			if (top && indent > top.indent) {
 				const parentItem = top.list.items.at(-1);
-				if (parentItem) {
-					const childList: DocumentListBlock = parentItem.children && parentItem.children.ordered === ordered
-						? parentItem.children
-						: { kind: 'list', ordered, items: [] };
-					parentItem.children = childList;
-					childList.items.push(item);
-					listStack.push({ indent, list: childList });
-				} else {
-					top.list.items.push(item);
-				}
+				if (parentItem) appendChild(parentItem);
+				else top.list.items.push(item);
 			} else if (top && top.list.ordered === ordered) {
 				top.list.items.push(item);
+			} else if (top && listStack.length > 1) {
+				listStack.pop();
+				const parentItem = listStack.at(-1)!.list.items.at(-1);
+				if (parentItem) appendChild(parentItem);
+				else {
+					const root = newList();
+					blocks.push(root);
+					listStack = [{ indent, list: root }];
+				}
 			} else {
-				const root: DocumentListBlock = { kind: 'list', ordered, items: [item] };
+				const root = newList();
 				blocks.push(root);
 				listStack = [{ indent, list: root }];
 			}
@@ -228,7 +361,7 @@ function inlinePlain(inlines: Inline[]): string {
 }
 
 function listPlain(list: DocumentListBlock): string {
-	return list.items.map((item) => [inlinePlain(item.inlines), item.children ? listPlain(item.children) : ''].filter(Boolean).join(' · ')).join(' · ');
+	return list.items.map((item) => [inlinePlain(item.inlines), ...(item.children?.map(listPlain) ?? [])].filter(Boolean).join(' · ')).join(' · ');
 }
 
 /** Strips inline and block Markdown delimiters into a single clean text line for compact previews. */

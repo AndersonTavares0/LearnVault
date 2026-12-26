@@ -292,20 +292,45 @@ describe('lesson page', () => {
 
 	it('shows an error with a retry when the lesson progress fails to load', async () => {
 		const studyProgress = vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
 		renderApp('/course/c/c%2FOne', { catalog });
 		expect(await screen.findByText('Could not load your progress for this lesson.')).toBeTruthy();
+		// The video stays playable, but must never overwrite the saved position while progress failed to load.
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		video.currentTime = 12;
+		fireEvent.pause(video);
+		fireEvent.click(screen.getByRole('button', { name: 'Forward 10s' }));
+		await Promise.resolve();
+		expect(record).not.toHaveBeenCalled();
+
 		studyProgress.mockImplementation(async (id) => progress(id));
 		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 		await waitFor(() => expect(screen.queryByText('Could not load your progress for this lesson.')).toBeNull());
 	});
 
-	it('shows an error with a retry when the lesson progress fails to load', async () => {
-		const studyProgress = vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
-		renderApp('/course/c/c%2FOne', { catalog });
-		expect(await screen.findByText('Could not load your progress for this lesson.')).toBeTruthy();
-		studyProgress.mockImplementation(async (id) => progress(id));
-		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-		await waitFor(() => expect(screen.queryByText('Could not load your progress for this lesson.')).toBeNull());
+	it('updates the progress cache for every lesson saved across a lesson switch', async () => {
+		let resolveFirst!: (value: StudyProgress) => void;
+		const record = vi.spyOn(transport, 'recordPosition')
+			.mockImplementationOnce(() => new Promise<StudyProgress>((resolve) => { resolveFirst = resolve; }))
+			.mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+		const { client } = renderApp('/course/c/c%2FOne', { catalog });
+		const videoOne = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		await waitFor(() => expect(client.getQueryState(['progress', 'one.mp4'])?.status).toBe('success'));
+		videoOne.currentTime = 42;
+		fireEvent.pause(videoOne);
+		expect(record).toHaveBeenCalledWith('one.mp4', 42);
+
+		// Switch to lesson Two while One's save is still in flight, and save Two.
+		fireEvent.click(screen.getByRole('button', { name: /^Next:/ }));
+		const videoTwo = await screen.findByLabelText('Lesson player: Two') as HTMLVideoElement;
+		await waitFor(() => expect(client.getQueryState(['progress', 'two.mp4'])?.status).toBe('success'));
+		videoTwo.currentTime = 15;
+		fireEvent.pause(videoTwo);
+
+		resolveFirst({ ...progress('one.mp4'), positionSeconds: 42, recorded: true });
+		await waitFor(() => expect(record).toHaveBeenCalledWith('two.mp4', 15));
+		await waitFor(() => expect(client.getQueryData<StudyProgress>(['progress', 'one.mp4'])?.positionSeconds).toBe(42));
+		await waitFor(() => expect(client.getQueryData<StudyProgress>(['progress', 'two.mp4'])?.positionSeconds).toBe(15));
 	});
 
 	it('keeps saved completion and notes reachable when the lesson media is missing', async () => {

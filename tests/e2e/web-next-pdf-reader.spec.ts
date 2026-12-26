@@ -263,7 +263,7 @@ test('a mark is exported as an annotated PDF and sent to the lesson notes', asyn
 	await page.getByRole('button', { name: 'Send mark on page 1 to notes' }).click();
 	await expect(page.getByText('Saved to the lesson notes.')).toBeVisible();
 	await page.goto(`${origin}/#/notes`);
-	const noteSource = page.getByRole('link', { name: 'Continuous · Page 1' });
+	const noteSource = page.getByRole('listitem').filter({ hasText: /— .+, p\. 1/ }).getByRole('link', { name: 'Continuous · Page 1' });
 	await expect(noteSource).toHaveAttribute('href', /\?t=1$/);
 	await noteSource.click();
 	await expect(pageField(page)).toHaveValue('1');

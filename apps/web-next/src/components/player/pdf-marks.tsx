@@ -32,7 +32,7 @@ type Props = {
 	page: number;
 	/** Goes to the page of a mark; the id lets the reader flash that mark. */
 	onGo: (page: number, annotationId?: string) => void;
-	onChange: (annotationId: string, change: { color?: PdfAnnotationColor; content?: string }) => void;
+	onChange: (annotationId: string, change: { color?: PdfAnnotationColor; content?: string }, onSuccess?: () => void) => void;
 	onDelete: (annotationId: string) => void;
 	/** Puts back a mark that was deleted in this session. */
 	onRestore: (item: PdfAnnotation) => void;
@@ -95,7 +95,7 @@ export function PdfMarks({ title, items, page, onGo, onChange, onDelete, onResto
 								{quote ? <blockquote className="text-sm leading-snug">{quote}</blockquote> : (
 									<p className="text-sm text-muted-foreground">{tr('The selected text could not be extracted reliably. The mark is still saved on its page.', 'Não foi possível extrair o texto selecionado com segurança. A marcação continua salva na página.')}</p>
 								)}
-								<NoteField item={item} onSave={(content) => onChange(item.annotationId, { content })} />
+								<NoteField item={item} onSave={(content, onSuccess) => onChange(item.annotationId, { content }, onSuccess)} />
 							</li>
 						);
 					})}
@@ -126,7 +126,7 @@ export function PdfMarks({ title, items, page, onGo, onChange, onDelete, onResto
 }
 
 /** A note is saved when the field loses focus, and only if the text changed. A note keeps some text: the server refuses an empty one. */
-function NoteField({ item, onSave }: { item: PdfAnnotation; onSave: (content: string) => void }) {
+function NoteField({ item, onSave }: { item: PdfAnnotation; onSave: (content: string, onSuccess: () => void) => void }) {
 	const [draft, setDraft] = useDraft<{ text: string } | null>(`mark-edit:${item.annotationId}`, null);
 	const text = draft?.text ?? item.content;
 	const label = tr(`Note for the mark on page ${item.page}`, `Nota da marcação da página ${item.page}`);
@@ -135,8 +135,9 @@ function NoteField({ item, onSave }: { item: PdfAnnotation; onSave: (content: st
 			setDraft(null);
 			return;
 		}
-		if (text !== item.content) onSave(text);
-		setDraft(null);
+		// Keep the typed draft until the server confirms the save, so a failed request never loses it.
+		if (text !== item.content) onSave(text, () => setDraft((current) => (current?.text === text ? null : current)));
+		else setDraft(null);
 	};
 	return (
 		<div className="flex items-start gap-2">

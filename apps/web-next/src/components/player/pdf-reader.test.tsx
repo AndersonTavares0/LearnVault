@@ -151,6 +151,19 @@ describe('PdfReader', () => {
 		await waitFor(() => expect(update).toHaveBeenCalledWith('a1', { color: 'pink' }));
 	});
 
+	it('keeps typed mark note text when saving fails', async () => {
+		vi.spyOn(transport, 'listPdfAnnotations').mockResolvedValue([{ ...mark('a1', 2), content: 'old note' }]);
+		const update = vi.spyOn(transport, 'updatePdfAnnotation').mockRejectedValue(new Error('401 unauthorized'));
+		await open();
+		const field = await screen.findByRole('textbox', { name: 'Note for the mark on page 2' }) as HTMLTextAreaElement;
+		fireEvent.change(field, { target: { value: 'new unsaved note' } });
+		fireEvent.blur(field);
+		await waitFor(() => expect(update).toHaveBeenCalledWith('a1', { content: 'new unsaved note' }));
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		expect(field.value).toBe('new unsaved note');
+		expect(studyDrafts.get().values['mark-edit:a1']).toEqual({ text: 'new unsaved note' });
+	});
+
 	it('shows only the marks of the current page when asked', async () => {
 		vi.spyOn(transport, 'listPdfAnnotations').mockResolvedValue([mark('a1', 4), mark('a2', 2)]);
 		await open();

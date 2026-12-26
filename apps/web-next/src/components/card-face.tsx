@@ -89,8 +89,8 @@ function CardInlines({
 			{items.map((item, index) => {
 				if (item.code) return <InlineRun key={index} item={item} />;
 				const parts = item.text.split(splitRe).filter(Boolean);
-				return (
-					<Fragment key={index}>
+				const content = (
+					<>
 						{parts.map((part, partIndex) => {
 							if (part.startsWith(sentinel) && part.endsWith(sentinel)) {
 								const match = CLOZE_PLACEHOLDER_BODY.exec(part);
@@ -99,8 +99,24 @@ function CardInlines({
 							}
 							return <InlineRun key={partIndex} item={{ ...item, text: part }} />;
 						})}
-					</Fragment>
+					</>
 				);
+				if (item.href && !item.href.startsWith('#')) {
+					const external = item.href.startsWith('http://') || item.href.startsWith('https://');
+					const mailto = item.href.toLowerCase().startsWith('mailto:');
+					return (
+						<a
+							key={index}
+							href={item.href}
+							target={external ? '_blank' : undefined}
+							rel={external || mailto ? 'noopener noreferrer' : undefined}
+							className="underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current"
+						>
+							{content}
+						</a>
+					);
+				}
+				return <Fragment key={index}>{content}</Fragment>;
 			})}
 		</>
 	);
@@ -132,7 +148,11 @@ export function CardFace({ text, revealed = true, className }: { text: string; r
 				if (block.kind === 'list') {
 					const List = block.ordered ? 'ol' : 'ul';
 					return (
-						<List key={index} className={cn('ml-5 space-y-1 text-left', block.ordered ? 'list-decimal' : 'list-disc')}>
+						<List
+							key={index}
+							start={block.ordered && block.start && block.start !== 1 ? block.start : undefined}
+							className={cn('ml-5 space-y-1 text-left', block.ordered ? 'list-decimal' : 'list-disc')}
+						>
 							{block.items.map((item, itemIdx) => (
 								<li key={itemIdx}>
 									<CardInlines items={item} clozes={clozes} sentinel={sentinel} revealed={revealed} />

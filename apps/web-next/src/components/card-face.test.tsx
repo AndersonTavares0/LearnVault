@@ -79,4 +79,16 @@ describe('CardFace', () => {
 		expect(screen.getByText('a * b')).toBeTruthy();
 		expect(screen.getByText('c * d')).toBeTruthy();
 	});
+
+	it('renders safe external links on cards, keeps #anchors as plain text, and preserves blocked links', () => {
+		render(<CardFace text={'[Docs](https://example.com) and [Intro](#intro) and [Bad](javascript:alert(1))'} />);
+		const link = screen.getByRole('link', { name: 'Docs' }) as HTMLAnchorElement;
+		expect(link.href).toBe('https://example.com/');
+		expect(link.target).toBe('_blank');
+		expect(link.rel).toBe('noopener noreferrer');
+		expect(screen.queryByRole('link', { name: 'Intro' })).toBeNull();
+		expect(screen.getByText('Intro')).toBeTruthy();
+		expect(screen.queryByRole('link', { name: 'Bad' })).toBeNull();
+		expect(screen.getByText(/\[Bad\]\(javascript:alert\(1\)\)/)).toBeTruthy();
+	});
 });
