@@ -386,6 +386,30 @@ describe('lesson page', () => {
 		await waitFor(() => expect(client.getQueryData<StudyProgress>(['progress', 'two.mp4'])?.positionSeconds).toBe(15));
 	});
 
+	it('does not seed an unloaded recent history with a single save and invalidates it only once', async () => {
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+		const { client } = renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		await waitFor(() => expect(client.getQueryState(['progress', 'one.mp4'])?.status).toBe('success'));
+		const invalidate = vi.spyOn(client, 'invalidateQueries');
+		// Simulate an unloaded history cache when position saves run.
+		client.removeQueries({ queryKey: ['recent'] });
+
+		video.currentTime = 12;
+		fireEvent.pause(video);
+		await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 12));
+		expect(client.getQueryData(['recent'])).toBeUndefined();
+		expect(invalidate).toHaveBeenCalledTimes(1);
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['recent'] });
+
+		// A second save while history is still unloaded must not trigger another invalidation.
+		video.currentTime = 24;
+		fireEvent.pause(video);
+		await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 24));
+		expect(client.getQueryData(['recent'])).toBeUndefined();
+		expect(invalidate).toHaveBeenCalledTimes(1);
+	});
+
 	it('keeps saved completion and notes reachable when the lesson media is missing', async () => {
 		const studyProgress = vi.spyOn(transport, 'studyProgress').mockResolvedValue({
 			mediaId: 'gone.mp4', positionSeconds: 42, completed: true, updatedAt: 1, recorded: true

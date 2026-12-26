@@ -168,6 +168,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 
 	// One saver keeps writes ordered per lesson; every successful save updates the cache even
 	// after navigating away, and a failed or coalesced position stays in the durable outbox.
+	const recentInvalidated = useRef(false);
 	const saver = useMemo(() => createPositionSaver(async (id, seconds) => {
 		const at = nextAttemptAt();
 		try {
@@ -175,7 +176,21 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			clearPosition(id, at);
 			const savedId = saved.mediaId;
 			client.setQueryData(['progress', savedId], saved);
-			client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [saved, ...items.filter((item) => item.mediaId !== savedId)]);
+			let missingRecent = false;
+			client.setQueryData<StudyProgress[]>(keys.recent, (items) => {
+				if (items === undefined) {
+					missingRecent = true;
+					return undefined;
+				}
+				return [saved, ...items.filter((item) => item.mediaId !== savedId)];
+			});
+			// Never seed an unloaded history with one row; invalidate it once until loaded.
+			if (missingRecent && !recentInvalidated.current) {
+				recentInvalidated.current = true;
+				void client.invalidateQueries({ queryKey: keys.recent });
+			} else if (!missingRecent) {
+				recentInvalidated.current = false;
+			}
 			return saved;
 		} catch (cause) {
 			queuePosition({ mediaId: id, positionSeconds: seconds, at });
