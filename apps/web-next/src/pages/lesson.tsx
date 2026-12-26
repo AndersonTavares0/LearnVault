@@ -12,7 +12,7 @@ import { Materials } from '@/components/materials';
 import { BreakOverlay } from '@/components/player/break-overlay';
 import { Bookmarks } from '@/components/player/bookmarks';
 import { SHORTCUTS_EVENT, ShortcutsDialog } from '@/components/player/shortcuts-dialog';
-import { Flashcards } from '@/components/player/flashcards';
+import { Flashcards, useCardDraft } from '@/components/player/flashcards';
 import { PdfReader } from '@/components/player/pdf-reader';
 import { UpNextPanel } from '@/components/player/up-next-panel';
 import { MediaPlayer, type PlayerHandle } from '@/components/player/media-player';
@@ -93,7 +93,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const needle = normalizeForSearch(find.trim());
 	const found = useMemo(() => (needle ? filterLessons(course.children, needle) : course.children), [course.children, needle]);
 	const [noteRequest, setNoteRequest] = useState(0);
-	const [cardSeed, setCardSeed] = useState<{ key: number; back: string; position: number | null } | null>(null);
+	const [cardSeed, setCardSeed] = useState<{ key: number; back: string } | null>(null);
 	const [breakPhase, setBreakPhase] = useState<'break' | 'over' | null>(null);
 	const timer = useStore(pomodoro);
 	const [seenRound, setSeenRound] = useState(timer.lastCompleted?.at ?? 0);
@@ -194,6 +194,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const lessonCards = useQuery({ queryKey: ['flashcards', mediaId], enabled: Boolean(mediaId) && studySyncSupported, queryFn: () => transport.listFlashcards(mediaId!) });
 	const noteCount = lessonNotes.data?.length ?? 0;
 	const cardCount = lessonCards.data?.length ?? 0;
+	const cardDraft = useCardDraft(mediaId ?? '');
 	const goTo = (target: string) => navigate(path(href('course', courseId, target)));
 	const complete = (id: string, done: boolean) => setCompleted.mutate({ mediaId: id, completed: done }, { onSuccess: (updated) => client.setQueryData(['progress', id], updated) });
 	const finished = (id: string) => {
@@ -342,6 +343,12 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						<CircleCheck className={cn(isDone && 'text-primary')} />{isDone ? tr('Completed', 'Concluída') : tr('Mark as completed', 'Marcar como concluída')}
 					</Button>
 	);
+	const makeCard = (content: string, at: number | null) => {
+		player.current?.pause();
+		setTab('cards');
+		cardDraft.fromNote(content, at);
+		setCardSeed({ key: (cardSeed?.key ?? 0) + 1, back: content });
+	};
 	// Both buttons go back to the saved state when the server refuses, so the reason is said beside them.
 	const { variables: mark, isError: markFailed } = setCompleted;
 	const { variables: star, isError: starFailed } = toggleFavorite;
@@ -357,20 +364,12 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			currentTime={time}
 			onSeek={!pdf && !text ? (seconds) => player.current?.seek(seconds) : undefined}
 			addRequest={noteRequest}
-			onMakeCard={hasCards ? (note) => {
-				player.current?.pause();
-				setTab('cards');
-				setCardSeed({ key: (cardSeed?.key ?? 0) + 1, back: note.content, position: !pdf && !text ? note.positionSeconds : null });
-			} : undefined}
+			onMakeCard={hasCards ? (note) => makeCard(note.content, !pdf && !text ? note.positionSeconds : null) : undefined}
 			allNotesTo={`/notes?course=${encodeURIComponent(courseId)}`}
 		/>
 	) : null;
 	const transcriptPanel = hasNotes && mediaId && playableMedia ? (
-		<Transcript key={mediaId} file={transcriptFile} courseId={courseId} mediaId={mediaId} time={time} onSeek={(seconds) => player.current?.seek(seconds)} onMakeCard={(selected, at) => {
-			player.current?.pause();
-			setTab('cards');
-			setCardSeed({ key: (cardSeed?.key ?? 0) + 1, back: selected, position: at });
-		}} />
+		<Transcript key={mediaId} file={transcriptFile} courseId={courseId} mediaId={mediaId} time={time} onSeek={(seconds) => player.current?.seek(seconds)} onMakeCard={makeCard} />
 	) : null;
 	const cardsPanel = hasCards && mediaId ? (
 		<Flashcards key={mediaId} mediaId={mediaId} courseId={courseId} currentTime={time} cardSeed={cardSeed} onSeek={!pdf && !text ? (seconds) => player.current?.seek(seconds) : undefined} />
@@ -424,7 +423,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 				{localPosition !== null && <p role="status" aria-live="polite" className="px-3 py-1 text-sm text-muted-foreground">{tr('Progress is not saved yet. It will retry when the connection is back.', 'O progresso ainda não foi salvo. Vamos tentar de novo quando a conexão voltar.')}</p>}
 				{!studySyncSupported || !progress.isPending ? (
 					<ErrorBoundary key={pdf.mediaId ?? pdf.path}>
-						<PdfReader key={`${pdf.path}:${requestedPosition ?? ''}`} file={pdf} courseId={courseId} initialPage={pdfResumeAt} onPage={(page, pages) => { setPdfAt({ page, pages }); if (pdf.mediaId) void recordPosition(pdf.mediaId, page); }} preferences={preferences} onPreferencesChange={savePreferences} course={outline} leftOpen={contentOpen} onLeftOpen={setContentOpen} rightOpen={panelOpen} onRightOpen={setPanelOpen} tabs={[
+						<PdfReader key={`${pdf.path}:${requestedPosition ?? ''}`} file={pdf} courseId={courseId} initialPage={pdfResumeAt} onPage={(page, pages) => { setPdfAt({ page, pages }); if (pdf.mediaId) void recordPosition(pdf.mediaId, page); }} preferences={preferences} onPreferencesChange={savePreferences} course={outline} leftOpen={contentOpen} onLeftOpen={setContentOpen} rightOpen={panelOpen} onRightOpen={setPanelOpen} openTab={cardSeed ? { id: 'cards', key: cardSeed.key } : undefined} tabs={[
 							{ id: 'contents', label: tr('Contents', 'Conteúdo'), content: outline },
 							...(notesPanel ? [{ id: 'notes', label: tr('Notes', 'Notas'), count: noteCount, content: notesPanel }] : []),
 							...(cardsPanel ? [{ id: 'cards', label: tr('Cards', 'Cartões'), count: cardCount, content: cardsPanel }] : [])

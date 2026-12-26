@@ -1,10 +1,11 @@
 import { QueryFailure } from '@/components/query-failure';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { CardFace } from '@/components/card-face';
 import { ConfirmDelete } from '@/components/confirm-delete';
+import { useDraft } from '@/components/player/study-drafts';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
@@ -41,8 +42,31 @@ function shouldShowBack(front: string, back: string): boolean {
 	return trimmed !== autoBack;
 }
 
-type Draft = { cardId: string | null; cloze: boolean; front: string; back: string; /** undefined follows the player's time until the first keystroke pins it. */ locked: number | null | undefined };
+type Draft = { cardId: string | null; cloze: boolean; front: string; back: string; /** undefined follows the player's time until the first keystroke pins it. */ locked: number | null | undefined; /** The text a saved card or a note gave the form: unchanged, it is not worth keeping. */ from?: string };
 const blank: Draft = { cardId: null, cloze: false, front: '', back: '', locked: undefined };
+
+const textOf = ({ front, back }: { front: string; back: string }) => `${front}\n${back}`;
+
+/**
+ * The lesson's card form. Text a new form would overwrite is put aside, so it can be brought back.
+ * shortcut: one form is kept aside, make it a list if learners lose an older one.
+ */
+export function useCardDraft(mediaId: string) {
+	const [form, setForm] = useDraft<Draft>(`card:${mediaId}`, blank);
+	const [aside, setAside] = useDraft<Draft | null>(`card-aside:${mediaId}`, null);
+	const replace = (next: Draft) => {
+		if (textOf(form).trim() && textOf(form) !== form.from) setAside(form);
+		else if (next === aside) setAside(null);
+		setForm(next);
+	};
+	/** A note turned into a card: a note with blanks becomes the text, any other note the back. */
+	const fromNote = (text: string, position: number | null) => {
+		const cloze = hasCloze(text);
+		const card = { front: cloze ? text : '', back: cloze ? '' : text };
+		replace({ ...blank, ...card, cloze, locked: position, from: textOf(card) });
+	};
+	return { form, setForm, aside, replace, fromNote };
+}
 
 /**
  * The cards tab of a lesson: the card creator on top (front and back, or a blank to fill, with a live
@@ -52,15 +76,14 @@ export function Flashcards({
 	mediaId,
 	courseId,
 	currentTime = 0,
-	addRequest = 0,
 	cardSeed,
 	onSeek
 }: {
 	mediaId: string;
 	courseId?: string;
 	currentTime?: number;
-	addRequest?: number;
-	cardSeed?: { key: number; back: string; position: number | null } | null;
+	/** The last note turned into a card; a new key leaves the review for the form. */
+	cardSeed?: { key: number; back: string } | null;
 	onSeek?: (seconds: number) => void;
 }) {
 	const client = useQueryClient();
@@ -68,24 +91,14 @@ export function Flashcards({
 	const cards = useQuery({ queryKey: key, queryFn: () => transport.listFlashcards(mediaId) });
 	const [reviewing, setReviewing] = useState(false);
 	const [revealed, setRevealed] = useState(false);
-	const [form, setForm] = useState<Draft>(blank);
+	const { form, setForm, aside, replace } = useCardDraft(mediaId);
 	const [deleting, setDeleting] = useState<Flashcard | null>(null);
 	const [now, setNow] = useState(nowSeconds);
 	const frontRef = useRef<HTMLTextAreaElement>(null);
-	// The lesson's "Card" button asks this panel to pin a blank card to the player time.
-	const [lastRequest, setLastRequest] = useState(addRequest);
-	if (addRequest !== lastRequest) {
-		setLastRequest(addRequest);
-		setReviewing(false);
-		setForm({ ...blank, locked: Math.floor(currentTime) });
-	}
-	// A note turned into a card: a note with blanks becomes the text, any other note the back.
 	const [lastSeed, setLastSeed] = useState(cardSeed?.key ?? 0);
 	if (cardSeed && cardSeed.key !== lastSeed) {
 		setLastSeed(cardSeed.key);
 		setReviewing(false);
-		const cloze = hasCloze(cardSeed.back);
-		setForm({ ...blank, cloze, front: cloze ? cardSeed.back : '', back: cloze ? '' : cardSeed.back, locked: cardSeed.position });
 	}
 	useEffect(() => {
 		const timer = setInterval(() => setNow(nowSeconds()), 10_000);
@@ -105,16 +118,24 @@ export function Flashcards({
 	});
 	const [message, setMessage] = useState('');
 	const save = useMutation({
+		mutationKey: ['save-card', mediaId],
 		mutationFn: (input: { cardId: string | null; front: string; back: string; position: number | null }) => (input.cardId ? transport.updateFlashcard(input.cardId, input.front, input.back) : transport.createFlashcard(mediaId, input.front, input.back, input.position)),
 		onSuccess: (card, variables) => {
 			patch(card);
-			setForm(blank);
+			setForm((draft) => {
+				const [front, back] = [draft.front.trim(), draft.back.trim()];
+				if (draft.cardId !== variables.cardId || !front.startsWith(variables.front)) return draft;
+				// Text added while saving goes on as an edit of the card just saved.
+				return front === variables.front && (!back || back === variables.back) ? blank : { ...draft, cardId: card.cardId };
+			});
 			const when = dueLabel(card.nextDue, nowSeconds());
 			setMessage(variables.cardId
 				? tr(`Card updated. Next review: ${when}.`, `Cartão atualizado. Próxima revisão: ${when}.`)
 				: tr(`Card saved to this lesson's deck (and Review). Next review: ${when}.`, `Cartão salvo no baralho desta aula (e em Revisão). Próxima revisão: ${when}.`));
 		}
 	});
+	// Read from the client, so leaving and coming back while a save is under way does not send it twice.
+	const saving = useIsMutating({ mutationKey: ['save-card', mediaId] }) > 0;
 	const remove = useMutation({ mutationFn: (cardId: string) => transport.deleteFlashcard(cardId), onSuccess: (_, cardId) => { setDeleting(null); client.setQueryData<Flashcard[]>(key, (list = []) => list.filter((item) => item.cardId !== cardId)); } });
 
 	const all = cards.data ?? [];
@@ -127,7 +148,7 @@ export function Flashcards({
 	const position = form.locked === undefined ? (onSeek ? Math.floor(currentTime) : null) : form.locked;
 	const frontHasCloze = hasCloze(form.front);
 	const resolvedBack = form.back.trim() || (frontHasCloze ? extractClozeAnswers(form.front).map((item) => item.answer).join(' · ').trim() : '');
-	const canSave = Boolean(form.front.trim() && resolvedBack && !save.isPending);
+	const canSave = Boolean(form.front.trim() && resolvedBack && !saving);
 
 	const applyCloze = () => {
 		const el = frontRef.current;
@@ -142,7 +163,7 @@ export function Flashcards({
 	};
 	const edit = (card: Flashcard) => {
 		setReviewing(false);
-		setForm({ cardId: card.cardId, cloze: hasCloze(card.front), front: card.front, back: card.back, locked: card.positionSeconds });
+		if (form.cardId !== card.cardId) replace({ cardId: card.cardId, cloze: hasCloze(card.front), front: card.front, back: card.back, locked: card.positionSeconds, from: textOf(card) });
 		requestAnimationFrame(() => frontRef.current?.focus());
 	};
 	const type = (patchValue: Partial<Draft>) => setForm({ ...form, locked: form.locked ?? position, ...patchValue });
@@ -156,7 +177,7 @@ export function Flashcards({
 		const typing = (event.target as HTMLElement).closest('textarea, input');
 		if (!inReview && (event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'c') { event.preventDefault(); applyCloze(); return; }
 		if (!inReview && (event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); submit(); return; }
-		if (!inReview && event.key === 'Escape' && typing) { event.preventDefault(); setForm(blank); return; }
+		if (!inReview && event.key === 'Escape' && typing) { event.preventDefault(); replace(blank); return; }
 		if (!inReview || typing || !current || review.isPending) return;
 		if (!revealed && event.key === 'Enter') { event.preventDefault(); setRevealed(true); requestAnimationFrame(() => reviewBox.current?.focus()); }
 		else if (revealed && event.key === '1') { event.preventDefault(); review.mutate({ cardId: current.cardId, rating: 'again' }); }
@@ -213,6 +234,12 @@ export function Flashcards({
 				</section>
 			) : (
 				<form onSubmit={submit} className="space-y-3" aria-label={form.cardId ? tr('Edit card', 'Editar cartão') : tr('New card', 'Novo cartão')}>
+					{aside && (
+						<div role="status" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-[var(--sheet-soft)] py-1 pr-1 pl-3 text-xs">
+							<span className="min-w-0 flex-1 truncate">{tr('Put aside:', 'Guardado:')} {aside.front.trim() || aside.back.trim()}</span>
+							<Button type="button" variant="ghost" size="xs" onClick={() => { replace(aside); frontRef.current?.focus(); }}>{tr('Bring it back', 'Trazer de volta')}</Button>
+						</div>
+					)}
 					<div role="radiogroup" aria-label={tr('Card type', 'Tipo de cartão')} className="flex w-fit gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
 						{([[false, tr('Front and back', 'Frente e verso')], [true, tr('Cloze', 'Lacuna')]] as const).map(([cloze, label]) => (
 							<button key={label} type="button" role="radio" aria-checked={form.cloze === cloze} onClick={() => setForm({ ...form, cloze })} className={cn('min-h-11 rounded-md px-3 text-xs font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:h-7 lg:min-h-0', form.cloze === cloze ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
@@ -251,8 +278,8 @@ export function Flashcards({
 					)}
 					<p className="text-xs text-muted-foreground">{tr('Supports **bold**, `code`, and {{c1::cloze}}. Ctrl+Shift+C wraps a blank, Ctrl+Enter saves, Esc clears.', 'Aceita **negrito**, `código` e {{c1::lacuna}}. Ctrl+Shift+C cria lacuna, Ctrl+Enter salva, Esc limpa.')}</p>
 					<div className="flex justify-end gap-2">
-						<Button type="button" variant="outline" onClick={() => setForm(blank)} disabled={!form.cardId && !form.front && !form.back}>{tr('Cancel', 'Cancelar')}</Button>
-						<Button type="submit" disabled={!canSave}>{save.isPending ? tr('Saving…', 'Salvando…') : form.cardId ? tr('Save card', 'Salvar cartão') : tr('Create card', 'Criar cartão')}</Button>
+						<Button type="button" variant="outline" onClick={() => replace(blank)} disabled={!form.cardId && !form.front && !form.back}>{tr('Cancel', 'Cancelar')}</Button>
+						<Button type="submit" disabled={!canSave}>{saving ? tr('Saving…', 'Salvando…') : form.cardId ? tr('Save card', 'Salvar cartão') : tr('Create card', 'Criar cartão')}</Button>
 					</div>
 				</form>
 			)}

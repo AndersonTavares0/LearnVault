@@ -74,4 +74,30 @@ describe('unsaved study text', () => {
 		expect(await screen.findByText('Note saved')).toBeTruthy();
 		expect((await editor()).value).toBe('and the second');
 	});
+
+	it('puts an unfinished card aside instead of dropping it, and brings it back', async () => {
+		vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+		vi.mocked(transport.listFlashcards).mockResolvedValue([{ cardId: 'k', mediaId: 'One.mp4', positionSeconds: null, front: 'Saved question', back: 'Saved answer', intervalDays: 0, nextDue: 1, createdAt: 1, updatedAt: 1 }]);
+		const { router } = renderApp('/course/c/c%2FOne', { catalog });
+		await write('A note');
+		fireEvent.click(await screen.findByRole('tab', { name: /^Cards/ }));
+		const front = () => screen.getByLabelText('Front: question or concept') as HTMLTextAreaElement;
+		fireEvent.change(front(), { target: { value: 'Half a question' } });
+		await act(() => router.navigate('/course/c/c%2FTwo'));
+		await act(() => router.navigate('/course/c/c%2FOne'));
+		expect(front().value).toBe('Half a question');
+		// Editing a card, a note turned into a card and Escape all need the form.
+		fireEvent.click(await screen.findByRole('button', { name: 'Edit card: Saved question' }));
+		expect(front().value).toBe('Saved question');
+		fireEvent.click(screen.getByRole('tab', { name: /^Notes/ }));
+		fireEvent.click(screen.getByRole('button', { name: 'Make card' }));
+		expect((screen.getByLabelText('Back: answer or explanation') as HTMLTextAreaElement).value).toBe('A note');
+		fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
+		expect(front().value).toBe('Half a question');
+		fireEvent.keyDown(front(), { key: 'Escape' });
+		expect(front().value).toBe('');
+		fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
+		expect(front().value).toBe('Half a question');
+		expect(screen.queryByRole('button', { name: 'Bring it back' })).toBeNull();
+	});
 });

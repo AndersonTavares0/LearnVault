@@ -32,6 +32,8 @@ type Props = {
 	course?: ReactNode;
 	/** More tabs for the right panel, after the marks (the lesson's notes and cards). */
 	tabs?: { id: string; label: string; count?: number; content: ReactNode }[];
+	/** A new key brings this tab to the front, as when a note becomes a card. */
+	openTab?: { id: string; key: number };
 	/** The two side panels; without a controlling parent they open and close on their own. */
 	leftOpen?: boolean;
 	onLeftOpen?: (open: boolean) => void;
@@ -119,7 +121,7 @@ function useWide() {
  * The original file is never written. Without pdf.js (the desktop build) the file opens in
  * the system viewer instead.
  */
-export function PdfReader({ file, courseId, initialPage, onPage, preferences, onPreferencesChange, course, tabs = [], leftOpen, onLeftOpen, rightOpen, onRightOpen }: Props) {
+export function PdfReader({ file, courseId, initialPage, onPage, preferences, onPreferencesChange, course, tabs = [], openTab, leftOpen, onLeftOpen, rightOpen, onRightOpen }: Props) {
 	const [load, setLoad] = useState<Load>({ state: 'loading' });
 	const [page, setPage] = useState(() => Math.max(1, initialPage ?? 1));
 	const [zoom, setZoom] = useState<number | 'fit'>('fit');
@@ -132,6 +134,11 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 	const setLeft = (open: boolean) => (onLeftOpen ?? setLeftLocal)(open);
 	const setRight = (open: boolean) => (onRightOpen ?? setRightLocal)(open);
 	const [panelTab, setPanelTab] = useState('marks');
+	const [opened, setOpened] = useState(openTab?.key);
+	if (openTab && openTab.key !== opened) {
+		setOpened(openTab.key);
+		setPanelTab(openTab.id);
+	}
 	// Where the action bar floats over the current selection, relative to the document area.
 	const [selection, setSelection] = useState<{ x: number; y: number } | null>(null);
 	const [base, setBase] = useState<{ width: number; height: number } | null>(null);
