@@ -178,6 +178,7 @@ pub fn build_router(state: AppState) -> Router {
             post(sync::push).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
         )
         .route("/api/sync/pull", get(sync::pull))
+        .route("/api/sync/media", get(sync::media))
         .route("/api/study/progress", get(study::progress))
         .route("/api/study/position", post(study::record_position))
         .route("/api/study/completed", post(study::set_completed))
