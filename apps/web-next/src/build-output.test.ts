@@ -25,7 +25,8 @@ function readBundles(root: string): string {
 
 function buildOutputsIfNeeded(...scripts: string[]): void {
 	if (process.env.LEARNVAULT_PREBUILT_OUTPUTS === '1') return;
-	for (const script of scripts) execFileSync('pnpm', ['run', script], { cwd: process.cwd(), stdio: 'pipe', shell: true });
+	// Vitest sets NODE_ENV=test, which would bundle the development build of React and leave it in the output folders.
+	for (const script of scripts) execFileSync('pnpm', ['run', script], { cwd: process.cwd(), stdio: 'pipe', shell: true, env: { ...process.env, NODE_ENV: 'production' } });
 }
 
 describe('production shell contract', () => {
