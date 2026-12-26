@@ -118,4 +118,74 @@ describe('all cards table', () => {
 		fireEvent.change(within(reopened).getByLabelText('Front'), { target: { value: 'front a' } });
 		expect(studyDrafts.get().values['card-edit:a']).toBeUndefined();
 	});
+
+	it('sorts by State and Next with aria-sort', async () => {
+		const now = Math.floor(Date.now() / 1000);
+		vi.mocked(transport.listFlashcards).mockResolvedValue([
+			{ ...card('mast', 'own'), intervalDays: 30, nextDue: now + 30 * 86_400 },
+			{ ...card('due', 'own'), intervalDays: 2, nextDue: now - 10 },
+			{ ...card('sus', 'own'), suspended: true, nextDue: now + 86_400 }
+		]);
+		renderApp('/review', { catalog });
+		const table = await screen.findByRole('table', { name: 'All cards' });
+		const stateBtn = within(table).getByRole('button', { name: 'State' });
+		const stateTh = stateBtn.closest('th')!;
+		expect(stateTh.getAttribute('aria-sort')).toBe('none');
+
+		fireEvent.click(stateBtn);
+		expect(stateTh.getAttribute('aria-sort')).toBe('ascending');
+		const rowNames = () => within(table).getAllByRole('row').slice(1).map((r) => within(r).getByRole('button').textContent);
+		expect(rowNames()).toEqual(['front due', 'front mast', 'front sus']);
+
+		fireEvent.click(stateBtn);
+		expect(stateTh.getAttribute('aria-sort')).toBe('descending');
+		expect(rowNames()).toEqual(['front sus', 'front mast', 'front due']);
+
+		const nextBtn = within(table).getByRole('button', { name: 'Next' });
+		fireEvent.click(nextBtn);
+		expect(nextBtn.closest('th')!.getAttribute('aria-sort')).toBe('ascending');
+		expect(rowNames()).toEqual(['front due', 'front mast', 'front sus']);
+	});
+
+	it('supports bulk selection, Select all N, sequential suspend with failure kept selected, reset confirm, and bulk delete with Undo', async () => {
+		const many = Array.from({ length: 22 }, (_, i) => card(`c${i + 1}`, 'own'));
+		vi.mocked(transport.listFlashcards).mockResolvedValue(many);
+		const suspend = vi.spyOn(transport, 'suspendFlashcard')
+			.mockResolvedValueOnce({ ...many[0], suspended: true })
+			.mockRejectedValueOnce(new Error('boom'));
+		const reset = vi.spyOn(transport, 'resetFlashcard').mockResolvedValue(many[1]);
+		const del = vi.spyOn(transport, 'deleteFlashcard').mockResolvedValue(undefined);
+
+		renderApp('/review', { catalog });
+		const table = await screen.findByRole('table', { name: 'All cards' });
+		fireEvent.click(within(table).getByLabelText('Select page'));
+		expect(screen.getByText('20 selected')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Select all 22' }));
+		expect(screen.getByText('22 selected')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+		expect(screen.queryByRole('toolbar', { name: 'Selected cards' })).toBeNull();
+
+		// Select 2 cards, suspend: first succeeds, second fails and stays selected.
+		fireEvent.click(within(table).getByLabelText('Select front c1'));
+		fireEvent.click(within(table).getByLabelText('Select front c2'));
+		expect(screen.getByText('2 selected')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Suspend' }));
+		await waitFor(() => expect(suspend).toHaveBeenCalledTimes(2));
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		expect(screen.getByText('1 selected')).toBeTruthy();
+
+		// Reset asks first via confirm dialog.
+		fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+		const dialog = await screen.findByRole('alertdialog');
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Reset' }));
+		await waitFor(() => expect(reset).toHaveBeenCalledWith('c2'));
+
+		// Bulk delete uses Undo toast.
+		fireEvent.click(within(table).getByLabelText('Select front c1'));
+		fireEvent.click(within(table).getByLabelText('Select front c2'));
+		fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		expect(await screen.findByText('2 cards deleted')).toBeTruthy();
+		await flushDeletes();
+		await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
+	});
 });
