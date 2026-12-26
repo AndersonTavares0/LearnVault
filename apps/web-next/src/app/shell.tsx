@@ -54,7 +54,13 @@ const navItems = () => [
 
 /** Cards due now, for the Review badge; the same query the Review page uses. */
 function useDueCount(enabled: boolean): number {
+	const client = useQueryClient();
 	const due = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported && enabled, queryFn: () => transport.dueFlashcardCount() });
+	// Every card a screen creates, grades or deletes is written into a cached list; the count follows all of them.
+	useEffect(() => client.getQueryCache().subscribe((event) => {
+		const [scope, list] = event.query.queryKey;
+		if (scope === 'flashcards' && list !== 'due' && event.type === 'updated' && event.action.type === 'success' && event.action.manual) void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+	}), [client]);
 	return due.data ?? 0;
 }
 

@@ -139,6 +139,19 @@ test('a sign-out the server never received is not shown as done', async ({ page,
 	expect(await signInPage.isVisible()).toBe(shownAsSignedOut);
 });
 
+// The lesson writes its new card straight into the cache; the shell's count has to follow.
+test('the Review badge counts a card made in a lesson at once', async ({ page, origin }) => {
+	const [lesson] = await signInWithLessons(page, origin, 2);
+	await openLesson(page, lesson);
+	await page.getByRole('tab', { name: /^Cards/ }).click();
+	await page.locator('#card-front').fill('What is a badge?');
+	await page.locator('#card-back').fill('A count');
+	await page.getByRole('button', { name: /Save card|Create card|Add card/ }).click();
+	await expect(page.getByText(/Card saved/)).toBeVisible();
+	await page.goto(`${origin}/#/library`);
+	await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Review 1' })).toBeVisible();
+});
+
 // lesson.tsx never reads setCompleted.error: the button goes back with no message, and nothing is queued.
 test.fail('a completion the server refused is reported', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
