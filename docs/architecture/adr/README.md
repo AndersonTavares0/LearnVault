@@ -12,3 +12,4 @@ The reusable template is located at [`.agents/templates/adr.md`](../../../.agent
 | [0004](0004-remote-course-roots.md) | Virtual course roots for remote sources | Accepted | 2026-11-14 |
 | [0005](0005-sync-journal-for-browser-writes.md) | Journal browser writes and bound the sync log | Accepted | 2026-11-14 |
 | [0006](0006-release-versioning-and-prerelease-retention.md) | Release versioning, pacing and pre-release retention | Accepted | 2026-11-17 |
+| [0007](0007-sync-replay-from-zero.md) | Pulling the sync journal again from cursor 0 is always harmless | Accepted | 2026-12-26 |
