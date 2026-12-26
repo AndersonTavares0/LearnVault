@@ -128,7 +128,7 @@ test('saving and cancelling a lesson note returns keyboard focus to the opener',
 	await page.getByRole('button', { name: 'Cancel' }).press('Enter');
 	await expect(notebookEdit).toBeFocused();
 	await notebookEdit.press('Enter');
-	await page.getByRole('textbox', { name: 'Note text' }).press('End');
+	await page.getByRole('textbox', { name: 'Note text' }).press('Control+End');
 	await page.keyboard.type(' in the notebook');
 	await page.getByRole('button', { name: 'Save', exact: true }).press('Enter');
 	await expect(page.getByText('Synthetic QA note edited in the notebook')).toBeVisible();

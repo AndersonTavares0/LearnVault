@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AudioStage } from '@/components/player/audio-stage';
 import { PanelButton, PlayerPanel, panelText, panelTitle } from '@/components/player/player-panel';
 import { useBookmarkMutations, useRescan, useSession } from '@/app/data';
@@ -106,18 +107,31 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	// Transcoded streams restart at `offset`, so the element's own clock is relative to it.
 	const [transcode, setTranscode] = useState<{ offset: number; reencode: boolean } | null>(null);
 	const [errorCode, setErrorCode] = useState<number | null>(null);
-	// `null` while the error's HTTP status is being probed; a saturated server answers 503.
-	const [serverBusy, setServerBusy] = useState<boolean | null>(null);
+	// What the server answers for the file after an error: `null` while asking, 0 when it cannot be reached.
+	const [answer, setAnswer] = useState<number | null>(null);
 	// Bumping this remounts the media element, so a failed load is requested again.
 	const [attempt, setAttempt] = useState(0);
 	const [notice, setNotice] = useState('');
-	const media = useRef<HTMLVideoElement & HTMLAudioElement>(null);
+	const media = useRef<(HTMLVideoElement & HTMLAudioElement) | null>(null);
+	const setMedia = useCallback((element: HTMLVideoElement & HTMLAudioElement) => {
+		media.current = element;
+		return () => {
+			media.current = null;
+			// Chromium keeps every loaded text track of the document, and through it the whole detached page:
+			// about 1,300 nodes per visit. Taking the track out of the discarded element releases them.
+			queueMicrotask(() => { if (!element.isConnected) element.querySelectorAll('track').forEach((track) => track.remove()); });
+		};
+	}, []);
 	const container = useRef<HTMLDivElement>(null);
 	const [stage, setStage] = useState<HTMLDivElement | null>(null);
 	const setContainer = useCallback((element: HTMLDivElement | null) => { container.current = element; setStage(element); }, []);
 	const lastSave = useRef(0);
 	const lastKnown = useRef(0);
+	// The position playback or seeking in this tab reached and nobody saved yet. A resumed position is not one:
+	// writing it back from a tab left open would undo what another device did since.
+	const unsaved = useRef<number | null>(null);
 	const appliedStart = useRef<string | null>(null);
+	const restartAt = useRef(0);
 	// The unmount/visibility flush must see the latest media id and callback without
 	// re-registering its listeners on every render.
 	const positionSink = useRef({ mediaId: null as string | null, save: onPosition });
@@ -188,11 +202,13 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		setLoop(null);
 		setTranscode(null);
 		setErrorCode(null);
-		setServerBusy(null);
+		setAnswer(null);
 	}
 	useEffect(() => {
+		restartAt.current = 0;
 		lastKnown.current = 0;
 		lastSave.current = 0;
+		unsaved.current = null;
 	}, [source]);
 
 	const seek = (seconds: number) => {
@@ -205,6 +221,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		if (id && target > 0) {
 			lastKnown.current = target;
 			lastSave.current = performance.now();
+			unsaved.current = null;
 			onPosition(id, Math.floor(target));
 		}
 	};
@@ -230,14 +247,22 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		applyStart(initialPosition);
 	}, [initialPosition, activeSource, transcode]); // eslint-disable-line react-hooks/exhaustive-deps -- applyStart reads only refs
 
-	// A hidden tab or a lesson change stops playback without a pause event; flush the last
-	// known position once, so leaving the player never loses more than the current tick.
+	/** Notes where the media is; only a change made here is worth saving. */
+	const reached = (at: number) => {
+		if (at !== lastKnown.current) unsaved.current = at;
+		lastKnown.current = at;
+	};
+	const flush = useCallback(() => {
+		const { mediaId: id, save } = positionSink.current;
+		const at = unsaved.current;
+		if (!id || !at) return;
+		unsaved.current = null;
+		lastSave.current = performance.now();
+		save(id, Math.floor(at));
+	}, []);
+	// A hidden tab or a lesson change stops playback without a pause event; flush what is
+	// not saved, so leaving the player never loses more than the current tick.
 	useEffect(() => {
-		const flush = () => {
-			const { mediaId: id, save } = positionSink.current;
-			const at = lastKnown.current;
-			if (id && at > 0) save(id, Math.floor(at));
-		};
 		const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
 		document.addEventListener('visibilitychange', onVisibility);
 		window.addEventListener('pagehide', flush);
@@ -246,11 +271,40 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			window.removeEventListener('pagehide', flush);
 			flush();
 		};
-	}, []);
+	}, [flush]);
 
 	useEffect(() => {
 		if (media.current) media.current.playbackRate = speed;
 	}, [speed, activeSource]);
+
+	const onMetadata = () => {
+		const element = media.current!;
+		element.playbackRate = speed;
+		// Keep the last known length when the element reports none (a transcoded stream can).
+		if (Number.isFinite(element.duration)) setTotal((transcode?.offset ?? 0) + element.duration);
+		// Loading a new source leaves the element paused without a pause event, so the bar is told here.
+		setPlaying(!element.paused);
+		setVolume(element.volume);
+		setMuted(element.muted);
+		const start = restartAt.current || initialPosition;
+		if (!transcode && start) applyStart(start);
+	};
+	const onMediaError = () => {
+		setLoading(true); // until the server's answer says what to show
+		const code = media.current?.error?.code ?? null;
+		setErrorCode(code);
+		// The element error carries no HTTP status, and Chromium reports an unreachable server as an unsupported
+		// format; a HEAD probe tells those, a saturated server (503) and a missing file (404) apart.
+		if (code === 3 || __LEARNVAULT_TRANSPORT__ !== 'http' || !source) { setAnswer(200); return; }
+		setAnswer(null);
+		void fetch(source, { method: 'HEAD', signal: AbortSignal.timeout(4000) }).then((response) => setAnswer(response.status), () => setAnswer(0));
+	};
+	// The page opens as a transition, which builds the element before React listens to it. A short file can fail
+	// or load in that gap, and the event is gone, so its state is read once the element is on the page.
+	useEffect(() => {
+		if (media.current?.error) onMediaError();
+		else if (media.current && media.current.readyState >= 1) onMetadata();
+	}, [attempt, kind]); // eslint-disable-line react-hooks/exhaustive-deps -- once per element
 
 	const changeSpeed = (next: PlaybackSpeed) => onPreferencesChange({ ...(kind === 'audio' ? { ...preferences, audioSpeed: next } : { ...preferences, videoSpeed: next }), courseSpeeds: { ...preferences.courseSpeeds, [courseId]: next } });
 	const toggleFullscreen = () => {
@@ -277,14 +331,17 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		}
 	};
 	const retry = () => {
+		// The new element starts at zero: go back to where this one stopped, or to the saved position.
+		appliedStart.current = null;
+		restartAt.current = lastKnown.current;
 		setErrorCode(null);
-		setServerBusy(null);
+		setAnswer(null);
 		setAttempt((count) => count + 1);
 	};
 	const startTranscode = (reencode: boolean) => {
-		setTranscode({ offset: absoluteTime() || initialPosition || 0, reencode });
+		setTranscode({ offset: absoluteTime() || lastKnown.current || initialPosition || 0, reencode });
 		setErrorCode(null);
-		setServerBusy(null);
+		setAnswer(null);
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -311,9 +368,12 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		else if (typeof action === 'object' && element.duration > 0) seek(seekPercentPosition((transcode?.offset ?? 0) + element.duration, action.percent));
 	};
 
+	// The file did arrive, so the browser is what could not play it.
+	const delivered = answer !== null && answer >= 200 && answer < 400;
 	const errorMessage = useMemo(() => {
-		if (serverBusy) return [tr('The server is busy right now.', 'O servidor está ocupado agora.'), tr('Too many streams are open or the server is under load. Wait a moment and try again; nothing is lost.', 'Há muitas reproduções abertas ou o servidor está sobrecarregado. Espere um momento e tente de novo; nada foi perdido.')];
-		if (errorCode === 4) {
+		if (answer === 0) return [tr('The server did not answer.', 'O servidor não respondeu.'), tr('Check that LearnVault is running and that this device is on the same network, then try again. Your place in the lesson is kept.', 'Verifique se o LearnVault está em execução e se este dispositivo está na mesma rede, depois tente de novo. Seu ponto na aula fica guardado.')];
+		if (answer === 503) return [tr('The server is busy right now.', 'O servidor está ocupado agora.'), tr('Too many streams are open or the server is under load. Wait a moment and try again; nothing is lost.', 'Há muitas reproduções abertas ou o servidor está sobrecarregado. Espere um momento e tente de novo; nada foi perdido.')];
+		if (errorCode === 4 && delivered) {
 			const recovery = capabilities.data?.transcoding
 				? tr('Try compatibility mode.', 'Tente o modo de compatibilidade.')
 				: capabilities.data?.systemPlayer
@@ -326,7 +386,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		}
 		if (errorCode === 3) return [tr('The media could not be decoded.', 'Não foi possível reproduzir o arquivo.'), tr('The file may be damaged or use a codec your hardware cannot decode.', 'O arquivo pode estar danificado ou usar um formato incompatível com este dispositivo.')];
 		return [tr('Could not load this media.', 'Não foi possível carregar esta mídia.'), tr('The file may have moved or its drive may be disconnected. Reconnect it and use Refresh courses in My learning; your progress is kept.', 'O arquivo pode ter sido movido ou o disco desconectado. Reconecte e use Atualizar cursos no Início; seu progresso fica salvo.')];
-	}, [capabilities.data?.systemPlayer, capabilities.data?.transcoding, errorCode, serverBusy]);
+	}, [capabilities.data?.systemPlayer, capabilities.data?.transcoding, answer, delivered, errorCode]);
 
 	if (!activeSource) {
 		const missing = mediaAvailability(lesson.media) === 'missing';
@@ -344,22 +404,12 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	}
 
 	const mediaProps = {
-		ref: media,
+		ref: setMedia,
 		src: activeSource,
 		// The browser's own controls are off: the bar below is the one set of controls.
 		preload: 'metadata',
 		'aria-label': tr(`Lesson player: ${lesson.title}`, `Player da aula: ${lesson.title}`),
-		onLoadedMetadata: () => {
-			const element = media.current!;
-			element.playbackRate = speed;
-			// Keep the last known length when the element reports none (a transcoded stream can).
-			if (Number.isFinite(element.duration)) setTotal((transcode?.offset ?? 0) + element.duration);
-			// Loading a new source leaves the element paused without a pause event, so the bar is told here.
-			setPlaying(!element.paused);
-			setVolume(element.volume);
-			setMuted(element.muted);
-			if (!transcode && initialPosition) applyStart(initialPosition);
-		},
+		onLoadedMetadata: onMetadata,
 		onTimeUpdate: () => {
 			const at = absoluteTime();
 			if (loop?.b != null && at >= loop.b) { seek(loop.a); return; }
@@ -367,12 +417,9 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			// A source swap can leave the length event unseen; the element still knows it.
 			const length = media.current?.duration;
 			if (length && Number.isFinite(length)) setTotal((transcode?.offset ?? 0) + length);
-			lastKnown.current = at;
+			reached(at);
 			onTime(at);
-			if (mediaId && at >= 1 && shouldSavePosition(lastSave.current, performance.now(), SAVE_INTERVAL_MS)) {
-				lastSave.current = performance.now();
-				onPosition(mediaId, Math.floor(at));
-			}
+			if (at >= 1 && shouldSavePosition(lastSave.current, performance.now(), SAVE_INTERVAL_MS)) flush();
 		},
 		onLoadStart: () => setLoading(true),
 		onWaiting: () => setLoading(true),
@@ -385,21 +432,11 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		onPlay: () => setPlaying(true),
 		onPause: () => {
 			setPlaying(false);
-			const at = absoluteTime();
-			lastKnown.current = at;
-			if (mediaId && at > 0) onPosition(mediaId, Math.floor(at));
+			reached(absoluteTime());
+			flush();
 		},
 		onEnded: () => { setLoading(false); setPlaying(false); if (mediaId) onEnded(mediaId); },
-		onError: () => {
-			setLoading(false);
-			const code = media.current?.error?.code ?? null;
-			setErrorCode(code);
-			// The element error carries no HTTP status; a HEAD probe tells a saturated server (503)
-			// from a missing file (404), which otherwise read the same to the user.
-			if (code === 3 || __LEARNVAULT_TRANSPORT__ !== 'http' || !source) { setServerBusy(false); return; }
-			setServerBusy(null);
-			void fetch(source, { method: 'HEAD', signal: AbortSignal.timeout(4000) }).then((response) => setServerBusy(response.status === 503), () => setServerBusy(false));
-		},
+		onError: onMediaError,
 		className: 'w-full bg-black'
 	} as const;
 
@@ -412,10 +449,11 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		onPreferencesChange({ ...next, subtitleLanguage: chosen ? subtitleLanguage(chosen.name) ?? preferences.subtitleLanguage : preferences.subtitleLanguage });
 	};
 	// On the picture the bar is white on a dark fade; under audio it is an ordinary card.
-	const look = cn('size-11 rounded-full lg:size-9 lg:rounded-lg', onVideo && 'text-white hover:bg-white/20 hover:text-white aria-pressed:bg-white/25');
+	const look = cn(onVideo && 'text-white hover:bg-white/20 hover:text-white aria-pressed:bg-white/25');
 	const loopText = !loop ? null : loop.b === null ? tr(`Loop from ${formatDuration(loop.a)}: set end`, `Laço de ${formatDuration(loop.a)}: marcar fim`) : tr(`Looping ${formatDuration(loop.a)}–${formatDuration(loop.b)}: clear`, `Repetindo ${formatDuration(loop.a)}–${formatDuration(loop.b)}: limpar`);
 	const cycleLoop = () => setLoop(!loop ? { a: absoluteTime(), b: null } : loop.b === null ? (absoluteTime() > loop.a + 1 ? { a: loop.a, b: absoluteTime() } : loop) : null);
 	const togglePlay = () => { const element = media.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()); };
+	const toggleMute = () => { if (media.current) media.current.muted = !media.current.muted; };
 	const toggleCaptions = () => {
 		setCaptionsOn(!captionsOn);
 	};
@@ -460,18 +498,18 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const subtitleDisplay = subtitle ? (subtitleLanguage(subtitle.name)?.toUpperCase() ?? subtitle.name) : tr('Off', 'Desligadas');
 	const settingsMenu = (
 		<DropdownMenu>
-			<DropdownMenuTrigger render={<Button variant="ghost" size="icon" className={look} aria-label={tr('Player settings', 'Configurações do player')} />}><Settings /></DropdownMenuTrigger>
+			<DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className={look} aria-label={tr('Player settings', 'Configurações do player')} />}><Settings /></DropdownMenuTrigger>
 			<DropdownMenuContent align="end" side="top" container={stage} className="w-72 border-white/10 bg-[#16171A] text-[#E9EAEB]">
 				<DropdownMenuSub>
 					<DropdownMenuSubTrigger className="focus:bg-white/10 focus:text-white">
 						<Gauge className="size-4" aria-hidden="true" />
 						<span>{tr('Speed', 'Velocidade')}</span>
-						<span aria-hidden="true" className="ml-auto font-mono text-xs text-[#A8AAAD]">{speed}×</span>
+						<span aria-hidden="true" className="ml-auto text-xs text-[#A8AAAD]">{speed}×</span>
 					</DropdownMenuSubTrigger>
 					<DropdownMenuSubContent container={stage} className="w-36 border-white/10 bg-[#16171A] text-[#E9EAEB]">
 						<DropdownMenuRadioGroup value={String(speed)} onValueChange={(value) => changeSpeed(Number(value) as PlaybackSpeed)}>
 							{PLAYBACK_SPEEDS.map((value) => (
-								<DropdownMenuRadioItem key={value} value={String(value)} className="font-mono focus:bg-white/10 focus:text-white">{value}×</DropdownMenuRadioItem>
+								<DropdownMenuRadioItem key={value} value={String(value)} className="focus:bg-white/10 focus:text-white">{value}×</DropdownMenuRadioItem>
 							))}
 						</DropdownMenuRadioGroup>
 					</DropdownMenuSubContent>
@@ -490,6 +528,12 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 							</DropdownMenuRadioGroup>
 						</DropdownMenuSubContent>
 					</DropdownMenuSub>
+				)}
+				{onVideo && (
+					<DropdownMenuItem onClick={toggleMute} className="focus:bg-white/10 focus:text-white sm:hidden">
+						{muted ? <VolumeX className="size-4" aria-hidden="true" /> : <Volume2 className="size-4" aria-hidden="true" />}
+						<span>{muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')}</span>
+					</DropdownMenuItem>
 				)}
 				<DropdownMenuItem onClick={cycleLoop} className="focus:bg-white/10 focus:text-white">
 					<Repeat className="size-4" aria-hidden="true" />
@@ -542,33 +586,32 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		</DropdownMenu>
 	);
 	const remaining = Math.max(0, total - now);
-	const audioButton = 'size-9 rounded-lg text-secondary-foreground';
+	const audioButton = 'text-secondary-foreground';
 	const audioBar = (
 		<div className="space-y-2">
 			{seekControl}
-			<div className="flex items-center font-mono text-xs tabular-nums text-muted-foreground">
+			<div className="flex items-center text-xs text-muted-foreground">
 				<span><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}</span>
 				{loopText && <span className="mx-auto font-sans text-ink-blue-text">{loopText}</span>}
 				<span className="ml-auto">-{formatDuration(remaining)}</span>
 			</div>
 			<div role="toolbar" aria-label={tr('Player controls', 'Controles do player')} className="flex flex-wrap items-center gap-x-2 gap-y-2 pt-1">
-				<Button variant="ghost" size="icon" className={audioButton} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><RotateCcw /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
+				<Button variant="ghost" size="icon-sm" className={audioButton} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><RotateCcw /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
 				<Button size="icon" className="size-12 rounded-full" onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} aria-keyshortcuts="k Space">{playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}</Button>
-				<Button variant="ghost" size="icon" className={audioButton} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><RotateCw /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
-				<div className="ml-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-					<div role="radiogroup" aria-label={tr('Speed', 'Velocidade')} className="flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
+				<Button variant="ghost" size="icon-sm" className={audioButton} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><RotateCw /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
+				<div className="flex flex-wrap items-center gap-x-2 gap-y-1 max-sm:w-full sm:ml-2">
+					<div role="radiogroup" aria-label={tr('Speed', 'Velocidade')} title={tr('Remembered for this course', 'Lembrada para este curso')} className="flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5 max-sm:w-full">
 						{PLAYBACK_SPEEDS.map((value) => (
-							<button key={value} type="button" role="radio" aria-checked={speed === value} onClick={() => changeSpeed(value)} className={cn('h-7 rounded-md px-2 font-mono text-xs focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', speed === value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{String(value).replace('.', getLocale().startsWith('pt') ? ',' : '.')}×</button>
+							<button key={value} type="button" role="radio" aria-checked={speed === value} onClick={() => changeSpeed(value)} className={cn('h-8 rounded-md px-2 text-xs max-sm:flex-1 max-sm:px-0 touch:h-11 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', speed === value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{String(value).replace('.', getLocale().startsWith('pt') ? ',' : '.')}×</button>
 						))}
 					</div>
-					<span className="text-xs whitespace-nowrap text-muted-foreground">{tr('remembered for this course', 'lembrada para este curso')}</span>
 				</div>
-				<div className="ml-auto flex flex-wrap items-center gap-1">
+				<div className="flex flex-wrap items-center gap-1 sm:ml-auto">
 					<Button variant="outline" size="sm" aria-pressed={Boolean(loop)} onClick={cycleLoop}>{loop ? tr('Clear A–B', 'Limpar A–B') : tr('Loop A–B', 'Repetir A–B')}</Button>
-					{mediaId && <Button variant="ghost" size="icon" className={audioButton} disabled={addBookmark.isPending} onClick={() => addBookmark.mutate({ positionSeconds: Math.floor(now), label: tr(`Marker at ${formatDuration(now)}`, `Marcador em ${formatDuration(now)}`) })} aria-label={tr('Add timestamp here', 'Marcar este ponto')}><Bookmark /></Button>}
-					<Button variant="ghost" size="icon" className={audioButton} aria-pressed={muted} onClick={() => { if (media.current) media.current.muted = !media.current.muted; }} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
-					{captions.src && <Button variant="ghost" size="icon" className={audioButton} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
-					{onTranscript && <Button variant="ghost" size="icon" className={audioButton} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
+					{mediaId && <Button variant="ghost" size="icon-sm" className={audioButton} disabled={addBookmark.isPending} onClick={() => addBookmark.mutate({ positionSeconds: Math.floor(now), label: tr(`Marker at ${formatDuration(now)}`, `Marcador em ${formatDuration(now)}`) })} aria-label={tr('Add timestamp here', 'Marcar este ponto')}><Bookmark /></Button>}
+					<Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={muted} onClick={toggleMute} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
+					{captions.src && <Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
+					{onTranscript && <Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
 					{settingsMenu}
 				</div>
 			</div>
@@ -577,26 +620,26 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const bar = (
 		<div className={cn('space-y-1', onVideo ? 'relative bg-black px-3 pt-1 pb-2 text-white sm:absolute sm:inset-x-0 sm:bottom-0 sm:z-10 sm:bg-transparent sm:bg-linear-to-t sm:from-black/85 sm:via-black/55 sm:to-transparent sm:pt-12 sm:transition-opacity' : 'rounded-[1.5rem] border bg-card p-3', onVideo && (playing ? 'sm:opacity-0 sm:group-hover/player:opacity-100 sm:group-focus-within/player:opacity-100 sm:[@media(hover:none)]:opacity-100' : ''))}>
 			{seekControl}
-			<div role="toolbar" aria-label={tr('Player controls', 'Controles do player')} className="flex flex-wrap items-center gap-x-0.5">
-				<Button variant="ghost" size="icon" className={look} onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} aria-keyshortcuts="k Space">{playing ? <Pause /> : <Play />}</Button>
-				<Button variant="ghost" size="icon" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><Rewind /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
-				<Button variant="ghost" size="icon" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><FastForward /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
-				<Button variant="ghost" size="icon" className={look} aria-pressed={muted} onClick={() => { if (media.current) media.current.muted = !media.current.muted; }} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
-				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => { const element = media.current; if (!element) return; element.volume = Number(event.target.value); element.muted = false; }} className="hidden h-11 min-h-11 w-20 cursor-pointer accent-[var(--reward-fill)] sm:block" />
-				<span className="mx-0.5 font-mono text-xs tabular-nums max-[374px]:hidden sm:mx-2"><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}{total > 0 && <span className={onVideo ? 'text-white/70' : 'text-muted-foreground'}> / {formatDuration(total)}</span>}</span>
+			<div role="toolbar" aria-label={tr('Player controls', 'Controles do player')} className="flex flex-wrap items-center gap-x-0.5 max-sm:-mx-2">
+				<Button variant="ghost" size="icon-sm" className={look} onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} aria-keyshortcuts="k Space">{playing ? <Pause /> : <Play />}</Button>
+				<Button variant="ghost" size="icon-sm" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><Rewind /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
+				<Button variant="ghost" size="icon-sm" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><FastForward /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
+				<Button variant="ghost" size="icon-sm" className={cn(look, 'max-sm:hidden')} aria-pressed={muted} onClick={toggleMute} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
+				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => { const element = media.current; if (!element) return; element.volume = Number(event.target.value); element.muted = false; }} style={{ '--p': `${muted ? 0 : volume * 100}%` } as React.CSSProperties} className={cn('player-seek hidden h-9 w-20 cursor-pointer touch:h-11 sm:block', onVideo && 'player-seek-video')} />
+				<span className="mx-0.5 text-xs max-[359px]:hidden sm:mx-2"><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}{total > 0 && <span className={onVideo ? 'text-white/70' : 'text-muted-foreground'}> / {formatDuration(total)}</span>}</span>
 				<div className="ml-auto flex flex-wrap items-center justify-end">
-					{captions.src && <Button variant="ghost" size="icon" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
-					{onTranscript && <Button variant="ghost" size="icon" className={look} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
+					{captions.src && <Button variant="ghost" size="icon-sm" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
+					{onTranscript && <Button variant="ghost" size="icon-sm" className={cn(look, 'max-sm:hidden')} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
 					{loopText && (
-						<Button variant="ghost" size="sm" className={cn(look, 'h-11 w-auto px-3 text-xs lg:h-9 lg:w-auto')} aria-pressed onClick={cycleLoop}><Repeat />{loopText}</Button>
+						<Button variant="ghost" size="sm" className={look} aria-pressed onClick={cycleLoop}><Repeat />{loopText}</Button>
 					)}
 					<Label htmlFor="player-speed" className="sr-only">{tr('Speed', 'Velocidade')}</Label>
-					<select id="player-speed" value={speed} onChange={(event) => changeSpeed(Number(event.target.value) as PlaybackSpeed)} className={cn('h-11 w-14 cursor-pointer appearance-none rounded-full bg-transparent px-1 text-center text-sm font-medium sm:w-16 sm:px-2', onVideo ? 'text-white hover:bg-white/20 [&>option]:bg-card [&>option]:text-foreground' : 'hover:bg-muted')} aria-keyshortcuts="[ ]">
+					<select id="player-speed" value={speed} onChange={(event) => changeSpeed(Number(event.target.value) as PlaybackSpeed)} className={cn('h-9 w-12 cursor-pointer appearance-none rounded-lg bg-transparent px-1 text-center text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:h-11 sm:w-14', onVideo ? 'text-white hover:bg-white/20 [&>option]:bg-card [&>option]:text-foreground' : 'hover:bg-muted')} aria-keyshortcuts="[ ]">
 						{PLAYBACK_SPEEDS.map((value) => <option key={value} value={value}>{value}×</option>)}
 					</select>
 					{settingsMenu}
-					{onVideo && onCinema && <Button variant="ghost" size="icon" className={cn(look, 'hidden lg:inline-flex')} aria-pressed={cinema} onClick={onCinema} aria-label={tr('Cinema mode', 'Modo cinema')} aria-keyshortcuts="t"><Clapperboard /></Button>}
-					{onVideo && <Button variant="ghost" size="icon" className={look} onClick={toggleFullscreen} aria-label={fullscreen ? tr('Exit fullscreen', 'Sair da tela cheia') : tr('Fullscreen', 'Tela cheia')} aria-keyshortcuts="f">{fullscreen ? <Minimize /> : <Maximize />}</Button>}
+					{onVideo && onCinema && <Button variant="ghost" size="icon-sm" className={cn(look, 'hidden lg:inline-flex')} aria-pressed={cinema} onClick={onCinema} aria-label={tr('Cinema mode', 'Modo cinema')} aria-keyshortcuts="t"><Clapperboard /></Button>}
+					{onVideo && <Button variant="ghost" size="icon-sm" className={look} onClick={toggleFullscreen} aria-label={fullscreen ? tr('Exit fullscreen', 'Sair da tela cheia') : tr('Fullscreen', 'Tela cheia')} aria-keyshortcuts="f">{fullscreen ? <Minimize /> : <Maximize />}</Button>}
 				</div>
 			</div>
 		</div>
@@ -625,17 +668,17 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	return (
 		<div className="space-y-3">
 			<p role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{notice}</p>
-			{errorCode !== null && serverBusy !== null ? (
+			{errorCode !== null && answer !== null ? (
 				<PlayerPanel role="alert">
-					{errorCode === 4 && !serverBusy ? <VideoOff aria-hidden="true" className="size-7 text-[#CACCCE]" strokeWidth={1.75} /> : <TriangleAlert aria-hidden="true" className="size-7 text-[#E0AD4A]" strokeWidth={1.75} />}
+					{errorCode === 4 && delivered ? <VideoOff aria-hidden="true" className="size-7 text-[#CACCCE]" strokeWidth={1.75} /> : <TriangleAlert aria-hidden="true" className="size-7 text-[#E0AD4A]" strokeWidth={1.75} />}
 					<p className={panelTitle}>{errorMessage[0]}</p>
 					<p className={panelText}>{errorMessage[1]}</p>
 					<div className="flex flex-wrap justify-center gap-2 pt-1">
-						{capabilities.data?.transcoding && <PanelButton primary onClick={() => startTranscode(false)}><Zap />{tr('Play with on-demand transcoding', 'Usar modo de compatibilidade')}</PanelButton>}
-						{(serverBusy || errorCode !== 4) && <PanelButton primary={!capabilities.data?.transcoding} onClick={retry}>{tr('Try again', 'Tentar de novo')}</PanelButton>}
-						{capabilities.data?.transcoding && showReencode && <PanelButton onClick={() => startTranscode(true)}>{tr('Re-encode video (H.264)', 'Tentar em outro formato')}</PanelButton>}
+						{delivered && capabilities.data?.transcoding && <PanelButton primary onClick={() => startTranscode(false)}><Zap />{tr('Play with on-demand transcoding', 'Usar modo de compatibilidade')}</PanelButton>}
+						{!(errorCode === 4 && delivered) && <PanelButton primary={!(delivered && capabilities.data?.transcoding)} onClick={retry}>{tr('Try again', 'Tentar de novo')}</PanelButton>}
+						{delivered && capabilities.data?.transcoding && showReencode && <PanelButton onClick={() => startTranscode(true)}>{tr('Re-encode video (H.264)', 'Tentar em outro formato')}</PanelButton>}
 						{capabilities.data?.systemPlayer && <PanelButton onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</PanelButton>}
-						<Link to="/" className={cn(buttonVariants({ variant: 'outline' }), 'border-white/[0.18] bg-white/[0.08] text-[13px] text-[#F4F4F5] hover:bg-white/15 hover:text-white')}>{tr('Go to My learning', 'Ir para o Início')}</Link>
+						<Link to="/" className={cn(buttonVariants({ variant: 'outline' }), 'border-white/[0.18] bg-white/[0.08] text-xs text-[#F4F4F5] hover:bg-white/15 hover:text-white')}>{tr('Go to My learning', 'Ir para o Início')}</Link>
 					</div>
 				</PlayerPanel>
 			) : (
@@ -643,16 +686,20 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			)}
 
 			{hasChoices && (
-				<div className="flex flex-wrap items-center gap-2">
+				<div className={cn('flex flex-wrap items-center gap-2', onVideo && 'max-sm:px-5')}>
 					{available(lesson.media).length > 1 && (
 					<>
-						<Label htmlFor="player-media" className="ml-2">{tr('Video', 'Vídeo')}</Label>
-						<select id="player-media" value={mediaId ?? ''} onChange={(event) => {
-							onPreferencesChange(updateLessonPreference(preferences, courseId, lesson.path, { mediaId: event.target.value }));
+						<Label htmlFor="player-media">{tr('Version', 'Versão')}</Label>
+						<Select items={available(lesson.media).map((file) => ({ value: file.mediaId, label: file.name }))} value={mediaId ?? ''} onValueChange={(value) => {
+							if (!value) return;
+							onPreferencesChange(updateLessonPreference(preferences, courseId, lesson.path, { mediaId: value }));
 							onSelectMedia?.();
-						}} className="h-11 max-w-48 rounded-lg border border-input bg-background px-2 text-sm">
-							{available(lesson.media).map((file) => <option key={file.mediaId} value={file.mediaId}>{file.name}</option>)}
-						</select>
+						}}>
+							<SelectTrigger id="player-media" className="max-w-full"><SelectValue /></SelectTrigger>
+							<SelectContent align="start" aria-label={tr('Version', 'Versão')}>
+								{available(lesson.media).map((file) => <SelectItem key={file.mediaId} value={file.mediaId!}>{file.name}</SelectItem>)}
+							</SelectContent>
+						</Select>
 					</>
 				)}
 				</div>

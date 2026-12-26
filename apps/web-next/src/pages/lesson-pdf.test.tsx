@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { studyDrafts } from '@/components/player/study-drafts';
 import { fakePdfjs } from '@/test/fake-pdfjs';
 import { transport, type Catalog, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
@@ -48,6 +49,17 @@ describe('PDF lesson', () => {
 		expect(screen.queryByRole('region', { name: 'Timestamps' })).toBeNull();
 		fireEvent.click(screen.getByRole('tab', { name: /^Cards/ }));
 		expect(await screen.findByRole('form', { name: 'New card' })).toBeTruthy();
+	});
+
+	it('turns a note into a card and shows the form', async () => {
+		renderApp('/course/c/c%2FReading', { catalog });
+		await screen.findByLabelText('Page');
+		fireEvent.click(screen.getByRole('tab', { name: /^Notes/ }));
+		fireEvent.change(await screen.findByLabelText('Note text'), { target: { value: 'Key idea' } });
+		fireEvent.click(screen.getByRole('button', { name: 'Make card' }));
+		expect(screen.getByRole('tab', { name: /^Cards/, selected: true })).toBeTruthy();
+		expect((screen.getByLabelText('Back: answer or explanation') as HTMLTextAreaElement).value).toBe('Key idea');
+		studyDrafts.set({ owner: null, values: {} });
 	});
 
 	it('opens only the PDF reader\'s shortcut sheet with ?', async () => {

@@ -105,13 +105,13 @@ test('the player settings menu opens inside the fullscreen player', async ({ pag
 	expect(await item.evaluate((element) => Boolean(document.fullscreenElement?.contains(element)))).toBe(true);
 });
 
-test('every lesson tool fits without horizontal scrolling at narrow widths', async ({ page, origin }) => {
+test('the lesson tools stay on one row and the page never scrolls sideways', async ({ page, origin }) => {
 	await openVideoLesson(page, origin, 'light');
 	const tools = page.getByRole('tablist', { name: 'Lesson tools' });
-	// Desktop keeps Course contents / Transcript in the sticky right sidebar and 4 clean tabs below the video; phones add Contents & Transcript.
-	await expect(tools.getByRole('tab')).toHaveText(['Overview', /^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/]);
+	// Desktop keeps Contents and Transcript in the right column; phones add them to the tabs.
+	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, 'Overview', /^Timestamps\s*\d+$/]);
 	await page.setViewportSize({ width: 390, height: 844 });
-	await expect(tools.getByRole('tab')).toHaveText(['Overview', /^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/, 'Contents', 'Transcript']);
+	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, 'Contents', 'Overview', /^Timestamps\s*\d+$/, 'Transcript']);
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
 	for (const theme of ['light', 'dark'] as const) {
 		if (theme === 'dark') {
@@ -124,7 +124,7 @@ test('every lesson tool fits without horizontal scrolling at narrow widths', asy
 		for (const width of [320, 390, 768]) {
 			await page.setViewportSize({ width, height: 844 });
 			const context = `${width}px ${theme}`;
-			expect(await tools.evaluate((list) => list.scrollWidth - list.clientWidth), context).toBeLessThanOrEqual(1);
+			expect(await tools.getByRole('tab').evaluateAll((tabs) => new Set(tabs.map((tab) => tab.getBoundingClientRect().top)).size), context).toBe(1);
 			expect(await page.getByRole('main').evaluate((main) => main.scrollWidth - main.clientWidth), context).toBeLessThanOrEqual(1);
 			for (const tab of await tools.getByRole('tab').all()) {
 				expect(await tab.evaluate((el) => el.getBoundingClientRect().height), context).toBeGreaterThanOrEqual(44);
@@ -348,7 +348,8 @@ test('switching to another video of the lesson keeps the bar in step and clears 
 	const loopChip = page.getByRole('button', { name: /^Loop from|^Looping/ });
 	await expect(loopChip).toHaveAttribute('aria-pressed', 'true');
 
-	await page.getByLabel('Video', { exact: true }).selectOption({ index: 1 });
+	await page.getByRole('combobox', { name: 'Version' }).click();
+	await page.getByRole('listbox').getByRole('option').nth(1).click();
 	await expect(page.getByRole('slider', { name: 'Seek' })).toBeVisible();
 	await expectBarMatchesVideo(page);
 	await expect(loopChip).toHaveCount(0);

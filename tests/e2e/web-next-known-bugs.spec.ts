@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { TINY_WEBM_BASE64 } from './fixtures/tiny-webm';
 import { createTest, openLesson, signIn, signInWithLessons } from './web-next-support';
 
-// Confirmed bugs. Each test states the wanted behaviour, so it fails today and `test.fail` keeps CI green.
-// Once the bug is fixed Playwright reports "Expected to fail, but passed": remove `.fail` in that fix.
+// Confirmed bugs. Each test states the wanted behaviour; `test.fail` marks the ones still open and keeps CI green.
+// Once a bug is fixed Playwright reports "Expected to fail, but passed": remove `.fail` in that fix.
 
 const video = Buffer.from(TINY_WEBM_BASE64, 'base64');
 const subtitles = 'WEBVTT\n\n00:00.000 --> 00:02.000\nHello there\n';
@@ -18,8 +18,7 @@ const test = createTest(async (course) => {
 
 const playToEnd = (page: Page) => page.locator('video').evaluate((element: HTMLVideoElement) => { element.muted = true; return element.play(); });
 
-// study-notes.tsx keeps the draft only in component state, and the expired session unmounts the lesson.
-test.fail('a note being written survives an expired session', async ({ page, origin, context }) => {
+test('a note being written survives an expired session', async ({ page, origin, context }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
 	const editor = page.locator('#note-draft');
@@ -33,8 +32,7 @@ test.fail('a note being written survives an expired session', async ({ page, ori
 	await expect(editor).toHaveValue('Ten minutes of thinking');
 });
 
-// Same cause: a reload, a closed tab or another lesson drops the draft without a warning.
-test.fail('a note being written survives a visit to another lesson', async ({ page, origin }) => {
+test('a note being written survives a visit to another lesson', async ({ page, origin }) => {
 	const [first, second] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, first);
 	await page.locator('#note-draft').fill('Half a thought');
@@ -45,8 +43,7 @@ test.fail('a note being written survives a visit to another lesson', async ({ pa
 	await expect(page.locator('#note-draft')).toHaveValue('Half a thought');
 });
 
-// lesson.tsx counts down and navigates even while the learner types; the rest of the text lands in the next lesson.
-test.fail('autoplay does not leave the lesson while a note is being written', async ({ page, origin }) => {
+test('autoplay does not leave the lesson while a note is being written', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
 	await page.locator('label', { hasText: 'Autoplay next' }).click();
@@ -57,8 +54,7 @@ test.fail('autoplay does not leave the lesson while a note is being written', as
 	await expect(page.locator('#note-draft')).toHaveValue('Still typing', { timeout: 500 });
 });
 
-// study-notes.tsx clears the editor when the save ends, with whatever was typed after Ctrl+Enter.
-test.fail('text typed while a note is being saved is kept', async ({ page, origin }) => {
+test('text typed while a note is being saved is kept', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
 	await page.route('**/api/study/notes', async (route) => {
@@ -73,8 +69,7 @@ test.fail('text typed while a note is being saved is kept', async ({ page, origi
 	await expect(editor).toHaveValue(/and the second/);
 });
 
-// media-player.tsx flushes the last known position on hide and unmount even if it was already saved.
-test.fail('leaving an idle tab does not overwrite a newer position from another device', async ({ page, origin }) => {
+test('leaving an idle tab does not overwrite a newer position from another device', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
 	await page.locator('video').evaluate(async (element: HTMLVideoElement) => {
@@ -138,8 +133,7 @@ test.fail('a sign-out the server never received is not shown as done', async ({ 
 	expect(await signInPage.isVisible()).toBe(shownAsSignedOut);
 });
 
-// lesson.tsx never reads setCompleted.error: the button goes back with no message, and nothing is queued.
-test.fail('a completion the server refused is reported', async ({ page, origin }) => {
+test('a completion the server refused is reported', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
 	await page.route('**/api/study/completed', (route) => route.abort('connectionrefused'));
@@ -147,8 +141,7 @@ test.fail('a completion the server refused is reported', async ({ page, origin }
 	await expect(page.getByRole('alert')).toBeVisible();
 });
 
-// media-player.tsx reads MediaError 4 as a codec problem; Chromium also gives it when the server cannot be reached.
-test.fail('an unreachable server is not reported as an unsupported format', async ({ page, origin }) => {
+test('an unreachable server is not reported as an unsupported format', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await page.route('**/api/media?*', (route) => route.abort('connectionrefused'));
 	await openLesson(page, lesson);
@@ -166,14 +159,13 @@ const namesTest = createTest(async (course) => {
 	await writeFile(join(module, '04 F# song.mp3'), video);
 });
 
-// player.ts cuts paths and names at `#` or `?` as if they were URLs, so the extension is lost.
-namesTest.fail('subtitles load when a folder has # in its name', async ({ page, origin }) => {
+namesTest('subtitles load when a folder has # in its name', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 4);
 	await openLesson(page, lesson);
 	await expect(page.locator('track')).toHaveCount(1);
 });
 
-namesTest.fail('an audio file with # in its name uses the audio player', async ({ page, origin }) => {
+namesTest('an audio file with # in its name uses the audio player', async ({ page, origin }) => {
 	const lessons = await signInWithLessons(page, origin, 4);
 	await openLesson(page, lessons[3]);
 	await expect(page.locator('audio')).toHaveCount(1);

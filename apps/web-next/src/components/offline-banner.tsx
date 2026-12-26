@@ -19,8 +19,8 @@ export function OfflineBanner() {
 	if (online || transportKind !== 'http') return null;
 	return (
 		<Banner tone="warn" icon={WifiOff} label={tr('Connection', 'Conexão')}
-			actions={queued > 0 && <span className="font-mono text-xs tabular-nums">{tr(`${queued} queued`, `${queued} na fila`)}</span>}>
-			{tr('No connection to the server. Notes and progress stay on this device and go out when it is back.', 'Sem conexão com o servidor. Notas e progresso ficam guardados aqui e vão quando voltar.')}
+			actions={queued > 0 && <span className="text-xs">{tr(`${queued} queued`, `${queued} na fila`)}</span>}>
+			{tr('No connection to the server. Progress is kept on this device and sent when it is back. Keep this page open until your notes and cards are saved.', 'Sem conexão com o servidor. O progresso fica guardado neste dispositivo e é enviado quando voltar. Mantenha esta página aberta até salvar suas notas e cartões.')}
 		</Banner>
 	);
 }
