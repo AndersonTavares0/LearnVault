@@ -344,7 +344,7 @@ Restore detects the magic: a `.lvbackup` is decrypted, anything else must start 
 | Status | Code | Cause |
 | --- | --- | --- |
 | `400` | `backup_decrypt_failed` | Wrong or missing passphrase, tampered or truncated file (deliberately indistinguishable) |
-| `400` | `backup_integrity_failed` | SQLite integrity check failed or the file is unreadable |
+| `400` | `backup_integrity_failed` | The backup's SQLite integrity check failed or the file is unreadable |
 | `400` | `backup_schema_too_new` | Backup comes from a newer LearnVault |
 | `400` | `backup_not_learnvault` | Not SQLite, or not a LearnVault schema |
 | `400` | `backup_legacy` | Legacy Go database; use `migrate-go` |
@@ -355,7 +355,7 @@ Restore detects the magic: a `.lvbackup` is decrypted, anything else must start 
 | `422` | `invalid_backup_database` | Non-loopback listener would restore default `admin/admin` or forced-change credentials |
 | `503` | `server busy` | Server capacity saturated or another backup/restore is running |
 
-On success the previous database is kept next to the live one as `<name>.rollback.<timestamp>.bak` (reported as `safety_copy`; delete it manually when no longer needed), every session is deleted so everyone signs in again, and the response has the usual `private, no-store` policy. The course registry, ordering and remote-source files next to the database are not part of a backup and are not changed by a restore.
+On success the previous database is kept next to the live one as `<name>.rollback.<timestamp>.bak` (reported as `safety_copy`; delete it manually when no longer needed). If the previous database is damaged, the copy holds its raw bytes, with its write-ahead log in `<copy>-wal` when there is one, and the restore continues. Every session is deleted so everyone signs in again, and the response has the usual `private, no-store` policy. The course registry, ordering and remote-source files next to the database are not part of a backup and are not changed by a restore.
 
 ## Search
 

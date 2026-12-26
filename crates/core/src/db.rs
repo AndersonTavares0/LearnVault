@@ -327,7 +327,8 @@ impl Database {
     ///
     /// It validates integrity (`PRAGMA integrity_check`) and the schema before applying,
     /// creates a prior safety copy if the destination database already existed, and atomically
-    /// replaces the target database.
+    /// replaces the target database. A damaged destination does not stop the restore: its raw
+    /// bytes and those of its WAL become the safety copy.
     pub fn restore_from(
         backup_path: impl AsRef<Path>,
         target_path: impl AsRef<Path>,
@@ -386,44 +387,18 @@ impl Database {
                 None => unique_rollback_path(target_path),
             };
             let (_directory, copy) = private_staging_file(&copy_path)?;
-            let copy_temp_path = copy.path().to_path_buf();
-            let mut copy_conn =
-                Connection::open(&copy_temp_path).map_err(|source| Error::OpenDatabase {
-                    path: copy_temp_path.clone(),
-                    source,
-                })?;
-            copy_conn.busy_timeout(Duration::from_secs(5))?;
-            let source_conn =
-                Connection::open(target_path).map_err(|source| Error::OpenDatabase {
-                    path: target_path.to_path_buf(),
-                    source,
-                })?;
-            source_conn.busy_timeout(Duration::from_secs(5))?;
-            backup_connection(&source_conn, &mut copy_conn)?;
-            let integrity: String =
-                copy_conn.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
-            if integrity != "ok" {
-                return Err(Error::BackupIntegrityFailed(integrity));
+            match safety_copy(target_path, copy.path()) {
+                Ok(()) => {
+                    persist_rollback_copy(copy, &copy_path)?;
+                    checkpoint_restore_destination(target_path)?;
+                }
+                Err(error) if is_damage(&error) => preserve_damaged(target_path, &copy_path)?,
+                // The destination is busy or unreachable; the backup is not to blame.
+                Err(Error::Database(_) | Error::OpenDatabase { .. }) => {
+                    return Err(Error::RestoreCheckpointFailed);
+                }
+                Err(error) => return Err(error),
             }
-            drop(source_conn);
-            drop(copy_conn);
-            copy.as_file()
-                .sync_all()
-                .map_err(|source| Error::BackupIo {
-                    operation: "sync rollback copy".to_owned(),
-                    path: copy_path.clone(),
-                    source,
-                })?;
-            copy.persist_noclobber(&copy_path)
-                .map_err(|error| Error::BackupIo {
-                    operation: "create rollback copy".to_owned(),
-                    path: copy_path.clone(),
-                    source: error.error,
-                })?;
-        }
-
-        if target_path.exists() {
-            checkpoint_restore_destination(target_path)?;
         }
         remove_sqlite_sidecar(target_path, "-wal")?;
         remove_sqlite_sidecar(target_path, "-shm")?;
@@ -482,6 +457,87 @@ impl Database {
 
         Ok(())
     }
+}
+
+/// Consistent copy of the database being replaced, taken without changing it or its WAL.
+fn safety_copy(target_path: &Path, copy_path: &Path) -> Result<()> {
+    // SQLite deletes the WAL of a zero-length database as soon as it is opened.
+    if std::fs::metadata(target_path).is_ok_and(|file| file.len() == 0) {
+        return Err(Error::BackupIntegrityFailed("empty database".to_owned()));
+    }
+    let open = |path: &Path| -> Result<Connection> {
+        let conn = Connection::open(path).map_err(|source| Error::OpenDatabase {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        Ok(conn)
+    };
+    let mut copy_conn = open(copy_path)?;
+    let source_conn = open(target_path)?;
+    // Closing must not fold the WAL into a damaged file before the raw copy is made.
+    source_conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    backup_connection(&source_conn, &mut copy_conn)?;
+    let integrity: String = copy_conn.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+    if integrity != "ok" {
+        return Err(Error::BackupIntegrityFailed(integrity));
+    }
+    Ok(())
+}
+
+/// Tells a damaged database from one that is busy or cannot be reached.
+fn is_damage(error: &Error) -> bool {
+    match error {
+        Error::BackupIntegrityFailed(_) => true,
+        Error::Database(error) | Error::OpenDatabase { source: error, .. } => matches!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+        ),
+        _ => false,
+    }
+}
+
+/// Keeps the bytes of a damaged database and of its WAL as `<copy>` and `<copy>-wal`, names that
+/// recovery tools open as a pair.
+fn preserve_damaged(target_path: &Path, copy_path: &Path) -> Result<()> {
+    for suffix in ["-wal", ""] {
+        let with_suffix = |path: &Path| {
+            let mut name = path.as_os_str().to_owned();
+            name.push(suffix);
+            PathBuf::from(name)
+        };
+        let (source_path, copy_path) = (with_suffix(target_path), with_suffix(copy_path));
+        if !source_path.exists() {
+            continue;
+        }
+        let (_directory, mut copy) = private_staging_file(&copy_path)?;
+        std::fs::File::open(&source_path)
+            .and_then(|mut source| std::io::copy(&mut source, copy.as_file_mut()))
+            .map_err(|source| Error::BackupIo {
+                operation: "copy damaged database".to_owned(),
+                path: source_path,
+                source,
+            })?;
+        persist_rollback_copy(copy, &copy_path)?;
+    }
+    Ok(())
+}
+
+fn persist_rollback_copy(copy: tempfile::NamedTempFile, copy_path: &Path) -> Result<()> {
+    copy.as_file()
+        .sync_all()
+        .map_err(|source| Error::BackupIo {
+            operation: "sync rollback copy".to_owned(),
+            path: copy_path.to_path_buf(),
+            source,
+        })?;
+    copy.persist_noclobber(copy_path)
+        .map_err(|error| Error::BackupIo {
+            operation: "create rollback copy".to_owned(),
+            path: copy_path.to_path_buf(),
+            source: error.error,
+        })?;
+    Ok(())
 }
 
 static ROLLBACK_SEQUENCE: AtomicU64 = AtomicU64::new(0);

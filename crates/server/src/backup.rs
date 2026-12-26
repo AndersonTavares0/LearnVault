@@ -347,10 +347,17 @@ fn roll_back_restore(
     }
     let (_staging_dir, mut staging_file) =
         learnvault_core::private_staging_file(database_path).ok()?;
-    let mut source = std::fs::File::open(dir.join(copy)).ok()?;
+    let mut source = std::fs::File::open(dir.join(&copy)).ok()?;
     std::io::copy(&mut source, staging_file.as_file_mut()).ok()?;
     staging_file.as_file().sync_all().ok()?;
     staging_file.persist(database_path).ok()?;
+    // Only the raw copy of a damaged database has a WAL of its own.
+    let copied_wal = dir.join(format!("{copy}-wal"));
+    if copied_wal.exists() {
+        let mut wal = database_path.as_os_str().to_owned();
+        wal.push("-wal");
+        std::fs::copy(copied_wal, wal).ok()?;
+    }
     learnvault_core::Database::open(database_path).ok()
 }
 
