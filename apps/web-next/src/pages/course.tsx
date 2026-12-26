@@ -11,6 +11,7 @@ import { STAGE_CHIP, plainCardText, stageName } from '@/components/card-table';
 import { QueryFailure } from '@/components/query-failure';
 import { summarizeMaterials } from '@/lib/materials';
 import { NoteEditor } from '@/components/note-editor';
+import { useDraft } from '@/components/player/study-drafts';
 import { OptionSelect } from '@/components/option-select';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -615,16 +616,21 @@ function CourseAbout({ course, category, formats, materials }: { course: Catalog
 	);
 }
 
+const EMPTY_NOTE_DRAFT = { id: '', content: '' };
+
 function CourseNotes({ course, courseId }: { course: CatalogNode; courseId: string }) {
 	const client = useQueryClient();
 	const notes = useNotes();
 	const catalog = useCatalog();
 	const [query, setQuery] = useState('');
-	const [editing, setEditing] = useState<{ id: string; content: string } | null>(null);
+	const [draft, setDraft] = useDraft(`course-note:${courseId}`, EMPTY_NOTE_DRAFT);
+	const [editingId, setEditingId] = useState<string | null>(() => draft.id || null);
+	const activeId = editingId ?? (draft.id || null);
 	const update = useMutation({
 		mutationFn: ({ id, content }: { id: string; content: string }) => transport.updateNote(id, content),
 		onSuccess: () => {
-			setEditing(null);
+			setEditingId(null);
+			setDraft(EMPTY_NOTE_DRAFT);
 			return Promise.all([client.invalidateQueries({ queryKey: ['notes'] })]);
 		}
 	});
@@ -671,32 +677,36 @@ function CourseNotes({ course, courseId }: { course: CatalogNode; courseId: stri
 				<p className="text-sm text-muted-foreground">{tr('No notes match that search.', 'Nenhuma nota corresponde à busca.')}</p>
 			) : (
 				<ul className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">
-					{visible.map(({ note, location, pdf }) => (
+					{visible.map(({ note, location, pdf }) => {
+						const isEditing = activeId === note.noteId;
+						const content = draft.id === note.noteId ? draft.content : note.content;
+						return (
 						<li key={note.noteId} className="space-y-1 py-3">
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<Link to={path(href('course', courseId, location.lesson.path, pdf && note.positionSeconds === 0 ? null : note.positionSeconds))} className="group/note inline-flex min-h-8 min-w-0 items-center gap-2 rounded-md text-sm font-medium touch:min-h-11 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 									<span className="rounded-md bg-ink-blue-soft px-1.5 py-0.5 text-xs text-ink-blue-text">{formatNotePosition(note.positionSeconds, pdf)}</span>
 									<span className="wrap-anywhere group-hover/note:underline">{location.lesson.title}</span>
 								</Link>
-								{editing?.id !== note.noteId && (
-									<Button variant="ghost" size="sm" onClick={() => setEditing({ id: note.noteId, content: note.content })} aria-label={tr(`Edit note in ${location.lesson.title}`, `Editar nota em ${location.lesson.title}`)}>
+								{!isEditing && (
+									<Button variant="ghost" size="sm" onClick={() => { setEditingId(note.noteId); if (draft.id && draft.id !== note.noteId) setDraft(EMPTY_NOTE_DRAFT); }} aria-label={tr(`Edit note in ${location.lesson.title}`, `Editar nota em ${location.lesson.title}`)}>
 										<Pencil aria-hidden="true" />{tr('Edit', 'Editar')}
 									</Button>
 								)}
 							</div>
-							{editing?.id === note.noteId ? (
-								<form className="space-y-2" onSubmit={(event) => { event.preventDefault(); if (editing.content.trim() && !update.isPending) update.mutate({ id: editing.id, content: editing.content.trim() }); }}>
-									<NoteEditor id={`course-note-${note.noteId}`} label={tr('Note text', 'Texto da nota')} focusOnOpen rows={4} value={editing.content} onChange={(content) => setEditing({ ...editing, content })} />
+							{isEditing ? (
+								<form className="space-y-2" onSubmit={(event) => { event.preventDefault(); if (content.trim() && !update.isPending) update.mutate({ id: note.noteId, content: content.trim() }); }}>
+									<NoteEditor id={`course-note-${note.noteId}`} label={tr('Note text', 'Texto da nota')} focusOnOpen rows={4} value={content} onChange={(next) => setDraft(next === note.content ? EMPTY_NOTE_DRAFT : { id: note.noteId, content: next })} />
 									<div className="flex justify-end gap-2">
-										<Button type="button" variant="outline" size="sm" disabled={update.isPending} onClick={() => setEditing(null)}>{tr('Cancel', 'Cancelar')}</Button>
-										<Button type="submit" size="sm" disabled={update.isPending || !editing.content.trim()}>{update.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}</Button>
+										<Button type="button" variant="outline" size="sm" disabled={update.isPending} onClick={() => { setEditingId(null); setDraft(EMPTY_NOTE_DRAFT); }}>{tr('Cancel', 'Cancelar')}</Button>
+										<Button type="submit" size="sm" disabled={update.isPending || !content.trim()}>{update.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}</Button>
 									</div>
 								</form>
 							) : (
 								<Markdown text={note.content} className="text-sm leading-relaxed" />
 							)}
 						</li>
-					))}
+						);
+					})}
 				</ul>
 			)}
 		</div>

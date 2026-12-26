@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useDraft } from '@/components/player/study-drafts';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -12,6 +13,7 @@ import { useCatalog, useSession, useSetCourseDescription } from '@/app/data';
 import { safeStorage } from '@/app/preferences';
 
 const NEW = '__new__';
+const EMPTY_DESCRIPTION = { text: '' };
 
 export function CourseCategoryDialog({
 	course,
@@ -52,7 +54,10 @@ function CategoryForm({
 	const customCategories = useStore(courseCategoriesStore);
 	const current = resolveCourseCategory(course, customCategories) ?? '';
 	const [draft, setDraft] = useState(current);
-	const [description, setDescription] = useState(course.description ?? '');
+	const originalDescription = course.description ?? '';
+	const [descriptionDraft, setDescriptionDraft] = useDraft(`course-description:${courseId}`, EMPTY_DESCRIPTION);
+	const description = descriptionDraft === EMPTY_DESCRIPTION ? originalDescription : descriptionDraft.text;
+	const setDescription = (text: string) => setDescriptionDraft(text === originalDescription ? EMPTY_DESCRIPTION : { text });
 	const [creating, setCreating] = useState(false);
 	const newName = useRef<HTMLInputElement>(null);
 	useEffect(() => { if (creating) newName.current?.focus(); }, [creating]);
@@ -73,13 +78,14 @@ function CategoryForm({
 	const save = async (event: FormEvent) => {
 		event.preventDefault();
 		setCourseCategory(courseId, draft.trim() || null, safeStorage());
-		if (canEditDescription && description.trim() !== (course.description ?? '').trim()) {
+		if (canEditDescription && description.trim() !== originalDescription.trim()) {
 			try {
 				await saveDescription.mutateAsync({ courseId, description: description.trim() || null });
 			} catch {
 				return;
 			}
 		}
+		setDescriptionDraft(EMPTY_DESCRIPTION);
 		onClose();
 	};
 
@@ -134,7 +140,7 @@ function CategoryForm({
 						{tr('Reset category', 'Limpar categoria')}
 					</Button>
 				)}
-				<DialogClose render={<Button type="button" variant="outline" />}>{tr('Cancel', 'Cancelar')}</DialogClose>
+				<DialogClose render={<Button type="button" variant="outline" onClick={() => setDescriptionDraft(EMPTY_DESCRIPTION)} />}>{tr('Cancel', 'Cancelar')}</DialogClose>
 				<Button type="submit" disabled={saveDescription.isPending}>{saveDescription.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}</Button>
 			</DialogFooter>
 		</form>

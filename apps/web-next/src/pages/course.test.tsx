@@ -425,4 +425,32 @@ describe('course page', () => {
 		expect(screen.getByRole('group', { name: 'Course at a glance' }).textContent).toContain('2 lessons');
 		expect(screen.getByRole('link', { name: 'Start reading' }).getAttribute('href')).toBe('/course/notes/rust%2FIntro');
 	});
+
+	it('keeps unsaved course description and note edit across remounts (session expiry)', async () => {
+		const listNotes = vi.spyOn(transport, 'listNotes').mockResolvedValue([
+			{ noteId: 'n1', mediaId: 'own.mp4', positionSeconds: 10, content: 'Original note', createdAt: 1, updatedAt: 1 }
+		]);
+		try {
+			renderApp('/course/rust?tab=notes', { catalog });
+			fireEvent.click(await screen.findByRole('button', { name: 'Edit note in Ownership' }));
+			const noteBox = await screen.findByLabelText('Note text');
+			fireEvent.change(noteBox, { target: { value: 'Unsaved note draft' } });
+
+			await chooseFromMenu('Manage Rust from zero', 'Category and description');
+			const descBox = await screen.findByLabelText('Description');
+			fireEvent.change(descBox, { target: { value: 'Unsaved description draft' } });
+
+			// Simulate session expiry unmounting the route and signing back in as the same account.
+			cleanup();
+			renderApp('/course/rust?tab=notes', { catalog });
+			expect((await screen.findByLabelText('Note text') as HTMLTextAreaElement).value).toBe('Unsaved note draft');
+			fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+			await chooseFromMenu('Manage Rust from zero', 'Category and description');
+			expect((await screen.findByLabelText('Description') as HTMLTextAreaElement).value).toBe('Unsaved description draft');
+			fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		} finally {
+			listNotes.mockRestore();
+		}
+	});
 });
