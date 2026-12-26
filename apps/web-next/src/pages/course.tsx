@@ -9,8 +9,10 @@ import { Markdown } from '@/components/markdown';
 import { Materials } from '@/components/materials';
 import { STAGE_CHIP, plainCardText, stageName } from '@/components/card-table';
 import { QueryFailure } from '@/components/query-failure';
+import { showToast } from '@/components/ui/toaster';
 import { summarizeMaterials } from '@/lib/materials';
 import { NoteEditor } from '@/components/note-editor';
+import { useDraft } from '@/components/player/study-drafts';
 import { OptionSelect } from '@/components/option-select';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -27,6 +29,7 @@ import { plainTextMarkdown } from '@/lib/markdown';
 import { cardStage } from '@/lib/cards';
 import { formatNotePosition } from '@/lib/notes-export';
 import { findLessonPdf, isPdf } from '@/lib/pdf';
+import { isTextFile } from '@/lib/text-lesson';
 import { formatDuration, studySyncSupported } from '@/lib/player';
 import { findCourse, findLessonLocation, href } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
@@ -34,7 +37,7 @@ import { transport, transportKind, type Catalog, type CatalogNode, type CatalogS
 import { cn } from '@/lib/utils';
 import { useQuery } from '@tanstack/react-query';
 import { pages } from '@/app/pages';
-import { useCatalog, useFavorites, useNotes, useRecent, useSession, useSetCourseOrder, useSetLessonsCompleted, useToggleCourseFavorite } from '@/app/data';
+import { keys, useCatalog, useFavorites, useNotes, useRecent, useSession, useSetCourseOrder, useSetLessonsCompleted, useToggleCourseFavorite } from '@/app/data';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 const path = (hash: string) => hash.replace(/^#/, '');
@@ -45,6 +48,20 @@ const quietLink = 'inline-flex min-h-8 items-center rounded-sm underline decorat
  * PDFs kept loose in the course or in its modules: no lesson holds them, so the course page
  * links each one to the reader. Other loose files stay in the Materials tab as downloads.
  */
+/** Lesson nodes that hold a readable text or PDF file even without video/audio. */
+function readableLessonNodes(node: CatalogNode): CatalogNode[] {
+	const list: CatalogNode[] = [];
+	const walk = (current: CatalogNode) => {
+		if (current.role === 'lesson') {
+			const files = [...current.files, ...current.looseFiles];
+			if (files.some((file) => (isTextFile(file) || isPdf(file)) && file.availability?.trim().toLowerCase() !== 'missing')) list.push(current);
+			return;
+		}
+		current.children.forEach(walk);
+	};
+	walk(node);
+	return list;
+}
 function loosePdfs(node: CatalogNode): FileEntry[] {
 	const files: FileEntry[] = [];
 	const walk = (current: CatalogNode) => {
@@ -148,6 +165,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const counts = countCatalogNode(course);
 	const materials = collectMaterials(course);
 	const documents = loosePdfs(course);
+	const readableLessons = useMemo(() => readableLessonNodes(course), [course]);
 	// Files keep their folder in the path; grouping restores the reading list's own structure.
 	const documentGroups = useMemo(() => {
 		const groups = new Map<string, FileEntry[]>();
@@ -166,16 +184,25 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const needsIndexing = course.scanStatus === 'not_started';
 	const scanIncomplete = course.scanStatus === 'incomplete';
 	const scanUnverified = needsIndexing || scanIncomplete;
-	const concerns = (course.structure?.concerns ?? []).filter((concern) => concern !== 'loose_materials' && concern !== 'lessons_without_numbering' && (!scanUnverified || concern !== 'no_lessons'));
+	const concerns = (course.structure?.concerns ?? []).filter((concern) => concern !== 'loose_materials' && concern !== 'lessons_without_numbering' && (!scanUnverified || concern !== 'no_lessons') && (readableLessons.length === 0 || concern !== 'no_lessons'));
 	const resumeAt = lastStudied && !lastStudied.item.completed ? lastStudied.item.positionSeconds : null;
 	// One segment per playable lesson, in course order. The lesson to study next is the one with a saved
 	// position, otherwise the first lesson not yet done after the last one studied. Done lessons never are.
 	const lessons = useMemo(() => playableLessons(course), [course]);
 	const isDone = (node: CatalogNode) => completed.has(lessonMediaId(node) ?? '');
-	const doneMediaIds = useMemo(
-		() => lessons.map((node) => lessonMediaId(node)).filter((id): id is string => Boolean(id && completed.has(id))),
-		[lessons, completed]
+	const courseProgressItems = useMemo(
+		() => (recent.data ?? []).filter((item) => findLessonLocation(catalog.data ?? null, item.mediaId)?.courseId === courseId),
+		[recent.data, catalog.data, courseId]
 	);
+	const doneMediaIds = useMemo(
+		() => [...new Set([...lessons.map((node) => lessonMediaId(node)).filter((id): id is string => Boolean(id && completed.has(id))), ...courseProgressItems.filter((item) => item.completed).map((item) => item.mediaId)])],
+		[lessons, completed, courseProgressItems]
+	);
+	const positionedMediaIds = useMemo(
+		() => [...new Set(courseProgressItems.filter((item) => item.positionSeconds > 0).map((item) => item.mediaId))],
+		[courseProgressItems]
+	);
+	const hasResettableProgress = doneMediaIds.length > 0 || positionedMediaIds.length > 0;
 	const needle = normalizeForSearch(lessonQuery);
 	const noteMedia = useMemo(() => {
 		const counts = new Map<string, number>();
@@ -228,7 +255,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 			? tr(`Resume${at} on page ${resumeAt}`, `Continuar${at} na página ${resumeAt}`)
 			: tr(`Resume${at} at ${formatDuration(resumeAt)}`, `Continuar${at} de ${formatDuration(resumeAt)}`)
 		: isCourseComplete
-			? tr('Watch again from the start', 'Assistir de novo do início')
+			? tr('Watch again', 'Rever o curso')
 			: hasStarted ? tr(`Continue with${at || ' the course'}`, `Continuar com${at || ' o curso'}`) : tr('Start course', 'Começar curso');
 	const missingLessons = counts.missingLessons;
 	const totalDuration = useMemo(() => nodeDurationSeconds(course), [course]);
@@ -251,9 +278,10 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const stoppedHere = resumeLesson ? lastStudied!.location! : null;
 	const target = stoppedHere ?? nextLessonLocation;
 	const targetIntro = stoppedHere ? tr('You stopped in', 'Você parou em') : hasStarted ? tr('Next lesson', 'Próxima aula') : tr('First lesson', 'Primeira aula');
+	const firstReadable = lessons.length === 0 ? readableLessons[0] ?? null : null;
 	const facts = [
 		counts.modules > 0 && formatCount(counts.modules, tr('module', 'módulo'), tr('modules', 'módulos')),
-		lessons.length > 0 && formatCount(lessons.length, tr('lesson', 'aula'), tr('lessons', 'aulas')),
+		(lessons.length > 0 ? lessons.length : readableLessons.length) > 0 && formatCount(lessons.length > 0 ? lessons.length : readableLessons.length, tr('lesson', 'aula'), tr('lessons', 'aulas')),
 		totalDuration > 0 && formatTotalDuration(totalDuration),
 		materials.length > 0 && formatCount(materials.length, tr('material', 'material'), tr('materials', 'materiais'))
 	].filter(Boolean);
@@ -286,17 +314,52 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 								</div>
 							)}
 							{isCourseComplete && !resumeLesson ? (
-								<p role="status" className="mt-5 text-base font-medium">{tr('Course complete. Well done.', 'Curso concluído. Muito bem.')}</p>
-							) : (target || readingOnly) && (
+								<div role="status" className="mt-5 space-y-1">
+									<p className="text-base font-medium">{tr('Course complete', 'Curso concluído')}</p>
+									{studySyncSupported && (courseNotes.length > 0 || courseCards.length > 0) && (
+										<p className="text-sm text-muted-foreground">
+											<button type="button" onClick={() => setTab('notes')} className={quietLink}>
+												{formatCount(courseNotes.length, tr('note', 'nota'), tr('notes', 'notas'))}
+											</button>
+											{', '}
+											<button type="button" onClick={() => setTab('cards')} className={quietLink}>
+												{formatCount(courseCards.length, tr('card', 'cartão'), tr('cards', 'cartões'))}
+											</button>{' '}
+											{tr('from this course', 'deste curso')}
+										</p>
+									)}
+								</div>
+							) : (target || firstReadable || readingOnly) && (
 								<p className="mt-5 flex flex-col gap-0.5">
-									<span className="text-xs text-muted-foreground">{readingOnly ? tr('First document', 'Primeiro documento') : progressUnknown ? tr('First lesson', 'Primeira aula') : targetIntro}</span>
-									<span className="line-clamp-2 text-base font-medium wrap-anywhere">{readingOnly ? documents[0].name : displayLessonTitle(target!.lesson.title, target!.moduleTitle)}</span>
+									<span className="text-xs text-muted-foreground">{readingOnly ? tr('First document', 'Primeiro documento') : progressUnknown || firstReadable ? tr('First lesson', 'Primeira aula') : targetIntro}</span>
+									<span className="line-clamp-2 text-base font-medium wrap-anywhere">{readingOnly ? documents[0].name : firstReadable ? firstReadable.title : displayLessonTitle(target!.lesson.title, target!.moduleTitle)}</span>
 								</p>
 							)}
 							<div className="mt-5 flex flex-wrap items-center gap-2">
-								{continuePath ? (
+								{isCourseComplete && !resumeLesson ? (
+									<>
+										{dueCards > 0 ? (
+											<Link to={`/review?course=${encodeURIComponent(courseId)}&start=1`} className={cn(buttonVariants({ size: 'lg' }), 'h-auto min-h-12 py-2 whitespace-normal wrap-anywhere max-sm:w-full')}>
+												{dueCards === 1 ? tr('Review 1 card', 'Revisar 1 cartão') : tr(`Review ${dueCards} cards`, `Revisar ${dueCards} cartões`)}
+											</Link>
+										) : (
+											<Link to="/library" className={cn(buttonVariants({ size: 'lg' }), 'h-auto min-h-12 py-2 whitespace-normal wrap-anywhere max-sm:w-full')}>
+												{tr('Open the library', 'Abrir a biblioteca')}
+											</Link>
+										)}
+										{continuePath && (
+											<Link to={path(href('course', courseId, continuePath))} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'h-auto min-h-12 py-2 whitespace-normal wrap-anywhere max-sm:flex-1')}>
+												{tr('Watch again', 'Rever o curso')}
+											</Link>
+										)}
+									</>
+								) : continuePath ? (
 									<Link to={path(href('course', courseId, continuePath, resumeLesson ? resumeAt : null))} className={cn(buttonVariants({ size: 'lg' }), 'h-auto min-h-12 py-2 whitespace-normal wrap-anywhere max-sm:w-full')}>
-										{!isCourseComplete && <Play className="fill-current" aria-hidden="true" />}{progressUnknown ? tr(`Open${at}`, `Abrir${at}`) : primaryLabel}{nextLesson && !isCourseComplete && <span className="sr-only"> {displayLessonTitle(nextLesson.title, nextLessonLocation?.moduleTitle)}</span>}
+										<Play className="fill-current" aria-hidden="true" />{progressUnknown ? tr(`Open${at}`, `Abrir${at}`) : primaryLabel}{nextLesson && <span className="sr-only"> {displayLessonTitle(nextLesson.title, nextLessonLocation?.moduleTitle)}</span>}
+									</Link>
+								) : firstReadable ? (
+									<Link to={path(href('course', courseId, firstReadable.path))} className={cn(buttonVariants({ size: 'lg' }), 'max-sm:w-full')}>
+										{tr('Start reading', 'Começar a ler')}
 									</Link>
 								) : documents.length > 0 ? (
 									<Link to={path(href('course', courseId, documents[0].path))} className={cn(buttonVariants({ size: 'lg' }), 'max-sm:w-full')}>
@@ -311,7 +374,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 									</Button>
 								)}
 								<CourseManagement course={course} courseId={courseId} lessons={counts.lessons} compact outline canManage={Boolean(user?.isAdmin && !course.remote)} onRemoved={() => navigate('/', { replace: true })}>
-									{studySyncSupported && doneMediaIds.length > 0 && (
+									{studySyncSupported && hasResettableProgress && (
 										<DropdownMenuItem disabled={batchComplete.isPending} onClick={() => setConfirmReset(true)}>{tr('Reset course progress', 'Reiniciar progresso do curso')}</DropdownMenuItem>
 									)}
 								</CourseManagement>
@@ -390,7 +453,22 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 											reorderMode={reorderMode && !filtering}
 											reordering={setCourseOrder.isPending}
 											onMove={(parent, children) => setCourseOrder.mutate({ courseId, parent, children })}
-											onBatchComplete={studySyncSupported && !filtering ? (mediaIds, value) => batchComplete.mutate({ mediaIds, completed: value }) : undefined}
+											onBatchComplete={studySyncSupported && !filtering ? (mediaIds, value) => {
+												const changedIds = mediaIds.filter((id) => value ? !completed.has(id) : completed.has(id));
+												if (changedIds.length === 0) return;
+												batchComplete.mutate(
+													{ mediaIds: changedIds, completed: value },
+													value ? {
+														onSuccess: () => showToast({
+															text: tr('Module marked as completed', 'Módulo marcado como concluído'),
+															action: {
+																label: tr('Undo', 'Desfazer'),
+																onClick: () => batchComplete.mutate({ mediaIds: changedIds, completed: false })
+															}
+														})
+													} : undefined
+												);
+											} : undefined}
 											batchPending={batchComplete.isPending}
 										/>
 									)}
@@ -440,10 +518,15 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					<AlertDialogHeader>
 						<AlertDialogTitle>{tr(`Reset progress in “${course.title}”?`, `Zerar o progresso em “${course.title}”?`)}</AlertDialogTitle>
 						<AlertDialogDescription>
-							{tr(
-								`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'completed lesson' : 'completed lessons'} will return to not started and positions will be cleared.`,
-								`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'aula concluída volta' : 'aulas concluídas voltam'} a “não iniciada” e as posições são apagadas.`
-							)}
+							{doneMediaIds.length > 0
+								? tr(
+									`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'completed lesson' : 'completed lessons'} will return to not started and positions will be cleared.`,
+									`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'aula concluída volta' : 'aulas concluídas voltam'} a “não iniciada” e as posições são apagadas.`
+								)
+								: tr(
+									`Saved positions in ${formatCount(positionedMediaIds.length, 'lesson', 'lessons')} will be cleared.`,
+									`As posições salvas em ${formatCount(positionedMediaIds.length, 'aula', 'aulas')} serão apagadas.`
+								)}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					{(courseNotes.length > 0 || courseCards.length > 0) && (
@@ -470,7 +553,16 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 							setResettingExtra(true);
 							setResetError(null);
 							try {
-								await batchComplete.mutateAsync({ mediaIds: doneMediaIds, completed: false });
+								if (doneMediaIds.length > 0) {
+									await batchComplete.mutateAsync({ mediaIds: doneMediaIds, completed: false });
+								}
+								if (positionedMediaIds.length > 0) {
+									await Promise.all(positionedMediaIds.map((mediaId) => transport.recordPosition(mediaId, 0)));
+									await Promise.all([
+										client.invalidateQueries({ queryKey: keys.recent }),
+										...positionedMediaIds.map((mediaId) => client.invalidateQueries({ queryKey: ['progress', mediaId] }))
+									]);
+								}
 								if (resetNotes && courseNotes.length > 0) {
 									await Promise.all(courseNotes.map((note) => transport.deleteNote(note.noteId)));
 								}
@@ -571,16 +663,21 @@ function CourseAbout({ course, category, formats, materials }: { course: Catalog
 	);
 }
 
+const EMPTY_NOTE_DRAFT = { id: '', content: '' };
+
 function CourseNotes({ course, courseId }: { course: CatalogNode; courseId: string }) {
 	const client = useQueryClient();
 	const notes = useNotes();
 	const catalog = useCatalog();
 	const [query, setQuery] = useState('');
-	const [editing, setEditing] = useState<{ id: string; content: string } | null>(null);
+	const [draft, setDraft] = useDraft(`course-note:${courseId}`, EMPTY_NOTE_DRAFT);
+	const [editingId, setEditingId] = useState<string | null>(() => draft.id || null);
+	const activeId = editingId ?? (draft.id || null);
 	const update = useMutation({
 		mutationFn: ({ id, content }: { id: string; content: string }) => transport.updateNote(id, content),
 		onSuccess: () => {
-			setEditing(null);
+			setEditingId(null);
+			setDraft(EMPTY_NOTE_DRAFT);
 			return Promise.all([client.invalidateQueries({ queryKey: ['notes'] })]);
 		}
 	});
@@ -627,32 +724,36 @@ function CourseNotes({ course, courseId }: { course: CatalogNode; courseId: stri
 				<p className="text-sm text-muted-foreground">{tr('No notes match that search.', 'Nenhuma nota corresponde à busca.')}</p>
 			) : (
 				<ul className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">
-					{visible.map(({ note, location, pdf }) => (
+					{visible.map(({ note, location, pdf }) => {
+						const isEditing = activeId === note.noteId;
+						const content = draft.id === note.noteId ? draft.content : note.content;
+						return (
 						<li key={note.noteId} className="space-y-1 py-3">
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<Link to={path(href('course', courseId, location.lesson.path, pdf && note.positionSeconds === 0 ? null : note.positionSeconds))} className="group/note inline-flex min-h-8 min-w-0 items-center gap-2 rounded-md text-sm font-medium touch:min-h-11 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 									<span className="rounded-md bg-ink-blue-soft px-1.5 py-0.5 text-xs text-ink-blue-text">{formatNotePosition(note.positionSeconds, pdf)}</span>
 									<span className="wrap-anywhere group-hover/note:underline">{location.lesson.title}</span>
 								</Link>
-								{editing?.id !== note.noteId && (
-									<Button variant="ghost" size="sm" onClick={() => setEditing({ id: note.noteId, content: note.content })} aria-label={tr(`Edit note in ${location.lesson.title}`, `Editar nota em ${location.lesson.title}`)}>
+								{!isEditing && (
+									<Button variant="ghost" size="sm" onClick={() => { setEditingId(note.noteId); if (draft.id && draft.id !== note.noteId) setDraft(EMPTY_NOTE_DRAFT); }} aria-label={tr(`Edit note in ${location.lesson.title}`, `Editar nota em ${location.lesson.title}`)}>
 										<Pencil aria-hidden="true" />{tr('Edit', 'Editar')}
 									</Button>
 								)}
 							</div>
-							{editing?.id === note.noteId ? (
-								<form className="space-y-2" onSubmit={(event) => { event.preventDefault(); if (editing.content.trim() && !update.isPending) update.mutate({ id: editing.id, content: editing.content.trim() }); }}>
-									<NoteEditor id={`course-note-${note.noteId}`} label={tr('Note text', 'Texto da nota')} focusOnOpen rows={4} value={editing.content} onChange={(content) => setEditing({ ...editing, content })} />
+							{isEditing ? (
+								<form className="space-y-2" onSubmit={(event) => { event.preventDefault(); if (content.trim() && !update.isPending) update.mutate({ id: note.noteId, content: content.trim() }); }}>
+									<NoteEditor id={`course-note-${note.noteId}`} label={tr('Note text', 'Texto da nota')} focusOnOpen rows={4} value={content} onChange={(next) => setDraft(next === note.content ? EMPTY_NOTE_DRAFT : { id: note.noteId, content: next })} />
 									<div className="flex justify-end gap-2">
-										<Button type="button" variant="outline" size="sm" disabled={update.isPending} onClick={() => setEditing(null)}>{tr('Cancel', 'Cancelar')}</Button>
-										<Button type="submit" size="sm" disabled={update.isPending || !editing.content.trim()}>{update.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}</Button>
+										<Button type="button" variant="outline" size="sm" disabled={update.isPending} onClick={() => { setEditingId(null); setDraft(EMPTY_NOTE_DRAFT); }}>{tr('Cancel', 'Cancelar')}</Button>
+										<Button type="submit" size="sm" disabled={update.isPending || !content.trim()}>{update.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}</Button>
 									</div>
 								</form>
 							) : (
 								<Markdown text={note.content} className="text-sm leading-relaxed" />
 							)}
 						</li>
-					))}
+						);
+					})}
 				</ul>
 			)}
 		</div>

@@ -28,15 +28,19 @@ export function applyStoredPreferences(root: HTMLElement = document.documentElem
 	}
 }
 
+export function recentSearchesKey(userId: string | null | undefined): string {
+	return `learnvault.recent-searches.v1:${encodeURIComponent(userId?.trim() || 'desktop-local')}`;
+}
+
 /**
  * Clears what one user left in this browser (docs/design/security.md, "Shared computers"):
- * the cached avatar version, player preferences and unsaved positions. The focus outbox is
+ * the cached avatar version, player preferences, recent searches and unsaved positions. The focus outbox is
  * kept for the next sign-in and handled by the Pomodoro port (#339), which warns before
  * dropping unsynced sessions.
  */
 export function clearUserLocalData(userId: string, storage: Pick<Storage, 'removeItem'> | null = safeStorage()): void {
 	const scope = playerPreferencesScope('http', userId);
-	for (const key of [`learnvault_avatar_${userId}`, scope ? playerPreferencesKey(scope) : null]) {
+	for (const key of [`learnvault_avatar_${userId}`, scope ? playerPreferencesKey(scope) : null, recentSearchesKey(userId)]) {
 		if (!key) continue;
 		try {
 			storage?.removeItem(key);

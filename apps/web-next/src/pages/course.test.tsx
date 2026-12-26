@@ -276,11 +276,15 @@ describe('course page', () => {
 			fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
 			expect(screen.getByRole('link', { name: /^Ownership/ })).toBeTruthy();
 
-			// Expand all and mark Basics module complete (Ownership + Borrowing)
+			// Expand all and mark Basics module complete (only Borrowing changes; Ownership was already done)
 			await chooseFromMenu('Module actions', 'Expand all');
 			await chooseFromMenu('Actions for “Basics”', 'Mark module complete');
-			await waitFor(() => expect(setCompleted).toHaveBeenCalledWith('own.mp4', true));
-			expect(setCompleted).toHaveBeenCalledWith('borrow.mp4', true);
+			await waitFor(() => expect(setCompleted).toHaveBeenCalledWith('borrow.mp4', true));
+			expect(setCompleted).not.toHaveBeenCalledWith('own.mp4', true);
+			expect(await screen.findByText('Module marked as completed')).toBeTruthy();
+			fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+			await waitFor(() => expect(setCompleted).toHaveBeenCalledWith('borrow.mp4', false));
+			expect(setCompleted).not.toHaveBeenCalledWith('own.mp4', false);
 
 			// Reorder mode: move Basics down below Advanced
 			await chooseFromMenu('Module actions', 'Reorder');
@@ -292,7 +296,7 @@ describe('course page', () => {
 		}
 	});
 
-	it('offers a review-from-start CTA when every lesson in the course is completed', async () => {
+	it('offers next-step and watch-again CTAs when every lesson in the course is completed', async () => {
 		renderApp('/course/rust', {
 			catalog,
 			recent: [
@@ -300,9 +304,10 @@ describe('course page', () => {
 				{ mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }
 			]
 		});
-		expect(await screen.findByText('Course complete. Well done.')).toBeTruthy();
+		expect(await screen.findByText('Course complete')).toBeTruthy();
 		expect(screen.queryByRole('link', { name: /^Continue/ })).toBeNull();
-		expect(screen.getByRole('link', { name: 'Watch again from the start' }).getAttribute('href')).toBe('/course/rust/rust%2FOwnership');
+		expect(screen.getByRole('link', { name: 'Open the library' }).getAttribute('href')).toBe('/library');
+		expect(screen.getByRole('link', { name: 'Watch again' }).getAttribute('href')).toBe('/course/rust/rust%2FOwnership');
 	});
 
 	it('wraps back to an earlier pending lesson when the final lesson was completed first', async () => {
@@ -375,5 +380,82 @@ describe('course page', () => {
 		renderApp('/course/rust', { catalog });
 		await screen.findByRole('tab', { name: 'Content' });
 		for (const tab of screen.getAllByRole('tab')) expect(tab.className).toContain('h-11');
+	});
+
+	it('clears saved playback positions when resetting course progress', async () => {
+		const setCompleted = vi.spyOn(transport, 'setCompleted').mockImplementation(async (mediaId, completed) => ({
+			mediaId, positionSeconds: 0, completed, updatedAt: 10, recorded: true
+		}));
+		const recordPosition = vi.spyOn(transport, 'recordPosition').mockImplementation(async (mediaId, positionSeconds) => ({
+			mediaId, positionSeconds, completed: false, updatedAt: 10, recorded: true
+		}));
+		try {
+			renderApp('/course/rust', {
+				catalog,
+				recent: [
+					{ mediaId: 'borrow.mp4', positionSeconds: 70, completed: false, updatedAt: 2, recorded: true },
+					{ mediaId: 'own.mp4', positionSeconds: 15, completed: true, updatedAt: 1, recorded: true }
+				]
+			});
+			await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
+			await chooseFromMenu('Manage Rust from zero', 'Reset course progress');
+			const dialog = await screen.findByRole('alertdialog');
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Reset progress' }));
+			await waitFor(() => expect(setCompleted).toHaveBeenCalledWith('own.mp4', false));
+			await waitFor(() => expect(recordPosition).toHaveBeenCalledWith('borrow.mp4', 0));
+			expect(recordPosition).toHaveBeenCalledWith('own.mp4', 0);
+		} finally {
+			setCompleted.mockRestore();
+			recordPosition.mockRestore();
+		}
+	});
+
+	it('opens readable text lessons instead of saying "No lessons available"', async () => {
+		const textCourse: Catalog = {
+			complete: true,
+			looseFiles: [],
+			nodes: [{
+				title: 'Notes Course', path: 'notes', role: 'course', courseId: 'notes', files: [], looseFiles: [],
+				children: [
+					module('Chapter 1', [
+						lesson('Intro', [{ name: 'intro.md', path: 'notes/Chapter 1/intro.md', size: 120, mediaId: 't1', kind: 'material', availability: 'available' }]),
+						lesson('Summary', [{ name: 'summary.txt', path: 'notes/Chapter 1/summary.txt', size: 80, mediaId: 't2', kind: 'material', availability: 'available' }])
+					])
+				]
+			}]
+		};
+		renderApp('/course/notes', { catalog: textCourse });
+		expect(await screen.findByRole('heading', { level: 1, name: 'Notes Course' })).toBeTruthy();
+		expect(screen.queryByText('No lessons available')).toBeNull();
+		expect(screen.getByRole('group', { name: 'Course at a glance' }).textContent).toContain('2 lessons');
+		expect(screen.getByRole('link', { name: 'Start reading' }).getAttribute('href')).toBe('/course/notes/rust%2FIntro');
+	});
+
+	it('keeps unsaved course description and note edit across remounts (session expiry)', async () => {
+		const listNotes = vi.spyOn(transport, 'listNotes').mockResolvedValue([
+			{ noteId: 'n1', mediaId: 'own.mp4', positionSeconds: 10, content: 'Original note', createdAt: 1, updatedAt: 1 }
+		]);
+		try {
+			renderApp('/course/rust?tab=notes', { catalog });
+			fireEvent.click(await screen.findByRole('button', { name: 'Edit note in Ownership' }));
+			const noteBox = await screen.findByLabelText('Note text');
+			fireEvent.change(noteBox, { target: { value: 'Unsaved note draft' } });
+
+			await chooseFromMenu('Manage Rust from zero', 'Category and description');
+			const descBox = await screen.findByLabelText('Description');
+			fireEvent.change(descBox, { target: { value: 'Unsaved description draft' } });
+
+			// Simulate session expiry unmounting the route and signing back in as the same account.
+			cleanup();
+			renderApp('/course/rust?tab=notes', { catalog });
+			expect((await screen.findByLabelText('Note text') as HTMLTextAreaElement).value).toBe('Unsaved note draft');
+			fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+			await chooseFromMenu('Manage Rust from zero', 'Category and description');
+			expect((await screen.findByLabelText('Description') as HTMLTextAreaElement).value).toBe('Unsaved description draft');
+			fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		} finally {
+			listNotes.mockRestore();
+		}
 	});
 });

@@ -1,5 +1,5 @@
 import { Bell } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Segmented, SettingsGroup, SettingsRow, SettingsSelect } from './rows';
 import { SwitchCard } from './switch-card';
 import { Button } from '@/components/ui/button';
@@ -40,48 +40,106 @@ const PRESETS = [
 	{ name: () => tr('Light', 'Leve'), focusMinutes: 15, shortMinutes: 3, longMinutes: 10 }
 ];
 
-/** Pomodoro durations and alarm; stored in this browser like the rest of the timer. */
+const SAVED_MS = 3000;
+
+/** Pomodoro durations and alarm; saved at once in this browser like the rest of Settings. */
 export function FocusSettings() {
 	const state = useStore(pomodoro);
-	const [draft, setDraft] = useState<PomodoroSettings>(state.settings);
-	// Raw field text, so a cleared field can stay empty while the user types; draft keeps the last valid number.
-	const [texts, setTexts] = useState(() => textsFrom(state.settings));
-	const [message, setMessage] = useState('');
-	const set = <K extends keyof PomodoroSettings>(key: K, value: PomodoroSettings[K]) => setDraft({ ...draft, [key]: value });
-	const applyDraft = (next: PomodoroSettings) => { setDraft(next); setTexts(textsFrom(next)); };
-	const setNumber = (key: NumberKey, text: string) => {
-		setTexts({ ...texts, [key]: text });
-		const value = parseNumber(text, key);
-		if (value !== null) setDraft({ ...draft, [key]: value });
+	const settings = state.settings;
+	// Raw field text, so a cleared field can stay empty while the user types.
+	const [texts, setTexts] = useState(() => textsFrom(settings));
+	const [savedRow, setSavedRow] = useState<string | null>(null);
+	const [saveError, setSaveError] = useState<{ row: string; next: PomodoroSettings } | null>(null);
+	const [notice, setNotice] = useState('');
+	const timerRef = useRef<number | null>(null);
+
+	useEffect(() => () => {
+		if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+	}, []);
+
+	const flashSaved = (row: string) => {
+		setSavedRow(row);
+		if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+		timerRef.current = window.setTimeout(() => setSavedRow((current) => (current === row ? null : current)), SAVED_MS);
 	};
-	const restoreNumber = (key: NumberKey) => { if (parseNumber(texts[key], key) === null) setTexts({ ...texts, [key]: String(draft[key]) }); };
-	const invalidKey = (Object.keys(numberFields) as NumberKey[]).find((key) => parseNumber(texts[key], key) === null);
-	const numberInput = (key: NumberKey, className: string) => (
-		<Input id={`timer-${key}`} type="number" inputMode="numeric" min={numberFields[key].min} max={numberFields[key].max} required aria-invalid={parseNumber(texts[key], key) === null} value={texts[key]} onChange={(event) => setNumber(key, event.target.value)} onBlur={() => restoreNumber(key)} className={className} />
+
+	const commit = (row: string, next: PomodoroSettings) => {
+		try {
+			saveSettings({ ...next });
+			setSaveError(null);
+			flashSaved(row);
+		} catch {
+			setSaveError({ row, next });
+		}
+	};
+
+	const savedTag = (row: string) => (
+		<>
+			{savedRow === row && <span role="status" className="text-xs font-medium text-muted-foreground">{tr('Saved', 'Salvo')}</span>}
+			{saveError?.row === row && (
+				<span role="alert" className="inline-flex items-center gap-2 text-xs text-destructive">
+					{tr('Could not save.', 'Não foi possível salvar.')}
+					<button type="button" onClick={() => commit(row, saveError.next)} className="font-medium underline underline-offset-2">{tr('Try again', 'Tentar novamente')}</button>
+				</span>
+			)}
+		</>
 	);
 
-	const submit = (event: FormEvent) => {
-		event.preventDefault();
-		if (invalidKey) return;
-		saveSettings({ ...draft });
-		setMessage(tr('Timer settings saved.', 'Ajustes do timer salvos.'));
+	const set = <K extends keyof PomodoroSettings>(key: K, value: PomodoroSettings[K]) => {
+		commit(key, { ...settings, [key]: value });
 	};
-	const askNotifications = async () => {
-		if (typeof Notification === 'undefined') return setMessage(tr('This browser does not support notifications.', 'Este navegador não oferece notificações.'));
-		const permission = await Notification.requestPermission().catch(() => 'denied');
-		setMessage(permission === 'granted' ? tr('Notifications allowed.', 'Notificações permitidas.') : tr('Notifications were not allowed.', 'Notificações não foram permitidas.'));
+	const applyPreset = (next: PomodoroSettings, row: string) => {
+		setTexts(textsFrom(next));
+		commit(row, next);
+	};
+	const setNumber = (key: NumberKey, text: string) => {
+		setTexts((current) => ({ ...current, [key]: text }));
+		const value = parseNumber(text, key);
+		if (value !== null && value !== settings[key]) commit(key, { ...settings, [key]: value });
+	};
+	const restoreNumber = (key: NumberKey) => {
+		if (parseNumber(texts[key], key) === null) setTexts((current) => ({ ...current, [key]: String(settings[key]) }));
+	};
+	const numberInput = (key: NumberKey, className: string) => {
+		const valid = parseNumber(texts[key], key) !== null;
+		return (
+			<div className="flex flex-wrap items-center gap-2">
+				{savedTag(key)}
+				<Input
+					id={`timer-${key}`}
+					type="number"
+					inputMode="numeric"
+					min={numberFields[key].min}
+					max={numberFields[key].max}
+					required
+					aria-invalid={!valid}
+					value={texts[key]}
+					onChange={(event) => setNumber(key, event.target.value)}
+					onBlur={() => restoreNumber(key)}
+					className={className}
+				/>
+			</div>
+		);
 	};
 
+	const askNotifications = async () => {
+		if (typeof Notification === 'undefined') return setNotice(tr('This browser does not support notifications.', 'Este navegador não oferece notificações.'));
+		const permission = await Notification.requestPermission().catch(() => 'denied');
+		setNotice(permission === 'granted' ? tr('Notifications allowed.', 'Notificações permitidas.') : tr('Notifications were not allowed.', 'Notificações não foram permitidas.'));
+	};
+
+	const activePreset = PRESETS.find((preset) => settings.focusMinutes === preset.focusMinutes && settings.shortMinutes === preset.shortMinutes && settings.longMinutes === preset.longMinutes);
+
 	return (
-		<form onSubmit={submit} className="space-y-8">
+		<div className="space-y-8">
 			<SettingsGroup title={tr('Durations', 'Durações')}>
 				<Segmented
 					label={tr('Preset', 'Predefinição')}
-					help={tr('Sets focus, short and long break together.', 'Define foco, pausa curta e longa juntos.')}
+					help={savedRow === 'preset' ? tr('Saved', 'Salvo') : tr('Sets focus, short and long break together.', 'Define foco, pausa curta e longa juntos.')}
 					options={PRESETS.map((preset) => String(preset.focusMinutes))}
-					value={String(PRESETS.find((preset) => draft.focusMinutes === preset.focusMinutes && draft.shortMinutes === preset.shortMinutes && draft.longMinutes === preset.longMinutes)?.focusMinutes ?? '')}
+					value={String(activePreset?.focusMinutes ?? '')}
 					text={(minutes) => PRESETS.find((preset) => String(preset.focusMinutes) === minutes)!.name()}
-					onChange={(minutes) => { const preset = PRESETS.find((item) => String(item.focusMinutes) === minutes)!; applyDraft({ ...draft, focusMinutes: preset.focusMinutes, shortMinutes: preset.shortMinutes, longMinutes: preset.longMinutes }); }}
+					onChange={(minutes) => { const preset = PRESETS.find((item) => String(item.focusMinutes) === minutes)!; applyPreset({ ...settings, focusMinutes: preset.focusMinutes, shortMinutes: preset.shortMinutes, longMinutes: preset.longMinutes }, 'preset'); }}
 				/>
 				{durationKeys.map((key) => (
 					<SettingsRow key={key} label={numberFields[key].label()} htmlFor={`timer-${key}`}>
@@ -92,17 +150,19 @@ export function FocusSettings() {
 
 			<SettingsGroup title={tr('Alarm and sound', 'Alarme e som')}>
 				<SettingsRow label={tr('Alarm sound', 'Som do alarme')}>
-					<SettingsSelect label={tr('Alarm sound', 'Som do alarme')} options={[{ value: 'sine', label: tr('Soft', 'Suave') }, { value: 'triangle', label: tr('Clear', 'Claro') }, { value: 'square', label: tr('Bold', 'Marcante') }] as { value: AlarmSound; label: string }[]} value={draft.alarmSound} onChange={(value) => set('alarmSound', value)} />
-					<Button type="button" variant="outline" onClick={() => playPomodoroAlarm(draft.alarmSound, draft.alarmVolume, 1)}>{tr('Test alarm', 'Testar alarme')}</Button>
+					{savedTag('alarmSound')}
+					<SettingsSelect label={tr('Alarm sound', 'Som do alarme')} options={[{ value: 'sine', label: tr('Soft', 'Suave') }, { value: 'triangle', label: tr('Clear', 'Claro') }, { value: 'square', label: tr('Bold', 'Marcante') }] as { value: AlarmSound; label: string }[]} value={settings.alarmSound} onChange={(value) => set('alarmSound', value)} />
+					<Button type="button" variant="outline" onClick={() => playPomodoroAlarm(settings.alarmSound, settings.alarmVolume, 1)}>{tr('Test alarm', 'Testar alarme')}</Button>
 				</SettingsRow>
 				<SettingsRow label={tr('Alarm repeats', 'Repetições do alarme')} htmlFor="timer-alarmRepeats">
 					{numberInput('alarmRepeats', 'w-24')}
 				</SettingsRow>
 				<SettingsRow label={tr('Alarm volume', 'Volume do alarme')} htmlFor="timer-volume">
-					<span className="w-10 text-right text-sm text-muted-foreground tabular-nums">{Math.round(draft.alarmVolume * 100)}%</span>
-					<input id="timer-volume" type="range" min={0} max={1} step={0.05} value={draft.alarmVolume} onChange={(event) => set('alarmVolume', Number(event.target.value))} className="h-11 w-40 cursor-pointer accent-[var(--primary)]" />
+					{savedTag('alarmVolume')}
+					<span className="w-10 text-right text-sm text-muted-foreground tabular-nums">{Math.round(settings.alarmVolume * 100)}%</span>
+					<input id="timer-volume" type="range" min={0} max={1} step={0.05} value={settings.alarmVolume} onChange={(event) => set('alarmVolume', Number(event.target.value))} className="h-11 w-40 cursor-pointer accent-[var(--primary)]" />
 				</SettingsRow>
-				<SettingsRow label={tr('System notifications', 'Notificações do sistema')} help={tr('Ask the browser for permission.', 'Pede permissão ao navegador.')}>
+				<SettingsRow label={tr('System notifications', 'Notificações do sistema')} help={notice || tr('Ask the browser for permission.', 'Pede permissão ao navegador.')}>
 					<Button type="button" variant="outline" onClick={() => void askNotifications()}><Bell className="size-3.5" aria-hidden="true" />{tr('Allow notifications', 'Permitir notificações')}</Button>
 				</SettingsRow>
 			</SettingsGroup>
@@ -114,18 +174,14 @@ export function FocusSettings() {
 					['alarmEnabled', tr('Play the alarm when a block ends', 'Tocar o alarme ao fim do bloco')],
 					['notificationsEnabled', tr('Show a system notification', 'Mostrar notificação do sistema')]
 				] as const).map(([key, label]) => (
-					<SwitchCard key={key} label={label} checked={draft[key]} onChange={(checked) => set(key, checked)} />
+					<SwitchCard key={key} label={label} help={savedRow === key ? tr('Saved', 'Salvo') : undefined} checked={settings[key]} onChange={(checked) => set(key, checked)} />
 				))}
 			</SettingsGroup>
 
 			<div className="flex flex-wrap items-center justify-between gap-3">
-				<Button type="button" variant="ghost" onClick={() => { applyDraft({ ...DEFAULT_POMODORO_SETTINGS }); setMessage(tr('Defaults restored; save to apply.', 'Padrões restaurados; salve para aplicar.')); }}>{tr('Restore defaults', 'Restaurar padrões')}</Button>
-				<div className="flex flex-wrap items-center gap-3">
-					<p role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{message}</p>
-					{invalidKey && <p className="text-sm text-destructive">{tr(`${numberFields[invalidKey].label()} must be ${numberFields[invalidKey].min} to ${numberFields[invalidKey].max}.`, `${numberFields[invalidKey].label()} deve ser de ${numberFields[invalidKey].min} a ${numberFields[invalidKey].max}.`)}</p>}
-					<Button type="submit" disabled={Boolean(invalidKey)}>{tr('Save timer settings', 'Salvar ajustes do timer')}</Button>
-				</div>
+				<Button type="button" variant="ghost" onClick={() => { applyPreset({ ...DEFAULT_POMODORO_SETTINGS }, 'defaults'); setNotice(tr('Defaults restored.', 'Padrões restaurados.')); }}>{tr('Restore defaults', 'Restaurar padrões')}</Button>
+				{savedTag('defaults')}
 			</div>
-		</form>
+		</div>
 	);
 }

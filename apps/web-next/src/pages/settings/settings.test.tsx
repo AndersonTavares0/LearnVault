@@ -116,11 +116,11 @@ describe('settings', () => {
 		await waitFor(() => expect(create).toHaveBeenCalledWith('bia', 'a long passphrase', ['go']));
 	});
 
-	it('saves Pomodoro durations', async () => {
+	it('saves Pomodoro durations at once', async () => {
 		renderApp('/settings#focus', { catalog, user: student });
 		fireEvent.change(await screen.findByLabelText('Focus (minutes)'), { target: { value: '45' } });
-		fireEvent.click(screen.getByRole('button', { name: 'Save timer settings' }));
 		expect(pomodoro.get().settings.focusMinutes).toBe(45);
+		expect(await screen.findByText('Saved')).toBeTruthy();
 	});
 
 	it('lets a cleared Pomodoro field be retyped without a leading zero', async () => {
@@ -128,10 +128,9 @@ describe('settings', () => {
 		const input = await screen.findByLabelText('Focus (minutes)') as HTMLInputElement;
 		fireEvent.change(input, { target: { value: '' } });
 		expect(input.value).toBe('');
-		expect((screen.getByRole('button', { name: 'Save timer settings' }) as HTMLButtonElement).disabled).toBe(true);
+		expect(input.getAttribute('aria-invalid')).toBe('true');
 		fireEvent.change(input, { target: { value: '30' } });
 		expect(input.value).toBe('30');
-		fireEvent.click(screen.getByRole('button', { name: 'Save timer settings' }));
 		expect(pomodoro.get().settings.focusMinutes).toBe(30);
 	});
 });

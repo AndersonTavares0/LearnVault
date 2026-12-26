@@ -29,4 +29,10 @@ describe('course categories', () => {
 		const cleared = setCourseCategory('docker', '', storage);
 		expect(resolveCourseCategory(course, cleared)).toBe('Imported');
 	});
+
+	it('falls back to a category keyed by folder path when courseId differs', () => {
+		const course = { courseId: 'cid-99', path: 'rust-from-zero', sourceFolder: 'library' };
+		expect(resolveCourseCategory(course, { 'rust-from-zero': 'Systems' })).toBe('Systems');
+		expect(resolveCourseCategory(course, { 'cid-99': 'Languages', 'rust-from-zero': 'Systems' })).toBe('Languages');
+	});
 });

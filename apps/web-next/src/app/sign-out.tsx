@@ -5,6 +5,7 @@ import { hasDrafts, studyDrafts } from '@/components/player/study-drafts';
 import { tr } from '@/lib/i18n';
 import { focusSync, pauseTimer, retryFocusSessions } from '@/lib/pomodoro-store';
 import { progressOutbox } from '@/lib/progress-outbox';
+import { flushDeletes } from '@/lib/undo';
 import { useSignOut } from './data';
 import { clearUserLocalData } from './preferences';
 
@@ -18,16 +19,24 @@ export function useSignOutFlow(userId: string): { requestSignOut: () => void; di
 	const navigate = useNavigate();
 	const signOut = useSignOut();
 	const [unsynced, setUnsynced] = useState<{ sessions: number; positions: number; drafts: boolean } | null>(null);
-	const leave = () => signOut.mutate(undefined, { onSuccess: () => {
-		pauseTimer(); // away from the desk, the block must not finish by itself
-		clearUserLocalData(userId);
-		studyDrafts.set({ owner: null, values: {} });
-		navigate('/login', { replace: true });
-	} });
+	const [deleteFailed, setDeleteFailed] = useState(false);
+	const leave = async () => {
+		setDeleteFailed(false);
+		if (!await flushDeletes()) {
+			setDeleteFailed(true);
+			return;
+		}
+		signOut.mutate(undefined, { onSuccess: () => {
+			pauseTimer(); // away from the desk, the block must not finish by itself
+			clearUserLocalData(userId);
+			studyDrafts.set({ owner: null, values: {} });
+			navigate('/login', { replace: true });
+		} });
+	};
 	const requestSignOut = () => {
 		const counts = { sessions: focusSync.get().pending.length, positions: progressOutbox.get().length, drafts: hasDrafts() };
 		if (counts.sessions > 0 || counts.positions > 0 || counts.drafts) setUnsynced(counts);
-		else leave();
+		else void leave();
 	};
 	const dialog = (<>
 		<AlertDialog open={unsynced !== null} onOpenChange={(open) => !open && setUnsynced(null)}>
@@ -44,19 +53,23 @@ export function useSignOutFlow(userId: string): { requestSignOut: () => void; di
 				</AlertDialogHeader>
 				<AlertDialogFooter>
 					<AlertDialogCancel onClick={() => void retryFocusSessions()}>{tr('Stay and sync', 'Ficar e sincronizar')}</AlertDialogCancel>
-					<AlertDialogAction onClick={() => { setUnsynced(null); leave(); }}>{tr('Sign out anyway', 'Sair mesmo assim')}</AlertDialogAction>
+					<AlertDialogAction onClick={() => { setUnsynced(null); void leave(); }}>{tr('Sign out anyway', 'Sair mesmo assim')}</AlertDialogAction>
 				</AlertDialogFooter>
 			</AlertDialogContent>
 		</AlertDialog>
-		<AlertDialog open={signOut.isError} onOpenChange={(open) => !open && signOut.reset()}>
+		<AlertDialog open={deleteFailed || signOut.isError} onOpenChange={(open) => { if (!open) { setDeleteFailed(false); signOut.reset(); } }}>
 			<AlertDialogContent>
 				<AlertDialogHeader>
 					<AlertDialogTitle>{tr('You are still signed in', 'Você ainda está conectado')}</AlertDialogTitle>
-					<AlertDialogDescription>{tr('The server did not confirm the sign-out, so your account stays open in this browser. Try again before you leave a shared computer.', 'O servidor não confirmou a saída, então sua conta continua aberta neste navegador. Tente de novo antes de deixar um computador compartilhado.')}</AlertDialogDescription>
+					<AlertDialogDescription>
+						{deleteFailed
+							? tr('A pending deletion could not be saved, so the item was returned to the list and you stayed signed in. You can sign out now if you still want to leave.', 'Uma exclusão pendente não pôde ser salva, então o item voltou para a lista e você continuou conectado. Você pode sair agora se ainda quiser.')
+							: tr('The server did not confirm the sign-out, so your account stays open in this browser. Try again before you leave a shared computer.', 'O servidor não confirmou a saída, então sua conta continua aberta neste navegador. Tente de novo antes de deixar um computador compartilhado.')}
+					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>
 					<AlertDialogCancel>{tr('Stay signed in', 'Continuar conectado')}</AlertDialogCancel>
-					<AlertDialogAction onClick={leave}>{tr('Try again', 'Tentar de novo')}</AlertDialogAction>
+					<AlertDialogAction onClick={() => void leave()}>{deleteFailed ? tr('Sign out now', 'Sair agora') : tr('Try again', 'Tentar de novo')}</AlertDialogAction>
 				</AlertDialogFooter>
 			</AlertDialogContent>
 		</AlertDialog>

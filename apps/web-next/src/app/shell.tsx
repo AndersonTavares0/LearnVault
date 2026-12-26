@@ -5,6 +5,7 @@ import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react
 import { routerPath } from '@/components/course-card';
 import { DesktopTitlebar } from '@/components/desktop-titlebar';
 import { GlobalSearch } from '@/components/global-search';
+import { UserAvatar, userDisplayLabel } from '@/components/user-avatar';
 import { IndexingIndicator } from '@/components/indexing-indicator';
 import { OfflineBanner } from '@/components/offline-banner';
 import { UpdateNotice } from '@/components/update-notice';
@@ -328,7 +329,7 @@ function AppFrame({ user }: { user: User }) {
 									)}
 								</NavLink>
 							)}
-							<AccountMenu username={user.username} userId={user.userId} isAdmin={Boolean(user.isAdmin)} collapsed={collapsed} />
+							<AccountMenu user={user} collapsed={collapsed} />
 						</div>
 					</div>
 				</header>
@@ -425,22 +426,24 @@ function SkipLink() {
 	);
 }
 
-/** Account row at the foot of the rail (Rail board): initials, name, role and the up/down chevrons. On phones the account lives in "Você". */
-function AccountMenu({ username, userId, isAdmin, collapsed = false }: { username: string; userId: string; isAdmin: boolean; collapsed?: boolean }) {
+/** Account row at the foot of the rail (Rail board): avatar, name, role and the up/down chevrons. On phones the account lives in "Você". */
+function AccountMenu({ user, collapsed = false }: { user: Pick<User, 'userId' | 'username' | 'displayName' | 'isAdmin'>; collapsed?: boolean }) {
 	useLocale();
 	const navigate = useNavigate();
-	const { requestSignOut, dialog } = useSignOutFlow(userId);
+	const { requestSignOut, dialog } = useSignOutFlow(user.userId);
+	const display = userDisplayLabel(user);
+	const isAdmin = Boolean(user.isAdmin);
 
 	return (
 		<>
 			<DropdownMenu>
-				<DropdownMenuTrigger render={<Button variant="ghost" size="icon" title={collapsed ? username : undefined} className={cn('max-lg:hidden', !collapsed && 'lg:h-12 lg:w-full lg:justify-start lg:gap-2.5 lg:px-2 lg:text-left')} aria-label={tr(`Account: ${username}`, `Conta: ${username}`)} />}>
+				<DropdownMenuTrigger render={<Button variant="ghost" size="icon" title={collapsed ? display : undefined} className={cn('max-lg:hidden', !collapsed && 'lg:h-12 lg:w-full lg:justify-start lg:gap-2.5 lg:px-2 lg:text-left')} aria-label={tr(`Account: ${display}`, `Conta: ${display}`)} />}>
 					{/* The initials are drawn by CSS so they stay out of the visible label, which must match "Account: <name>"; the role below it is drawn the same way. */}
-					<span data-initial={username.trim().slice(0, 2).toUpperCase() || '?'} className="grid size-7 shrink-0 place-items-center rounded-full bg-[#414346] text-xs font-semibold text-white before:content-[attr(data-initial)] dark:bg-[#34363A] dark:text-[#E9EAEB]" aria-hidden="true" />
+					<UserAvatar user={user} size="sm" />
 					{!collapsed && (
 						<>
 							<span className="flex min-w-0 flex-col text-left leading-tight">
-								<span className="truncate text-sm font-medium">{username}</span>
+								<span className="truncate text-sm font-medium">{display}</span>
 								{isAdmin && <span aria-hidden="true" data-role={tr('Administrator', 'Administrador')} className="truncate text-xs font-normal text-muted-foreground before:content-[attr(data-role)]" />}
 							</span>
 							<ChevronsUpDown className="ml-auto size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
@@ -450,7 +453,7 @@ function AccountMenu({ username, userId, isAdmin, collapsed = false }: { usernam
 				<DropdownMenuContent align="end" className="w-56">
 					{/* Base UI requires group labels inside a group. */}
 					<DropdownMenuGroup>
-						<DropdownMenuLabel className="truncate">{username}</DropdownMenuLabel>
+						<DropdownMenuLabel className="truncate">{display}</DropdownMenuLabel>
 					</DropdownMenuGroup>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem onClick={() => navigate('/settings#profile')}><UserRound />{tr('Profile', 'Perfil')}</DropdownMenuItem>

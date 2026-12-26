@@ -206,7 +206,7 @@ export function ProgressPage() {
 				<dl className="divide-y divide-[var(--study-rule)] max-sm:border-t max-sm:border-[var(--study-rule)] sm:grid sm:grid-cols-3 sm:divide-x sm:divide-y-0">
 					<Stat label={tr('Study time', 'Tempo de estudo')} value={focus.data ? formatMinutes(periodMinutes) : '—'} note={focusFailed ? tr('focus time unavailable', 'tempo de foco indisponível') : tr(`focus timer, ${periodNote}`, `timer de foco, ${periodNote}`)} />
 					<Stat label={tr('Lessons finished', 'Aulas concluídas')} value={rewards.data.completedLessons.toLocaleString(getLocale())} note={tr('in total', 'no total')} />
-					<Stat label={tr('Cards reviewed', 'Cartões revisados')} value={cards.data ? reviewed.toLocaleString(getLocale()) : '—'} note={cards.data ? tr(`${cards.data.length} cards, ${dueCards} due`, `${cards.data.length} cartões, ${dueCards} para revisar`) : tr('cards unavailable', 'cartões indisponíveis')} />
+					<Stat label={tr('Cards reviewed', 'Cartões revisados')} value={cards.data ? reviewed.toLocaleString(getLocale()) : '—'} note={cards.data ? `${formatCount(cards.data.length, tr('card', 'cartão'), tr('cards', 'cartões'))}, ${tr(`${dueCards} due`, `${dueCards} para revisar`)}` : tr('cards unavailable', 'cartões indisponíveis')} />
 				</dl>
 			</section>
 
