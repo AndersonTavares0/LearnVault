@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { transport, type Flashcard } from '@/lib/transport';
+import { chooseOption } from '@/test/choose-option';
 import { CardImportDialog } from './card-import';
 
 const fixedCourse = { title: 'Rust', lessons: [{ mediaId: 'm1', title: 'Intro' }] };
@@ -27,11 +28,11 @@ describe('card import steps', () => {
 	it('lets the reader swap the front and back columns before importing', async () => {
 		const create = vi.spyOn(transport, 'createFlashcard').mockImplementation(async (mediaId, front, back) => ({ ...existing, cardId: front, mediaId, front, back }));
 		open('Answer one\tQuestion one\nAnswer two\tQuestion two');
-		expect(screen.getByLabelText('Column 1 becomes')).toHaveProperty('value', 'front');
-		fireEvent.change(screen.getByLabelText('Column 1 becomes'), { target: { value: 'back' } });
+		expect(screen.getByRole('combobox', { name: 'Column 1 becomes' }).textContent).toContain('Front');
+		await chooseOption('Column 1 becomes', 'Back');
 		// Choosing back for column 1 leaves no front until column 2 takes it.
 		expect(screen.getByRole('alert').textContent).toMatch(/front/);
-		fireEvent.change(screen.getByLabelText('Column 2 becomes'), { target: { value: 'front' } });
+		await chooseOption('Column 2 becomes', 'Front');
 		expect(screen.queryByRole('alert')).toBeNull();
 		fireEvent.click(screen.getByRole('button', { name: 'Import 2 cards' }));
 		await waitFor(() => expect(create).toHaveBeenCalledTimes(2));

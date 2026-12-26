@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TINY_WEBM_BASE64 } from './fixtures/tiny-webm';
-import { createTest, signIn } from './web-next-support';
+import { chooseModuleAction, createTest, signIn } from './web-next-support';
 
 const test = createTest(async (course) => {
 	for (const lesson of ['01 Lesson', '02 Next lesson']) {
@@ -27,6 +27,6 @@ test('renaming a course folder marks the old course media missing', async ({ pag
 	expect((await rescan).ok()).toBe(true);
 	await expect(updated).toBeVisible();
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
-	await page.getByRole('button', { name: 'Expand all' }).click();
+	await chooseModuleAction(page, 'Expand all');
 	await expect(page.getByText('Missing media: the file is no longer in the folder', { exact: true })).toHaveCount(2);
 });

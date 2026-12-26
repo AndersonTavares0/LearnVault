@@ -204,15 +204,15 @@ test('Space activates the focused Close button during flashcard review', async (
 		data: { media_id: mediaId, front: 'Test question', back: 'Test answer' }
 	})).toBeOK();
 
-	await page.goto(`${origin}/#/review?course=__all`);
-	await page.getByRole('button', { name: 'Start review' }).click();
+	await page.goto(`${origin}/#/review`);
+	const startReview = page.getByRole('link', { name: 'Review all 1' });
+	await startReview.click();
 	const showAnswer = page.getByRole('button', { name: 'Show answer' });
 	await expect(showAnswer).toBeFocused();
 	await page.keyboard.press('Space');
 	await expect(page.getByText('Test answer')).toBeVisible();
 	await page.getByRole('button', { name: 'Leave review' }).click();
 
-	const startReview = page.getByRole('button', { name: 'Start review' });
 	await startReview.click();
 	const close = page.getByRole('button', { name: 'Leave review' });
 	await close.focus();

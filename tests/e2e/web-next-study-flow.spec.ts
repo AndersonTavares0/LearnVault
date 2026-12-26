@@ -71,13 +71,13 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await page.getByRole('main').getByRole('link', { name: pt ? 'Histórico de aulas' : 'Watch history' }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Histórico' : 'History' })).toBeVisible();
 		await nav.getByRole('link', { name: pt ? 'Revisão' : 'Review' }).tap();
-		await page.getByRole('link', { name: pt ? /^Revisar os \d+/ : /^Review all \d+/ }).tap();
+		await page.getByRole('link', { name: pt ? /^Revisar (agora|os \d+)/ : /^Review all \d+/ }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: 'Synthetic QA question' })).toBeVisible();
 		await page.getByRole('button', { name: pt ? 'Mostrar resposta' : 'Show answer' }).tap();
 		await expect(page.getByText('Synthetic QA note', { exact: true }).first()).toBeVisible();
 		await page.getByRole('button', { name: pt ? /Bom/ : /Good/ }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Revisão de hoje feita' : 'Session done' })).toBeVisible();
-		await page.getByRole('button', { name: pt ? 'Voltar ao baralho' : 'Back to the deck' }).tap();
+		await page.getByRole('button', { name: pt ? 'Voltar à Revisão' : 'Back to Review' }).tap();
 
 		await nav.getByRole('link', { name: pt ? 'Você' : 'You' }).tap();
 		await page.getByRole('main').getByRole('link', { name: pt ? 'Configurações' : 'Settings' }).tap();

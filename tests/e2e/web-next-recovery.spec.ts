@@ -19,7 +19,7 @@ for (const [route, dependency, message, recovered] of [
 	['library', '**/api/catalog', 'Could not load your library.', 'Library'],
 	['history', '**/api/study/**', 'Could not load your history.', 'History'],
 	['notes', '**/api/catalog', 'Could not load your notebook.', 'Notes'],
-	['review', '**/api/catalog', 'Could not load your review cards.', 'Cards to review']
+	['review', '**/api/catalog', 'Could not load your review cards.', 'Review']
 ] as const) {
 	test(`${route || 'library'} distinguishes a failed request from an empty collection and retries`, async ({ page, origin }) => {
 		await signIn(page, origin);

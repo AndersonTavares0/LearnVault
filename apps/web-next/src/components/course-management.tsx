@@ -1,5 +1,5 @@
 import { MoreHorizontal } from 'lucide-react';
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -8,7 +8,7 @@ import { CourseCover } from '@/components/course-cover';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useStore } from '@/hooks/use-store';
 import { formatCount } from '@/lib/catalog';
 import { coverColorsStore, coverIndex, setCourseCoverColor } from '@/lib/cover';
@@ -26,6 +26,12 @@ type Props = {
 	compact?: boolean;
 	className?: string;
 	onRemoved?: () => void;
+	/** Off for a learner or a remote course: the menu keeps only what is personal (category and `children`). */
+	canManage?: boolean;
+	/** The bordered 48px trigger that stands beside a large button. */
+	outline?: boolean;
+	/** Menu items of the page that shows the menu. */
+	children?: ReactNode;
 };
 
 function actionError(error: unknown, fallback: string): string {
@@ -35,8 +41,8 @@ function actionError(error: unknown, fallback: string): string {
 	return fallback;
 }
 
-/** Admin course actions available from the library and the course header. */
-export function CourseManagement({ course, courseId, lessons, compact = false, className, onRemoved }: Props) {
+/** The course menu, in the library and on the course page. */
+export function CourseManagement({ course, courseId, lessons, compact = false, className, onRemoved, canManage = true, outline = false, children }: Props) {
 	const remove = useRemoveCourse();
 	const reset = useResetCourseOrder();
 	const navigate = useNavigate();
@@ -67,18 +73,21 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 			<DropdownMenu>
 				<DropdownMenuTrigger render={
 					<Button
-						variant={compact ? 'ghost' : 'outline'}
-						size={compact ? 'icon' : 'default'}
+						variant={compact && !outline ? 'ghost' : 'outline'}
+						size={outline ? 'icon-lg' : compact ? 'icon' : 'default'}
 						className={className}
-						{...(compact ? { 'aria-label': tr(`Manage ${course.title}`, `Gerenciar ${course.title}`) } : {})}
+						{...(compact ? { 'aria-label': canManage ? tr(`Manage ${course.title}`, `Gerenciar ${course.title}`) : tr('Course options', 'Opções do curso') } : {})}
 					/>
 				}>
 					{compact ? <MoreHorizontal aria-hidden="true" /> : tr('Manage course', 'Gerenciar curso')}
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="min-w-60">
 					<DropdownMenuItem onClick={() => setCategorizing(true)}>
-						{tr('Set category', 'Definir categoria')}
+						{canManage ? tr('Category and description', 'Categoria e descrição') : tr('Set category', 'Definir categoria')}
 					</DropdownMenuItem>
+					{children}
+					{canManage && <>
+					<DropdownMenuSeparator />
 					<DropdownMenuItem disabled={reset.isPending} onClick={() => reset.mutate(courseId, {
 						onSuccess: (changed) => setMessage(changed ? tr('Lesson order restored.', 'Ordem das aulas restaurada.') : tr('Lesson order was already at its default.', 'A ordem das aulas já estava no padrão.')),
 						onError: (error) => setMessage(actionError(error, tr('Could not restore lesson order.', 'Não foi possível restaurar a ordem das aulas.')))
@@ -97,6 +106,7 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 						</DropdownMenuItem>
 					)}
 					<DropdownMenuItem variant="destructive" onClick={() => setConfirming(true)}>{tr('Remove course', 'Remover curso')}</DropdownMenuItem>
+					</>}
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<p role="status" aria-live="polite" className="basis-full text-sm text-muted-foreground empty:hidden">{message}</p>
@@ -138,7 +148,7 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 								<Button type="button" variant="outline" size="sm" disabled={cover.change.isPending} onClick={() => (transportKind === 'desktop' ? changeCover() : fileInput.current?.click())}>
 									{tr('Choose file', 'Escolher arquivo')}
 								</Button>
-								<p className="text-[11px] text-muted-foreground">{tr('3:4 · JPG, PNG or WebP up to 4 MB', '3:4 · JPG, PNG ou WebP até 4 MB')}</p>
+								<p className="text-2xs text-muted-foreground">{tr('3:4 · JPG, PNG or WebP up to 4 MB', '3:4 · JPG, PNG ou WebP até 4 MB')}</p>
 							</div>
 							<div role="group" aria-label={tr('Generated cover colors', 'Cores da capa gerada')} className="flex flex-wrap items-center gap-1.5">
 								{COVER_SWATCHES.map((slot) => (
@@ -149,7 +159,7 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 										aria-pressed={activeSwatch === slot}
 										onClick={() => setCourseCoverColor(courseId, slot)}
 										className={cn(
-											`cover-plate cover-g${slot} size-7 pointer-coarse:size-11 rounded-md shadow-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`,
+											`cover-plate cover-g${slot} size-7 touch:size-11 rounded-md shadow-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`,
 											activeSwatch === slot && 'ring-2 ring-foreground ring-offset-2 ring-offset-background'
 										)}
 									/>
