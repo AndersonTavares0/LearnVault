@@ -42,7 +42,7 @@ Before bootstrapping or running migrations, the server checks for legacy Go data
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/api/catalog` | Session | Returns top-level course nodes (`role: course` with opaque `course_id` and `title`), with modules, lessons, and materials. Carries a weak content `ETag` (the same for plain and gzip bodies) and `Cache-Control: private, no-cache`; a request with a matching `If-None-Match` gets `304 Not Modified` with an empty body |
+| `GET` | `/api/catalog` | Session | Returns top-level course nodes (`role: course` with opaque `course_id` and `title`), with modules, lessons, and materials. Carries a weak content `ETag` (the same for plain and gzip bodies) and `Cache-Control: private, no-cache`; a request with a matching `If-None-Match` (weak comparison, lists and `*`) gets `304 Not Modified` with an empty body |
 | `POST` | `/api/admin/courses` | Admin Session | Accepts `{ "path": "..." }` or `{ "folder": "..." }` (under `--library-root`) to register a course folder. Path must exist, be readable, and not be a symlink; an exact duplicate is `400 course_already_registered` and a path that is a parent or child of a registered course is `409 overlapping_course` |
 | `DELETE` | `/api/admin/courses/{id}` | Admin Session | Unregisters a course folder without deleting course files or study progress |
 | `POST` | `/api/admin/catalog/rescan` | Admin Session | Explicitly rescans all registered courses in a preserving manner: registers new files, confirms known ones, marks missing ones without deleting records. Without `Prefer: respond-async`, returns the result synchronously; with that preference, returns `202 { "id": "..." }` and a same-origin `Location` for polling |

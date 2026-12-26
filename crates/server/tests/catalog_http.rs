@@ -1106,9 +1106,12 @@ async fn the_catalog_is_gzipped_on_request_and_media_never_is() {
         serde_json::from_reader(flate2::read::GzDecoder::new(&body[..])).unwrap();
     let course = catalog["nodes"][0]["course_id"].as_str().unwrap();
 
-    let revalidated = get("/api/catalog", "if-none-match", &etag).await;
-    assert_eq!(revalidated.status(), StatusCode::NOT_MODIFIED);
-    assert!(!revalidated.headers().contains_key("content-encoding"));
+    let strong = etag.trim_start_matches("W/");
+    for tags in [&etag, strong, "*", &format!("\"other\", {strong}")] {
+        let revalidated = get("/api/catalog", "if-none-match", tags).await;
+        assert_eq!(revalidated.status(), StatusCode::NOT_MODIFIED, "{tags}");
+        assert!(!revalidated.headers().contains_key("content-encoding"));
+    }
 
     let media = format!("/api/media?course={course}&path=01%20Intro/00%20Lesson.mp4");
     for (range, status) in [("x-test", 200), ("range", 206)] {
