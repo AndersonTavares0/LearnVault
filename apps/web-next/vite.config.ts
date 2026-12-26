@@ -44,7 +44,16 @@ export default defineConfig(({ mode }) => {
 			emptyOutDir: true,
 			// The desktop webview is current and the polyfill would add a network `fetch` to the offline bundle.
 			modulePreload: desktop ? { polyfill: false } : {},
-			rollupOptions: { input: { '200': 'src/app.html' } }
+			rolldownOptions: {
+				input: { '200': 'src/app.html' },
+				output: {
+					codeSplitting: {
+						// Rarely changes between releases, so a browser keeps it cached across an upgrade. Icons
+						// belong here too: on their own they become a dozen chunks of 200 bytes each.
+						groups: [{ name: 'vendor', test: /node_modules[\\/](react|react-dom|react-router|scheduler|@tanstack|lucide-react)[\\/]/ }]
+					}
+				}
+			}
 		},
 		test: { environment: 'jsdom' }
 	};

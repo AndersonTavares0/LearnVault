@@ -1,0 +1,20 @@
+import { lazy, type ComponentType } from 'react';
+
+/** A screen whose chunk could not be fetched, as happens when the server was upgraded under an open tab. */
+export class PageLoadError extends Error {}
+
+/**
+ * `React.lazy` with a `preload`. A preloaded screen renders at once instead of suspending first.
+ * React remembers a failed render, so only a reload can recover from it.
+ */
+export function lazyPage<Props>(load: () => Promise<ComponentType<Props>>) {
+	type Module = { default: ComponentType<Props> };
+	let loaded: Module | null = null;
+	const preload = (): Promise<Module> => load().then(
+		(component) => (loaded = { default: component }),
+		(cause: unknown) => { throw new PageLoadError(cause instanceof Error ? cause.message : String(cause), { cause }); }
+	);
+	// `lazy` reads a thenable that settles synchronously without suspending.
+	const settled = { then: (resolve: (module: Module) => void) => resolve(loaded!) } as unknown as Promise<Module>;
+	return Object.assign(lazy(() => (loaded ? settled : preload())), { preload });
+}
