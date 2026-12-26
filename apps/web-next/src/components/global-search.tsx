@@ -112,8 +112,6 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	const [active, setActive] = useState(-1);
 	// The control that opened the palette, so dismissal can hand focus back to it.
 	const opener = useRef<HTMLElement | null>(null);
-	// Suppresses immediate overlay re-open when Escape returns focus to the desktop topbar field.
-	const suppressFocusOpen = useRef(false);
 	const updateQuery = (next: string) => {
 		setQuery(next);
 		if (next.trim().length < 2 || next.trimStart().startsWith('>')) setDebouncedQuery('');
@@ -209,17 +207,11 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 			const isShortcut = (event.key === 'k' || event.key === 'K') && (event.ctrlKey || event.metaKey);
 			if (!isShortcut && (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || typing)) return;
 			event.preventDefault();
-			if (isNarrow() || collapsed || input.current?.checkVisibility?.() === false) {
-				openOverlay();
-				return;
-			}
-			rememberOpener();
-			setOpen(true);
-			input.current?.focus();
+			openOverlay();
 		};
 		window.addEventListener('keydown', onKey);
 		return () => window.removeEventListener('keydown', onKey);
-	}, [collapsed, openOverlay, rememberOpener]);
+	}, [openOverlay]);
 
 	useEffect(() => {
 		const onPointer = (event: PointerEvent) => {
@@ -291,7 +283,6 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		// The phone sheet is gone, so focus goes back to its opener. On desktop, if no specific
 		// opener was focused before, keep focus in the topbar field instead of dropping to body.
 		if (wasOverlay && (!back || back === document.body) && !isNarrow() && !collapsed && input.current?.checkVisibility?.() !== false) {
-			suppressFocusOpen.current = true;
 			input.current?.focus();
 		} else if (wasOverlay) {
 			input.current?.blur();
@@ -371,14 +362,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 						aria-label={tr('Search notes, courses and lessons', 'Buscar notas, cursos e aulas')}
 						aria-keyshortcuts="/ Control+K Meta+K"
 						placeholder={overlay ? tr('Search courses, lessons and notes', 'Buscar cursos, aulas e notas') : tr('Search everything', 'Buscar em tudo')}
-						onFocus={() => {
-							if (suppressFocusOpen.current) {
-								suppressFocusOpen.current = false;
-								return;
-							}
-							if (!overlay && !collapsed) openOverlay();
-							else setOpen(true);
-						}}
+						// Focus alone does not open the palette, so Tab can pass through the top bar.
 						onClick={() => { if (!overlay && !collapsed) openOverlay(); }}
 						onChange={(event) => {
 							updateQuery(event.target.value);
@@ -490,7 +474,7 @@ function ItemRow({ item, pdfNoteIds, query, resume }: { item: Item; pdfNoteIds: 
 	}
 	if (item.kind === 'course') return (<>{icon(<BookOpen className="size-4.5" />)}{body(<><span className="block"><Highlight text={item.course.title} query={query} /></span>{sub(tr('Course', 'Curso'))}</>)}</>);
 	if (item.kind === 'lesson') {
-		const stopped = resume?.mediaId === item.lesson.mediaId ? tr(`stopped at ${formatDuration(resume.position)}`, `parou em ${formatDuration(resume.position)}`) : '';
+		const stopped = resume?.mediaId === item.lesson.mediaId ? resume.pdf ? tr(`stopped on page ${resume.position}`, `parou na página ${resume.position}`) : tr(`stopped at ${formatDuration(resume.position)}`, `parou em ${formatDuration(resume.position)}`) : '';
 		return (<>{icon(<Play className="size-4.5" />)}{body(<><span className="block"><Highlight text={item.lesson.title} query={query} /></span>{sub([item.lesson.courseTitle, lessonModule(item.lesson.path, item.lesson.courseTitle), stopped].filter(Boolean).join(' · '))}</>)}</>);
 	}
 	if (item.kind === 'cue') return (<>{time(formatDuration(item.hit.start))}{body(<><Marked text={`“…${item.hit.text}…”`} query={query} className="text-sm text-foreground" />{sub(item.hit.lessonTitle)}</>)}</>);
@@ -502,7 +486,7 @@ function findResume(recent: readonly { mediaId: string; completed: boolean; posi
 	for (const entry of recent ?? []) {
 		if (entry.completed) continue;
 		const place = findLessonLocation(catalog ?? null, entry.mediaId);
-		if (place) return { courseId: place.courseId, mediaId: entry.mediaId, path: place.lesson.path, title: place.lesson.title, position: entry.positionSeconds };
+		if (place) return { courseId: place.courseId, mediaId: entry.mediaId, path: place.lesson.path, title: place.lesson.title, position: entry.positionSeconds, pdf: Boolean(findLessonPdf(place.lesson)) };
 	}
 	return null;
 }
