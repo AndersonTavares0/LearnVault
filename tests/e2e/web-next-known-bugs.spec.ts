@@ -133,8 +133,7 @@ test.fail('a sign-out the server never received is not shown as done', async ({ 
 	expect(await signInPage.isVisible()).toBe(shownAsSignedOut);
 });
 
-// lesson.tsx never reads setCompleted.error: the button goes back with no message, and nothing is queued.
-test.fail('a completion the server refused is reported', async ({ page, origin }) => {
+test('a completion the server refused is reported', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
 	await page.route('**/api/study/completed', (route) => route.abort('connectionrefused'));

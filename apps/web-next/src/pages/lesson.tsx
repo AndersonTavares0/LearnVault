@@ -195,8 +195,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const noteCount = lessonNotes.data?.length ?? 0;
 	const cardCount = lessonCards.data?.length ?? 0;
 	const goTo = (target: string) => navigate(path(href('course', courseId, target)));
+	const complete = (id: string, done: boolean) => setCompleted.mutate({ mediaId: id, completed: done }, { onSuccess: (updated) => client.setQueryData(['progress', id], updated) });
 	const finished = (id: string) => {
-		if (studySyncSupported) setCompleted.mutate({ mediaId: id, completed: true }, { onSuccess: (updated) => client.setQueryData(['progress', id], updated) });
+		if (studySyncSupported) complete(id, true);
 		if (shouldAutoAdvance(preferences.autoNext, Boolean(next)) && !isWriting(id)) setCountdown(AUTO_NEXT_SECONDS);
 	};
 
@@ -337,10 +338,17 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		</Button>
 	);
 	const markButton = studySyncSupported && mediaId && (
-		<Button variant="outline" className="max-sm:h-11" aria-pressed={isDone} disabled={setCompleted.isPending} title={tr('Mark or unmark this lesson completed regardless of playback position', 'Marcar ou desmarcar esta aula como concluída, independente da posição do vídeo')} onClick={() => setCompleted.mutate({ mediaId, completed: !isDone }, { onSuccess: (updated) => client.setQueryData(['progress', mediaId], updated) })}>
+		<Button variant="outline" className="max-sm:h-11" aria-pressed={isDone} disabled={setCompleted.isPending} title={tr('Mark or unmark this lesson completed regardless of playback position', 'Marcar ou desmarcar esta aula como concluída, independente da posição do vídeo')} onClick={() => complete(mediaId, !isDone)}>
 						<CircleCheck className={cn(isDone && 'text-primary')} />{isDone ? tr('Completed', 'Concluída') : tr('Mark as completed', 'Marcar como concluída')}
 					</Button>
 	);
+	// Both buttons go back to the saved state when the server refuses, so the reason is said beside them.
+	const { variables: mark, isError: markFailed } = setCompleted;
+	const { variables: star, isError: starFailed } = toggleFavorite;
+	const saveFailure = <>
+		{markFailed && mark.mediaId === mediaId && <QueryFailure message={mark.completed ? tr('This lesson could not be marked as completed.', 'Não foi possível marcar esta aula como concluída.') : tr('This lesson could not be marked as not completed.', 'Não foi possível desmarcar esta aula.')} retry={() => complete(mark.mediaId, mark.completed)} />}
+		{starFailed && star.mediaId === mediaId && <QueryFailure message={tr('Your favorites could not be updated.', 'Não foi possível atualizar seus favoritos.')} retry={() => toggleFavorite.mutate(star)} />}
+	</>;
 	// The notes and cards panels sit in the side column of a lesson and in the right panel of the PDF reader.
 	const notesPanel = hasNotes && mediaId ? (
 		<StudyNotes
@@ -411,6 +419,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			<div className={cn('@container/lesson flex min-h-0 flex-col lg:h-dvh', phone && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>
 				{header}
 				<h1 className="sr-only">{displayTitle}</h1>
+				{saveFailure}
 				{progress.isError && <QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />}
 				{localPosition !== null && <p role="status" aria-live="polite" className="px-3 py-1 text-sm text-muted-foreground">{tr('Progress is not saved yet. It will retry when the connection is back.', 'O progresso ainda não foi salvo. Vamos tentar de novo quando a conexão voltar.')}</p>}
 				{!studySyncSupported || !progress.isPending ? (
@@ -518,6 +527,8 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							{tr('Autoplay next', 'Próxima automática')}
 						</label>}
 					</div>
+
+					{saveFailure}
 
 					{(next || (!pdf && playableMedia && resumeAt !== null && time < resumeAt)) && <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 text-sm', !(playableMedia && resumeAt !== null && time < resumeAt) && 'lg:hidden')}>
 						{!pdf && playableMedia && resumeAt !== null && time < resumeAt && (

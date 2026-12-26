@@ -213,6 +213,20 @@ describe('lesson page', () => {
 		expect(await screen.findByRole('button', { name: 'Completed' })).toBeTruthy();
 	});
 
+	it('says so when the server refuses a completion or a favorite, and tries again', async () => {
+		const setCompleted = vi.spyOn(transport, 'setCompleted').mockRejectedValue(new Error('down'));
+		vi.spyOn(transport, 'setLessonFavorite').mockRejectedValue(new Error('down'));
+		renderApp('/course/c/c%2FOne', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'Favorite lesson' }));
+		expect((await screen.findByRole('alert')).textContent).toBe('Your favorites could not be updated.');
+		fireEvent.click(screen.getByRole('button', { name: 'Mark as completed' }));
+		expect(await screen.findByText('This lesson could not be marked as completed.')).toBeTruthy();
+		setCompleted.mockImplementation(async (id, completed) => progress(id, completed));
+		fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]);
+		expect(await screen.findByRole('button', { name: 'Completed' })).toBeTruthy();
+		expect(screen.queryByText('This lesson could not be marked as completed.')).toBeNull();
+	});
+
 	it('walks the A-B loop control through start, end and clear', async () => {
 		renderApp('/course/c/c%2FOne', { catalog });
 		fireEvent.click(await screen.findByRole('button', { name: 'Player settings' }));
