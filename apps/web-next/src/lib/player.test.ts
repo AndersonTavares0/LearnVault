@@ -18,6 +18,12 @@ describe('player media and subtitles', () => {
 		expect(mediaPlaybackKind({ name: 'aula.mp4', path: 'aula.mp4', size: 1, kind: 'media' })).toBe('video');
 		expect(mediaPlaybackKind({ name: 'aula.m4a', path: 'aula.m4a', size: 1, kind: 'media' })).toBe('audio');
 	});
+
+	it('reads the extension of names with # and ?', () => {
+		expect(mediaPlaybackKind({ name: '04 F# song.mp3', path: 'C#/04 F# song.mp3', size: 1, kind: 'media' })).toBe('audio');
+		expect(subtitleFormat('01 C# basics/01 Why?.srt')).toBe('srt');
+		expect(subtitleLanguage('01 C# basics.pt-BR.vtt')).toBe('pt-BR');
+	});
 	it('restores a remembered playable media and falls back when it disappeared', () => {
 		const media = [
 			{ name: 'a.mp4', path: 'a.mp4', size: 1, mediaId: 'media-a', availability: 'available' },

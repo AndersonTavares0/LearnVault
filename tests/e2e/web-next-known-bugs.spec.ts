@@ -160,14 +160,13 @@ const namesTest = createTest(async (course) => {
 	await writeFile(join(module, '04 F# song.mp3'), video);
 });
 
-// player.ts cuts paths and names at `#` or `?` as if they were URLs, so the extension is lost.
-namesTest.fail('subtitles load when a folder has # in its name', async ({ page, origin }) => {
+namesTest('subtitles load when a folder has # in its name', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 4);
 	await openLesson(page, lesson);
 	await expect(page.locator('track')).toHaveCount(1);
 });
 
-namesTest.fail('an audio file with # in its name uses the audio player', async ({ page, origin }) => {
+namesTest('an audio file with # in its name uses the audio player', async ({ page, origin }) => {
 	const lessons = await signInWithLessons(page, origin, 4);
 	await openLesson(page, lessons[3]);
 	await expect(page.locator('audio')).toHaveCount(1);
