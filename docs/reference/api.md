@@ -326,12 +326,14 @@ is refused as `404 media_not_found`. The push body accepts up to 200 operations 
 | Bytes | Content |
 | --- | --- |
 | 10 | Magic `LVBACKUP1\n` |
-| 12 | Argon2id `m` (KiB), `t`, `p` as three `u32` (written as 65536, 3, 1; readers accept at most 524288, 10, 4) |
+| 12 | Argon2id `m` (KiB), `t`, `p` as three `u32` (written as 65536, 3, 1; readers accept at most 131072, 10, 4) |
 | 16 | Random salt |
 | 12 | Random ChaCha20-Poly1305 nonce |
 | rest | Ciphertext of the SQLite backup plus the 16-byte tag |
 
 The key is `Argon2id(passphrase UTF-8, salt)`, 32 bytes. The first 50 bytes (the header) are the AEAD associated data, so editing any header byte or the ciphertext fails authentication. Salt and nonce come from the OS random source. A lost passphrase cannot be recovered.
+
+Restoring a `.lvbackup` holds the whole file (up to 1 GiB) in memory, plus the Argon2 memory its header asks for: 64 MiB for files written by LearnVault, never more than 128 MiB. Only one backup or restore runs at a time.
 
 Restore detects the magic: a `.lvbackup` is decrypted, anything else must start with `SQLite format 3`. Failures leave the running database untouched and return JSON `{ "error": code }`:
 
