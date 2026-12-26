@@ -99,7 +99,7 @@ describe('progress', () => {
 
 	it('uses singular card count when there is one card', async () => {
 		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([
-			{ cardId: 'c1', courseId: 'rust', mediaId: 'a', front: 'Q', back: 'A', intervalDays: 1, ease: 2.5, nextDue: Math.floor(Date.now() / 1000) + 86400, reps: 1, lapses: 0, suspended: false, createdAt: 1, updatedAt: 1 }
+			{ cardId: 'c1', mediaId: 'a', positionSeconds: null, front: 'Q', back: 'A', intervalDays: 1, nextDue: Math.floor(Date.now() / 1000) + 86400, lapses: 0, suspended: false, createdAt: 1, updatedAt: 1 }
 		]);
 		renderApp('/progress', { catalog, rewards });
 		expect(await screen.findByText('1 card, 0 due')).toBeTruthy();

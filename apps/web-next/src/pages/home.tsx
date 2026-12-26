@@ -603,7 +603,8 @@ function ResumeHero({ next, catalog, profile }: { next: UpNext; catalog: Catalog
 function StartHereHero({ entry, catalog, profile }: { entry: CourseEntry; catalog: Catalog | undefined; profile: string }) {
 	const lesson = entry.next!;
 	const number = lessonLabels(entry.course.children).get(lesson.path);
-	const title = displayLessonTitle(lesson.title, findLessonLocation(catalog ?? null, lesson.mediaId)?.moduleTitle);
+	const lessonNode = findLessonNode(entry.course, lesson.path);
+	const title = displayLessonTitle(lesson.title, findLessonLocation(catalog ?? null, lessonNode ? lessonMediaId(lessonNode) : null)?.moduleTitle);
 	const buttonLabel = number ? tr(`Start lesson ${number}`, `Começar a aula ${number}`) : tr('Start lesson', 'Começar a aula');
 	return (
 		<ClothCard course={entry.course} profile={profile} label={tr('Start here', 'Comece por aqui')}>
