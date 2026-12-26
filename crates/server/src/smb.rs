@@ -245,6 +245,15 @@ impl SmbSource {
         Ok(segments.join("/"))
     }
 
+    /// Path of a listed item, relative to the source like the paths [`Self::join`] receives.
+    fn entry_path(directory: &str, name: &str) -> String {
+        if directory.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{directory}/{name}")
+        }
+    }
+
     fn unc(base: &UncPath, path: &str) -> UncPath {
         if path.is_empty() {
             base.clone()
@@ -283,12 +292,12 @@ impl SmbSource {
             .create_file(&Self::unc(&base, &path), &Self::open_args())
             .await
             .map_err(|error| map_smb_error(&error))?;
-        let directory = match resource {
-            Resource::Directory(directory) => Arc::new(directory),
+        let handle = match resource {
+            Resource::Directory(handle) => Arc::new(handle),
             _ => return Err(SourceError::NotFound),
         };
         let listing = async {
-            let mut stream = Directory::query::<FileDirectoryInformation>(&directory, "*")
+            let mut stream = Directory::query::<FileDirectoryInformation>(&handle, "*")
                 .await
                 .map_err(|error| map_smb_error(&error))?;
             let mut entries = Vec::new();
@@ -309,11 +318,7 @@ impl SmbSource {
                     return Err(SourceError::Limit);
                 }
                 entries.push(SourceEntry {
-                    path: if path.is_empty() {
-                        name
-                    } else {
-                        format!("{path}/{name}")
-                    },
+                    path: Self::entry_path(directory, &name),
                     is_dir: item.file_attributes.directory(),
                     size: if item.file_attributes.directory() {
                         0
@@ -326,7 +331,7 @@ impl SmbSource {
             Ok(entries)
         }
         .await;
-        let _ = directory.close().await;
+        let _ = handle.close().await;
         listing
     }
 
@@ -576,6 +581,16 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    #[test]
+    fn listed_paths_can_be_joined_again_without_repeating_the_prefix() {
+        let source = SmbSource::new(parsed("smb://nas/share/Courses"), None, None).unwrap();
+        let folder = SmbSource::entry_path("", "Module 1");
+        assert_eq!(folder, "Module 1");
+        assert_eq!(source.join(&folder).unwrap(), "Courses/Module 1");
+        let file = SmbSource::entry_path(&folder, "01.mp4");
+        assert_eq!(source.join(&file).unwrap(), "Courses/Module 1/01.mp4");
     }
 
     #[test]
