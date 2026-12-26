@@ -111,7 +111,7 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 	await expectNoAxeViolations(page, 'lesson');
 
 	await page.goto(`${origin}/#/progress`);
-	await expect(page.getByRole('region', { name: 'Summary' }).getByText(/weekly goal \d+ of \d+ days/)).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Summary' }).getByText(/^\d+ of \d+ days$/)).toBeVisible();
 	await expect(page.getByRole('heading', { name: /^Badges/ })).toBeVisible();
 	await expectNoAxeViolations(page, 'progress');
 
