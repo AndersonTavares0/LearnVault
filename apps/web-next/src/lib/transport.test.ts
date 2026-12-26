@@ -872,6 +872,8 @@ describe('transport contract', () => {
 		const transport = new HttpTransport();
 		expect(transport.userAvatarUrl()).toBe('/api/user/avatar');
 		expect(transport.userAvatarUrl(12345)).toBe('/api/user/avatar?v=12345');
+		expect(transport.userAvatarUrl(null, 'u1')).toBe('/api/user/avatar?u=u1');
+		expect(transport.userAvatarUrl(12345, 'u1')).toBe('/api/user/avatar?u=u1&v=12345');
 
 		// uploadUserAvatar
 		fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ version: 999 }), { status: 200 }));

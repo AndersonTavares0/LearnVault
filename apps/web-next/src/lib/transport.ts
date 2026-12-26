@@ -386,7 +386,7 @@ export interface Transport {
 	syncSignIn?(username: string, password: string): Promise<SyncState>;
 	syncSignOut?(): Promise<SyncState>;
 	syncNow?(): Promise<SyncResult>;
-	userAvatarUrl(version?: number | null): string;
+	userAvatarUrl(version?: number | null, userId?: string): string;
 	uploadUserAvatar(file: File | Blob): Promise<{ version: number }>;
 	deleteUserAvatar(): Promise<void>;
 	// Checks for the update; `force` ignores the server's minimum cache interval.
@@ -1913,8 +1913,12 @@ export class HttpTransport implements Transport {
 			endedAt: Number(item.ended_at ?? item.endedAt ?? 0)
 		}));
 	}
-	userAvatarUrl(version?: number | null) {
-		return version ? `/api/user/avatar?v=${version}` : '/api/user/avatar';
+	userAvatarUrl(version?: number | null, userId?: string) {
+		const params = new URLSearchParams();
+		if (userId) params.set('u', userId);
+		if (version) params.set('v', String(version));
+		const query = params.toString();
+		return query ? `/api/user/avatar?${query}` : '/api/user/avatar';
 	}
 	async uploadUserAvatar(file: File | Blob): Promise<{ version: number }> {
 		if (!file) throw new Error(tr('Choose an image for the avatar.', 'Escolha uma imagem para o avatar.'));
@@ -2345,7 +2349,7 @@ export class DesktopTransport implements Transport {
 	async syncSignIn(username: string, password: string) { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_login', { username, password })); } catch (cause) { throw desktopError(cause, tr('Could not sign in to the sync server.', 'Não foi possível entrar no servidor de sincronização.')); } }
 	async syncSignOut() { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_logout')); } catch (cause) { throw desktopError(cause, tr('Could not sign out.', 'Não foi possível sair.')); } }
 	async syncNow() { try { return normalizeSyncResult(await invoke<unknown>('desktop_sync_now')); } catch (cause) { throw desktopError(cause, tr('Could not sync.', 'Não foi possível sincronizar.')); } }
-	userAvatarUrl(_version?: number | null) { return ''; }
+	userAvatarUrl(_version?: number | null, _userId?: string) { return ''; }
 	uploadUserAvatar(_file: File | Blob): Promise<{ version: number }> { return Promise.resolve({ version: 1 }); }
 	deleteUserAvatar(): Promise<void> { return Promise.resolve(); }
 	// The desktop checks for official updates through Tauri 2's official plugin and native IPC.

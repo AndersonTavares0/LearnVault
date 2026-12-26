@@ -84,9 +84,9 @@ export function UserAvatar({
 	const label = userDisplayLabel(user);
 	const initials = initialsOf(label);
 	const hasFailed = failed !== null && failed.userId === userId && failed.version === version;
-	// Try the unversioned avatar URL even without a stored version (new device or after sign-out).
+	// Try the user-scoped avatar URL even without a stored version (new device or after sign-out).
 	const showImg = versionOverride !== 0 && !hasFailed && typeof transport.userAvatarUrl === 'function';
-	const src = showImg ? transport.userAvatarUrl(version || undefined) : '';
+	const src = showImg ? transport.userAvatarUrl(version || undefined, userId || undefined) : '';
 
 	if (src) {
 		return (
