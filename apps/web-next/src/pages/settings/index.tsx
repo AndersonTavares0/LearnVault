@@ -17,6 +17,7 @@ import { AppearanceSettings } from './appearance';
 import { BackupSettings } from './backup';
 import { AvatarSettings, CredentialsForm, ProfileNameForm, SessionsList } from './account';
 import { FocusSettings } from './focus';
+import { PlaybackSettings } from './playback';
 import { SourceSettings } from './sources';
 import { SyncSettings } from './sync';
 import { UpdateSettings } from './updates';
@@ -44,6 +45,7 @@ export function SettingsPage() {
 		{ id: 'appearance', label: tr('Appearance', 'Aparência') },
 		{ id: 'profile', label: tr('Profile', 'Perfil') },
 		...(studySyncSupported ? [{ id: 'study', label: tr('Study habits', 'Hábitos de estudo') }] : []),
+		{ id: 'playback', label: tr('Playback', 'Reprodução') },
 		{ id: 'focus', label: tr('Focus timer', 'Timer de foco') },
 		...(!server || admin ? [{ id: 'updates', label: tr('Updates', 'Atualizações') }] : []),
 		...(!server ? [{ id: 'sync', label: tr('Sync', 'Sincronização') }] : []),
@@ -106,7 +108,7 @@ export function SettingsPage() {
 			</nav>
 			<div className="min-w-0 max-w-[720px] space-y-7">
 			<Section id="appearance" title={tr('Appearance', 'Aparência')} description={tr('Language, colour and what My learning shows. Kept in this browser only.', 'Idioma, cor e o que o Início mostra. Guardado só neste navegador.')}>
-				<AppearanceSettings userId={user?.userId} />
+				<AppearanceSettings />
 			</Section>
 			{server && user && (
 				<Section id="profile" title={tr('Profile', 'Perfil')} description={tr(`Signed in as ${user.displayName ? `${user.displayName} (@${user.username})` : user.username}${admin ? ' (administrator)' : ''}.`, `Conectado como ${user.displayName ? `${user.displayName} (@${user.username})` : user.username}${admin ? ' (administrador)' : ''}.`)}>
@@ -125,6 +127,9 @@ export function SettingsPage() {
 				</Section>
 			)}
 			{!locked && (<>
+			<Section id="playback" title={tr('Playback', 'Reprodução')} description={tr('Speeds follow your account; everything else is kept in this browser.', 'As velocidades seguem sua conta; o restante fica guardado neste navegador.')}>
+				<PlaybackSettings userId={user?.userId} />
+			</Section>
 			<Section id="focus" title={tr('Focus timer', 'Timer de foco')} description={tr('Block lengths, alarm and automation for the Pomodoro timer.', 'Duração dos blocos, alarme e automação do timer Pomodoro.')}>
 				<FocusSettings />
 			</Section>
