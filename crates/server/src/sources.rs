@@ -181,6 +181,20 @@ pub(crate) fn sources_path(database_path: &Path) -> PathBuf {
     parent.join(SOURCES_FILE_NAME)
 }
 
+/// Persisted file. `Ok(None)` means there is no file; an error means it exists but cannot be
+/// understood.
+fn read_sources(path: &Path) -> Result<Option<SourcesFile>, SourcesError> {
+    let raw = match fs::read(path) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(SourcesError::Unreadable),
+    };
+    match serde_json::from_slice::<SourcesFile>(&raw) {
+        Ok(stored) if stored.version == SOURCES_VERSION => Ok(Some(stored)),
+        _ => Err(SourcesError::Unreadable),
+    }
+}
+
 /// Loads the persisted sources.
 ///
 /// A missing, corrupted or unknown-version file results in an empty list, as in the course
@@ -188,15 +202,9 @@ pub(crate) fn sources_path(database_path: &Path) -> PathBuf {
 /// decrypted keeps the source, marked so the interface explains the failure instead of
 /// trying to authenticate without a password.
 pub(crate) fn load_sources(path: &Path, key_path: &Path) -> Vec<RemoteSource> {
-    let Ok(raw) = fs::read(path) else {
+    let Ok(Some(stored)) = read_sources(path) else {
         return Vec::new();
     };
-    let Ok(stored) = serde_json::from_slice::<SourcesFile>(&raw) else {
-        return Vec::new();
-    };
-    if stored.version != SOURCES_VERSION {
-        return Vec::new();
-    }
     let key = SecretKey::load(key_path).ok();
     let mut sources = Vec::with_capacity(stored.sources.len());
     for entry in stored.sources {
@@ -275,6 +283,10 @@ pub(crate) fn store_sources(
         sources: stored,
     })
     .map_err(|_| SourcesError::WriteFailed)?;
+    // A file that cannot be understood is copied beside itself before being replaced.
+    if read_sources(path).is_err() {
+        learnvault_core::preserve_unreadable(path).map_err(|_| SourcesError::WriteFailed)?;
+    }
     let temporary = path.with_extension("json.tmp");
     let _ = fs::remove_file(&temporary);
     let mut file = fs::OpenOptions::new()
@@ -299,6 +311,8 @@ pub(crate) fn store_sources(
 pub(crate) enum SourcesError {
     /// Writing the file failed.
     WriteFailed,
+    /// The file exists but cannot be read, is corrupted or has an unknown version.
+    Unreadable,
 }
 
 #[derive(Serialize)]
@@ -773,6 +787,17 @@ mod tests {
             stored_secret: None,
             credential_error: false,
         }
+    }
+
+    #[test]
+    fn an_unreadable_file_is_kept_beside_the_new_one() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("sources.json");
+        let unknown = r#"{"version":99,"sources":[]}"#;
+        fs::write(&path, unknown).unwrap();
+        store_sources(&path, &temp.path().join("key"), &[source(None)]).unwrap();
+        let kept = fs::read_to_string(temp.path().join("sources.json.unreadable-1")).unwrap();
+        assert_eq!(kept, unknown);
     }
 
     #[test]

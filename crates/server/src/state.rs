@@ -315,6 +315,20 @@ impl AppState {
             .unwrap_or_default()
     }
 
+    /// Brings back registered courses whose drive was absent and is connected again.
+    pub(crate) async fn restore_returned_courses(&self) {
+        let Some(permit) = self.try_acquire_blocking_task() else {
+            return;
+        };
+        let courses = Arc::clone(&self.courses);
+        let courses_file = self.courses_file.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            crate::courses::restore_returned_courses(&courses, &courses_file);
+        })
+        .await;
+    }
+
     /// Immutable snapshot of the remote sources.
     ///
     /// It includes the plain-text password only in memory, to build the authentication header;

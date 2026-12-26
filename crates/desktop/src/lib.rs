@@ -80,7 +80,8 @@ pub use command::{
 };
 pub use config::{DATABASE_FILE_NAME, DesktopConfigDto, database_path};
 pub use courses::{
-    CONFIG_FILE_NAME, CONFIG_VERSION, CourseEntry, LibraryError, load_courses, store_courses,
+    CONFIG_FILE_NAME, CONFIG_VERSION, CourseEntry, LibraryError, StoredCourse, load_courses,
+    store_courses,
 };
 pub use covers::{
     COVER_HOST, COVER_SCHEME, COVERS_DIR_NAME, CoverError, CoverMethod, CoverRejection,
