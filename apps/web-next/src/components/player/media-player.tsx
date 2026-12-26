@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { Bookmark, Captions, Check, Clapperboard, Download, ExternalLink, Gauge, Keyboard, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, RotateCcw, RotateCw, ScrollText, Settings, TriangleAlert, VideoOff, Volume2, VolumeX, Zap } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Bookmark, Captions, Check, Clapperboard, Download, ExternalLink, Gauge, Keyboard, Loader2, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, RotateCcw, RotateCw, ScrollText, Settings, TriangleAlert, VideoOff, Volume2, VolumeX, Zap } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Link } from 'react-router';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { AudioStage } from '@/components/player/audio-stage';
 import { PanelButton, PlayerPanel, panelText, panelTitle } from '@/components/player/player-panel';
 import { useBookmarkMutations, useRescan, useSession } from '@/app/data';
+import { usePhone } from '@/hooks/use-phone';
 import { playerShortcuts } from '@/components/player/shortcuts-dialog';
 import { getLocale, tr } from '@/lib/i18n';
 import {
@@ -61,6 +62,33 @@ type Props = {
 
 const SAVE_INTERVAL_MS = 5000;
 const SUBTITLE_SLICE_LIMIT = 512 * 1024;
+const IDLE_HIDE_MS = 3000;
+const LOADING_DELAY_MS = 400;
+const FEEDBACK_MS = 600;
+const RAISED_CUE_LINE = -4;
+const originalCueLines = new WeakMap<VTTCue, LineAndPositionSetting>();
+
+/** Raises bottom-aligned WebVTT cues while the overlay control bar is visible, and restores them when it hides. */
+function syncCueLines(element: HTMLMediaElement | null, raise: boolean) {
+	if (!element?.textTracks) return;
+	for (const track of Array.from(element.textTracks)) {
+		const cues = track.cues;
+		if (!cues) continue;
+		for (const raw of Array.from(cues)) {
+			const cue = raw as VTTCue;
+			if (cue.snapToLines === false) continue;
+			if (!originalCueLines.has(cue)) originalCueLines.set(cue, cue.line);
+			const orig = originalCueLines.get(cue)!;
+			const atBottom = orig === 'auto' || (typeof orig === 'number' && orig < 0 && orig > RAISED_CUE_LINE);
+			if (!atBottom) continue;
+			try {
+				cue.line = raise ? RAISED_CUE_LINE : orig;
+			} catch {
+				// Some browsers treat cues from cross-origin tracks as read-only.
+			}
+		}
+	}
+}
 
 async function loadSrtAsVttText(subtitle: FileEntry, courseId: string): Promise<string> {
 	const { bytes } = await transport.readMediaSlice(subtitle, courseId, SUBTITLE_SLICE_LIMIT);
@@ -149,11 +177,40 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	// What the control bar shows; the element stays the source of truth.
 	const [playing, setPlaying] = useState(false);
 	const [loading, setLoading] = useState(false);
+	const [showLoading, setShowLoading] = useState(false);
 	const [now, setNow] = useState(0);
+	const [bufferedPct, setBufferedPct] = useState(0);
 	const [measured, setTotal] = useState(0);
 	// Streams without an index (transcoded or fragmented) report no finite length; the indexed duration keeps the seek bar usable.
 	const total = measured > 0 ? measured : playable?.durationSeconds ?? 0;
 	useEffect(() => { if (total > 0) onDuration?.(total); }, [total]); // eslint-disable-line react-hooks/exhaustive-deps -- reports the length once it changes; the callback identity does not matter
+	const phone = usePhone();
+	const [idle, setIdle] = useState(false);
+	const [menuOpen, setMenuOpen] = useState(false);
+	const [barHovered, setBarHovered] = useState(false);
+	const [barFocused, setBarFocused] = useState(false);
+	const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const lastPointer = useRef<{ x: number; y: number } | null>(null);
+	const [feedback, setFeedback] = useState<{ text: string; key: number } | null>(null);
+	const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const [seekPreview, setSeekPreview] = useState<{ pct: number; seconds: number } | null>(null);
+	const showFeedback = useCallback((text: string) => {
+		if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
+		setFeedback((prev) => ({ text, key: (prev?.key ?? 0) + 1 }));
+		feedbackTimer.current = setTimeout(() => setFeedback(null), FEEDBACK_MS);
+	}, []);
+	useEffect(() => () => {
+		if (idleTimer.current) clearTimeout(idleTimer.current);
+		if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
+	}, []);
+	useEffect(() => {
+		if (!loading) {
+			setShowLoading(false);
+			return;
+		}
+		const timer = setTimeout(() => setShowLoading(true), LOADING_DELAY_MS);
+		return () => clearTimeout(timer);
+	}, [loading]);
 	const volume = preferences.volume;
 	const muted = preferences.muted;
 	const captionsOn = preferences.captionsOn;
@@ -366,12 +423,68 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		setAnswer(null);
 	};
 
+	const controlsVisible = kind !== 'video' || !playing || !idle || menuOpen || barHovered || barFocused;
+	const barOverVideo = kind === 'video' && (!phone || fullscreen);
+	const wakeControls = useCallback(() => {
+		setIdle(false);
+		if (idleTimer.current) clearTimeout(idleTimer.current);
+		if (playing && !menuOpen && !barHovered && !barFocused) {
+			idleTimer.current = setTimeout(() => setIdle(true), IDLE_HIDE_MS);
+		}
+	}, [playing, menuOpen, barHovered, barFocused]);
+	useEffect(() => {
+		if (kind !== 'video' || !playing || menuOpen || barHovered || barFocused) {
+			if (idleTimer.current) clearTimeout(idleTimer.current);
+			setIdle(false);
+			return;
+		}
+		idleTimer.current = setTimeout(() => setIdle(true), IDLE_HIDE_MS);
+		return () => { if (idleTimer.current) clearTimeout(idleTimer.current); };
+	}, [kind, playing, menuOpen, barHovered, barFocused]);
+	// Raise active subtitle cues while the overlay control bar is visible.
+	useEffect(() => {
+		const element = media.current;
+		if (!element || kind !== 'video') return;
+		const raise = barOverVideo && controlsVisible;
+		syncCueLines(element, raise);
+		const onCue = () => syncCueLines(element, raise);
+		const tracks = Array.from(element.textTracks ?? []);
+		for (const track of tracks) track.addEventListener?.('cuechange', onCue);
+		const trackEl = element.querySelector('track');
+		trackEl?.addEventListener('load', onCue);
+		return () => {
+			for (const track of tracks) track.removeEventListener?.('cuechange', onCue);
+			trackEl?.removeEventListener('load', onCue);
+		};
+	}, [kind, barOverVideo, controlsVisible, captions.src, captionsOn, attempt]);
+
+	const updateBuffered = () => {
+		const element = media.current;
+		if (!element || !element.buffered || element.buffered.length === 0) return;
+		const len = total > 0 ? total : (Number.isFinite(element.duration) ? element.duration : 0);
+		if (len <= 0) return;
+		const offset = transcode?.offset ?? 0;
+		let end = 0;
+		for (let i = 0; i < element.buffered.length; i += 1) {
+			const rangeEnd = element.buffered.end(i) + offset;
+			if (rangeEnd > end) end = rangeEnd;
+		}
+		setBufferedPct(Math.max(0, Math.min(100, (end / len) * 100)));
+	};
+
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+		wakeControls();
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
 		const target = event.target as HTMLElement;
 		if (target.closest('input, textarea, select, [contenteditable="true"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')) return;
 		const element = media.current;
-		if (event.key === '[' || event.key === ']') { event.preventDefault(); changeSpeed(nextSpeed(speed, event.key === '[' ? 'down' : 'up')); return; }
+		if (event.key === '[' || event.key === ']') {
+			event.preventDefault();
+			const next = nextSpeed(speed, event.key === '[' ? 'down' : 'up');
+			changeSpeed(next);
+			if (kind === 'video') showFeedback(`${next}×`);
+			return;
+		}
 		if (event.key.toLowerCase() === 'f' && kind === 'video') { event.preventDefault(); toggleFullscreen(); return; }
 		if (event.key.toLowerCase() === 't' && kind === 'video' && onCinema) { event.preventDefault(); onCinema(); return; }
 		if (event.key.toLowerCase() === 'p' && kind === 'video' && supportsPip) { event.preventDefault(); void togglePip(); return; }
@@ -381,12 +494,21 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		if (!action || !element) return;
 		event.preventDefault();
 		if (action === 'toggle-playback') void (element.paused ? element.play().catch(() => undefined) : element.pause());
-		else if (action === 'seek-backward') seek(absoluteTime() - 10);
-		else if (action === 'seek-forward') seek(absoluteTime() + 10);
-		else if (action === 'toggle-mute') toggleMute();
-		else if (action === 'volume-up') setPlayerVolume(stepVolume(volume, 'up'));
-		else if (action === 'volume-down') setPlayerVolume(stepVolume(volume, 'down'));
-		else if (action === 'open-notes') onOpenNotes();
+		else if (action === 'seek-backward') { seek(absoluteTime() - 10); if (kind === 'video') showFeedback('−10 s'); }
+		else if (action === 'seek-forward') { seek(absoluteTime() + 10); if (kind === 'video') showFeedback('+10 s'); }
+		else if (action === 'toggle-mute') {
+			const nextMuted = !muted;
+			toggleMute();
+			if (kind === 'video') showFeedback(nextMuted ? tr('Muted', 'Sem som') : tr(`Volume ${Math.round(volume * 100)}%`, `Volume ${Math.round(volume * 100)}%`));
+		} else if (action === 'volume-up') {
+			const nextVol = stepVolume(volume, 'up');
+			setPlayerVolume(nextVol);
+			if (kind === 'video') showFeedback(tr(`Volume ${Math.round(nextVol * 100)}%`, `Volume ${Math.round(nextVol * 100)}%`));
+		} else if (action === 'volume-down') {
+			const nextVol = stepVolume(volume, 'down');
+			setPlayerVolume(nextVol);
+			if (kind === 'video') showFeedback(tr(`Volume ${Math.round(nextVol * 100)}%`, `Volume ${Math.round(nextVol * 100)}%`));
+		} else if (action === 'open-notes') onOpenNotes();
 		else if (typeof action === 'object' && element.duration > 0) seek(seekPercentPosition((transcode?.offset ?? 0) + element.duration, action.percent));
 	};
 
@@ -431,11 +553,13 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		// The browser's own controls are off: the bar below is the one set of controls.
 		preload: 'metadata',
 		'aria-label': tr(`Lesson player: ${lesson.title}`, `Player da aula: ${lesson.title}`),
-		onLoadedMetadata: onMetadata,
+		onLoadedMetadata: () => { onMetadata(); updateBuffered(); syncCueLines(media.current, barOverVideo && controlsVisible); },
+		onProgress: updateBuffered,
 		onTimeUpdate: () => {
 			const at = absoluteTime();
 			if (loop?.b != null && at >= loop.b) { seek(loop.a); return; }
 			setNow(at);
+			updateBuffered();
 			// A source swap can leave the length event unseen; the element still knows it.
 			const length = media.current?.duration;
 			if (length && Number.isFinite(length)) setTotal((transcode?.offset ?? 0) + length);
@@ -453,6 +577,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		onPlay: () => { setPlaying(true); onActivity?.(); },
 		onPause: () => {
 			setPlaying(false);
+			syncCueLines(media.current, barOverVideo);
 			reached(absoluteTime());
 			flush();
 		},
@@ -492,11 +617,37 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const noteTicks = markers.filter((at) => at > 0 && at < span);
 	// Re-encoding is the fallback: it is offered only after on-demand transcoding failed.
 	const showReencode = Boolean(transcode && !transcode.reencode);
+	const updateSeekPreview = (event: PointerEvent<HTMLDivElement>) => {
+		if (total <= 0) return;
+		const rect = event.currentTarget.getBoundingClientRect();
+		if (rect.width <= 0) return;
+		const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+		setSeekPreview({ pct: ratio * 100, seconds: Math.round(ratio * span) });
+	};
+	const previewBookmark = seekPreview && span > 0
+		? timelineMarkers.find((marker) => Math.abs(marker.positionSeconds - seekPreview.seconds) <= Math.max(1, span * 0.01))
+		: null;
 	const seekControl = (
-		<div className="relative">
+		<div
+			className="relative"
+			onPointerMove={updateSeekPreview}
+			onPointerDown={updateSeekPreview}
+			onPointerLeave={() => setSeekPreview(null)}
+			onPointerUp={() => setSeekPreview(null)}
+			onPointerCancel={() => setSeekPreview(null)}
+		>
+			{seekPreview && total > 0 && (
+				<div
+					aria-hidden="true"
+					className="pointer-events-none absolute bottom-full mb-1.5 -translate-x-1/2 rounded bg-black/85 px-2 py-1 text-xs whitespace-nowrap text-white tabular-nums"
+					style={{ left: `${Math.max(8, Math.min(92, seekPreview.pct))}%` }}
+				>
+					{formatDuration(seekPreview.seconds)}{previewBookmark ? ` · ${previewBookmark.label}` : ''}
+				</div>
+			)}
 			<input type="range" aria-label={tr('Seek', 'Posição')} min={0} max={span} step={1} disabled={total <= 0} value={total > 0 ? Math.min(Math.floor(now), span) : 0}
 				aria-valuetext={total > 0 ? `${formatDuration(now)} / ${formatDuration(total)}` : tr('Duration unavailable', 'Duração indisponível')}
-				onChange={(event) => seek(Number(event.target.value))} className={cn('player-seek block h-11 min-h-11 w-full cursor-pointer disabled:cursor-default disabled:opacity-40 lg:h-5 lg:min-h-5', onVideo && 'player-seek-video')} style={{ '--p': `${total > 0 ? Math.min(100, (now / span) * 100) : 0}%` } as React.CSSProperties} />
+				onChange={(event) => seek(Number(event.target.value))} className={cn('player-seek block h-11 min-h-11 w-full cursor-pointer disabled:cursor-default disabled:opacity-40 lg:h-5 lg:min-h-5', onVideo && 'player-seek-video')} style={{ '--p': `${total > 0 ? Math.min(100, (now / span) * 100) : 0}%`, '--buf': `${bufferedPct}%` } as React.CSSProperties} />
 			{loop && loop.b !== null && span > 0 && (
 				<span
 					aria-hidden="true"
@@ -527,8 +678,8 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const subtitleDownloadUrl = subtitle ? transport.mediaUrl(subtitle, courseId) : null;
 	const subtitleDisplay = subtitle ? (subtitleLanguage(subtitle.name)?.toUpperCase() ?? subtitle.name) : tr('Off', 'Desligadas');
 	const settingsMenu = (
-		<DropdownMenu>
-			<DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className={look} aria-label={tr('Player settings', 'Configurações do player')} />}><Settings /></DropdownMenuTrigger>
+		<DropdownMenu open={menuOpen} onOpenChange={(next) => { setMenuOpen(next); if (next) wakeControls(); }}>
+			<DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className={look} aria-label={tr('Player settings', 'Configurações do player')} title={tr('Player settings', 'Configurações do player')} />}><Settings /></DropdownMenuTrigger>
 			<DropdownMenuContent align="end" side="top" container={stage} className="w-72 border-white/10 bg-[#16171A] text-[#E9EAEB]">
 				<DropdownMenuSub>
 					<DropdownMenuSubTrigger className="focus:bg-white/10 focus:text-white">
@@ -626,9 +777,9 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 				<span className="ml-auto">-{formatDuration(remaining)}</span>
 			</div>
 			<div role="toolbar" aria-label={tr('Player controls', 'Controles do player')} className="flex flex-wrap items-center gap-x-2 gap-y-2 pt-1">
-				<Button variant="ghost" size="icon-sm" className={audioButton} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><RotateCcw /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
-				<Button size="icon" className="size-12 rounded-full" onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} aria-keyshortcuts="k Space">{playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}</Button>
-				<Button variant="ghost" size="icon-sm" className={audioButton} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><RotateCw /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
+				<Button variant="ghost" size="icon-sm" className={audioButton} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j" title={tr('Back 10 s (J)', 'Voltar 10 s (J)')}><RotateCcw /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
+				<Button size="icon" className="size-12 rounded-full" onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} title={playing ? tr('Pause (K)', 'Pausar (K)') : tr('Play (K)', 'Reproduzir (K)')} aria-keyshortcuts="k Space">{playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}</Button>
+				<Button variant="ghost" size="icon-sm" className={audioButton} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l" title={tr('Forward 10 s (L)', 'Avançar 10 s (L)')}><RotateCw /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
 				<div className="flex flex-wrap items-center gap-x-2 gap-y-1 max-sm:w-full sm:ml-2">
 					<div role="radiogroup" aria-label={tr('Speed', 'Velocidade')} title={tr('Remembered for this course', 'Lembrada para este curso')} className="flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5 max-sm:w-full">
 						{PLAYBACK_SPEEDS.map((value) => (
@@ -639,7 +790,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 				<div className="flex flex-wrap items-center gap-1 sm:ml-auto">
 					<Button variant="outline" size="sm" aria-pressed={Boolean(loop)} onClick={cycleLoop}>{loop ? tr('Clear A–B', 'Limpar A–B') : tr('Loop A–B', 'Repetir A–B')}</Button>
 					{mediaId && <Button variant="ghost" size="icon-sm" className={audioButton} disabled={addBookmark.isPending} onClick={() => addBookmark.mutate({ positionSeconds: Math.floor(now), label: tr(`Marker at ${formatDuration(now)}`, `Marcador em ${formatDuration(now)}`) })} aria-label={tr('Add timestamp here', 'Marcar este ponto')}><Bookmark /></Button>}
-					<Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={muted} onClick={toggleMute} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
+					<Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={muted} onClick={toggleMute} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} title={muted ? tr('Unmute (M)', 'Ativar o som (M)') : tr('Mute (M)', 'Silenciar (M)')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
 					{captions.src && <Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
 					{onTranscript && <Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
 					{settingsMenu}
@@ -648,48 +799,102 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		</div>
 	);
 	const bar = (
-		<div className={cn('space-y-1', onVideo ? 'relative bg-black px-3 pt-1 pb-2 text-white sm:absolute sm:inset-x-0 sm:bottom-0 sm:z-10 sm:bg-transparent sm:bg-linear-to-t sm:from-black/85 sm:via-black/55 sm:to-transparent sm:pt-12 sm:transition-opacity' : 'rounded-[1.5rem] border bg-card p-3', onVideo && (playing ? 'sm:opacity-0 sm:group-hover/player:opacity-100 sm:group-focus-within/player:opacity-100 sm:[@media(hover:none)]:opacity-100' : ''))}>
+		<div
+			onPointerEnter={() => { setBarHovered(true); wakeControls(); }}
+			onPointerLeave={() => setBarHovered(false)}
+			onFocus={() => setBarFocused(true)}
+			onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setBarFocused(false); }}
+			className={cn(
+				'space-y-1',
+				onVideo
+					? cn(
+						'px-3 pt-1 pb-2 text-white transition-opacity duration-200',
+						fullscreen
+							? 'absolute inset-x-0 bottom-0 z-10 bg-transparent bg-linear-to-t from-black/85 via-black/55 to-transparent pt-12'
+							: 'relative bg-black sm:absolute sm:inset-x-0 sm:bottom-0 sm:z-10 sm:bg-transparent sm:bg-linear-to-t sm:from-black/85 sm:via-black/55 sm:to-transparent sm:pt-12',
+						!controlsVisible && (fullscreen ? 'pointer-events-none opacity-0' : 'sm:pointer-events-none sm:opacity-0')
+					)
+					: 'rounded-[1.5rem] border bg-card p-3'
+			)}
+		>
 			{seekControl}
 			<div role="toolbar" aria-label={tr('Player controls', 'Controles do player')} className="flex flex-wrap items-center gap-x-0.5 max-sm:-mx-2">
-				<Button variant="ghost" size="icon-sm" className={look} onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} aria-keyshortcuts="k Space">{playing ? <Pause /> : <Play />}</Button>
-				<Button variant="ghost" size="icon-sm" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><Rewind /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
-				<Button variant="ghost" size="icon-sm" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><FastForward /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
-				<Button variant="ghost" size="icon-sm" className={cn(look, 'max-sm:hidden')} aria-pressed={muted} onClick={toggleMute} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
+				<Button variant="ghost" size="icon-sm" className={look} onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} title={playing ? tr('Pause (K)', 'Pausar (K)') : tr('Play (K)', 'Reproduzir (K)')} aria-keyshortcuts="k Space">{playing ? <Pause /> : <Play />}</Button>
+				<Button variant="ghost" size="icon-sm" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() - 10)} title={tr('Back 10 s (J)', 'Voltar 10 s (J)')} aria-keyshortcuts="ArrowLeft j"><Rewind /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
+				<Button variant="ghost" size="icon-sm" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() + 10)} title={tr('Forward 10 s (L)', 'Avançar 10 s (L)')} aria-keyshortcuts="ArrowRight l"><FastForward /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
+				<Button variant="ghost" size="icon-sm" className={cn(look, 'max-sm:hidden')} aria-pressed={muted} onClick={toggleMute} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} title={muted ? tr('Unmute (M)', 'Ativar o som (M)') : tr('Mute (M)', 'Silenciar (M)')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
 				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => setPlayerVolume(Number(event.target.value))} style={{ '--p': `${muted ? 0 : volume * 100}%` } as React.CSSProperties} className={cn('player-seek hidden h-9 w-20 cursor-pointer touch:h-11 sm:block', onVideo && 'player-seek-video')} />
 				<span className="mx-0.5 text-xs max-[359px]:hidden sm:mx-2"><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}{total > 0 && <span className={onVideo ? 'text-white/70' : 'text-muted-foreground'}> / {formatDuration(total)}</span>}</span>
 				<div className="ml-auto flex flex-wrap items-center justify-end">
-					{captions.src && <Button variant="ghost" size="icon-sm" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
+					{captions.src && <Button variant="ghost" size="icon-sm" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')} title={tr('Subtitles', 'Legendas')}><Captions /></Button>}
 					{onTranscript && <Button variant="ghost" size="icon-sm" className={cn(look, 'max-sm:hidden')} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
 					{loopText && (
 						<Button variant="ghost" size="sm" className={look} aria-pressed onClick={cycleLoop}><Repeat />{loopText}</Button>
 					)}
 					<Label htmlFor="player-speed" className="sr-only">{tr('Speed', 'Velocidade')}</Label>
-					<select id="player-speed" value={speed} onChange={(event) => changeSpeed(Number(event.target.value) as PlaybackSpeed)} className={cn('h-9 w-12 cursor-pointer appearance-none rounded-lg bg-transparent px-1 text-center text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:h-11 sm:w-14', onVideo ? 'text-white hover:bg-white/20 [&>option]:bg-card [&>option]:text-foreground' : 'hover:bg-muted')} aria-keyshortcuts="[ ]">
+					<select id="player-speed" value={speed} title={tr('Speed ([ / ])', 'Velocidade ([ / ])')} onChange={(event) => changeSpeed(Number(event.target.value) as PlaybackSpeed)} className={cn('h-9 w-12 cursor-pointer appearance-none rounded-lg bg-transparent px-1 text-center text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:h-11 sm:w-14', onVideo ? 'text-white hover:bg-white/20 [&>option]:bg-card [&>option]:text-foreground' : 'hover:bg-muted')} aria-keyshortcuts="[ ]">
 						{PLAYBACK_SPEEDS.map((value) => <option key={value} value={value}>{value}×</option>)}
 					</select>
 					{settingsMenu}
-					{onVideo && onCinema && <Button variant="ghost" size="icon-sm" className={cn(look, 'hidden lg:inline-flex')} aria-pressed={cinema} onClick={onCinema} aria-label={tr('Cinema mode', 'Modo cinema')} aria-keyshortcuts="t"><Clapperboard /></Button>}
-					{onVideo && <Button variant="ghost" size="icon-sm" className={look} onClick={toggleFullscreen} aria-label={fullscreen ? tr('Exit fullscreen', 'Sair da tela cheia') : tr('Fullscreen', 'Tela cheia')} aria-keyshortcuts="f">{fullscreen ? <Minimize /> : <Maximize />}</Button>}
+					{onVideo && onCinema && <Button variant="ghost" size="icon-sm" className={cn(look, 'hidden lg:inline-flex')} aria-pressed={cinema} onClick={onCinema} aria-label={tr('Cinema mode', 'Modo cinema')} title={tr('Cinema mode (T)', 'Modo cinema (T)')} aria-keyshortcuts="t"><Clapperboard /></Button>}
+					{onVideo && <Button variant="ghost" size="icon-sm" className={look} onClick={toggleFullscreen} aria-label={fullscreen ? tr('Exit fullscreen', 'Sair da tela cheia') : tr('Fullscreen', 'Tela cheia')} title={fullscreen ? tr('Exit fullscreen (F)', 'Sair da tela cheia (F)') : tr('Fullscreen (F)', 'Tela cheia (F)')} aria-keyshortcuts="f">{fullscreen ? <Minimize /> : <Maximize />}</Button>}
 				</div>
 			</div>
 		</div>
 	);
 
+	const onPlayerPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+		if (!onVideo) return;
+		const prev = lastPointer.current;
+		if (!prev || Math.hypot(event.clientX - prev.x, event.clientY - prev.y) >= 10) {
+			lastPointer.current = { x: event.clientX, y: event.clientY };
+			wakeControls();
+		}
+	};
 	const playerGroup = (
 		// The group takes focus so single-key shortcuts only act on the player (WCAG 2.1.4).
 		// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions
-		<div ref={setContainer} role="group" tabIndex={0} onKeyDown={onKeyDown} data-player data-caption-size={captionSize} aria-label={tr('Media player', 'Player de mídia')} aria-describedby="player-shortcuts" aria-keyshortcuts="Space ArrowLeft ArrowRight ArrowUp ArrowDown k j l [ ] f p m n 0 1 2 3 4 5 6 7 8 9 ?" className={cn('relative group/player focus-visible:ring-3 focus-visible:ring-ring', kind === 'audio' ? 'rounded-lg' : 'overflow-hidden bg-black max-sm:rounded-none sm:rounded-xl')}>
+		<div
+			ref={setContainer}
+			role="group"
+			tabIndex={0}
+			onKeyDown={onKeyDown}
+			onPointerMove={onPlayerPointerMove}
+			onPointerDown={() => { if (onVideo) wakeControls(); }}
+			data-player
+			data-caption-size={captionSize}
+			data-controls-hidden={onVideo && !controlsVisible ? '' : undefined}
+			aria-label={tr('Media player', 'Player de mídia')}
+			aria-describedby="player-shortcuts"
+			aria-keyshortcuts="Space ArrowLeft ArrowRight ArrowUp ArrowDown k j l [ ] f p m n 0 1 2 3 4 5 6 7 8 9 ?"
+			className={cn(
+				'relative group/player focus-visible:ring-3 focus-visible:ring-ring',
+				kind === 'audio' ? 'rounded-lg' : 'overflow-hidden bg-black max-sm:rounded-none sm:rounded-xl',
+				onVideo && !controlsVisible && 'cursor-none'
+			)}
+		>
 			{/* Captions come from the course's own subtitle files; many lessons have none (WCAG 1.2.2 depends on the content). */}
 			{kind === 'audio' ? (
 				// eslint-disable-next-line jsx-a11y/media-has-caption
 				<audio key={attempt} {...mediaProps}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default={captionsOn} />}</audio>
 			) : (
 				// eslint-disable-next-line jsx-a11y/media-has-caption
-				<video key={attempt} {...mediaProps} onClick={togglePlay} className="aspect-video w-full cursor-pointer bg-black sm:max-lg:max-h-[40svh] lg:max-h-[calc(100svh-14rem)]">{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default={captionsOn} />}</video>
+				<video key={attempt} {...mediaProps} onClick={togglePlay} className={cn('aspect-video w-full bg-black sm:max-lg:max-h-[40svh] lg:max-h-[calc(100svh-14rem)]', controlsVisible ? 'cursor-pointer' : 'cursor-none')}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default={captionsOn} />}</video>
 			)}
-			{kind === 'video' && (loading || !playing) && (
-				<div role="status" aria-live="polite" className="pointer-events-none absolute top-3 left-3 rounded-full bg-black/75 px-3 py-1 text-xs font-medium text-white">
-					{loading ? tr('Loading…', 'Carregando…') : tr('Paused', 'Pausado')}
+			{kind === 'video' && showLoading && (
+				<div role="status" aria-live="polite" className="pointer-events-none absolute top-1/2 left-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-black/75 px-4 py-2 text-xs font-medium text-white">
+					<Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+					<span>{tr('Loading…', 'Carregando…')}</span>
+				</div>
+			)}
+			{kind === 'video' && !playing && !showLoading && (
+				<div aria-hidden="true" data-paused-indicator className="pointer-events-none absolute top-1/2 left-1/2 z-10 grid size-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-black/60 text-white">
+					<Play className="size-7 translate-x-0.5 fill-current" />
+				</div>
+			)}
+			{kind === 'video' && feedback && (
+				<div key={feedback.key} aria-hidden="true" data-player-feedback className="pointer-events-none absolute top-1/2 left-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-black/80 px-4 py-2 text-sm font-medium text-white tabular-nums transition-opacity duration-150 motion-reduce:transition-none">
+					{feedback.text}
 				</div>
 			)}
 			{kind === 'audio' ? audioBar : bar}

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { transport, type Catalog, type CatalogNode, type FileEntry } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
@@ -48,5 +48,82 @@ describe('MediaPlayer preferences', () => {
 		expect(videoTwo.muted).toBe(true);
 		expect(screen.getByRole('button', { name: 'Unmute' }).getAttribute('aria-pressed')).toBe('true');
 		expect(screen.getByRole('button', { name: 'Subtitles' }).getAttribute('aria-pressed')).toBe('false');
+	});
+
+	it('hides controls and cursor after 3s of playback, wakes on 10px move, and raises active subtitle cues while visible', async () => {
+		renderApp('/course/c/c%2FOne', { catalog });
+		const player = await screen.findByRole('group', { name: 'Media player' });
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		const cue = { line: 'auto' as number | 'auto', snapToLines: true };
+		const track = { cues: [cue], mode: 'showing', addEventListener: vi.fn(), removeEventListener: vi.fn() };
+		Object.defineProperty(video, 'textTracks', { value: [track], configurable: true });
+
+		vi.useFakeTimers();
+		// Paused: controls are visible, cues are raised above the bar.
+		fireEvent.play(video);
+		fireEvent.pause(video);
+		expect(player.hasAttribute('data-controls-hidden')).toBe(false);
+		expect(cue.line).toBe(-4);
+
+		// Playing: after 3s without input, controls hide and cues return to auto.
+		fireEvent.play(video);
+		act(() => { vi.advanceTimersByTime(3000); });
+		expect(player.hasAttribute('data-controls-hidden')).toBe(true);
+		expect(cue.line).toBe('auto');
+
+		// Movement under 10px does not wake; 10px+ movement wakes controls and raises cues again.
+		fireEvent.pointerMove(player, { clientX: 50, clientY: 50 });
+		expect(player.hasAttribute('data-controls-hidden')).toBe(false);
+		act(() => { vi.advanceTimersByTime(3000); });
+		expect(player.hasAttribute('data-controls-hidden')).toBe(true);
+		fireEvent.pointerMove(player, { clientX: 55, clientY: 50 });
+		expect(player.hasAttribute('data-controls-hidden')).toBe(true);
+		fireEvent.pointerMove(player, { clientX: 65, clientY: 50 });
+		expect(player.hasAttribute('data-controls-hidden')).toBe(false);
+		expect(cue.line).toBe(-4);
+	});
+
+	it('shows a seek bar time bubble with nearby bookmark name, shortcut titles, delayed loading spinner, and 600ms key feedback', async () => {
+		vi.spyOn(transport, 'listBookmarks').mockResolvedValue([{ bookmarkId: 'b1', mediaId: 'one.mp4', positionSeconds: 100, label: 'Chorus', createdAt: 1 }]);
+		renderApp('/course/c/c%2FOne', { catalog });
+		const player = await screen.findByRole('group', { name: 'Media player' });
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		Object.defineProperty(video, 'duration', { value: 200, configurable: true });
+		fireEvent.loadedMetadata(video);
+
+		// Centred paused play indicator instead of "Paused" pill, and shortcut titles on buttons.
+		expect(player.querySelector('[data-paused-indicator]')).toBeTruthy();
+		expect(screen.queryByText('Paused')).toBeNull();
+		expect(screen.getByRole('button', { name: 'Mute' }).getAttribute('title')).toBe('Mute (M)');
+		expect(screen.getByRole('button', { name: 'Play' }).getAttribute('title')).toBe('Play (K)');
+
+		// Seek preview bubble at 50% (100s = 1:40) picks up the "Chorus" bookmark within 1%.
+		await screen.findByRole('button', { name: 'Jump to timestamp: Chorus' });
+		const seekSlider = screen.getByRole('slider', { name: 'Seek' });
+		const seekWrap = seekSlider.parentElement as HTMLElement;
+		vi.spyOn(seekWrap, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 200, top: 0, bottom: 20, right: 200, height: 20, x: 0, y: 0, toJSON: () => ({}) });
+		fireEvent.pointerMove(seekWrap, { clientX: 100 });
+		expect(screen.getByText('1:40 · Chorus')).toBeTruthy();
+		fireEvent.pointerLeave(seekWrap);
+		expect(screen.queryByText('1:40 · Chorus')).toBeNull();
+
+		// Loading spinner appears only after 400ms.
+		vi.useFakeTimers();
+		fireEvent.waiting(video);
+		act(() => { vi.advanceTimersByTime(300); });
+		expect(screen.queryByText('Loading…')).toBeNull();
+		act(() => { vi.advanceTimersByTime(150); });
+		expect(screen.getByText('Loading…')).toBeTruthy();
+		fireEvent.canPlay(video);
+		expect(screen.queryByText('Loading…')).toBeNull();
+
+		// Key answer feedback for 600ms, aria-hidden.
+		fireEvent.keyDown(player, { key: 'l' });
+		const fb = player.querySelector('[data-player-feedback]') as HTMLElement;
+		expect(fb).toBeTruthy();
+		expect(fb.getAttribute('aria-hidden')).toBe('true');
+		expect(fb.textContent).toBe('+10 s');
+		act(() => { vi.advanceTimersByTime(600); });
+		expect(player.querySelector('[data-player-feedback]')).toBeNull();
 	});
 });
