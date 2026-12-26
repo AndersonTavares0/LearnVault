@@ -527,8 +527,8 @@ impl AppState {
             Ok(session)
         })
         .await
-        .map_err(StateError::Blocking)?
         // Callers answer 503 to this one and 401 to the rest: a failed read must not look like a sign-out.
+        .map_err(|_| StateError::Capacity)?
         .map_err(|_: CoreError| StateError::Capacity)
     }
 
