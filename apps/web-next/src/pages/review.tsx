@@ -466,6 +466,9 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 				await (options?.unloading ? transport.deleteFlashcard(cardId, { keepalive: true }) : transport.deleteFlashcard(cardId));
 				client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
 				client.setQueryData<Flashcard[]>(['flashcards', mediaId], (list) => list?.filter((item) => item.cardId !== cardId));
+				if (!card.suspended && card.nextDue <= now) {
+					client.setQueryData<number>(['flashcards', 'due'], (prev) => (prev === undefined ? prev : Math.max(0, prev - 1)));
+				}
 				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 				void client.invalidateQueries({ queryKey: ['search'] });
 			}
@@ -718,9 +721,9 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 												<DropdownMenuItem className="sm:hidden" onClick={startEditing}>{tr('Edit card', 'Editar cartão')}</DropdownMenuItem>
 												<DropdownMenuCheckboxItem checked={reverse} onCheckedChange={setReverse}>{tr('Show the back first', 'Mostrar o verso primeiro')}</DropdownMenuCheckboxItem>
 												<DropdownMenuSeparator />
-												{typeof transport.suspendFlashcard === 'function' && <DropdownMenuItem disabled={suspendSessionCard.isPending} onClick={() => suspendSessionCard.mutate(current.cardId)}>{tr('Suspend', 'Suspender')}</DropdownMenuItem>}
-												{typeof transport.resetFlashcard === 'function' && <DropdownMenuItem disabled={resetCard.isPending} onClick={() => resetCard.mutate(current.cardId)}>{tr('Start this card over', 'Recomeçar este cartão')}</DropdownMenuItem>}
-												<DropdownMenuItem variant="destructive" onClick={() => deleteSessionCard(current)}>{tr('Delete', 'Excluir')}</DropdownMenuItem>
+												{typeof transport.suspendFlashcard === 'function' && <DropdownMenuItem disabled={suspendSessionCard.isPending || review.isPending || undoReview.isPending} onClick={() => suspendSessionCard.mutate(current.cardId)}>{tr('Suspend', 'Suspender')}</DropdownMenuItem>}
+												{typeof transport.resetFlashcard === 'function' && <DropdownMenuItem disabled={resetCard.isPending || review.isPending || undoReview.isPending} onClick={() => resetCard.mutate(current.cardId)}>{tr('Start this card over', 'Recomeçar este cartão')}</DropdownMenuItem>}
+												<DropdownMenuItem variant="destructive" disabled={review.isPending || undoReview.isPending} onClick={() => deleteSessionCard(current)}>{tr('Delete', 'Excluir')}</DropdownMenuItem>
 											</DropdownMenuContent>
 										</DropdownMenu>
 									</div>

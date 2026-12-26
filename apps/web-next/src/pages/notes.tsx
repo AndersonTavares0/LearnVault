@@ -215,7 +215,12 @@ function Notebook({
 		const active = document.activeElement;
 		const returnFocus = active === document.body || editForm.current?.contains(active);
 		flushSync(() => setEditing(null));
-		if (returnFocus) document.getElementById(`edit-button-${entryId}`)?.focus();
+		if (returnFocus) {
+			const editButton = document.getElementById(`edit-button-${entryId}`);
+			const narrow = typeof window.matchMedia === 'function' && !window.matchMedia('(min-width: 640px)').matches;
+			const useEdit = Boolean(editButton) && !narrow && editButton?.checkVisibility?.() !== false;
+			(useEdit ? editButton : (document.getElementById(`actions-button-${entryId}`) ?? editButton))?.focus();
+		}
 	};
 
 	const updateNote = useMutation({
@@ -525,8 +530,8 @@ function Notebook({
 							)}
 							<div className="mt-0.5 flex min-h-6 flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
 								<time dateTime={new Date(entry.updatedAt * 1000).toISOString()} title={longDate.format(entry.updatedAt * 1000)} className="mr-1 whitespace-nowrap">{relativeDay(entry.updatedAt)}</time>
-								{/* Desktop inline actions appear on hover and focus; phones use the single 44px overflow menu. */}
-								<span className="hidden gap-x-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 sm:inline-flex">
+								{/* Desktop inline actions appear on hover, focus, or touch (no hover); phones use the single 44px overflow menu. */}
+								<span className="hidden gap-x-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-100 sm:inline-flex">
 									{canEdit && (
 										<button
 											id={`edit-button-${entry.id}`}
@@ -550,7 +555,7 @@ function Notebook({
 						</div>
 						<div className="shrink-0 sm:hidden">
 							<DropdownMenu>
-								<DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon" aria-label={tr('Item actions', 'Ações do item')} />}>
+								<DropdownMenuTrigger render={<Button id={`actions-button-${entry.id}`} type="button" variant="ghost" size="icon" aria-label={tr('Item actions', 'Ações do item')} />}>
 									<MoreHorizontal className="size-4" aria-hidden="true" />
 								</DropdownMenuTrigger>
 								<DropdownMenuContent align="end" className="min-w-44">

@@ -167,6 +167,9 @@ export function Flashcards({
 				await (options?.unloading ? transport.deleteFlashcard(cardId, { keepalive: true }) : transport.deleteFlashcard(cardId));
 				client.setQueryData<Flashcard[]>(key, (list = []) => list.filter((item) => item.cardId !== cardId));
 				client.setQueryData<Flashcard[]>(['flashcards', 'all'], (list) => list?.filter((item) => item.cardId !== cardId));
+				if (!card.suspended && card.nextDue <= Math.max(nowSeconds(), card.createdAt)) {
+					client.setQueryData<number>(['flashcards', 'due'], (prev) => (prev === undefined ? prev : Math.max(0, prev - 1)));
+				}
 				void client.invalidateQueries({ queryKey: ['flashcards', 'all'] });
 				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 				void client.invalidateQueries({ queryKey: ['search'] });

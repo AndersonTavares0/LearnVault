@@ -545,5 +545,28 @@ describe('Sign in', () => {
 			expect(await screen.findByText('Continue · Rust')).toBeTruthy();
 			expect(screen.queryByText('Continue · Go')).toBeNull();
 		});
+
+		it('treats no_courses_registered on discovery as an empty list and refreshes catalog even if closed mid-scan', async () => {
+			const noCourses = Object.assign(new Error('No courses imported yet.'), { name: 'NoCoursesError' });
+			let resolveScan!: (value: { discovered: [] }) => void;
+			vi.spyOn(transport, 'rescan')
+				.mockRejectedValueOnce(noCourses)
+				.mockImplementationOnce(() => new Promise((resolve) => { resolveScan = resolve; }));
+			const { client } = renderApp('/library', { catalog });
+			const invalidate = vi.spyOn(client, 'invalidateQueries');
+			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Import a course' });
+			expect(await within(dialog).findByText(/No new folders/)).toBeTruthy();
+			expect(within(dialog).queryByRole('alert')).toBeNull();
+
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+			await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+			fireEvent.click(screen.getByRole('button', { name: 'Import course' }));
+			const dialog2 = await screen.findByRole('dialog', { name: 'Import a course' });
+			fireEvent.click(within(dialog2).getByRole('button', { name: 'Cancel' }));
+			await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+			resolveScan({ discovered: [] });
+			await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['catalog'] }));
+		});
 	});
 });

@@ -872,6 +872,8 @@ describe('transport contract', () => {
 		const transport = new HttpTransport();
 		expect(transport.userAvatarUrl()).toBe('/api/user/avatar');
 		expect(transport.userAvatarUrl(12345)).toBe('/api/user/avatar?v=12345');
+		expect(transport.userAvatarUrl(null, 'u1')).toBe('/api/user/avatar?u=u1');
+		expect(transport.userAvatarUrl(12345, 'u1')).toBe('/api/user/avatar?u=u1&v=12345');
 
 		// uploadUserAvatar
 		fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ version: 999 }), { status: 200 }));
@@ -1668,6 +1670,13 @@ describe('pdf annotations', () => {
 
 			await http.deleteFlashcard('c1', { keepalive: true });
 			expect(fetchMock).toHaveBeenLastCalledWith('/api/study/flashcards/c1', { method: 'DELETE', keepalive: true });
+
+			// Passes a timeout signal on /api/me so a hung check cannot block later retries (N16).
+			fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+			await http.me();
+			const meCall = fetchMock.mock.calls.at(-1)!;
+			expect(meCall[0]).toBe('/api/me');
+			expect((meCall[1] as RequestInit | undefined)?.signal).toBeDefined();
 		} finally {
 			vi.unstubAllGlobals();
 		}

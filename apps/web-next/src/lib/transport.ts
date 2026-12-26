@@ -48,7 +48,7 @@ export const credentialsChangeMessage = () => tr('Change your temporary password
 /** True for the localized message and for the raw code, so a caller never has to know which one it holds. */
 export const isCredentialsChange = (error: unknown): boolean => error instanceof Error && (error.message === CREDENTIALS_CHANGE_CODE || error.message === credentialsChangeMessage());
 
-export type User = { userId: string; username: string; displayName?: string | null; role: string; isAdmin: boolean; mustChangeCredentials: boolean };
+export type User = { userId: string; username: string; displayName?: string | null; role: string; isAdmin: boolean; mustChangeCredentials: boolean; avatarVersion?: number | null };
 export type LocalUser = { userId: string; username: string; displayName?: string | null; isAdmin: boolean; createdAt: number; lastSeenAt?: number | null; disabled?: boolean; allowedCourseIds: string[] | null };
 export type UserSession = { sessionId: number; createdAt: number | null; lastSeenAt: number | null; expiresAt: number; userAgent: string | null; isCurrent: boolean };
 /** A remote WebDAV source as the API reports it: never the secret, only whether one is stored. */
@@ -386,7 +386,7 @@ export interface Transport {
 	syncSignIn?(username: string, password: string): Promise<SyncState>;
 	syncSignOut?(): Promise<SyncState>;
 	syncNow?(): Promise<SyncResult>;
-	userAvatarUrl(version?: number | null): string;
+	userAvatarUrl(version?: number | null, userId?: string): string;
 	uploadUserAvatar(file: File | Blob): Promise<{ version: number }>;
 	deleteUserAvatar(): Promise<void>;
 	// Checks for the update; `force` ignores the server's minimum cache interval.
@@ -658,14 +658,20 @@ function normalizeRustCatalog(value: RustCatalog): Catalog {
 
 export function normalizeUser(value: unknown): User {
 	if (!value || typeof value !== 'object' || typeof (value as { username?: unknown }).username !== 'string') throw invalidPayload('user without a username.', 'usuário sem username.');
-	const user = value as { user_id?: unknown; username: string; display_name?: unknown; role?: unknown; is_admin?: unknown; must_change_credentials?: unknown };
+	const user = value as { user_id?: unknown; username: string; display_name?: unknown; role?: unknown; is_admin?: unknown; must_change_credentials?: unknown; avatar_version?: unknown };
+	const avatarVersion = user.avatar_version === null
+		? null
+		: typeof user.avatar_version === 'number' && Number.isSafeInteger(user.avatar_version) && user.avatar_version > 0
+			? user.avatar_version
+			: undefined;
 	return {
 		userId: typeof user.user_id === 'string' || typeof user.user_id === 'number' ? String(user.user_id) : '',
 		username: user.username,
 		...(user.display_name !== undefined ? { displayName: typeof user.display_name === 'string' ? user.display_name : null } : {}),
 		isAdmin: user.is_admin === true || user.role === 'admin',
 		role: user.is_admin === true || user.role === 'admin' ? 'admin' : 'user',
-		mustChangeCredentials: user.must_change_credentials === true
+		mustChangeCredentials: user.must_change_credentials === true,
+		...(avatarVersion !== undefined ? { avatarVersion } : {})
 	};
 }
 
@@ -1388,7 +1394,8 @@ export class HttpTransport implements Transport {
 	async me() {
 		if (this.meRequest) return this.meRequest;
 		this.meRequest = (async () => {
-			const response = await request('/api/me');
+			const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(10_000) : undefined;
+			const response = await request('/api/me', signal ? { signal } : undefined);
 			if (response.status === 401) return null;
 			// Any other failure says nothing about the session, so it must not look like a sign-out.
 			if (!response.ok) throw new Error(tr('Could not check your session.', 'Não foi possível verificar sua sessão.'));
@@ -1913,8 +1920,12 @@ export class HttpTransport implements Transport {
 			endedAt: Number(item.ended_at ?? item.endedAt ?? 0)
 		}));
 	}
-	userAvatarUrl(version?: number | null) {
-		return version ? `/api/user/avatar?v=${version}` : '/api/user/avatar';
+	userAvatarUrl(version?: number | null, userId?: string) {
+		const params = new URLSearchParams();
+		if (userId) params.set('u', userId);
+		if (version) params.set('v', String(version));
+		const query = params.toString();
+		return query ? `/api/user/avatar?${query}` : '/api/user/avatar';
 	}
 	async uploadUserAvatar(file: File | Blob): Promise<{ version: number }> {
 		if (!file) throw new Error(tr('Choose an image for the avatar.', 'Escolha uma imagem para o avatar.'));
@@ -2345,7 +2356,7 @@ export class DesktopTransport implements Transport {
 	async syncSignIn(username: string, password: string) { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_login', { username, password })); } catch (cause) { throw desktopError(cause, tr('Could not sign in to the sync server.', 'Não foi possível entrar no servidor de sincronização.')); } }
 	async syncSignOut() { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_logout')); } catch (cause) { throw desktopError(cause, tr('Could not sign out.', 'Não foi possível sair.')); } }
 	async syncNow() { try { return normalizeSyncResult(await invoke<unknown>('desktop_sync_now')); } catch (cause) { throw desktopError(cause, tr('Could not sync.', 'Não foi possível sincronizar.')); } }
-	userAvatarUrl(_version?: number | null) { return ''; }
+	userAvatarUrl(_version?: number | null, _userId?: string) { return ''; }
 	uploadUserAvatar(_file: File | Blob): Promise<{ version: number }> { return Promise.resolve({ version: 1 }); }
 	deleteUserAvatar(): Promise<void> { return Promise.resolve(); }
 	// The desktop checks for official updates through Tauri 2's official plugin and native IPC.
