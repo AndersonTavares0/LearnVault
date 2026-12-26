@@ -616,4 +616,72 @@ describe('review', () => {
 		fireEvent.click(screen.getByRole('button', { name: 'Leave review' }));
 		expect(await screen.findByText('1 card saved. 19 left for later.')).toBeTruthy();
 	});
+
+	it('sends grades when the device clock is behind the server and tells the learner on local repeats', async () => {
+		const ahead = Math.floor(Date.now() / 1000) + 300;
+		const skewed = { ...card('a', 'own', ahead), createdAt: ahead, updatedAt: ahead };
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([skewed]);
+		const review = vi.spyOn(transport, 'reviewFlashcard')
+			.mockResolvedValueOnce({ ...skewed, nextDue: ahead + 600, lapses: 1 })
+			.mockResolvedValueOnce({ ...skewed, nextDue: ahead + 86_400 });
+		renderApp('/review?course=rust&start=1', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Again/ }));
+		await waitFor(() => expect(review).toHaveBeenCalledWith('a', 'again'));
+
+		// Repeat of the missed card is not yet due on the server: stays local and tells the learner.
+		expect(await screen.findByText('Again: 1 left')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Good/ }));
+		expect(await screen.findByText(/Practiced locally/)).toBeTruthy();
+		expect(review).toHaveBeenCalledTimes(1);
+	});
+
+	it('preserves queue position when deleting a card after Again repeats, after Undo, and on delete failure', async () => {
+		// 1. Repeats after Again: [A, B, A, B], done = 2, delete A -> B's repeat is next, undo is cleared.
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1), card('b', 'own', 2)]);
+		vi.spyOn(transport, 'reviewFlashcard').mockImplementation(async (id) => ({ ...card(id, 'own', future) }));
+		const remove = vi.spyOn(transport, 'deleteFlashcard').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+		renderApp('/review?course=rust&start=1', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Again/ }));
+		expect(await screen.findByRole('heading', { name: 'front b' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Again/ }));
+		expect(await screen.findByRole('heading', { name: 'front a' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Undo last review' })).toBeTruthy();
+
+		fireEvent.click(screen.getByRole('button', { name: 'More card actions' }));
+		fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+		expect(await screen.findByRole('heading', { name: 'front b' })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Undo last review' })).toBeNull();
+		// Failing delete brings card A back with a failure toast without breaking queue position.
+		await flushDeletes();
+		expect(await screen.findByText('Could not delete the card. It is back in the list.')).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'front b' })).toBeTruthy();
+
+		// 2. Delete X, grade Y, then Undo delete -> Y is not shown again, X returns in next session.
+		cleanup();
+		renderApp('/review?course=rust&start=1', { catalog });
+		expect(await screen.findByRole('heading', { name: 'front a' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'More card actions' }));
+		fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+		expect(await screen.findByRole('heading', { name: 'front b' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Good/ }));
+		expect(await screen.findByRole('heading', { name: 'Session done' })).toBeTruthy();
+		fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+		expect(screen.getByRole('heading', { name: 'Session done' })).toBeTruthy();
+		expect(remove).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not store a new-card draft until front or back has text', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1)]);
+		renderApp('/review?course=rust', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'New card' }));
+		const dialog = await screen.findByRole('dialog', { name: 'New card' });
+		expect(studyDrafts.get().values['new-card:rust']).toBeUndefined();
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+		expect(studyDrafts.get().values['new-card:rust']).toBeUndefined();
+	});
 });

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ChevronLeft, CircleHelp, Layers, MoreHorizontal, Play, Undo2 } from 'lucide-react';
 import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
-import { useCatalog, useNotes } from '@/app/data';
+import { useCatalog, useDueFlashcardCount, useFlashcards, useNotes } from '@/app/data';
 import { PageHeader } from '@/app/shell';
 import { CardExportDialog } from '@/components/card-export-dialog';
 import { CardFace } from '@/components/card-face';
@@ -29,7 +29,7 @@ import { formatDuration, studySyncSupported } from '@/lib/player';
 import { reviewSessionActive } from '@/lib/review-session';
 import { findCourse, href, indexLessonLocations, type LessonLocation } from '@/lib/router';
 import { transport, type CatalogNode, type Flashcard, type ReviewRating } from '@/lib/transport';
-import { deleteWithUndo, pendingDeletes } from '@/lib/undo';
+import { deleteWithUndo } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 
 /** A key cap: a small bordered box with a thicker bottom edge. */
@@ -96,21 +96,22 @@ export function ReviewPage() {
 	const catalog = useCatalog();
 	const [params] = useSearchParams();
 	const courseId = params.get('course');
-	const cards = useQuery({ queryKey: CARDS, enabled: studySyncSupported, queryFn: () => transport.listFlashcards() });
-	const dueCount = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
-	const hidden = useStore(pendingDeletes);
+	const cards = useFlashcards('all');
 	const [rawNow, setNow] = useState(nowSeconds);
+	const [clockFloor, setClockFloor] = useState(0);
 	const [importOpen, setImportOpen] = useState(false);
 	const [hubExportOpen, setHubExportOpen] = useState(false);
 
-	const all = useMemo(() => (cards.data ?? []).filter((card) => !hidden.has(card.cardId)), [cards.data, hidden]);
+	const all = useMemo(() => cards.data ?? [], [cards.data]);
 	const now = useMemo(() => {
-		let max = rawNow;
+		let max = Math.max(rawNow, clockFloor);
 		for (const card of all) if (card.createdAt > max) max = card.createdAt;
 		return max;
-	}, [rawNow, all]);
-	const syncNow = () => {
+	}, [rawNow, clockFloor, all]);
+	const dueCount = useDueFlashcardCount(true, now);
+	const syncNow = (minSeconds?: number) => {
 		setNow(nowSeconds());
+		if (minSeconds !== undefined) setClockFloor((prev) => Math.max(prev, minSeconds));
 	};
 
 	useEffect(() => {
@@ -182,8 +183,7 @@ export function ReviewPage() {
 		);
 	}
 	// The server count matches the queue; the deck sum is the offline/failed fallback.
-	const hiddenDue = (cards.data ?? []).filter((card) => hidden.has(card.cardId) && !card.suspended && card.nextDue <= now).length;
-	const due = dueCount.data !== undefined ? Math.max(0, dueCount.data - hiddenDue) : [...decks.values()].reduce((sum, deck) => sum + deck.due, 0);
+	const due = dueCount.data !== undefined ? dueCount.data : [...decks.values()].reduce((sum, deck) => sum + deck.due, 0);
 	const dueDecks = [...decks.values()].filter((deck) => deck.due > 0).length || 1;
 	const nextDue = soonestDue(all, now);
 	return (
@@ -288,7 +288,7 @@ function ReviewSkeleton() {
 }
 
 /** One deck: due SRS review, cram/practice mode, and card browser/editor. */
-function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonLocations, onSyncNow }: { allCards: Flashcard[]; courseId: string; title: string; cards: Flashcard[]; now: number; fetching?: boolean; lessonLocations: ReadonlyMap<string, LessonLocation>; onSyncNow?: () => void }) {
+function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonLocations, onSyncNow }: { allCards: Flashcard[]; courseId: string; title: string; cards: Flashcard[]; now: number; fetching?: boolean; lessonLocations: ReadonlyMap<string, LessonLocation>; onSyncNow?: (minSeconds?: number) => void }) {
 	const client = useQueryClient();
 	const catalog = useCatalog();
 	const navigate = useNavigate();
@@ -326,7 +326,9 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 	const [revealed, setRevealed] = useState(false);
 	const [showShortcuts, setShowShortcuts] = useState(false);
 	const [editingCardId, setEditingCardId] = useState<string | null>(null);
+	const [newCardLesson, setNewCardLesson] = useState<string | null>(null);
 	const [newCardDraft, setNewCardDraft] = useDraft<NewCardDraft | null>(`new-card:${courseId}`, NO_NEW_CARD);
+	const [localGradeNotice, setLocalGradeNotice] = useState('');
 	const [exporting, setExporting] = useState(false);
 	const courseLessons = useMemo(() => {
 		if (courseId === ALL || courseId === GONE) return [];
@@ -359,8 +361,16 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 	/** Takes a card out of the queue. A practiced card can also sit behind, so the position moves back with it. */
 	const dropFromSession = (cardId: string) => {
 		const behind = (queue ?? []).slice(0, done).filter((id) => id === cardId).length;
+		const beforeInitial = (queue ?? []).slice(0, initialCount).filter((id) => id === cardId).length;
 		setQueue((q) => (q ? q.filter((id) => id !== cardId) : q));
-		if (behind > 0) { setDone(done - behind); setUndoStack([]); }
+		if (behind > 0) {
+			setDone((value) => Math.max(0, value - behind));
+			setUndoStack([]);
+		} else {
+			setUndoStack((stack) => stack.filter((entry) => entry.card.cardId !== cardId));
+		}
+		if (beforeInitial > 0) setInitialCount((value) => Math.max(0, value - beforeInitial));
+		setMissedIds((ids) => ids.filter((id) => id !== cardId));
 		setRevealed(false);
 		setEditDraft(NO_CARD_EDIT);
 		setEditingCardId(null);
@@ -425,6 +435,7 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 			setEditingCardId(null);
 			setRevealed(false);
 			setDone(entry.previousDone);
+			setLocalGradeNotice('');
 			focusSession();
 		}
 	});
@@ -432,6 +443,7 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		mutationFn: (cardId: string) => transport.resetFlashcard!(cardId),
 		onSuccess: (updated) => {
 			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === updated.cardId ? updated : item)));
+			onSyncNow?.(updated.nextDue);
 			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 			void client.invalidateQueries({ queryKey: ['flashcard-reviews', updated.cardId] });
 			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
@@ -446,21 +458,19 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 	});
 	const deleteSessionCard = (card: Flashcard) => {
 		const { cardId, mediaId } = card;
-		setRevealed(false);
-		setEditDraft(NO_CARD_EDIT);
-		setEditingCardId(null);
+		dropFromSession(cardId);
 		deleteWithUndo({
 			ids: [cardId],
 			text: tr('Card deleted', 'Cartão excluído'),
 			failureText: tr('Could not delete the card. It is back in the list.', 'Não foi possível excluir o cartão. Ele voltou para a lista.'),
-			commit: async () => {
-				await transport.deleteFlashcard(cardId);
+			commit: async (options) => {
+				await (options?.unloading ? transport.deleteFlashcard(cardId, { keepalive: true }) : transport.deleteFlashcard(cardId));
 				client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
 				client.setQueryData<Flashcard[]>(['flashcards', mediaId], (list) => list?.filter((item) => item.cardId !== cardId));
 				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+				void client.invalidateQueries({ queryKey: ['search'] });
 			}
 		});
-		focusSession();
 	};
 	const suspendSessionCard = useMutation({
 		mutationFn: (cardId: string) => transport.suspendFlashcard!(cardId, true),
@@ -502,6 +512,7 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		setTally({});
 		setMissedIds([]);
 		setUndoStack([]);
+		setLocalGradeNotice('');
 		setEditDraft(NO_CARD_EDIT);
 		setEditingCardId(null);
 		// Drops start/practice from the address, so a reload does not start the session again.
@@ -521,6 +532,7 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		setTally({});
 		setMissedIds([]);
 		setUndoStack([]);
+		setLocalGradeNotice('');
 		setEditDraft(NO_CARD_EDIT);
 		setEditingCardId(null);
 	};
@@ -536,6 +548,7 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		undoReview.reset();
 		suspendSessionCard.reset();
 		resetCard.reset();
+		setLocalGradeNotice('');
 		if (practice) {
 			const queuedAgain = rating === 'again';
 			if (queuedAgain) setQueue((q) => (q ? [...q, current.cardId] : q));
@@ -547,10 +560,11 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 			return;
 		}
 		// Core ignores Good/Hard/Easy before nextDue (and would double-increment lapses on Again), so re-review before nextDue stays local practice.
-		if (current.nextDue > nowSeconds()) {
+		if (current.nextDue > now) {
 			const queuedAgain = rating === 'again';
 			if (queuedAgain) setQueue((q) => (q ? [...q, current.cardId] : q));
 			setUndoStack((stack) => [...stack, { card: current, rating, previousDone: done, queuedAgain, sentToServer: false }]);
+			setLocalGradeNotice(tr('Practiced locally — this grade was not sent because the card is not due yet.', 'Praticado localmente — esta avaliação não foi enviada porque o cartão ainda não venceu.'));
 			setRevealed(false);
 			setDone((value) => value + 1);
 			setEndedAt(nowMs());
@@ -685,6 +699,7 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 								</ul>
 							</div>
 						)}
+						{localGradeNotice && <p role="status" className="text-xs text-muted-foreground">{localGradeNotice}</p>}
 						{current ? (
 							<>
 								<div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -848,7 +863,7 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 				description={(['new', 'learning', 'due', 'mastered'] as const).filter((stage) => stages[stage] > 0).map((stage) => `${stages[stage]} ${{ new: tr('new', 'novos'), learning: tr('learning', 'aprendendo'), due: tr('to review', 'a revisar'), mastered: tr('mastered', 'dominados') }[stage]}`).join(' · ')}
 				actions={
 					<>
-						{courseLessons.length > 0 && <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setNewCardDraft({ mediaId: courseLessons[0].mediaId, front: '', back: '' })}>{tr('New card', 'Novo cartão')}</Button>}
+						{courseLessons.length > 0 && <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setNewCardLesson(courseLessons[0].mediaId)}>{tr('New card', 'Novo cartão')}</Button>}
 						{courseLessons.length > 0 && <CardImportButton fixedCourse={{ title, lessons: courseLessons }} existingCards={cards} onImported={onSyncNow} />}
 						{cards.length > 0 && <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setExporting(true)}>{tr('Export', 'Exportar')}</Button>}
 					</>
@@ -888,7 +903,18 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 					<CardTable cards={cards} now={now} lessonLocations={lessonLocations} />
 				</>
 			)}
-			{newCardDraft && courseLessons.length > 0 && <NewCardDialog lessons={courseLessons} draft={newCardDraft} onDraftChange={setNewCardDraft} onClose={() => setNewCardDraft(NO_NEW_CARD)} onCreated={onSyncNow} />}
+			{(newCardLesson !== null || newCardDraft !== null) && courseLessons.length > 0 && (
+				<NewCardDialog
+					lessons={courseLessons}
+					draft={newCardDraft ?? { mediaId: newCardLesson ?? courseLessons[0].mediaId, front: '', back: '' }}
+					onDraftChange={(next) => {
+						setNewCardLesson(next.mediaId);
+						setNewCardDraft(next.front || next.back ? next : NO_NEW_CARD);
+					}}
+					onClose={() => { setNewCardLesson(null); setNewCardDraft(NO_NEW_CARD); }}
+					onCreated={onSyncNow}
+				/>
+			)}
 			<CardExportDialog open={exporting} onOpenChange={setExporting} cards={allCards} catalog={catalog.data ?? null} now={now} initialDeckId={courseId} />
 		</div>
 	);
