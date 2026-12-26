@@ -432,5 +432,33 @@ describe('Sign in', () => {
 			expect(await screen.findByText('The library action failed. Try again.')).toBeTruthy();
 			expect(screen.queryByText('Failed to fetch')).toBeNull();
 		});
+
+		it('shows the server reason when importing a wrong folder path', async () => {
+			vi.spyOn(transport, 'importCoursePath').mockRejectedValue(new Error('The specified folder does not exist or cannot be read on the server.'));
+			renderApp('/library', { catalog });
+			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Import a course' });
+			fireEvent.change(within(dialog).getByLabelText('Course folder on the server'), { target: { value: '/missing/folder' } });
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Import course' }));
+			expect(await within(dialog).findByRole('alert')).toHaveProperty('textContent', 'The specified folder does not exist or cannot be read on the server.');
+		});
+
+		it('stores the typed import category under the new courseId and focuses the new course', async () => {
+			const imported = course('cid-42', 'Go Basics', [lesson('g1', 'Packages')]);
+			vi.spyOn(transport, 'importCoursePath').mockResolvedValue();
+			vi.spyOn(transport, 'rescan').mockResolvedValue();
+			vi.spyOn(transport, 'catalog').mockResolvedValue({ ...catalog, nodes: [...catalog.nodes, imported] });
+			renderApp('/library', { catalog });
+			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Import a course' });
+			fireEvent.change(within(dialog).getByLabelText('Course folder on the server'), { target: { value: '/courses/go-basics' } });
+			fireEvent.change(within(dialog).getByLabelText('Category (optional)'), { target: { value: 'Backend' } });
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Import course' }));
+
+			const link = await screen.findByRole('link', { name: 'Go Basics' });
+			await waitFor(() => expect(document.activeElement).toBe(link));
+			expect(screen.getByText(/Backend/)).toBeTruthy();
+			localStorage.removeItem('learnvault-course-categories');
+		});
 	});
 });

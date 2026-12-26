@@ -1,6 +1,6 @@
 import { BookOpen, FileText, Folder, FolderPlus, LayoutGrid, List, MoreHorizontal, Play, Plus, RefreshCw, Rows3, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { flushSync } from 'react-dom';
 import { useWide } from '@/hooks/use-wide';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router';
@@ -38,7 +38,7 @@ import { findCourse, findLessonLocation, findLessonLocations, href, type LessonL
 import { courseIdOf, isCredentialsChange, transport, transportKind, type Catalog, type CatalogNode, type DiscoveredCourse, type RewardSummary, type StudyProgress } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { refreshMessage } from '@/lib/library-refresh';
-import { useCatalog, useFavorites, useImportCourse, useNotes, useRecent, useRescan, useRewards, useSession } from '@/app/data';
+import { keys, useCatalog, useFavorites, useImportCourse, useNotes, useRecent, useRescan, useRewards, useSession } from '@/app/data';
 import { safeStorage } from '@/app/preferences';
 
 // Four views share one filter and sort state (docs/design/parity.md).
@@ -65,11 +65,22 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 	const rewards = useRewards();
 	const [params, setParams] = useSearchParams();
 	const focusIndexing = typeof location.state === 'object' && location.state !== null && (location.state as { focusIndexing?: unknown }).focusIndexing === true;
+	const [focusCourseId, setFocusCourseId] = useState<string | null>(null);
 	useEffect(() => {
 		if (!focusIndexing || catalog.isPending) return;
 		(document.getElementById('library-indexing-status') ?? document.getElementById('library-heading'))?.focus();
 		navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
 	}, [catalog.isPending, focusIndexing, location.pathname, location.search, navigate]);
+	useEffect(() => {
+		if (!focusCourseId || catalog.isPending) return;
+		const target = `/course/${encodeURIComponent(focusCourseId)}`;
+		const frame = requestAnimationFrame(() => {
+			const link = document.querySelector<HTMLAnchorElement>(`main a[href="${target}"]:not([tabindex="-1"]), main a[href^="${target}/"]:not([tabindex="-1"])`);
+			link?.focus();
+			if (link) setFocusCourseId(null);
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [focusCourseId, catalog.isPending, catalog.data]);
 	// The filter and search stay one click away: the course page's breadcrumb returns to them.
 	useEffect(() => { try { safeStorage()?.setItem(LIBRARY_RETURN_KEY, params.toString()); } catch { /* storage is optional */ } }, [params]);
 	const look = useStore(appearanceStore);
@@ -217,7 +228,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 				{status_line}
 				{discoveredBanner}
 				{library.entries.length === 0 ? (
-					<EmptyLibrary isAdmin={Boolean(user?.isAdmin)} onMessage={setMessage} onDiscovered={setDiscovered} />
+					<EmptyLibrary isAdmin={Boolean(user?.isAdmin)} onMessage={setMessage} onDiscovered={setDiscovered} onImported={setFocusCourseId} />
 				) : (
 					<>
 						{/* What to do now on the left; how the week is going and what you wrote on the right. */}
@@ -248,7 +259,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 					{library.entries.length > 0 && <p className="text-sm text-muted-foreground">{library.entries.length} {library.entries.length === 1 ? tr('course', 'curso') : tr('courses', 'cursos')} · {lessonTotal} {lessonTotal === 1 ? tr('lesson', 'aula') : tr('lessons', 'aulas')}</p>}
 				</div>
 				<div className="ml-auto flex flex-wrap items-center gap-2">
-					{library.entries.length > 0 && <LibraryActions admin={Boolean(user?.isAdmin)} onMessage={setMessage} onDiscovered={setDiscovered} phoneMenu={<PhoneSortView sort={sort} onSort={changeSort} view={view} onView={changeView} />} />}
+					{library.entries.length > 0 && <LibraryActions admin={Boolean(user?.isAdmin)} onMessage={setMessage} onDiscovered={setDiscovered} onImported={setFocusCourseId} phoneMenu={<PhoneSortView sort={sort} onSort={changeSort} view={view} onView={changeView} />} />}
 				</div>
 			</header>
 			{status_line}
@@ -271,7 +282,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 					</div>
 				)}
 				{library.entries.length === 0 ? (
-					<EmptyLibrary isAdmin={Boolean(user?.isAdmin)} onMessage={setMessage} onDiscovered={setDiscovered} />
+					<EmptyLibrary isAdmin={Boolean(user?.isAdmin)} onMessage={setMessage} onDiscovered={setDiscovered} onImported={setFocusCourseId} />
 				) : filter === 'favorites' && favorites.isError && !favorites.data ? (
 					<QueryFailure message={tr('Could not load your favorites.', 'Não foi possível carregar seus favoritos.')} retry={() => void favorites.refetch()} />
 				) : library.visible.length === 0 ? (
@@ -835,7 +846,8 @@ function PhoneLibraryMenu({ children }: { children: ReactNode }) {
 }
 
 /** Admin actions: refresh and import. Both stay quiet beside a full shelf; import leads on the first run. */
-export function LibraryActions({ onMessage, onDiscovered, empty = false, admin = true, phoneMenu }: { onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void; /** First run: import is the primary action. */ empty?: boolean; /** Not an admin: only the phone menu shows. */ admin?: boolean; /** Sort and view items for the phone menu; the buttons below collapse into it. */ phoneMenu?: ReactNode }) {
+export function LibraryActions({ onMessage, onDiscovered, onImported, empty = false, admin = true, phoneMenu }: { onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void; onImported?: (courseId: string) => void; /** First run: import is the primary action. */ empty?: boolean; /** Not an admin: only the phone menu shows. */ admin?: boolean; /** Sort and view items for the phone menu; the buttons below collapse into it. */ phoneMenu?: ReactNode }) {
+	const client = useQueryClient();
 	const rescan = useRescan();
 	const importCourse = useImportCourse();
 	const navigate = useNavigate();
@@ -848,25 +860,33 @@ export function LibraryActions({ onMessage, onDiscovered, empty = false, admin =
 	const importLabel = transportKind === 'desktop' ? tr('Choose course folder', 'Escolher pasta do curso') : tr('Import course', 'Importar curso');
 	const failure = (error: unknown) => {
 		if (isCredentialsChange(error)) return tr('Change your password on the server before managing courses.', 'Troque sua senha no servidor antes de gerenciar cursos.');
-		// The transport already worded these two for the user; any other error stays generic.
-		if (error instanceof Error && (error.name === 'NoCoursesError' || error.name === 'RescanBusyError')) return error.message;
+		if (error instanceof Error && error.name !== 'TypeError' && error.message.trim()) return error.message;
 		return tr('The library action failed. Try again.', 'A ação da biblioteca falhou. Tente novamente.');
 	};
 
-	const runImport = (folder?: string) =>
+	const runImport = (folder?: string) => {
+		const before = new Set((client.getQueryData<Catalog>(keys.catalog)?.nodes ?? []).map(courseIdOf));
+		const categoryToSave = importCategory.trim();
+		const expectedFolder = derivedFolderName;
 		importCourse.mutate(folder, {
 			onSuccess: () => {
-				if (importCategory.trim() && derivedFolderName) {
-					setCourseCategory(derivedFolderName, importCategory.trim(), safeStorage());
+				const nodes = client.getQueryData<Catalog>(keys.catalog)?.nodes ?? [];
+				const added = nodes.find((node) => !before.has(courseIdOf(node)))
+					?? (expectedFolder ? nodes.find((node) => node.path === expectedFolder || node.title === expectedFolder) : undefined);
+				const addedId = added ? courseIdOf(added) : '';
+				if (categoryToSave && (addedId || expectedFolder)) {
+					setCourseCategory(addedId || expectedFolder, categoryToSave, safeStorage());
 				}
 				onMessage(tr('Course imported. Existing files are read in place; unsupported files are skipped without changing your folder.', 'Curso importado. Os arquivos são lidos no lugar; arquivos não suportados são ignorados sem alterar sua pasta.'));
 				setImportOpen(false);
 				setImportPath('');
 				setImportCategory('');
+				if (addedId) onImported?.(addedId);
 				if (location.pathname !== '/library') navigate('/');
 			},
 			onError: (error) => { if (transportKind === 'http') setImportError(failure(error)); else onMessage(failure(error)); }
 		});
+	};
 	const refresh = () => {
 		onMessage(tr('Reading courses…', 'Lendo os cursos…'));
 		rescan.mutate({ onProgress: onMessage }, { onSuccess: (outcome) => { onMessage(refreshMessage(outcome)); onDiscovered?.(outcome.discovered); }, onError: (error) => onMessage(failure(error)) });
@@ -931,7 +951,7 @@ export function LibraryActions({ onMessage, onDiscovered, empty = false, admin =
 }
 
 /** First run: say what a course folder looks like, and put the one action that matters right here. */
-function EmptyLibrary({ isAdmin, onMessage, onDiscovered }: { isAdmin: boolean; onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void }) {
+function EmptyLibrary({ isAdmin, onMessage, onDiscovered, onImported }: { isAdmin: boolean; onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void; onImported?: (courseId: string) => void }) {
 	const folders: [indent: string, name: string, role: string][] = [
 		['', tr('Rust from zero', 'Rust do zero'), tr('the course', 'o curso')],
 		['pl-5', tr('1. First steps', '1. Primeiros passos'), tr('a module', 'um módulo')],
@@ -948,7 +968,7 @@ function EmptyLibrary({ isAdmin, onMessage, onDiscovered }: { isAdmin: boolean; 
 						? tr('Import a folder with videos or documents. Your files stay where they are.', 'Importe uma pasta com vídeos ou documentos. Seus arquivos ficam onde estão.')
 						: tr('Courses are added by an administrator. When one is added, it shows up here.', 'Os cursos são adicionados por um administrador. Quando houver um, ele aparece aqui.')}
 				</p>
-				{isAdmin && <div className="mt-2 flex flex-wrap items-center gap-2"><LibraryActions empty onMessage={onMessage} onDiscovered={onDiscovered} /></div>}
+				{isAdmin && <div className="mt-2 flex flex-wrap items-center gap-2"><LibraryActions empty onMessage={onMessage} onDiscovered={onDiscovered} onImported={onImported} /></div>}
 				{isAdmin && transportKind === 'http' && <Link to="/settings#sources" className={quietLink}>{tr('Connect a remote source', 'Conectar fonte remota')}</Link>}
 			</div>
 			{isAdmin && (
