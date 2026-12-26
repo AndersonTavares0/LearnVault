@@ -617,6 +617,23 @@ jobs:
           cosign verify "${IMAGE}@${DIGEST}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-identity-regexp "^https://github\\.com/${REPOSITORY//./\\.}/\\.github/workflows/release\\.yml@refs/(tags/v[0-9]+\\.[0-9]+\\.[0-9]+|heads/main)$" >/dev/null
+      # Repairing an older release must not move its minor tag back from a newer published one.
+      - name: Check whether this is the newest release of its minor line
+        id: minor-line
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.validate-tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          releases="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')"
+          newest="$(printf '%s\n' "$RELEASE_TAG" "$releases" | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | grep -F "${RELEASE_TAG%.*}." | sort -V | tail -n 1)"
+          if [[ "$newest" == "$RELEASE_TAG" ]]; then
+            echo "newest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$newest is newer than $RELEASE_TAG; the minor tag stays where it is."
+            echo "newest=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Extract Docker metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -625,7 +642,7 @@ jobs:
           flavor: latest=false
           tags: |
             type=semver,pattern={{version}},value=${{ needs.validate-tag.outputs.tag }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ needs.validate-tag.outputs.tag }},enable=${{ needs.validate-tag.outputs.prerelease == 'false' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.validate-tag.outputs.tag }},enable=${{ needs.validate-tag.outputs.prerelease == 'false' && steps.minor-line.outputs.newest == 'true' }}
             type=raw,value=stable,enable=${{ github.event_name == 'release' && needs.validate-tag.outputs.prerelease == 'false' }}
             type=raw,value=latest,enable=${{ github.event_name == 'release' && needs.validate-tag.outputs.prerelease == 'false' }}
       # Tags are applied last: only a scanned and signed-and-verified digest gets :version, :stable or :latest.

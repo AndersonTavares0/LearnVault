@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use learnvault_core::CourseRoot;
-use learnvault_desktop::{CourseEntry, LibraryError, load_courses, store_courses};
+use learnvault_desktop::{CourseEntry, LibraryError, StoredCourse, load_courses, store_courses};
 
 /// Creates a valid course directory and returns the chosen path.
 fn make_course(root: &Path, name: &str) -> PathBuf {
@@ -23,15 +23,23 @@ fn entry(path: &Path) -> CourseEntry {
     CourseEntry::from_root(CourseRoot::resolve(path).unwrap())
 }
 
+fn stored(path: &Path) -> StoredCourse {
+    (&entry(path)).into()
+}
+
 #[test]
 fn round_trip_preserves_courses_and_drops_removed_roots() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("config");
     let first = make_course(dir.path(), "Física");
     let second = make_course(dir.path(), "Matemática");
-    let courses = vec![entry(&first), entry(&second)];
+    let courses = [entry(&first), entry(&second)];
 
-    store_courses(&config, &courses).unwrap();
+    store_courses(
+        &config,
+        &courses.iter().map(StoredCourse::from).collect::<Vec<_>>(),
+    )
+    .unwrap();
     let loaded = load_courses(&config);
     assert_eq!(loaded.len(), 2);
     assert_eq!(loaded[0].id, courses[0].id);
@@ -77,13 +85,33 @@ fn unknown_versions_and_corrupt_files_load_as_no_courses() {
 }
 
 #[test]
+fn an_unreadable_configuration_is_kept_beside_the_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config");
+    fs::create_dir_all(&config).unwrap();
+    let course = make_course(dir.path(), "Curso");
+    let unknown = r#"{"version":99,"courses":[]}"#;
+    fs::write(config.join("library.json"), unknown).unwrap();
+
+    store_courses(&config, &[stored(&course)]).unwrap();
+
+    let kept = fs::read_to_string(config.join("library.json.unreadable-1")).unwrap();
+    assert_eq!(kept, unknown);
+    assert_eq!(load_courses(&config).len(), 1);
+}
+
+#[test]
 fn writing_the_config_inside_a_course_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let course = make_course(dir.path(), "Curso");
     let inside = course.join("config");
-    let courses = vec![entry(&course)];
+    let courses = [entry(&course)];
 
-    let error = store_courses(&inside, &courses).unwrap_err();
+    let error = store_courses(
+        &inside,
+        &courses.iter().map(StoredCourse::from).collect::<Vec<_>>(),
+    )
+    .unwrap_err();
 
     assert_eq!(error, LibraryError::WriteFailed);
     assert!(
@@ -98,9 +126,9 @@ fn store_is_atomic_and_leaves_no_temporary_files() {
     let config = dir.path().join("config");
     let course = make_course(dir.path(), "Curso");
 
-    store_courses(&config, &[entry(&course)]).unwrap();
+    store_courses(&config, &[stored(&course)]).unwrap();
     store_courses(&config, &[]).unwrap();
-    store_courses(&config, &[entry(&course)]).unwrap();
+    store_courses(&config, &[stored(&course)]).unwrap();
 
     let leftovers: Vec<_> = fs::read_dir(&config)
         .unwrap()
@@ -122,7 +150,7 @@ fn concurrent_stores_leave_a_valid_configuration() {
     let roots: Vec<PathBuf> = (0..4)
         .map(|index| make_course(dir.path(), &format!("curso{index}")))
         .collect();
-    let lists: Vec<Vec<CourseEntry>> = roots.iter().map(|root| vec![entry(root)]).collect();
+    let lists: Vec<Vec<StoredCourse>> = roots.iter().map(|root| vec![stored(root)]).collect();
 
     std::thread::scope(|scope| {
         for list in &lists {
@@ -148,7 +176,7 @@ fn a_course_replaced_by_a_link_is_dropped_on_load() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("config");
     let course = make_course(dir.path(), "Curso");
-    store_courses(&config, &[entry(&course)]).unwrap();
+    store_courses(&config, &[stored(&course)]).unwrap();
 
     fs::remove_dir_all(&course).unwrap();
     let target = make_course(dir.path(), "alvo");

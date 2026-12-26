@@ -93,7 +93,7 @@ The image is built for `linux/amd64` and `linux/arm64`, each on its own native r
 | Tag | When it is applied |
 | --- | --- |
 | `<version>` (e.g. `0.9.0`) | Always. Points at the exact release. |
-| `<major>.<minor>` (e.g. `0.9`) | Only for stable (not pre-release) releases, including manual runs; moves within the minor line. |
+| `<major>.<minor>` (e.g. `0.9`) | Only for stable (not pre-release) releases, including manual runs, and only when no newer stable release of the same minor line is published. Repairing an older release leaves it in place. |
 | `stable`, `latest` | Only on stable release events. |
 
 Trivy scans each platform digest for HIGH and CRITICAL findings. The workflow signs and verifies the combined index with keyless Cosign before applying release tags. To fix a build, pin the exact version (see `deploy/README.md`).

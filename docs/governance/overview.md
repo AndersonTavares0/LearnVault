@@ -129,7 +129,7 @@ dependency audit jobs skip. The `CI gate` fails on unexpected skips, cancellatio
 
 - `Rust tests and lints`: formatting, clippy, `cargo nextest` for the workspace except the desktop crate, doc tests,
   and an 80% line-coverage floor for `crates/core`.
-- `Windows core tests`: formatting, clippy, and tests for `crates/core` on Windows.
+- `Windows core tests`: formatting, clippy, and tests for `crates/core` on Windows, plus the `crates/desktop` tests.
 - `Desktop crate compile and guards`: compiles `crates/desktop` and runs its tests.
 - `Container build (Rust)`: builds and validates the OCI image and scans it with Trivy for HIGH and CRITICAL findings.
 - `Rust dependency audit`: `cargo audit --deny unsound` on `Cargo.lock`. `.cargo/audit.toml` accepts one advisory

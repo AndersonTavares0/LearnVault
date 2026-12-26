@@ -541,7 +541,6 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
     };
 
     if prefers_async(&headers) {
-        let courses = state.courses_snapshot();
         let file_lock = match acquire_rescan_file_lock(&state).await {
             Ok(file) => file,
             Err(RescanFailure::Busy) => return rescan_busy(),
@@ -569,6 +568,8 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
             if let Some(gate) = test_worker_gate {
                 gate.notified().await;
             }
+            worker_state.restore_returned_courses().await;
+            let courses = worker_state.courses_snapshot();
             if !courses.is_empty() {
                 worker_state.indexer.start_manual(courses.len()).await;
             }
@@ -619,6 +620,7 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
         return response;
     }
 
+    state.restore_returned_courses().await;
     let courses = state.courses_snapshot();
     let discovered = match discover_courses(&state, &courses).await {
         Ok(found) => found,

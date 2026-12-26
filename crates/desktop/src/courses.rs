@@ -20,6 +20,8 @@
 //!   before the swap, leaving an unavoidable window in which the configuration may not exist;
 //! - reading revalidates each root at startup: a configuration that is missing, corrupted, of an
 //!   unknown version or with a removed/inaccessible folder simply does not produce that course;
+//! - a course whose folder is absent stays in the file and returns when the folder does, and a file
+//!   that cannot be understood is copied beside itself before being replaced;
 //! - no error message carries a file-system path.
 
 use std::fs;
@@ -27,7 +29,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use learnvault_core::{CourseRoot, LEGACY_LIBRARY_ID, course_id_from_path, course_title};
+use learnvault_core::{
+    CourseRoot, LEGACY_LIBRARY_ID, course_id_from_path, course_title, preserve_unreadable,
+};
 use serde::{Deserialize, Serialize};
 
 /// Serializes the configuration writes across the whole process.
@@ -89,12 +93,15 @@ impl std::fmt::Debug for CourseEntry {
 pub enum LibraryError {
     /// The configuration could not be written safely.
     WriteFailed,
+    /// The configuration exists but cannot be read, is corrupted or has an unknown version.
+    Unreadable,
 }
 
 impl std::fmt::Display for LibraryError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             LibraryError::WriteFailed => "não foi possível gravar a configuração do aplicativo",
+            LibraryError::Unreadable => "não foi possível ler a configuração do aplicativo",
         })
     }
 }
@@ -102,17 +109,28 @@ impl std::fmt::Display for LibraryError {
 impl std::error::Error for LibraryError {}
 
 /// Serialized format of the configuration, versioned to allow a future migration.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct StoredConfig {
     version: u32,
     courses: Vec<StoredCourse>,
 }
 
 /// Persisted entry of a course. The path is the only durable information.
-#[derive(Debug, Serialize, Deserialize)]
-struct StoredCourse {
-    id: String,
-    path: PathBuf,
+///
+/// `Debug` is absent on purpose: the path must not reach a diagnostic log.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct StoredCourse {
+    pub(crate) id: String,
+    pub(crate) path: PathBuf,
+}
+
+impl From<&CourseEntry> for StoredCourse {
+    fn from(course: &CourseEntry) -> Self {
+        Self {
+            id: course.id.clone(),
+            path: course.root.as_path().to_path_buf(),
+        }
+    }
 }
 
 /// Earlier format (version 1): a single library root.
@@ -126,40 +144,47 @@ struct LegacyConfig {
     library_root: PathBuf,
 }
 
+/// Persisted entries, including those whose folder is absent. `Ok(None)` means there is no file;
+/// an error means the file exists but cannot be understood.
+fn read_config(path: &Path) -> Result<Option<Vec<StoredCourse>>, LibraryError> {
+    let raw = match fs::read(path) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(LibraryError::Unreadable),
+    };
+    if let Ok(config) = serde_json::from_slice::<StoredConfig>(&raw)
+        && config.version == CONFIG_VERSION
+    {
+        return Ok(Some(config.courses));
+    }
+    match serde_json::from_slice::<LegacyConfig>(&raw) {
+        Ok(legacy) if legacy.version == 1 => Ok(Some(vec![StoredCourse {
+            id: LEGACY_LIBRARY_ID.to_owned(),
+            path: legacy.library_root,
+        }])),
+        _ => Err(LibraryError::Unreadable),
+    }
+}
+
+/// Entries to edit before a write. The file, not memory, is the base: memory lacks the courses
+/// whose drive is absent.
+pub(crate) fn stored_courses(config_dir: &Path, courses: &[CourseEntry]) -> Vec<StoredCourse> {
+    read_config(&config_dir.join(CONFIG_FILE_NAME))
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| courses.iter().map(StoredCourse::from).collect())
+}
+
 /// Loads and revalidates the persisted courses.
 ///
 /// It returns an empty list when the configuration is missing, corrupted or of an unknown
-/// version, and drops each course whose folder no longer passes validation (removed,
-/// inaccessible or turned into a link). Reading never fails fatally nor creates
+/// version, and leaves out each course whose folder no longer passes validation (removed,
+/// inaccessible or turned into a link); its entry stays in the file. Reading never fails fatally nor creates
 /// anything in the file system.
 pub fn load_courses(config_dir: &Path) -> Vec<CourseEntry> {
-    let Ok(raw) = fs::read(config_dir.join(CONFIG_FILE_NAME)) else {
-        return Vec::new();
-    };
-
-    let stored: Vec<StoredCourse> = if let Ok(config) = serde_json::from_slice::<StoredConfig>(&raw)
-    {
-        if config.version != CONFIG_VERSION {
-            return Vec::new();
-        }
-        config.courses
-    } else if let Ok(legacy) = serde_json::from_slice::<LegacyConfig>(&raw) {
-        if legacy.version != 1 {
-            return Vec::new();
-        }
-        let Some(root) = CourseRoot::resolve(&legacy.library_root).ok() else {
-            return Vec::new();
-        };
-        return vec![CourseEntry {
-            id: LEGACY_LIBRARY_ID.to_owned(),
-            root,
-        }];
-    } else {
-        return Vec::new();
-    };
-
+    let stored = read_config(&config_dir.join(CONFIG_FILE_NAME));
     let mut courses: Vec<CourseEntry> = Vec::new();
-    for entry in stored {
+    for entry in stored.ok().flatten().unwrap_or_default() {
         let Ok(root) = CourseRoot::resolve(&entry.path) else {
             continue;
         };
@@ -178,7 +203,9 @@ pub fn load_courses(config_dir: &Path) -> Vec<CourseEntry> {
 /// folders. The configuration directory is created outside the roots, and the file is written to
 /// a temporary file and then renamed over the destination. On Windows, the destination is removed
 /// immediately before the swap, leaving a small non-atomic window.
-pub fn store_courses(config_dir: &Path, courses: &[CourseEntry]) -> Result<(), LibraryError> {
+///
+/// An existing file that cannot be understood is copied beside itself first.
+pub fn store_courses(config_dir: &Path, courses: &[StoredCourse]) -> Result<(), LibraryError> {
     if config_dir_is_inside(config_dir, courses) {
         return Err(LibraryError::WriteFailed);
     }
@@ -187,13 +214,7 @@ pub fn store_courses(config_dir: &Path, courses: &[CourseEntry]) -> Result<(), L
 
     let payload = serde_json::to_vec(&StoredConfig {
         version: CONFIG_VERSION,
-        courses: courses
-            .iter()
-            .map(|course| StoredCourse {
-                id: course.id.clone(),
-                path: course.root.as_path().to_path_buf(),
-            })
-            .collect(),
+        courses: courses.to_vec(),
     })
     .map_err(|_| LibraryError::WriteFailed)?;
 
@@ -206,7 +227,7 @@ pub fn store_courses(config_dir: &Path, courses: &[CourseEntry]) -> Result<(), L
 /// when the configuration directory does not exist yet. The comparison is against the already
 /// canonicalized roots, avoiding false negatives from a prefix difference (for example the
 /// Windows verbatim prefix).
-fn config_dir_is_inside(config_dir: &Path, courses: &[CourseEntry]) -> bool {
+fn config_dir_is_inside(config_dir: &Path, courses: &[StoredCourse]) -> bool {
     let mut probe = config_dir;
     let resolved = loop {
         if probe.exists() {
@@ -219,8 +240,8 @@ fn config_dir_is_inside(config_dir: &Path, courses: &[CourseEntry]) -> bool {
     };
     courses.iter().any(|course| {
         resolved.as_ref().map_or_else(
-            || config_dir.starts_with(course.root.as_path()),
-            |resolved| resolved.starts_with(course.root.as_path()),
+            || config_dir.starts_with(&course.path),
+            |resolved| resolved.starts_with(&course.path),
         )
     })
 }
@@ -233,6 +254,9 @@ fn config_dir_is_inside(config_dir: &Path, courses: &[CourseEntry]) -> bool {
 fn write_atomically(dest: &Path, bytes: &[u8]) -> Result<(), LibraryError> {
     let directory = dest.parent().ok_or(LibraryError::WriteFailed)?;
     let _guard = STORE_LOCK.lock().map_err(|_| LibraryError::WriteFailed)?;
+    if read_config(dest).is_err() {
+        preserve_unreadable(dest).map_err(|_| LibraryError::WriteFailed)?;
+    }
 
     let temporary = create_temporary(directory, bytes)?;
     if replace_file(&temporary, dest).is_err() {

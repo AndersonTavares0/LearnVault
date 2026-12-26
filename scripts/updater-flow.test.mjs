@@ -51,6 +51,7 @@ case "$*" in
     PORT="$TEST_CONTAINER_PORT" exec "$@" ;;
   'compose exec -T learnvault /app/learnvault-server backup'*) exit "$TEST_BACKUP_EXIT" ;;
   'pull '*) exit "$TEST_PULL_EXIT" ;;
+  'tag '*) exit "$TEST_TAG_EXIT" ;;
   'inspect --format={{.Image}} learnvault') printf 'sha256:previous' ;;
   'inspect --format={{.Config.Image}} learnvault') printf 'sha256:running' ;;
   *'.Destination "/data"'*) printf '%s' "$TEST_DATA_MOUNT" ;;
@@ -59,7 +60,7 @@ case "$*" in
   *com.docker.compose.project*) printf 'study-live' ;;
   *com.docker.compose.config-hash*) printf 'running-hash' ;;
   'compose config --hash learnvault') printf 'learnvault %s\\n' "$TEST_COMPOSE_HASH" ;;
-  'compose config --images learnvault') printf '%s\\n' "\${TEST_PINNED_IMAGE:-$LEARNVAULT_IMAGE}" ;;
+  'compose config --images learnvault') printf '%s\\n' "\${TEST_PINNED_IMAGE:-\${LEARNVAULT_IMAGE:-$TEST_PROJECT_IMAGE}}" ;;
   'inspect --format='*) printf 'healthy' ;;
   'compose up -d --no-build '*) exit "$TEST_START_EXIT" ;;
 esac
@@ -88,7 +89,8 @@ fi
         DATA_DIR: home, TEST_LOG: posix(log), TEST_COUNTER: `${home}/counter`,
         TEST_COSIGN_LOG: posix(cosignLog), TEST_COSIGN_EXIT: '0', TEST_COSIGN_DIGEST: 'a'.repeat(64),
         TEST_COMPOSE_LOG: posix(composeLog), TEST_COMPOSE_FILES: `${home}/compose.yaml`,
-        TEST_COMPOSE_HASH: 'running-hash',
+        TEST_COMPOSE_HASH: 'running-hash', TEST_TAG_EXIT: '0',
+        TEST_PROJECT_IMAGE: 'ghcr.io/andersontavares0/learnvault:latest',
         TEST_CONTAINER_PORT: '8090', TEST_INSTALLED_VERSION: 'v1.0.0', TEST_DATA_MOUNT: home,
         TEST_ACTIVE_VERSION: 'v1.0.1', TEST_START_EXIT: '0', TEST_PULL_EXIT: '0', TEST_BACKUP_EXIT: '0',
         ...settings,
@@ -237,6 +239,26 @@ test('the image that is pulled and started is the verified digest, not the tag',
     assert.match(calls, new RegExp(`${digest}\\|compose up -d --no-build`));
     assert.doesNotMatch(calls, /learnvault:1\.0\.1/);
 });
+
+// A later `docker compose up -d` must not bring the old image back.
+for (const [name, settings, status, tagged, warned] of [
+    ['latest follows the update', {}, 0, 'latest', false],
+    ['the matching minor line follows the update', { TEST_PROJECT_IMAGE: 'ghcr.io/andersontavares0/learnvault:1.0' }, 0, '1.0', false],
+    ['another minor line is not moved', { TEST_PROJECT_IMAGE: 'ghcr.io/andersontavares0/learnvault:0.9' }, 0, null, true],
+    ['a pinned version is left alone', { TEST_PROJECT_IMAGE: 'ghcr.io/andersontavares0/learnvault:1.0.0' }, 0, null, true],
+    ['a pin on the new version needs nothing', { TEST_PROJECT_IMAGE: 'ghcr.io/andersontavares0/learnvault:1.0.1' }, 0, null, false],
+    ['a failed tag is reported', { TEST_TAG_EXIT: '1' }, 0, 'latest', true],
+    ['a rollback moves nothing', { TEST_START_EXIT: '1' }, 1, null, false],
+]) {
+    test(`project image after an update: ${name}`, async t => {
+        const f = fixture(t, settings);
+        const result = await run('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: f.env });
+        assert.equal(result.status, status, result.stdout + result.stderr);
+        const tag = readFileSync(f.log, 'utf8').match(/\|tag (.*)/)?.[1] ?? null;
+        assert.equal(tag, tagged && `ghcr.io/andersontavares0/learnvault@sha256:${'a'.repeat(64)} ghcr.io/andersontavares0/learnvault:${tagged}`);
+        assert.equal(/ACTION NEEDED: .*Set LEARNVAULT_IMAGE=ghcr\.io\/andersontavares0\/learnvault:1\.0\.1 in \.env/.test(result.stdout), warned, result.stdout);
+    });
+}
 
 test('the signer identity accepts only the release workflow of this repository', async () => {
     const script = readFileSync(join(root, 'deploy/scripts/update.sh'), 'utf8');

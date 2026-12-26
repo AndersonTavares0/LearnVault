@@ -49,7 +49,7 @@ Non-negotiable constraints:
 
 Terminology: *library* (everything), *course* (an imported folder), *module* (a group of lessons), *lesson* (one unit of media), *material* (a non-media file).
 
-Undecided: weekly rest days that protect the streak need backend changes (issue #341). The yearly heatmap on Progress is shipped.
+Not planned: weekly rest days that protect the streak (issue #341, closed). The yearly heatmap on Progress is shipped.
 
 The learner can customise the accent colour, surface palette, corners, density, text size, font, lesson sidebar side and which habit cards show (Settings, stored only in this browser). The library view is a separate local preference set from the library toolbar.
 
