@@ -479,6 +479,11 @@ describe('course page', () => {
 			await act(async () => { await client.resetQueries({ queryKey: keys.recent }); });
 			expect(await screen.findByRole('link', { name: /^Start course/ })).toBeTruthy();
 			expect(screen.queryByRole('button', { name: 'Actions for “Basics”' })).toBeNull();
+
+			// Refetching a changed truncated history must keep the truncation guard active (N10).
+			studyState.mockResolvedValue({ items: [{ mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 5, recorded: true }], nextCursor: 'more' });
+			await act(async () => { await client.refetchQueries({ queryKey: keys.recent }); });
+			expect(screen.queryByRole('button', { name: 'Actions for “Basics”' })).toBeNull();
 		} finally {
 			studyState.mockRestore();
 		}

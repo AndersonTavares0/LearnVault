@@ -543,10 +543,15 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 									`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'completed lesson' : 'completed lessons'} will return to not started and positions will be cleared.`,
 									`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'aula concluída volta' : 'aulas concluídas voltam'} a “não iniciada” e as posições são apagadas.`
 								)
-								: tr(
-									`Saved positions in ${formatCount(positionedMediaIds.length, 'lesson', 'lessons')} will be cleared.`,
-									`As posições salvas em ${formatCount(positionedMediaIds.length, 'aula', 'aulas')} serão apagadas.`
-								)}
+								: positionedMediaIds.length > 0
+									? tr(
+										`Saved positions in ${formatCount(positionedMediaIds.length, 'lesson', 'lessons')} will be cleared.`,
+										`As posições salvas em ${formatCount(positionedMediaIds.length, 'aula', 'aulas')} serão apagadas.`
+									)
+									: tr(
+										`Reading positions in ${formatCount(courseTextPrefKeys.length, 'text lesson', 'text lessons')} will be cleared.`,
+										`As posições de leitura em ${formatCount(courseTextPrefKeys.length, 'aula de texto', 'aulas de texto')} serão apagadas.`
+									)}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					{(courseNotes.length > 0 || courseCards.length > 0) && (
