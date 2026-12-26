@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshLibrary } from '@/lib/library-refresh';
+import { tr } from '@/lib/i18n';
 import { resolveSession, type SessionBootstrap } from '@/lib/session';
 import { studySyncSupported } from '@/lib/player';
+import { flushDeletes } from '@/lib/undo';
 import { STUDY_NOT_AVAILABLE, transport, transportKind, type MediaBookmark, type MissionId, type NewPdfAnnotation, type PdfAnnotationColor, type RewardSummary, type StudyProgress } from '@/lib/transport';
 
 /** Query keys shared by every screen; invalidating one refreshes all its readers. */
@@ -134,7 +136,11 @@ const announceSessionChange = () => {
 export function useSignOut() {
 	const client = useQueryClient();
 	return useMutation({
-		mutationFn: () => transport.logout(),
+		mutationFn: async () => {
+			// The toast already said these items are gone; when the server disagrees, the learner stays to see them back.
+			if (!await flushDeletes()) throw new Error(tr('A deletion could not be saved.', 'Não foi possível salvar uma exclusão.'));
+			await transport.logout();
+		},
 		onSuccess: () => {
 			client.clear();
 			client.setQueryData(keys.session, { user: null, error: '' });

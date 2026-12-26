@@ -10,6 +10,7 @@ import { OfflineBanner } from '@/components/offline-banner';
 import { UpdateNotice } from '@/components/update-notice';
 import { FocusMenu } from '@/components/focus-menu';
 import { Button } from '@/components/ui/button';
+import { Toaster } from '@/components/ui/toaster';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLocale } from '@/hooks/use-locale';
 import { useWide } from '@/hooks/use-wide';
@@ -28,6 +29,7 @@ import type { SessionBootstrap } from '@/lib/session';
 import { SESSION_EXPIRED_EVENT } from '@/lib/session-guard';
 import { studySyncSupported } from '@/lib/player';
 import { pageAccount, transport, transportKind, type User } from '@/lib/transport';
+import { setDeleteOwner } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 import { QueryFailure } from '@/components/query-failure';
 import { AccountChanged } from './account-changed';
@@ -224,6 +226,10 @@ function AppFrame({ user }: { user: User }) {
 		// queue stays: a closing lesson still saves into it after this cleanup.
 		return () => setFocusOutboxScope(null);
 	}, [userId]);
+	useEffect(() => {
+		setDeleteOwner(userId);
+		return () => setDeleteOwner(null);
+	}, [userId]);
 	useEffect(() => focusSaved.subscribe(() => {
 		void client.invalidateQueries({ queryKey: ['focus-summary'] });
 		void client.invalidateQueries({ queryKey: keys.rewards });
@@ -326,7 +332,7 @@ function AppFrame({ user }: { user: User }) {
 						</div>
 					</div>
 				</header>
-				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+				<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
 					{wide && !lessonRoute && !focusSession && <TopBar locked={locked} />}
 					{locked ? <CredentialsBanner /> : (
 						<>
@@ -336,6 +342,8 @@ function AppFrame({ user }: { user: User }) {
 						</>
 					)}
 					<MainContent key={user.userId} pathname={location.pathname} search={location.search} bare={focusSession} />
+					{/* Clears what holds the bottom edge: the grades of a review, the study sheet of a lesson, the tab bar. */}
+					<Toaster className={focusSession ? 'bottom-[calc(9rem+env(safe-area-inset-bottom))]' : cn('bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:bottom-6', lessonRoute && 'max-sm:bottom-[calc(5.5rem+env(safe-area-inset-bottom))]')} />
 				</div>
 				{!locked && !focusSession && <MobileTabs due={due} hidden={lessonRoute} />}
 			</div>
