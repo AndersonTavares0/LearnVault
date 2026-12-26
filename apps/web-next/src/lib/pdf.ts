@@ -321,7 +321,7 @@ type SavableDocument = {
 export async function exportAnnotatedPdf(doc: SavableDocument, items: PdfAnnotation[]): Promise<Uint8Array> {
 	const storage = doc.annotationStorage;
 	if (storage.remove && storage[Symbol.iterator]) {
-		for (const [key] of Array.from(storage)) {
+		for (const [key] of Array.from(storage[Symbol.iterator]())) {
 			if (key.startsWith(EDITOR_KEY_PREFIX)) storage.remove(key);
 		}
 	}
