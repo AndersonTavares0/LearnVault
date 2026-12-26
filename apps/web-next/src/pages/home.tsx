@@ -215,7 +215,12 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 
 	if (mode === 'home') {
 		const studying = library.entries.filter((entry) => entry.status === 'in_progress' && entry.next && entry.courseId !== next?.courseId);
-		const today = <Today rewards={rewards.data} completedCourses={completedCourses} wide={wide} />;
+		const unstartedEntry = !next
+			? [...library.entries]
+				.filter((entry) => entry.status === 'not_started' && entry.next)
+				.sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.course.title.localeCompare(b.course.title))[0]
+			: undefined;
+		const today = <Today rewards={rewards.data} rewardsPending={rewards.isPending} completedCourses={completedCourses} wide={wide} />;
 		return (
 			<div className="flex flex-col gap-6 lg:gap-8">
 				<header className="flex flex-wrap items-end gap-3">
@@ -234,7 +239,13 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 						{/* What to do now on the left; how the week is going and what you wrote on the right. */}
 						<div className="grid min-w-0 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-x-10 xl:grid-cols-[minmax(0,1fr)_19rem]">
 							<div className="contents min-w-0 flex-col gap-8 lg:flex">
-								{next && <ResumeHero next={next} catalog={catalog.data} profile={profile} />}
+								{next ? (
+									<ResumeHero next={next} catalog={catalog.data} profile={profile} />
+								) : unstartedEntry ? (
+									<StartHereHero entry={unstartedEntry} catalog={catalog.data} profile={profile} />
+								) : (
+									<AllDoneHero course={library.entries[0].course} profile={profile} isAdmin={Boolean(user?.isAdmin)} />
+								)}
 								{!wide && today}
 								{(studying.length > 0 || recent.isPending || recent.isError) && <UpNextQueue entries={studying} catalog={catalog.data} profile={profile} loading={recent.isPending} error={recent.isError} retry={() => void recent.refetch()} />}
 								{studying.length < 3 && !recent.isPending && <ShelfPreview entries={library.entries.filter((entry) => entry.courseId !== next?.courseId && !studying.includes(entry))} profile={profile} total={library.entries.length} />}
@@ -588,38 +599,109 @@ function ResumeHero({ next, catalog, profile }: { next: UpNext; catalog: Catalog
 	);
 }
 
+/** First step when courses exist and none have been started yet. */
+function StartHereHero({ entry, catalog, profile }: { entry: CourseEntry; catalog: Catalog | undefined; profile: string }) {
+	const lesson = entry.next!;
+	const number = lessonLabels(entry.course.children).get(lesson.path);
+	const title = displayLessonTitle(lesson.title, findLessonLocation(catalog ?? null, lesson.mediaId)?.moduleTitle);
+	const buttonLabel = number ? tr(`Start lesson ${number}`, `Começar a aula ${number}`) : tr('Start lesson', 'Começar a aula');
+	return (
+		<ClothCard course={entry.course} profile={profile} label={tr('Start here', 'Comece por aqui')}>
+			<h2 className="pr-10 text-sm font-medium text-muted-foreground wrap-anywhere">{tr(`Start here · ${entry.course.title}`, `Comece por aqui · ${entry.course.title}`)}</h2>
+			<p className="mt-2 line-clamp-4 pb-1 font-heading text-[1.625rem] leading-[1.18] font-medium tracking-[-0.015em] text-balance wrap-anywhere sm:text-[2.125rem]">{title}</p>
+			<div className="mt-6 flex flex-wrap gap-2">
+				<Link to={routerPath(href('course', entry.courseId, lesson.path))} className={cn(buttonVariants({ size: 'lg' }), 'max-sm:w-full')}>
+					<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{buttonLabel}
+				</Link>
+				<Link to="/library" className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'max-sm:w-full')}>{tr('Choose another course', 'Escolher outro curso')}</Link>
+			</div>
+		</ClothCard>
+	);
+}
+
+/** First step when every course in the library is finished. */
+function AllDoneHero({ course, profile, isAdmin }: { course: CatalogNode; profile: string; isAdmin: boolean }) {
+	const dueQuery = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
+	const due = dueQuery.data ?? 0;
+	return (
+		<ClothCard course={course} profile={profile} label={tr('Course complete', 'Curso concluído')}>
+			<h2 className="pr-10 font-heading text-[1.625rem] leading-[1.18] font-medium tracking-[-0.015em] text-balance wrap-anywhere sm:text-[2.125rem]">
+				{tr('You finished every course here', 'Você concluiu todos os cursos daqui')}
+			</h2>
+			<div className="mt-6 flex flex-wrap gap-2">
+				{due > 0 ? (
+					<Link to="/review" className={cn(buttonVariants({ size: 'lg' }), 'max-sm:w-full')}>
+						{due === 1 ? tr('Review 1 card', 'Revisar 1 cartão') : tr(`Review ${due} cards`, `Revisar ${due} cartões`)}
+					</Link>
+				) : (
+					<Link to="/library" className={cn(buttonVariants({ size: 'lg' }), 'max-sm:w-full')}>
+						{tr('Open the library', 'Abrir a biblioteca')}
+					</Link>
+				)}
+				{isAdmin && (
+					<Link to="/library" className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'max-sm:w-full')}>
+						{tr('Import course', 'Importar curso')}
+					</Link>
+				)}
+			</div>
+		</ClothCard>
+	);
+}
+
 /**
- * Today: cards due, the week, and the streak, one line each. The parts follow their own settings, and with all of
- * them off the block goes away. The phone keeps what is actionable: the cards and the week.
+ * Today: cards due, the week, and the streak, one line each. Cards due always show when study is supported;
+ * streak, XP, goal and badges obey their own settings.
  */
-function Today({ rewards, completedCourses, wide }: { rewards: RewardSummary | undefined; completedCourses: number; wide: boolean }) {
+function Today({ rewards, rewardsPending, completedCourses, wide }: { rewards: RewardSummary | undefined; rewardsPending: boolean; completedCourses: number; wide: boolean }) {
 	const look = useStore(appearanceStore);
 	const dueQuery = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
+	if (!studySyncSupported) return null;
 	const study = rewards?.study;
-	if (!rewards || !study || !(look.showStreak || look.showXp || look.showGoal || look.showBadges)) return null;
-	const game = buildGamification({ rewards, completedCourses });
-	const streak = study.currentStreak;
-	const earned = game.badges.filter((badge) => badge.earned).length;
+	const showHabits = Boolean(rewards && study && (look.showStreak || look.showXp || look.showGoal || look.showBadges));
+	const game = rewards && study ? buildGamification({ rewards, completedCourses }) : null;
+	const streak = study?.currentStreak ?? 0;
+	const earned = game ? game.badges.filter((badge) => badge.earned).length : 0;
 	const due = dueQuery.data ?? 0;
 	return (
 		<section aria-labelledby="today-heading" className="flex min-w-0 flex-col gap-1">
 			<h2 id="today-heading" className="text-base leading-8 font-semibold max-lg:sr-only">{tr('Today', 'Hoje')}</h2>
 			<div className="flex flex-col divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">
 				<div className="flex min-h-[4.25rem] items-center justify-between gap-3 py-3">
-					<p className="flex min-w-0 flex-col">
-						<span className="font-semibold">{due === 0 ? tr('No cards due', 'Nenhum cartão para hoje') : <><span className="text-due">{due}</span> {due === 1 ? tr('card due', 'cartão para hoje') : tr('cards due', 'cartões para hoje')}</>}</span>
-						{due > 0 && <span className="text-xs text-muted-foreground">{aboutReviewTime(due)}</span>}
-					</p>
-					<Link to="/review" className={due > 0 ? buttonVariants({ variant: 'outline' }) : quietLink}>{due > 0 ? tr('Review now', 'Revisar agora') : tr('Review', 'Revisão')}</Link>
+					{dueQuery.isPending && dueQuery.data === undefined ? (
+						<div role="status" className="flex w-full items-center justify-between gap-3 motion-safe:animate-pulse">
+							<span className="sr-only">{tr('Counting cards…', 'Contando cartões…')}</span>
+							<div aria-hidden="true" className="h-4 w-28 rounded bg-[var(--segment)]" />
+							<div aria-hidden="true" className="h-9 w-24 rounded-lg bg-[var(--segment)]" />
+						</div>
+					) : dueQuery.isError && dueQuery.data === undefined ? (
+						<>
+							<p role="alert" className="text-sm text-destructive">{tr('Could not count your cards.', 'Não foi possível contar os cartões.')}</p>
+							<Button type="button" variant="outline" size="sm" onClick={() => void dueQuery.refetch()}>{tr('Try again', 'Tentar novamente')}</Button>
+						</>
+					) : (
+						<>
+							<p className="flex min-w-0 flex-col">
+								<span className="font-semibold">{due === 0 ? tr('No cards due', 'Nenhum cartão para hoje') : <><span className="text-due">{due}</span> {due === 1 ? tr('card due', 'cartão para hoje') : tr('cards due', 'cartões para hoje')}</>}</span>
+								{due > 0 && <span className="text-xs text-muted-foreground">{aboutReviewTime(due)}</span>}
+							</p>
+							<Link to="/review" className={due > 0 ? buttonVariants({ variant: 'outline' }) : quietLink}>{due > 0 ? tr('Review now', 'Revisar agora') : tr('Review', 'Revisão')}</Link>
+						</>
+					)}
 				</div>
-				{look.showGoal && (
+				{!rewards && rewardsPending && (look.showGoal || look.showStreak || look.showXp || look.showBadges) && (
+					<div aria-hidden="true" className="flex flex-col gap-2 py-3.5 motion-safe:animate-pulse">
+						<i className="block h-3.5 w-24 rounded bg-[var(--segment)]" />
+						<i className="block h-6 w-full rounded bg-[var(--segment)]" />
+					</div>
+				)}
+				{showHabits && look.showGoal && rewards && study && (
 					<div className="flex min-w-0 flex-col gap-2 py-3.5">
 						<p className="flex justify-between gap-2 text-sm"><span className="font-medium">{tr('Weekly goal', 'Meta da semana')}</span><span className="text-muted-foreground tabular-nums">{goalDays(study.weekActiveDays, rewards.weeklyGoal)}</span></p>
 						<WeekMarks days={study.days} today={study.today} label={tr(`${study.weekActiveDays} of 7 days studied this week`, `${study.weekActiveDays} de 7 dias estudados nesta semana`)} />
 						<span className="sr-only">{study.weekActiveDays >= rewards.weeklyGoal ? tr('Goal reached', 'Meta atingida') : tr(`${rewards.weeklyGoal - study.weekActiveDays} more to reach the goal of ${rewards.weeklyGoal}`, `Faltam ${rewards.weeklyGoal - study.weekActiveDays} para a meta de ${rewards.weeklyGoal}`)}</span>
 					</div>
 				)}
-				{wide && (
+				{showHabits && game && wide && (
 					<div className="flex min-w-0 items-center justify-between gap-3 py-3">
 						<p className="flex min-w-0 flex-col">
 							{look.showStreak && <span className="text-sm font-medium tabular-nums"><span className="sr-only">{tr('Streak', 'Sequência')}</span> <span>{streak} {streak === 1 ? tr('day in a row', 'dia seguido') : tr('days in a row', 'dias seguidos')}</span></span>}

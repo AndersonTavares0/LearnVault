@@ -301,15 +301,40 @@ describe('Sign in', () => {
 		expect(within(today).getByRole('link', { name: 'Progress' })).toBeTruthy();
 	});
 
-	it('hides the strip when every habit setting is off', async () => {
+	it('keeps Today cards due visible when every habit setting is off', async () => {
 		const previous = appearanceStore.get();
 		try {
 			updateAppearance({ showGoal: false, showStreak: false, showXp: false, showBadges: false }, null);
 			renderApp('/', { catalog, rewards });
 			await screen.findByRole('region', { name: 'On the shelf' });
-			expect(screen.queryByRole('region', { name: 'Today' })).toBeNull();
+			const today = screen.getByRole('region', { name: 'Today' });
+			expect(within(today).queryByText('Weekly goal')).toBeNull();
+			expect(within(today).queryByText('Streak')).toBeNull();
+			expect(within(today).queryByText(/Level 1/)).toBeNull();
+			expect(within(today).queryByText(/Badges/)).toBeNull();
 		} finally {
 			updateAppearance(previous, null);
+		}
+	});
+
+	it('shows Start here hero when courses exist and none are started', async () => {
+		renderApp('/', { catalog, recent: [] });
+		expect(await screen.findByRole('heading', { name: /Start here/ })).toBeTruthy();
+		expect(screen.getByRole('link', { name: /Start lesson/ })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Choose another course' }).getAttribute('href')).toBe('/library');
+	});
+
+	it('shows all-done hero when every course is complete', async () => {
+		const spy = vi.spyOn(transport, 'dueFlashcardCount').mockResolvedValue(7);
+		try {
+			renderApp('/', {
+				catalog: { complete: true, looseFiles: [], nodes: [course('rust', 'Rust from zero', [lesson('done-1', 'Intro')])] },
+				recent: [{ mediaId: 'done-1', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }]
+			});
+			expect(await screen.findByRole('heading', { name: 'You finished every course here' })).toBeTruthy();
+			expect(await screen.findByRole('link', { name: 'Review 7 cards' })).toBeTruthy();
+		} finally {
+			spy.mockRestore();
 		}
 	});
 
