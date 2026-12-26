@@ -459,6 +459,7 @@ describe('Sign in', () => {
 		});
 
 		it('shows the server reason when importing a wrong folder path', async () => {
+			vi.spyOn(transport, 'rescan').mockResolvedValue({ discovered: [] });
 			vi.spyOn(transport, 'importCoursePath').mockRejectedValue(new Error('The specified folder does not exist or cannot be read on the server.'));
 			renderApp('/library', { catalog });
 			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
@@ -487,8 +488,9 @@ describe('Sign in', () => {
 			localStorage.removeItem('learnvault-course-categories');
 		});
 
-		it('lists discovered folders on open, imports selected ones, and reports per-row errors', async () => {
-			vi.spyOn(transport, 'listSources').mockResolvedValue([]);
+		it('lists discovered folders on open without remote scans or preselection, imports selected ones, and reports per-row errors', async () => {
+			const listSources = vi.spyOn(transport, 'listSources').mockResolvedValue([{ id: 's1', name: 'NAS', url: 'https://nas.example', username: null, hasPassword: false, credentialError: false }]);
+			const scanSource = vi.spyOn(transport, 'scanSource').mockResolvedValue({ complete: true, inserted: 0 });
 			vi.spyOn(transport, 'rescan').mockResolvedValue({
 				discovered: [
 					{ id: 'd1', folder: 'courses/go', title: 'Go Essentials' },
@@ -502,12 +504,46 @@ describe('Sign in', () => {
 			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
 			const dialog = await screen.findByRole('dialog', { name: 'Import a course' });
 			expect(await within(dialog).findByText('Found in your library folder')).toBeTruthy();
+			expect(listSources).not.toHaveBeenCalled();
+			expect(scanSource).not.toHaveBeenCalled();
+			const goCheckbox = within(dialog).getByRole('checkbox', { name: /Go Essentials/ }) as HTMLInputElement;
+			const badCheckbox = within(dialog).getByRole('checkbox', { name: /Broken Folder/ }) as HTMLInputElement;
+			expect(goCheckbox.checked).toBe(false);
+			expect(badCheckbox.checked).toBe(false);
+			fireEvent.click(goCheckbox);
+			fireEvent.click(badCheckbox);
 			expect(within(dialog).getByRole('button', { name: 'Import 2 courses' })).toBeTruthy();
 			fireEvent.click(within(dialog).getByRole('button', { name: 'Import 2 courses' }));
 			expect(await within(dialog).findByText('Permission denied.')).toBeTruthy();
 			expect(within(dialog).queryByText('Go Essentials')).toBeNull();
 			fireEvent.click(within(dialog).getByRole('button', { name: 'Another folder on the server' }));
 			expect(within(dialog).getByLabelText('Course folder on the server')).toBeTruthy();
+		});
+
+		it('shows the path field immediately during discovery and reports scan errors instead of "No new folders"', async () => {
+			let rejectScan!: (error: Error) => void;
+			vi.spyOn(transport, 'rescan').mockImplementation(() => new Promise((_resolve, reject) => { rejectScan = reject; }));
+			renderApp('/library', { catalog });
+			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Import a course' });
+			expect(within(dialog).getByLabelText('Course folder on the server')).toBeTruthy();
+			expect(within(dialog).getByText('Looking for folders…')).toBeTruthy();
+			rejectScan(new Error('Rescan is already running.'));
+			expect((await within(dialog).findByRole('alert')).textContent).toContain('Rescan is already running.');
+			expect(within(dialog).queryByText(/No new folders/)).toBeNull();
+		});
+
+		it('ignores uncompleted zero-position rows in the Continue hero', async () => {
+			const two = { ...catalog, nodes: [course('c1', 'Rust', [lesson('r1', 'Ownership')]), course('c2', 'Go', [lesson('g1', 'Channels')])] };
+			renderApp('/', {
+				catalog: two,
+				recent: [
+					{ mediaId: 'g1', positionSeconds: 0, completed: false, updatedAt: 100, recorded: true },
+					{ mediaId: 'r1', positionSeconds: 45, completed: false, updatedAt: 50, recorded: true }
+				]
+			});
+			expect(await screen.findByText('Continue · Rust')).toBeTruthy();
+			expect(screen.queryByText('Continue · Go')).toBeNull();
 		});
 	});
 });
