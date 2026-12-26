@@ -276,11 +276,15 @@ describe('course page', () => {
 			fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
 			expect(screen.getByRole('link', { name: /^Ownership/ })).toBeTruthy();
 
-			// Expand all and mark Basics module complete (Ownership + Borrowing)
+			// Expand all and mark Basics module complete (only Borrowing changes; Ownership was already done)
 			await chooseFromMenu('Module actions', 'Expand all');
 			await chooseFromMenu('Actions for “Basics”', 'Mark module complete');
-			await waitFor(() => expect(setCompleted).toHaveBeenCalledWith('own.mp4', true));
-			expect(setCompleted).toHaveBeenCalledWith('borrow.mp4', true);
+			await waitFor(() => expect(setCompleted).toHaveBeenCalledWith('borrow.mp4', true));
+			expect(setCompleted).not.toHaveBeenCalledWith('own.mp4', true);
+			expect(await screen.findByText('Module marked as completed')).toBeTruthy();
+			fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+			await waitFor(() => expect(setCompleted).toHaveBeenCalledWith('borrow.mp4', false));
+			expect(setCompleted).not.toHaveBeenCalledWith('own.mp4', false);
 
 			// Reorder mode: move Basics down below Advanced
 			await chooseFromMenu('Module actions', 'Reorder');
@@ -292,7 +296,7 @@ describe('course page', () => {
 		}
 	});
 
-	it('offers a review-from-start CTA when every lesson in the course is completed', async () => {
+	it('offers next-step and watch-again CTAs when every lesson in the course is completed', async () => {
 		renderApp('/course/rust', {
 			catalog,
 			recent: [
@@ -300,9 +304,10 @@ describe('course page', () => {
 				{ mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }
 			]
 		});
-		expect(await screen.findByText('Course complete. Well done.')).toBeTruthy();
+		expect(await screen.findByText('Course complete')).toBeTruthy();
 		expect(screen.queryByRole('link', { name: /^Continue/ })).toBeNull();
-		expect(screen.getByRole('link', { name: 'Watch again from the start' }).getAttribute('href')).toBe('/course/rust/rust%2FOwnership');
+		expect(screen.getByRole('link', { name: 'Open the library' }).getAttribute('href')).toBe('/library');
+		expect(screen.getByRole('link', { name: 'Watch again' }).getAttribute('href')).toBe('/course/rust/rust%2FOwnership');
 	});
 
 	it('wraps back to an earlier pending lesson when the final lesson was completed first', async () => {

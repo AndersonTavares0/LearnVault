@@ -9,6 +9,7 @@ import { Markdown } from '@/components/markdown';
 import { Materials } from '@/components/materials';
 import { STAGE_CHIP, plainCardText, stageName } from '@/components/card-table';
 import { QueryFailure } from '@/components/query-failure';
+import { showToast } from '@/components/ui/toaster';
 import { summarizeMaterials } from '@/lib/materials';
 import { NoteEditor } from '@/components/note-editor';
 import { useDraft } from '@/components/player/study-drafts';
@@ -254,7 +255,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 			? tr(`Resume${at} on page ${resumeAt}`, `Continuar${at} na página ${resumeAt}`)
 			: tr(`Resume${at} at ${formatDuration(resumeAt)}`, `Continuar${at} de ${formatDuration(resumeAt)}`)
 		: isCourseComplete
-			? tr('Watch again from the start', 'Assistir de novo do início')
+			? tr('Watch again', 'Rever o curso')
 			: hasStarted ? tr(`Continue with${at || ' the course'}`, `Continuar com${at || ' o curso'}`) : tr('Start course', 'Começar curso');
 	const missingLessons = counts.missingLessons;
 	const totalDuration = useMemo(() => nodeDurationSeconds(course), [course]);
@@ -313,7 +314,21 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 								</div>
 							)}
 							{isCourseComplete && !resumeLesson ? (
-								<p role="status" className="mt-5 text-base font-medium">{tr('Course complete. Well done.', 'Curso concluído. Muito bem.')}</p>
+								<div role="status" className="mt-5 space-y-1">
+									<p className="text-base font-medium">{tr('Course complete', 'Curso concluído')}</p>
+									{studySyncSupported && (courseNotes.length > 0 || courseCards.length > 0) && (
+										<p className="text-sm text-muted-foreground">
+											<button type="button" onClick={() => setTab('notes')} className={quietLink}>
+												{formatCount(courseNotes.length, tr('note', 'nota'), tr('notes', 'notas'))}
+											</button>
+											{', '}
+											<button type="button" onClick={() => setTab('cards')} className={quietLink}>
+												{formatCount(courseCards.length, tr('card', 'cartão'), tr('cards', 'cartões'))}
+											</button>{' '}
+											{tr('from this course', 'deste curso')}
+										</p>
+									)}
+								</div>
 							) : (target || firstReadable || readingOnly) && (
 								<p className="mt-5 flex flex-col gap-0.5">
 									<span className="text-xs text-muted-foreground">{readingOnly ? tr('First document', 'Primeiro documento') : progressUnknown || firstReadable ? tr('First lesson', 'Primeira aula') : targetIntro}</span>
@@ -321,9 +336,26 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 								</p>
 							)}
 							<div className="mt-5 flex flex-wrap items-center gap-2">
-								{continuePath ? (
+								{isCourseComplete && !resumeLesson ? (
+									<>
+										{dueCards > 0 ? (
+											<Link to={`/review?course=${encodeURIComponent(courseId)}&start=1`} className={cn(buttonVariants({ size: 'lg' }), 'h-auto min-h-12 py-2 whitespace-normal wrap-anywhere max-sm:w-full')}>
+												{dueCards === 1 ? tr('Review 1 card', 'Revisar 1 cartão') : tr(`Review ${dueCards} cards`, `Revisar ${dueCards} cartões`)}
+											</Link>
+										) : (
+											<Link to="/library" className={cn(buttonVariants({ size: 'lg' }), 'h-auto min-h-12 py-2 whitespace-normal wrap-anywhere max-sm:w-full')}>
+												{tr('Open the library', 'Abrir a biblioteca')}
+											</Link>
+										)}
+										{continuePath && (
+											<Link to={path(href('course', courseId, continuePath))} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'h-auto min-h-12 py-2 whitespace-normal wrap-anywhere max-sm:flex-1')}>
+												{tr('Watch again', 'Rever o curso')}
+											</Link>
+										)}
+									</>
+								) : continuePath ? (
 									<Link to={path(href('course', courseId, continuePath, resumeLesson ? resumeAt : null))} className={cn(buttonVariants({ size: 'lg' }), 'h-auto min-h-12 py-2 whitespace-normal wrap-anywhere max-sm:w-full')}>
-										{!isCourseComplete && <Play className="fill-current" aria-hidden="true" />}{progressUnknown ? tr(`Open${at}`, `Abrir${at}`) : primaryLabel}{nextLesson && !isCourseComplete && <span className="sr-only"> {displayLessonTitle(nextLesson.title, nextLessonLocation?.moduleTitle)}</span>}
+										<Play className="fill-current" aria-hidden="true" />{progressUnknown ? tr(`Open${at}`, `Abrir${at}`) : primaryLabel}{nextLesson && <span className="sr-only"> {displayLessonTitle(nextLesson.title, nextLessonLocation?.moduleTitle)}</span>}
 									</Link>
 								) : firstReadable ? (
 									<Link to={path(href('course', courseId, firstReadable.path))} className={cn(buttonVariants({ size: 'lg' }), 'max-sm:w-full')}>
@@ -421,7 +453,22 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 											reorderMode={reorderMode && !filtering}
 											reordering={setCourseOrder.isPending}
 											onMove={(parent, children) => setCourseOrder.mutate({ courseId, parent, children })}
-											onBatchComplete={studySyncSupported && !filtering ? (mediaIds, value) => batchComplete.mutate({ mediaIds, completed: value }) : undefined}
+											onBatchComplete={studySyncSupported && !filtering ? (mediaIds, value) => {
+												const changedIds = mediaIds.filter((id) => value ? !completed.has(id) : completed.has(id));
+												if (changedIds.length === 0) return;
+												batchComplete.mutate(
+													{ mediaIds: changedIds, completed: value },
+													value ? {
+														onSuccess: () => showToast({
+															text: tr('Module marked as completed', 'Módulo marcado como concluído'),
+															action: {
+																label: tr('Undo', 'Desfazer'),
+																onClick: () => batchComplete.mutate({ mediaIds: changedIds, completed: false })
+															}
+														})
+													} : undefined
+												);
+											} : undefined}
 											batchPending={batchComplete.isPending}
 										/>
 									)}
