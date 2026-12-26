@@ -463,9 +463,10 @@ pub fn reset_flashcard(database: &Database, card_id: &str) -> Result<FlashcardDt
         .map_err(study_error)
 }
 
-/// Undoes the latest review on a local memorization card.
+/// Undoes the latest review on a local memorization card and queues it for sync.
 pub fn undo_flashcard_review(database: &Database, card_id: &str) -> Result<FlashcardDto, IpcError> {
-    learnvault_core::undo_flashcard_review(database, LOCAL_OWNER_ID, card_id)
+    let device = crate::sync::device(database)?;
+    learnvault_core::queue_review_undo(database, LOCAL_OWNER_ID, &device, card_id)
         .map(FlashcardDto::from)
         .map_err(study_error)
 }
