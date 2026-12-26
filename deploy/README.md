@@ -54,6 +54,15 @@ Edit the `.env` file and set your administrator credentials and paths:
 - `DATA_DIR`: Where the database and metadata are stored.
 - `LIBRARY_DIR`: Folder on the host, mounted read-only at `/library`. It sets the root the server is allowed to read and, on the first start, registers each course folder directly under it as a course — no manual import step. A folder that keeps the media files directly in the root is registered as a single course instead. Importing a subfolder also works (for example when your course folders are nested one level deeper); folders added after the first start are not registered automatically.
 
+The container runs as UID 10001 and must be able to write to the data and cache folders. Docker creates missing bind-mount folders as root, so create them first (paths from `.env.example`):
+
+```sh
+mkdir -p ../../data ../../cache
+sudo chown -R 10001:10001 ../../data ../../cache
+```
+
+Do not change the owner of your course folder: UID 10001 only needs to read it.
+
 ### 2. Run with Docker Compose
 
 By default Compose uses the official image published on the GitHub Container Registry (GHCR), so a new release is one `docker compose pull && docker compose up -d` away (or automatic, with the opt-in updater below). You can also pin a version or build the image yourself:
@@ -127,10 +136,18 @@ briefly and started again even if the backup is rejected; an already stopped ser
 
 ### Manual update with safe rollback
 
-When a new version is published, you can run the update script:
+The script checks the image signature with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) and stops if it is missing. It can install cosign by itself only on Alpine, as in the updater container. On Debian and Ubuntu, install the official package first (use `arm64` in the file name on ARM):
 
 ```sh
-../../deploy/scripts/update.sh [optional-version]
+COSIGN_VERSION=$(curl -fsSL https://api.github.com/repos/sigstore/cosign/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+curl -fLO "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign_${COSIGN_VERSION}_amd64.deb"
+sudo dpkg -i "cosign_${COSIGN_VERSION}_amd64.deb"
+```
+
+When a new version is published, run the update script. It writes its lock and history to the data folder, which belongs to UID 10001, so it needs `sudo`:
+
+```sh
+sudo ../../deploy/scripts/update.sh [optional-version]
 ```
 
 The script:
