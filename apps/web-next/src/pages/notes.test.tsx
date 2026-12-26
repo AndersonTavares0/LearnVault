@@ -244,4 +244,34 @@ describe('Pomodoro menu', () => {
 		expect(screen.queryByRole('link', { name: /^Resume/ })).toBeNull();
 	});
 
+	it('holds the empty state while another source is pending or failed', async () => {
+		let resolveNotes!: (items: StudyNote[]) => void;
+		vi.mocked(transport.listNotes).mockReturnValueOnce(new Promise((resolve) => { resolveNotes = resolve; }));
+		vi.mocked(transport.listBookmarks).mockResolvedValueOnce([]);
+		vi.mocked(transport.listPdfAnnotations).mockResolvedValueOnce([]);
+		renderApp('/notes', { catalog });
+		expect(await screen.findByText('Loading notes…')).toBeTruthy();
+		expect(screen.queryByText('No notes yet')).toBeNull();
+		resolveNotes([]);
+		expect(await screen.findByText('No notes yet')).toBeTruthy();
+
+		cleanup();
+		vi.mocked(transport.listNotes).mockRejectedValueOnce(new Error('offline'));
+		vi.mocked(transport.listBookmarks).mockResolvedValueOnce([]);
+		vi.mocked(transport.listPdfAnnotations).mockResolvedValueOnce([]);
+		renderApp('/notes', { catalog });
+		expect(await screen.findByText('Could not load your notes.')).toBeTruthy();
+		expect(screen.queryByText('No notes yet')).toBeNull();
+	});
+
+	it('keeps typed search text in local state when typing rapidly', async () => {
+		const { router } = renderApp('/notes', { catalog });
+		const box = (await screen.findByRole('searchbox', { name: 'Search notes' })) as HTMLInputElement;
+		fireEvent.change(box, { target: { value: 'a' } });
+		fireEvent.change(box, { target: { value: 'ac' } });
+		fireEvent.change(box, { target: { value: 'acao' } });
+		expect(box.value).toBe('acao');
+		expect(router.state.location.search).toContain('q=acao');
+		expect(screen.queryByText('Borrow checker rules')).toBeNull();
+	});
 });
