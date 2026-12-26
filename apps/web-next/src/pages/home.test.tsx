@@ -69,7 +69,7 @@ describe('My learning', () => {
 		expect(within(resume).getByText('1:35')).toBeTruthy();
 		expect(within(resume).getByRole('progressbar', { name: '1 of 2 lessons' })).toBeTruthy();
 		expect(within(resume).queryByRole('link', { name: /^Next:/ })).toBeNull();
-		expect(within(resume).getByRole('link', { name: 'Resume 2 at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
+		expect(within(resume).getByRole('link', { name: 'Resume 2 at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
 		expect(within(resume).getByRole('link', { name: 'Open course' }).getAttribute('href')).toBe('/course/rust');
 		const today = screen.getByRole('region', { name: 'Today' });
 		expect(today.textContent).toMatch(/2 days/);
@@ -98,7 +98,7 @@ describe('My learning', () => {
 			{ mediaId: 'r2', positionSeconds: 95, completed: false, updatedAt: 1, recorded: true }
 		] });
 		const resume = within(await screen.findByRole('region', { name: 'Continue learning' }));
-		expect(resume.getByRole('link', { name: 'Resume 2 at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
+		expect(resume.getByRole('link', { name: 'Resume 2 at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
 	});
 
 	it('resumes a loose PDF without giving it a lesson number', async () => {

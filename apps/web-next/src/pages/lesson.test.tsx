@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -892,6 +893,122 @@ describe('lesson page', () => {
 			cleanup();
 			await Promise.resolve();
 			expect(record).not.toHaveBeenCalled();
+		});
+
+		it('starts at a saved position of a few seconds, as the resume links promise', async () => {
+			vi.spyOn(transport, 'studyProgress').mockResolvedValue(saved(3));
+			renderApp('/course/c/c%2FOne', { catalog });
+			const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+			await screen.findByRole('button', { name: 'Resume from 0:03' });
+			Object.defineProperty(video, 'duration', { configurable: true, value: 120 });
+			fireEvent.loadedMetadata(video);
+			expect(video.currentTime).toBe(3);
+		});
+
+		describe('reopening with cached progress', () => {
+			/** Opens the lesson at 12:00, leaves it and comes back; the second read of the progress is the test's to answer. */
+			const reopen = async () => {
+				vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(1);
+				vi.spyOn(HTMLMediaElement.prototype, 'duration', 'get').mockReturnValue(3600);
+				const studyProgress = vi.spyOn(transport, 'studyProgress').mockResolvedValue(saved(720));
+				const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...saved(positionSeconds), mediaId: id }));
+				const { client, router } = renderApp('/course/c/c%2FOne', { catalog });
+				// As in the app, where cached progress is always stale.
+				client.setQueryDefaults(['progress'], { staleTime: 0 });
+				await screen.findByRole('button', { name: 'Resume from 12:00' });
+				await act(() => router.navigate('/settings'));
+				let answer!: (value: StudyProgress) => void;
+				let fail!: (cause: Error) => void;
+				studyProgress.mockImplementationOnce(() => new Promise((resolve, reject) => { answer = resolve; fail = reject; }));
+				await act(() => router.navigate('/course/c/c%2FOne'));
+				const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+				const settle = (value: StudyProgress | Error) => act(async () => {
+					if (value instanceof Error) fail(value);
+					else {
+						studyProgress.mockResolvedValue(value);
+						answer(value);
+					}
+					await new Promise((r) => setTimeout(r, 20));
+				});
+				return { client, record, settle, studyProgress, video };
+			};
+
+			it('starts at a newer position from another device', async () => {
+				const { settle, video } = await reopen();
+				await settle(saved(2400));
+				expect(video.currentTime).toBe(2400);
+				expect(screen.queryByText(/previously saved at/)).toBeNull();
+			});
+
+			it('holds saves when the learner moved before the newer position arrived', async () => {
+				const { record, settle, video } = await reopen();
+				video.currentTime = 30;
+				fireEvent.pause(video);
+				expect(record).not.toHaveBeenCalled();
+				await settle(saved(2400));
+				expect(video.currentTime).toBe(30);
+				expect(screen.getByText(/previously saved at 40:00/)).toBeTruthy();
+				video.currentTime = 40;
+				fireEvent.pause(video);
+				await act(() => new Promise((r) => setTimeout(r, 20)));
+				expect(record).not.toHaveBeenCalled();
+			});
+
+			it('saves what was watched before the answer when the server is behind', async () => {
+				const { record, settle, video } = await reopen();
+				video.currentTime = 800;
+				fireEvent.pause(video);
+				await settle(saved(720));
+				await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 800));
+				await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toEqual([]));
+				expect(screen.queryByText(/previously saved at/)).toBeNull();
+			});
+
+			it('falls back to the cached position when the refetch fails, and keeps saving', async () => {
+				const { record, settle, video } = await reopen();
+				await settle(new Error('offline'));
+				expect(video.currentTime).toBe(720);
+				video.currentTime = 730;
+				fireEvent.pause(video);
+				await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 730));
+			});
+
+			it('does not wait for the browser to be online', async () => {
+				onlineManager.setOnline(false);
+				try {
+					const { settle, video } = await reopen();
+					await settle(new Error('offline'));
+					expect(video.currentTime).toBe(720);
+				} finally {
+					onlineManager.setOnline(true);
+				}
+			});
+
+			it('neither holds nor jumps on a deliberate rewind while an earlier save is still answering', async () => {
+				const { record, settle, video } = await reopen();
+				await settle(saved(720));
+				let landed!: (value: StudyProgress) => void;
+				record.mockImplementationOnce(() => new Promise((resolve) => { landed = resolve; })).mockReturnValueOnce(new Promise(() => {}));
+				video.currentTime = 900;
+				fireEvent.pause(video);
+				video.currentTime = 1;
+				fireEvent.pause(video);
+				await act(async () => { landed(saved(900)); await new Promise((r) => setTimeout(r, 20)); });
+				expect(video.currentTime).toBe(1);
+				expect(record).toHaveBeenLastCalledWith('one.mp4', 1);
+				expect(screen.queryByText(/previously saved at/)).toBeNull();
+			});
+
+			it('does not step back to its own save in the first two seconds', async () => {
+				const { client, record, settle, video } = await reopen();
+				await settle({ ...progress('one.mp4'), recorded: true });
+				video.currentTime = 1.7;
+				fireEvent.pause(video);
+				await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 1));
+				await waitFor(() => expect(client.getQueryData<StudyProgress>(['progress', 'one.mp4'])?.positionSeconds).toBe(1));
+				await act(() => new Promise((r) => setTimeout(r, 20)));
+				expect(video.currentTime).toBe(1.7);
+			});
 		});
 
 		const outboxKey = progressOutboxKey('http-user:u1');

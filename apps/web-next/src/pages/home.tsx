@@ -116,7 +116,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 			if (item.completed || item.positionSeconds === 0) continue;
 			const location = locations.get(item.mediaId);
 			if (!location || map.has(location.courseId)) continue;
-			map.set(location.courseId, { path: location.lesson.path, title: location.lesson.title, started: item.positionSeconds > 0, position: item.positionSeconds > 0 ? item.positionSeconds : null });
+			map.set(location.courseId, { path: location.lesson.path, title: location.lesson.title, started: true });
 		}
 		return map;
 	}, [catalog.data, recent.data]);
@@ -588,7 +588,7 @@ function ResumeHero({ next, catalog, profile }: { next: UpNext; catalog: Catalog
 				<span className="shrink-0 text-xs text-muted-foreground tabular-nums">{tr(`${percent}% of the course`, `${percent}% do curso`)}</span>
 			</div>}
 			<div className="mt-6 flex flex-wrap gap-2">
-				<Link to={routerPath(href('course', courseId, lesson.path, position))} className={cn(buttonVariants({ size: 'lg' }), 'max-sm:w-full')}>
+				<Link to={routerPath(href('course', courseId, lesson.path))} className={cn(buttonVariants({ size: 'lg' }), 'max-sm:w-full')}>
 					<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{resumeLabel(next)}
 				</Link>
 				<Link to={routerPath(href('course', courseId))} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'max-sm:-mb-3 max-sm:h-11 max-sm:w-full max-sm:border-transparent max-sm:underline max-sm:underline-offset-4')}>{tr('Open course', 'Abrir curso')}</Link>

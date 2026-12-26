@@ -55,7 +55,7 @@ function emptyCourseLabel(course: CourseEntry['course']): string {
 	return tr('No lessons found', 'Nenhuma aula encontrada');
 }
 
-export type CourseResume = NonNullable<CourseEntry['next']> & { position?: number | null };
+export type CourseResume = NonNullable<CourseEntry['next']>;
 
 type Props = { entry: CourseEntry; profile: string; variant?: 'grid' | 'list' | 'compact'; canManage?: boolean; /** The one course under way: its cover wears the blue ribbon. */ active?: boolean; /** Last-opened unfinished lesson for this course, matching Home and Course. */ resume?: CourseResume | null };
 
@@ -66,7 +66,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 	const look = useStore(appearanceStore);
 	const toggle = useToggleCourseFavorite();
 	const next = resume ?? entry.next;
-	const nextHref = next ? routerPath(href('course', entry.courseId, next.path, resume?.position ?? null)) : null;
+	const nextHref = next ? routerPath(href('course', entry.courseId, next.path)) : null;
 	const inProgress = entry.status === 'in_progress' || (entry.status !== 'completed' && Boolean(resume));
 	const favoriteError = toggle.isError && (
 		<p role="alert" className="mt-2 text-xs text-destructive">

@@ -297,18 +297,22 @@ describe('global search', () => {
 			catalog,
 			recent: [
 				{ mediaId: 'own', positionSeconds: 45, completed: false, updatedAt: 2, recorded: true },
-				{ mediaId: 'bor', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }
+				{ mediaId: 'bor', positionSeconds: 60, completed: true, updatedAt: 1, recorded: true }
 			]
 		});
 		fireEvent.click(searchbox());
 		expect(await screen.findByRole('group', { name: 'Continue' })).toBeTruthy();
 		expect(screen.getByRole('group', { name: 'Recent' })).toBeTruthy();
 		expect(screen.getByRole('group', { name: 'Go to' })).toBeTruthy();
+		// A finished lesson opens from the beginning, so its row promises no position.
+		expect(screen.getByRole('option', { name: /Borrowing/ }).textContent).not.toContain('1:00');
 		expect(await screen.findByText('7 due')).toBeTruthy();
 
 		// Enter immediately opens the first row (Continue).
 		fireEvent.keyDown(searchbox(), { key: 'Enter' });
 		await waitFor(() => expect(router.state.location.pathname).toBe('/course/rust/rust%2Fown'));
+		// The lesson finds its own saved position; `?t=` would override a newer one from another device.
+		expect(router.state.location.search).toBe('');
 
 		// Opening a search result remembers the query in Recent searches, and Clear removes it.
 		await act(async () => { await router.navigate('/'); });

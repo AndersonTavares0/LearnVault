@@ -237,7 +237,7 @@ describe('Pomodoro menu', () => {
 	it('offers to resume the latest lesson when there are no notes, and the library otherwise', async () => {
 		vi.mocked(transport.listNotes).mockResolvedValue([]);
 		renderApp('/notes', { catalog, recent: [{ mediaId: 'own', positionSeconds: 30, completed: false, updatedAt: 5, recorded: true }] });
-		expect(await screen.findByRole('link', { name: 'Resume Rust' })).toBeTruthy();
+		expect((await screen.findByRole('link', { name: 'Resume Rust' })).getAttribute('href')).not.toContain('?t=');
 		cleanup();
 		renderApp('/notes', { catalog, recent: [{ mediaId: 'own', positionSeconds: 0, completed: false, updatedAt: 5, recorded: true }] });
 		expect((await screen.findByRole('link', { name: 'Browse your library' })).getAttribute('href')).toBe('/library');

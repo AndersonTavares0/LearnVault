@@ -151,7 +151,7 @@ export function HistoryPage() {
 											<time dateTime={watchedAt?.toISOString()} className="text-xs whitespace-nowrap text-muted-foreground max-sm:col-start-3 max-sm:row-start-2 max-sm:text-right">{watchedAt && clock.format(watchedAt)}</time>
 											<span aria-hidden="true" className={`cloth-tick cover-g${coverIndex(location.courseId, location.courseTitle)} h-6 w-1.5 rounded-[2px] max-sm:row-span-2 max-sm:row-start-1 max-sm:h-8`} />
 											<h3 className="truncate text-sm font-medium max-sm:row-start-1">
-												<Link to={routerPath(href('course', location.courseId, location.lesson.path, stopped ? item.positionSeconds : undefined))} className="outline-none after:absolute after:inset-0">{displayLessonTitle(location.lesson.title, location.moduleTitle)}</Link>
+												<Link to={routerPath(href('course', location.courseId, location.lesson.path))} className="outline-none after:absolute after:inset-0">{displayLessonTitle(location.lesson.title, location.moduleTitle)}</Link>
 											</h3>
 											<p className="truncate text-xs text-muted-foreground max-sm:col-start-2 max-sm:row-start-2">{formatLocationContext(location.courseTitle, location.moduleTitle)}</p>
 											<p className={cn('text-xs whitespace-nowrap max-sm:col-start-3 max-sm:row-start-1 max-sm:text-right sm:text-right', stopped ? 'font-medium text-ink-blue-text' : 'text-muted-foreground')}>{status}</p>

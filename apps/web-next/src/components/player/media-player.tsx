@@ -183,6 +183,12 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const unsaved = useRef<number | null>(null);
 	const appliedStart = useRef<string | null>(null);
 	const restartAt = useRef(0);
+	// Once playback got anywhere, a new saved position (often this tab's own) must not move it.
+	const underWay = useRef(false);
+	const markAt = (at: number) => {
+		lastKnown.current = at;
+		if (at > 2) underWay.current = true;
+	};
 	// The unmount/visibility flush must see the latest media id and callback without
 	// re-registering its listeners on every render.
 	const positionSink = useRef({ mediaId: null as string | null, save: onPosition });
@@ -274,7 +280,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		const target = resumeTarget(position, element.duration, exactPosition);
 		element.currentTime = target;
 		appliedStart.current = key;
-		lastKnown.current = target;
+		markAt(target);
 		setNow(target);
 		onTime(target);
 	};
@@ -291,6 +297,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	useEffect(() => {
 		restartAt.current = 0;
 		lastKnown.current = 0;
+		underWay.current = false;
 		lastSave.current = 0;
 		unsaved.current = null;
 	}, [source]);
@@ -308,7 +315,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		onActivity?.();
 		const id = playable?.mediaId;
 		if (id && target > 0) {
-			lastKnown.current = target;
+			markAt(target);
 			lastSave.current = performance.now();
 			unsaved.current = null;
 			onPosition(id, Math.floor(target));
@@ -387,14 +394,14 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			}
 			return;
 		}
-		if (!initialPosition || transcode || element.currentTime > 2) return;
+		if (!initialPosition || transcode || underWay.current || element.currentTime > 2 || initialPosition <= element.currentTime) return;
 		applyStart(initialPosition);
 	}, [initialPosition, exactPosition, activeSource, transcode]); // eslint-disable-line react-hooks/exhaustive-deps -- applyStart reads only refs
 
 	/** Notes where the media is; only a change made here is worth saving. */
 	const reached = (at: number) => {
 		if (at !== lastKnown.current) unsaved.current = at;
-		lastKnown.current = at;
+		markAt(at);
 	};
 	const flush = useCallback(() => {
 		const { mediaId: id, save } = positionSink.current;
