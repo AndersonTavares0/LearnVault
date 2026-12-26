@@ -125,6 +125,8 @@ export function useImportCourse() {
 export function useSignIn() {
 	const client = useQueryClient();
 	return useMutation({
+		// "always": try even when the browser reports no network, or the form would wait without a word.
+		networkMode: 'always',
 		mutationFn: ({ username, password }: { username: string; password: string }) => transport.login(username, password),
 		onSuccess: (user) => {
 			// An expired session leaves the last user's lists cached, and they count as fresh for a while.
