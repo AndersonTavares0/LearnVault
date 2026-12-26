@@ -80,13 +80,15 @@ export function UserAvatar({
 		return () => window.removeEventListener(AVATAR_EVENT, onChange);
 	}, [userId]);
 
-	const knownVersion = storedVersion > 0 ? storedVersion : user?.avatarVersion;
-	const version = versionOverride !== undefined ? versionOverride : (knownVersion ?? 0);
+	// Server authority wins whenever `avatarVersion` is present (including `null`); localStorage only covers older servers.
+	const serverVersion = user?.avatarVersion;
+	const knownVersion = serverVersion !== undefined ? (serverVersion ?? 0) : storedVersion;
+	const version = versionOverride !== undefined ? versionOverride : knownVersion;
 	const label = userDisplayLabel(user);
 	const initials = initialsOf(label);
 	const hasFailed = failed !== null && failed.userId === userId && failed.version === version;
 	// Skip the request when the server already confirmed there is no photo (`null`), avoiding a 404.
-	const missingOnServer = versionOverride === undefined && storedVersion === 0 && user?.avatarVersion === null;
+	const missingOnServer = versionOverride === undefined && serverVersion === null;
 	const showImg = versionOverride !== 0 && !missingOnServer && !hasFailed && typeof transport.userAvatarUrl === 'function';
 	const src = showImg ? transport.userAvatarUrl(version || undefined, userId || undefined) : '';
 

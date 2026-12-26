@@ -1677,6 +1677,13 @@ describe('pdf annotations', () => {
 			const meCall = fetchMock.mock.calls.at(-1)!;
 			expect(meCall[0]).toBe('/api/me');
 			expect((meCall[1] as RequestInit | undefined)?.signal).toBeDefined();
+
+			// Daily focus goal PUT uses keepalive so closing the tab does not cancel it (D3).
+			fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ daily_focus_minutes: 60 }), { status: 200 }));
+			await expect(http.setDailyFocusGoal(60)).resolves.toBe(60);
+			const goalCall = fetchMock.mock.calls.at(-1)!;
+			expect(goalCall[0]).toBe('/api/rewards/daily-focus-goal');
+			expect((goalCall[1] as RequestInit | undefined)?.keepalive).toBe(true);
 		} finally {
 			vi.unstubAllGlobals();
 		}

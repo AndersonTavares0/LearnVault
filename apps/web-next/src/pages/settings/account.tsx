@@ -40,7 +40,7 @@ function PreviewCanvas({ file, label }: { file: File; label: string }) {
 export function AvatarSettings({ user }: { user: User }) {
 	const client = useQueryClient();
 	const input = useRef<HTMLInputElement>(null);
-	const [version, setVersion] = useState(() => readAvatarVersion(user.userId) || user.avatarVersion || 0);
+	const [version, setVersion] = useState(() => (user.avatarVersion !== undefined ? (user.avatarVersion ?? 0) : readAvatarVersion(user.userId)));
 	const [preview, setPreview] = useState<File | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [message, setMessage] = useState('');
