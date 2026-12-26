@@ -28,13 +28,13 @@ const TEXT_SIZES: Record<ReadingSize, string> = {
 };
 
 const SURFACES: Record<PdfTheme, string> = {
-	paper: 'bg-[#FFFFFF] text-[#1B1C1D]',
-	sepia: 'bg-[#FBF6EC] text-[#2C241B]',
-	night: 'bg-[#1B1C1F] text-[#E6E7E9]'
+	paper: 'bg-card text-card-foreground',
+	sepia: 'bg-[#FBF6EC] text-[#2C241B] [--muted:#EFE6D5] [--muted-foreground:#5C5142] [--border:#E6DBC8] [--border-strong:#CFC0A7] [--foreground:#2C241B]',
+	night: 'bg-[#1B1C1F] text-[#E6E7E9] [--muted:#26282B] [--muted-foreground:#9B9DA0] [--border:#2C2E31] [--border-strong:#4A4C50] [--foreground:#E6E7E9]'
 };
 
 const BAR_SURFACES: Record<PdfTheme, string> = {
-	paper: 'border-[#E5E5E2] bg-[#F7F7F5] text-[#1B1C1D]',
+	paper: 'border-border bg-background text-foreground',
 	sepia: 'border-[#E6DBC8] bg-[#F4ECDC] text-[#2C241B]',
 	night: 'border-[#2C2E31] bg-[#141516] text-[#E6E7E9]'
 };
