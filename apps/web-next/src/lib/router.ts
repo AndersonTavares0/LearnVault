@@ -1,3 +1,4 @@
+import { cleanTitle } from './catalog';
 import { isPdf } from './pdf';
 import { courseIdOf, lessonFromNode, type Catalog, type CatalogNode, type FileEntry, type Lesson } from './transport';
 
@@ -140,9 +141,6 @@ export function findLesson(catalog: Catalog | null, courseId: string | null, les
 	if (!catalog || !lessonPath) return null;
 	const playable = (file: FileEntry) =>
 		file.kind === 'media' && file.availability?.trim().toLowerCase() !== 'missing' && file.path === lessonPath;
-	// A PDF kept loose in the course or a module has no lesson node; it still opens in the reader.
-	const readablePdf = (file: FileEntry) =>
-		isPdf(file) && Boolean(file.mediaId) && file.availability?.trim().toLowerCase() !== 'missing' && file.path === lessonPath;
 	if (courseId) {
 		const course = findCourse(catalog, courseId);
 		if (!course) return null;
@@ -152,7 +150,8 @@ export function findLesson(catalog: Catalog | null, courseId: string | null, les
 			// Search and study records can link to a file inside a folder-based lesson.
 			if (node.role === 'lesson' && (loose || node.files.some(playable))) return lessonFromNode(node);
 			if (loose) return { title: loose.name, path: loose.path, media: [loose], subtitles: [], materials: [] };
-			const document = node.looseFiles.find(readablePdf);
+			// A PDF kept loose in the course or a module has no lesson node; it still opens in the reader.
+			const document = node.looseFiles.find((file) => file.path === lessonPath && readablePdf(file));
 			if (document) return { title: cleanMediaTitle(document.name), path: document.path, media: [], subtitles: [], materials: [document] };
 			if (node.path === lessonPath && node.role === 'module') {
 				// Older links may point at a folder that now lists its numbered videos separately.
@@ -183,6 +182,10 @@ function playableMedia(file: FileEntry): boolean {
 	return file.kind === 'media' && file.availability?.trim().toLowerCase() !== 'missing';
 }
 
+function readablePdf(file: FileEntry): boolean {
+	return isPdf(file) && Boolean(file.mediaId) && file.availability?.trim().toLowerCase() !== 'missing';
+}
+
 // Visible grouping of lessons in the canonical tree: module or category. The first level under the
 // course is served with the `category` role, so it also counts as module context.
 function groupsLessons(node: CatalogNode): boolean {
@@ -198,8 +201,7 @@ function groupsLessons(node: CatalogNode): boolean {
 export function cleanMediaTitle(name: string): string {
 	const lastDot = name.lastIndexOf('.');
 	const stem = lastDot > 0 ? name.slice(0, lastDot) : name;
-	const cleaned = stem.replace(/^[0-9._\- •\t]+/, '').trim();
-	return cleaned || name;
+	return cleanTitle(stem) || name;
 }
 
 /**
@@ -255,13 +257,18 @@ export function indexLessonLocations(catalog: Catalog | null): ReadonlyMap<strin
 			}
 		}
 		visit(course, null, true);
-		// Root loose files historically lose to every lesson in this course.
-		for (const file of course.looseFiles) {
-			const id = file.mediaId;
-			if (id && !found.has(id) && playableMedia(file)) {
-				found.set(id, { courseId, courseTitle: course.title, moduleTitle: null, lesson: { title: cleanMediaTitle(file.name), path: file.path, media: [file], subtitles: [], materials: [] } });
+		// Loose files lose to every lesson in this course. A PDF outside a lesson opens in the reader (`findLesson`),
+		// so its progress, notes and cards belong to the course too.
+		function visitLoose(node: CatalogNode, moduleTitle: string | null): void {
+			for (const file of node.role === 'lesson' ? [] : node.looseFiles) {
+				const id = file.mediaId;
+				if (!id || found.has(id)) continue;
+				const media = playableMedia(file);
+				if (media || readablePdf(file)) found.set(id, { courseId, courseTitle: course.title, moduleTitle, lesson: { title: cleanMediaTitle(file.name), path: file.path, media: media ? [file] : [], subtitles: [], materials: media ? [] : [file] } });
 			}
+			for (const child of node.children) visitLoose(child, groupsLessons(child) ? child.title : moduleTitle);
 		}
+		visitLoose(course, null);
 	}
 	return found;
 }

@@ -8,6 +8,7 @@ import { lessonPdfId } from '@/lib/pdf';
 import { tr } from '@/lib/i18n';
 import { formatDuration, studySyncSupported } from '@/lib/player';
 import { href } from '@/lib/router';
+import { normalizeForSearch } from '@/lib/search';
 import type { CatalogNode } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { useSetLessonCompleted, useToggleLessonFavorite } from '@/app/data';
@@ -79,6 +80,8 @@ function swapSiblings(paths: string[], index: number, delta: -1 | 1): string[] {
 // Walks the children rather than trusting path prefixes: on a course picked inside an SMB or
 // WebDAV source a module's path is relative to the course while its lessons keep the full path.
 const contains = (node: CatalogNode, path: string | null | undefined): boolean => Boolean(path) && (node.path === path || path!.startsWith(`${node.path}/`) || node.children.some((child) => contains(child, path)));
+/** "Module 1", "Semana 3 - Intro": the title carries its own number, so the list adds none. */
+const numberedTitle = /^(module|modulo|unit|unidade|week|semana|chapter|capitulo|part|parte|section|secao)\s*\d/;
 /** Course-wide lesson numbers, so a module's lessons continue the count from the previous module. */
 const lessonNumbers = (nodes: CatalogNode[], numbers = new Map<string, number>()): Map<string, number> => {
 	for (const node of nodes) {
@@ -190,7 +193,7 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 				{props.compact ? (
 				<summary className={cn('flex h-9 cursor-pointer list-none items-center gap-2 border-t border-[var(--study-rule)] px-2 text-xs text-secondary-foreground transition-colors duration-150 touch:min-h-11 group-open:border-t-0 group-open:pt-1 group-open:pb-2.5 group-open:h-auto group-open:font-semibold group-open:text-foreground hover:text-foreground [&::-webkit-details-marker]:hidden', current && 'text-foreground')}>
 					<ChevronRight className="size-4 shrink-0 text-muted-foreground group-open:hidden" aria-hidden="true" />
-					<span className="min-w-0 flex-1 truncate">{index !== undefined && `${tr('Module', 'Módulo')} ${index} · `}{node.title}{current && <span className="sr-only">{tr(' (current module)', ' (módulo atual)')}</span>}</span>
+					<span className="min-w-0 flex-1 truncate">{index !== undefined && !numberedTitle.test(normalizeForSearch(node.title)) && `${tr('Module', 'Módulo')} ${index} · `}{node.title}{current && <span className="sr-only">{tr(' (current module)', ' (módulo atual)')}</span>}</span>
 					{total > 0 && <span className="shrink-0 font-normal text-muted-foreground" aria-hidden="true">{done}/{total}</span>}
 					{total > 0 && <span className="sr-only">{tr(`${done} of ${total} done`, `${done} de ${total} concluídas`)}</span>}
 				</summary>
