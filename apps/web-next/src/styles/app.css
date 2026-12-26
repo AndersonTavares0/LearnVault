@@ -527,8 +527,6 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
 :root[data-theme="dark"] { --due: #E0AD4A; --due-soft: #3A3020; --due-text: #E0AD4A; }
 /* A cloth book cover: 3:4, spine on the left, square spine corners. The one cover ratio in the app. */
 .book-cover { aspect-ratio: 3 / 4; border-radius: 3px 8px 8px 3px !important; }
-/* Dot leader between a title and its figure, as in a table of contents. */
-.dot-leader { flex: 1 1 1.5rem; min-width: 1.5rem; margin: 0 8px; align-self: baseline; border-bottom: 1.5px dotted var(--border-strong); transform: translateY(-4px); }
 
 /* Editorial study room primitives: hairline dividers, restrained paper surfaces. */
 .study-surface {

@@ -86,7 +86,7 @@ export function AvatarSettings({ user }: { user: User }) {
 	const initials = user.username.slice(0, 2).toUpperCase();
 	return (
 		<div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4">
-			{preview ? <PreviewCanvas file={preview} label={tr('Preview of the new photo', 'Prévia da nova foto')} /> : src ? <img src={src} alt={tr(`Photo of ${user.username}`, `Foto de ${user.username}`)} onError={() => setFailed(true)} className="size-16 rounded-full object-cover" /> : <span aria-hidden="true" className="grid size-16 place-items-center rounded-full bg-[#45505C] text-[22px] font-medium text-white">{initials}</span>}
+			{preview ? <PreviewCanvas file={preview} label={tr('Preview of the new photo', 'Prévia da nova foto')} /> : src ? <img src={src} alt={tr(`Photo of ${user.username}`, `Foto de ${user.username}`)} onError={() => setFailed(true)} className="size-16 rounded-full object-cover" /> : <span aria-hidden="true" className="grid size-16 place-items-center rounded-full bg-[#45505C] text-[1.375rem] font-medium text-white">{initials}</span>}
 			<div className="min-w-0 flex-1 basis-48">
 				<p className="text-sm font-medium">{tr('Photo', 'Foto')}</p>
 				<p className="text-sm text-muted-foreground">{tr('PNG, JPEG or WebP up to 2 MB. Without a photo, your initials show.', 'PNG, JPG ou WebP até 2 MB. Sem foto, usamos suas iniciais.')}</p>

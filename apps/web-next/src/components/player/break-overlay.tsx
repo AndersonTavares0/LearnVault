@@ -78,7 +78,7 @@ export function BreakOverlay({ phase, mode, remainingSeconds, running, notes, re
 				</>
 			)}
 			<p className="mt-4 text-xs text-[#A8AAAD] sm:absolute sm:bottom-6 sm:mt-0">
-				{resumeAt !== undefined && <>{tr('When you return, the lesson continues from ', 'Ao voltar, a aula continua de ')}<span className="font-mono">{formatClock(resumeAt)}</span>{' · '}</>}
+				{resumeAt !== undefined && <>{tr('When you return, the lesson continues from ', 'Ao voltar, a aula continua de ')}{formatClock(resumeAt)}{' · '}</>}
 				{tr('Esc closes', 'Esc fecha')}
 			</p>
 		</div>,
