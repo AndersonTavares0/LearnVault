@@ -70,6 +70,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const player = useRef<PlayerHandle | null>(null);
 	const playerArea = useRef<HTMLDivElement>(null);
 	const tabStrip = useRef<HTMLDivElement>(null);
+	const sheetBody = useRef<HTMLDivElement>(null);
 	// From lg the lesson uses the full content width (app.css, html[data-lesson]).
 	useLayoutEffect(() => {
 		document.documentElement.dataset.lesson = '';
@@ -357,8 +358,10 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const makeCard = (content: string, at: number | null) => {
 		player.current?.pause();
 		setTab('cards');
+		setSheetOpen(true);
 		cardDraft.fromNote(content, at);
-		setCardSeed({ key: (cardSeed?.key ?? 0) + 1, back: content });
+		setCardSeed((prev) => ({ key: (prev?.key ?? 0) + 1, back: content }));
+		if (sheetBody.current) sheetBody.current.scrollTop = 0;
 	};
 	// Both buttons go back to the saved state when the server refuses, so the reason is said beside them.
 	const { variables: mark, isError: markFailed } = setCompleted;
@@ -571,7 +574,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 								{hasNotes && playableMedia && <TabsTrigger value="transcript" className="lg:hidden">{tr('Transcript', 'Transcrição')}</TabsTrigger>}
 							</TabsList>
 							{/* At rest the sheet is only its handle and tabs, and what they open takes no focus. */}
-							<div hidden={phoneSheet && !sheetOpen} className={cn(phoneSheet && 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5')}>
+							<div ref={sheetBody} hidden={phoneSheet && !sheetOpen} className={cn(phoneSheet && 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5')}>
 								<TabsContent value="overview" className="space-y-5 py-5">
 									{materialCount > 0 ? (
 										<section data-lesson-materials tabIndex={-1} aria-labelledby="lesson-materials" className="space-y-2 outline-none">
