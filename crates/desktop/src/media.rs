@@ -255,9 +255,7 @@ fn parse_serialized_origin(origin: &str) -> Option<String> {
 }
 
 /// Extracts the origin from the window's URL without depending on a fixed origin per platform.
-///
-/// Shared with the covers ([`crate::covers`]), which apply the same exact-origin CORS.
-pub(crate) fn window_url_origin(url: &Url) -> Option<String> {
+fn window_url_origin(url: &Url) -> Option<String> {
     let serialized = url.origin().ascii_serialization();
     if serialized != "null" {
         return Some(serialized);
@@ -383,24 +381,39 @@ fn valid_media_id(media_id: &str) -> bool {
 /// webview's label — the handler refuses any other origin. No capability permission is
 /// granted: the ACL stays deny-by-default.
 pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    builder.register_uri_scheme_protocol(MEDIA_SCHEME, |context, request| {
-        let state = context.app_handle().state::<DesktopState>();
-        let raw = raw_request(context.webview_label(), &request);
-        let request_origin = request
-            .headers()
-            .get(header::ORIGIN)
-            .and_then(|value| value.to_str().ok());
-        let window_origin = context
-            .app_handle()
-            .get_webview_window(context.webview_label())
+    register_protocol(builder, MEDIA_SCHEME, |state, webview_label, request| {
+        state.serve_media(&raw_request(webview_label, request))
+    })
+}
+
+/// Registers a read-only protocol whose responses are assembled outside the main thread.
+///
+/// The webview calls the handler on the main thread: waiting there for the database or for a
+/// slow disk freezes the whole window. Shared with the covers ([`crate::covers`]).
+pub(crate) fn register_protocol<R: Runtime>(
+    builder: tauri::Builder<R>,
+    scheme: &str,
+    serve: fn(&DesktopState, &str, &Request<Vec<u8>>) -> MediaResponse,
+) -> tauri::Builder<R> {
+    builder.register_asynchronous_uri_scheme_protocol(scheme, move |context, request, responder| {
+        let app = context.app_handle().clone();
+        let webview_label = context.webview_label().to_owned();
+        let window_origin = app
+            .get_webview_window(&webview_label)
             .and_then(|window| window.url().ok())
             .and_then(|url| window_url_origin(&url));
-        let response = state.serve_media(&raw);
-        let response = match window_origin.as_deref() {
-            Some(origin) => apply_media_cors(response, request_origin, origin),
-            None => response,
-        };
-        http_response(response)
+        tauri::async_runtime::spawn_blocking(move || {
+            let response = serve(&app.state::<DesktopState>(), &webview_label, &request);
+            let request_origin = request
+                .headers()
+                .get(header::ORIGIN)
+                .and_then(|value| value.to_str().ok());
+            let response = match window_origin.as_deref() {
+                Some(origin) => apply_media_cors(response, request_origin, origin),
+                None => response,
+            };
+            responder.respond(http_response(response));
+        });
     })
 }
 
@@ -422,7 +435,7 @@ fn raw_request<'a>(webview_label: &'a str, request: &'a Request<Vec<u8>>) -> Raw
 }
 
 /// Converts the protocol's response into the runtime's HTTP response.
-pub(crate) fn http_response(response: MediaResponse) -> Response<Cow<'static, [u8]>> {
+fn http_response(response: MediaResponse) -> Response<Cow<'static, [u8]>> {
     let status = StatusCode::from_u16(response.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let mut builder = Response::builder().status(status);
     for (name, value) in &response.headers {
@@ -491,6 +504,8 @@ impl DesktopState {
             Ok(opened) => opened,
             Err(error) => return MediaResponse::empty(media_error_status(&error)),
         };
+        // The body is read from the open file; a slow disk must not hold up the other queries.
+        drop(database);
 
         let Some(content_type) = content_type(&opened.name) else {
             return MediaResponse::empty(status::UNSUPPORTED_MEDIA_TYPE);

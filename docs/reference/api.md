@@ -32,7 +32,7 @@ Readiness uses a separate read-only SQLite connection that waits at most 500 ms 
 
 When the database has no administrator, first start may create temporary credentials (`admin/admin`), and only when the server listens on a loopback address. The account then has `must_change_credentials: true`, and every protected endpoint except `GET /api/me` and `POST /api/account/credentials` returns `403 credentials_change_required` until the password changes. Creating the first administrator on a non-loopback listener requires explicit bootstrap credentials; an existing eligible administrator starts without them, but one still marked for a credential change blocks network startup.
 
-Login attempts are limited to 5 per 60 seconds per client address. The address is the socket peer or, when that peer is listed in `TRUSTED_PROXY_IPS`, the first untrusted address in `X-Forwarded-For` read right to left. `X-Real-IP` is ignored. Proxy setup is in [Distribution & Operations](../operations/distribution.md#reverse-proxy-and-login-rate-limiting).
+Failed login attempts are limited to 5 per 60 seconds per client address; up to 30 successful sign-ins in that window do not count. The address is the socket peer or, when that peer is listed in `TRUSTED_PROXY_IPS`, the first untrusted address in `X-Forwarded-For` read right to left. `X-Real-IP` is ignored. Proxy setup is in [Distribution & Operations](../operations/distribution.md#reverse-proxy-and-login-rate-limiting).
 
 ## Database Compatibility & Migration
 

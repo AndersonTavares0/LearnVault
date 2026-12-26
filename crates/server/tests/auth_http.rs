@@ -230,6 +230,42 @@ async fn startup_without_credentials_creates_temporary_admin_that_must_change_pa
 }
 
 #[tokio::test]
+async fn successful_logins_neither_consume_nor_reset_the_failure_budget() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = build_router(AppState::initialize(config(&temp, true)).await.unwrap());
+    let login = |username: &'static str, password: &'static str| {
+        let request = Request::post("/api/login")
+            .header("origin", "http://localhost")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                serde_json::json!({ "username": username, "password": password }).to_string(),
+            ))
+            .unwrap();
+        let app = app.clone();
+        async move { app.oneshot(request).await.unwrap().status() }
+    };
+    let valid = || login("admin", "uma senha local muito segura");
+
+    for _ in 0..7 {
+        assert_eq!(valid().await, StatusCode::OK);
+    }
+    // Owning one account must not buy extra guesses against another one.
+    for _ in 0..5 {
+        assert_eq!(
+            login("victim", "senha errada e longa").await,
+            StatusCode::UNAUTHORIZED
+        );
+        // The last failure exhausts the budget, for valid credentials too.
+        let _ = valid().await;
+    }
+    assert_eq!(
+        login("victim", "senha errada e longa").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(valid().await, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
 async fn login_is_rate_limited_and_secure_is_default() {
     let temp = tempfile::tempdir().unwrap();
     let mut secure_config = Config::from_args([

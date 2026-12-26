@@ -826,8 +826,10 @@ fn media_protocol_is_registered_without_a_new_capability() {
 
     let media = read(&crate_root().join("src/media.rs"));
     assert!(
-        media.contains("register_uri_scheme_protocol"),
-        "the protocol must be registered through the official Tauri API"
+        media.contains("register_asynchronous_uri_scheme_protocol")
+            && media.contains("spawn_blocking")
+            && !media.contains("register_uri_scheme_protocol"),
+        "the protocol must answer outside the main thread, which would freeze the window"
     );
     assert!(
         media.contains("MAIN_WEBVIEW_LABEL"),
@@ -853,16 +855,13 @@ fn cover_protocol_is_registered_without_a_new_capability() {
     );
 
     let covers = read(&crate_root().join("src/covers.rs"));
-    for token in ["register_uri_scheme_protocol", "MAIN_WEBVIEW_LABEL"] {
+    for token in ["register_protocol(", "MAIN_WEBVIEW_LABEL"] {
         assert!(
             covers.contains(token),
-            "the covers protocol must use the official Tauri API and restrict the main window: {token}"
+            "the covers protocol must reuse media's registration (off the main thread, exact-origin \
+             CORS) and restrict the main window: {token}"
         );
     }
-    assert!(
-        covers.contains("apply_media_cors"),
-        "the covers protocol must reuse the exact-origin CORS from media"
-    );
 
     let raw = read(&crate_root().join("capabilities/default.json"));
     assert!(

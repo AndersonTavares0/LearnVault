@@ -31,6 +31,9 @@ const MAX_BLOCKING_TASKS: usize = 32;
 const MAX_PASSWORD_HASHES: usize = 4;
 const LOGIN_ATTEMPT_WINDOW: Duration = Duration::from_secs(60);
 const MAX_LOGIN_ATTEMPTS_PER_WINDOW: u32 = 5;
+/// Successful sign-ins per window that give their attempt back. The ceiling keeps the Argon2
+/// work and the session rows one valid account can cause bounded.
+const MAX_LOGIN_REFUNDS_PER_WINDOW: u32 = 30;
 const MAX_LOGIN_ATTEMPT_BUCKETS: usize = 1024;
 const MAX_SPA_SHELL_SIZE: u64 = 16 * 1024 * 1024;
 const MAX_SPA_ASSET_STREAMS: usize = 64;
@@ -60,8 +63,8 @@ pub struct AppState {
     /// File of the key that encrypts the sources' secrets.
     pub(crate) source_key_path: PathBuf,
     pub(crate) database: Arc<Mutex<Database>>,
-    pub(crate) login_attempts: Arc<Mutex<HashMap<String, (u32, Instant)>>>,
-    pub(crate) credential_attempts: Arc<Mutex<HashMap<String, (u32, Instant)>>>,
+    pub(crate) login_attempts: Arc<Mutex<HashMap<String, Attempts>>>,
+    pub(crate) credential_attempts: Arc<Mutex<HashMap<String, Attempts>>>,
     pub(crate) rescan_lock: Arc<Mutex<()>>,
     pub(crate) manual_rescan_jobs: Arc<Mutex<crate::catalog::ManualRescanJobs>>,
     /// Coordinates live database replacement during backup restore with concurrent readers.
@@ -432,16 +435,28 @@ impl AppState {
         self.spa_shell_too_large
     }
 
-    pub(crate) async fn allow_login_attempt(&self, source: &str) -> bool {
-        self.allow_login_attempt_at(source, Instant::now()).await
-    }
-
     pub(crate) async fn allow_credential_attempt(&self, key: &str) -> bool {
         self.allow_credential_attempt_at(key, Instant::now()).await
     }
 
-    async fn allow_login_attempt_at(&self, source: &str, now: Instant) -> bool {
+    /// Reserves one login attempt before the password is checked, so concurrent guesses cannot
+    /// exceed the limit.
+    pub(crate) async fn allow_login_attempt_at(&self, source: &str, now: Instant) -> bool {
         allow_attempt_at(&self.login_attempts, source, now, true).await
+    }
+
+    /// Gives back the attempt a successful sign-in reserved at `reserved_at`.
+    ///
+    /// Only that attempt: failures stay counted, so signing in to an owned account never buys
+    /// more guesses against another one. A reservation from an expired window returns nothing.
+    pub(crate) async fn refund_login_attempt(&self, source: &str, reserved_at: Instant) {
+        if let Some(entry) = self.login_attempts.lock().await.get_mut(source)
+            && entry.started <= reserved_at
+            && entry.refunds < MAX_LOGIN_REFUNDS_PER_WINDOW
+        {
+            entry.count = entry.count.saturating_sub(1);
+            entry.refunds += 1;
+        }
     }
 
     async fn allow_credential_attempt_at(&self, key: &str, now: Instant) -> bool {
@@ -878,15 +893,22 @@ fn has_src_attribute(tag: &[u8]) -> bool {
     false
 }
 
+/// Attempts of one source in the current window.
+#[derive(Debug)]
+pub(crate) struct Attempts {
+    count: u32,
+    refunds: u32,
+    started: Instant,
+}
+
 async fn allow_attempt_at(
-    table: &Mutex<HashMap<String, (u32, Instant)>>,
+    table: &Mutex<HashMap<String, Attempts>>,
     key: &str,
     now: Instant,
     evict_unthrottled_at_capacity: bool,
 ) -> bool {
     let mut attempts = table.lock().await;
-    attempts
-        .retain(|_, (_, started)| now.saturating_duration_since(*started) < LOGIN_ATTEMPT_WINDOW);
+    attempts.retain(|_, entry| now.saturating_duration_since(entry.started) < LOGIN_ATTEMPT_WINDOW);
     let key = key.to_owned();
     if attempts.len() >= MAX_LOGIN_ATTEMPT_BUCKETS && !attempts.contains_key(&key) {
         if !evict_unthrottled_at_capacity {
@@ -894,22 +916,24 @@ async fn allow_attempt_at(
         }
         let oldest_unthrottled = attempts
             .iter()
-            .filter(|(_, (count, _))| *count < MAX_LOGIN_ATTEMPTS_PER_WINDOW)
-            .min_by_key(|(_, (_, started))| *started)
+            .filter(|(_, entry)| entry.count < MAX_LOGIN_ATTEMPTS_PER_WINDOW)
+            .min_by_key(|(_, entry)| entry.started)
             .map(|(source, _)| source.clone());
         let Some(source) = oldest_unthrottled else {
             return false;
         };
         attempts.remove(&source);
     }
-    let entry = attempts.entry(key).or_insert((0, now));
-    if now.saturating_duration_since(entry.1) >= LOGIN_ATTEMPT_WINDOW {
-        *entry = (0, now);
-    }
-    if entry.0 >= MAX_LOGIN_ATTEMPTS_PER_WINDOW {
+    // Expired entries were dropped above, so an existing one is in its window.
+    let entry = attempts.entry(key).or_insert(Attempts {
+        count: 0,
+        refunds: 0,
+        started: now,
+    });
+    if entry.count >= MAX_LOGIN_ATTEMPTS_PER_WINDOW {
         return false;
     }
-    entry.0 += 1;
+    entry.count += 1;
     true
 }
 
@@ -1067,7 +1091,7 @@ mod tests {
         assert_eq!(attempts.len(), 1024);
         assert!(attempts.contains_key("admin"));
         assert!(attempts.contains_key("new-user"));
-        assert_eq!(attempts["admin"].0, 5);
+        assert_eq!(attempts["admin"].count, 5);
     }
 
     #[tokio::test]
@@ -1079,6 +1103,27 @@ mod tests {
         }
         assert!(!state.allow_login_attempt_at("192.0.2.10", now).await);
         assert!(state.allow_login_attempt_at("192.0.2.11", now).await);
+    }
+
+    #[tokio::test]
+    async fn login_refunds_are_bounded_and_never_cross_windows() {
+        let state = AppState::new(config());
+        let now = Instant::now();
+        for _ in 0..30 {
+            assert!(state.allow_login_attempt_at("home", now).await);
+            state.refund_login_attempt("home", now).await;
+        }
+        for _ in 0..5 {
+            assert!(state.allow_login_attempt_at("home", now).await);
+            state.refund_login_attempt("home", now).await;
+        }
+        assert!(!state.allow_login_attempt_at("home", now).await);
+
+        // A slow sign-in from the previous window does not erase a failure from this one.
+        let later = now + super::LOGIN_ATTEMPT_WINDOW;
+        assert!(state.allow_login_attempt_at("home", later).await);
+        state.refund_login_attempt("home", now).await;
+        assert_eq!(state.login_attempts.lock().await["home"].count, 1);
     }
 
     #[tokio::test]
