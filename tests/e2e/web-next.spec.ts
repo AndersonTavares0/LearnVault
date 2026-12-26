@@ -96,7 +96,7 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 	await page.goto(`${origin}/#/`);
 	await page.reload();
 	const resume = page.getByRole('region', { name: 'Continue learning' });
-	await expect(resume.getByRole('link', { name: 'Resume' })).toHaveAttribute('href', /#\/course\/.+\?t=5$/);
+	await expect(resume.getByRole('link', { name: 'Resume' })).toHaveAttribute('href', /#\/course\/[^?]+$/);
 	await expectNoAxeViolations(page, 'home with resume');
 
 	await resume.getByRole('link', { name: 'Resume' }).click();
@@ -512,12 +512,19 @@ test('imports a course folder from the interface and refuses a folder outside th
 
 	await page.getByRole('button', { name: 'Import course' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Import a course' });
-	await dialog.getByLabel(/folder|path/i).fill(join(libraryDir, '..', '..', 'not-in-the-library'));
+	const pathInput = dialog.getByLabel('Course folder on the server');
+	await expect(pathInput).toBeVisible();
+	// Discovered folders appear unchecked so nothing imports without explicit selection.
+	const discovered = dialog.getByRole('checkbox', { name: /Second course/ });
+	await expect(discovered).toBeVisible();
+	await expect(discovered).not.toBeChecked();
+	await dialog.getByRole('button', { name: 'Another folder on the server' }).click();
+	await pathInput.fill(join(libraryDir, '..', '..', 'not-in-the-library'));
 	await dialog.getByRole('button', { name: 'Import course' }).click();
 	await expect(dialog.getByRole('alert')).toBeVisible();
 	await expect(dialog).toBeVisible();
 
-	await dialog.getByLabel(/folder|path/i).fill(folder);
+	await pathInput.fill(folder);
 	await dialog.getByRole('button', { name: 'Import course' }).click();
 	await expect(dialog).toBeHidden();
 	await page.getByRole('button', { name: 'Refresh courses' }).click();

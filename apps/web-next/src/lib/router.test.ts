@@ -256,6 +256,20 @@ describe('hash router', () => {
 		expect(findLessonLocation(data, 'Gone')).toBeNull();
 	});
 
+	it('gives a Markdown or text file outside any lesson to its course, as the reader opens it there', () => {
+		const textFile = (id: string, ext: string, availability = 'available'): FileEntry => ({ name: `09 ${id}.${ext}`, path: `mod/09 ${id}.${ext}`, size: 1, mediaId: id, kind: 'material', availability });
+		const module = { ...moduleNode('Módulo 1', 'mod', [lessonNode('mod/aula', 'm1')]), looseFiles: [textFile('Notes', 'md'), textFile('Summary', 'txt'), textFile('Gone', 'md', 'missing')] };
+		const data = catalog([course('course-1', [module])]);
+
+		for (const id of ['Notes', 'Summary']) {
+			const location = findLessonLocation(data, id);
+			expect(location).toMatchObject({ courseId: 'course-1', moduleTitle: 'Módulo 1', lesson: { title: id, media: [], materials: [{ mediaId: id }] } });
+			expect(findLesson(data, 'course-1', location!.lesson.path)).toEqual(location!.lesson);
+		}
+		expect(findLessonLocation(data, 'Gone')).toBeNull();
+		expect(findLesson(data, 'course-1', 'mod/09 Gone.md')).toBeNull();
+	});
+
 	it('keeps an unknown media id in the not-found state', () => {
 		const data = catalog([course('course-1', [moduleNode('Módulo 1', 'mod', [lessonNode('mod/aula', 'm1')])])]);
 

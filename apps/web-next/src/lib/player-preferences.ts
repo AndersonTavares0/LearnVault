@@ -17,9 +17,15 @@ export interface PlayerPreferenceStorage {
 	setItem(key: string, value: string): void;
 }
 
+/** Steps shared by the subtitle size and the text size of a text lesson. */
+export const READING_SIZES = ['small', 'medium', 'large', 'xlarge'] as const;
+export type ReadingSize = (typeof READING_SIZES)[number];
+
 export type LessonPlayerPreference = {
 	mediaId?: string;
 	subtitleId?: string | null;
+	/** How far a text lesson was read, 0 to 100. */
+	textPercent?: number;
 };
 
 export type PlayerPreferences = {
@@ -30,15 +36,23 @@ export type PlayerPreferences = {
 	subtitleLanguage: string;
 	/** How the PDF reader lays its pages out, remembered per user. */
 	pdfView: PdfView;
-	/** Reading surface of the PDF reader, remembered per user. */
+	/** Reading surface of PDFs and text lessons, remembered per user. */
 	pdfTheme: PdfTheme;
+	/** 0 to 1, kept apart from `muted` so unmuting returns to it. */
+	volume: number;
+	muted: boolean;
+	/** Shows subtitles when a lesson has them; `subtitleId: null` on a lesson still turns them off there. */
+	captionsOn: boolean;
+	captionSize: ReadingSize;
+	/** Text size of a text lesson. */
+	textSize: ReadingSize;
 	lessons: Record<string, LessonPlayerPreference>;
 	/** Speed last chosen inside a course; wins over the global audio/video speed there. */
 	courseSpeeds: Record<string, PlaybackSpeed>;
 };
 
 export function createDefaultPlayerPreferences(): PlayerPreferences {
-	return { audioSpeed: 1, videoSpeed: 1, autoNext: false, subtitleLanguage: '', pdfView: 'continuous', pdfTheme: 'paper', lessons: {}, courseSpeeds: {} };
+	return { audioSpeed: 1, videoSpeed: 1, autoNext: false, subtitleLanguage: '', pdfView: 'continuous', pdfTheme: 'paper', volume: 1, muted: false, captionsOn: true, captionSize: 'medium', textSize: 'medium', lessons: {}, courseSpeeds: {} };
 }
 
 /** Web preferences are separated per user; the desktop has a fixed local profile. */
@@ -86,11 +100,15 @@ function validLessonKey(value: string): boolean {
 	}
 }
 
+const within = (value: unknown, max: number): value is number => typeof value === 'number' && value >= 0 && value <= max;
+const readingSize = (value: unknown): ReadingSize => READING_SIZES.find((size) => size === value) ?? 'medium';
+
 function normalizeLessonPreference(value: unknown): LessonPlayerPreference | null {
 	if (!isRecord(value)) return null;
 	const normalized: LessonPlayerPreference = {};
 	if (validIdentifier(value.mediaId)) normalized.mediaId = value.mediaId;
 	if (value.subtitleId === null || validIdentifier(value.subtitleId)) normalized.subtitleId = value.subtitleId;
+	if (within(value.textPercent, 100)) normalized.textPercent = value.textPercent;
 	return Object.keys(normalized).length ? normalized : null;
 }
 
@@ -118,6 +136,11 @@ function normalizePreferences(value: unknown): PlayerPreferences {
 		subtitleLanguage: normalizeSubtitleLanguage(value.subtitleLanguage),
 		pdfView: value.pdfView === 'single' ? 'single' : 'continuous',
 		pdfTheme: value.pdfTheme === 'sepia' || value.pdfTheme === 'night' ? value.pdfTheme : 'paper',
+		volume: within(value.volume, 1) ? value.volume : 1,
+		muted: value.muted === true,
+		captionsOn: value.captionsOn !== false,
+		captionSize: readingSize(value.captionSize),
+		textSize: readingSize(value.textSize),
 		lessons,
 		courseSpeeds
 	};

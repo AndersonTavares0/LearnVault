@@ -3,7 +3,8 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { transport, type StudyProgress } from '@/lib/transport';
-import { keys, useFavorites, useRecent, useSetLessonsCompleted } from './data';
+import { deleteWithUndo, setDeleteOwner } from '@/lib/undo';
+import { keys, useFavorites, useRecent, useSetLessonCompleted, useSetLessonsCompleted, useSignOut } from './data';
 
 const lesson = (n: number): StudyProgress => ({ mediaId: `m${n}`, positionSeconds: 1, completed: n % 2 === 0, updatedAt: 1000 - n, recorded: true });
 
@@ -55,5 +56,59 @@ describe('useSetLessonsCompleted', () => {
 		const recent = client.getQueryData<StudyProgress[]>(keys.recent)!;
 		expect(recent.filter((item) => item.completed).map((item) => item.mediaId)).toEqual(['m1']);
 		expect(recent).toHaveLength(2);
+	});
+});
+
+describe('useSetLessonCompleted', () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	it('updates the lesson header as well as the outline', async () => {
+		const done = { ...lesson(1), completed: true };
+		vi.spyOn(transport, 'setCompleted').mockResolvedValue(done);
+		const client = new QueryClient();
+		client.setQueryData(['progress', 'm1'], lesson(1));
+		client.setQueryData(keys.recent, [lesson(2), lesson(1)]);
+		const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+		const { result } = renderHook(() => useSetLessonCompleted(), { wrapper });
+
+		await result.current.mutateAsync({ mediaId: 'm1', completed: true });
+		expect(client.getQueryData(['progress', 'm1'])).toEqual(done);
+		expect(client.getQueryData(keys.recent)).toEqual([done, lesson(2)]);
+	});
+
+	it('does not pass one lesson off as the whole history while that has not loaded', async () => {
+		vi.spyOn(transport, 'setCompleted').mockResolvedValue({ ...lesson(1), completed: true });
+		const client = new QueryClient();
+		const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+		const { result } = renderHook(() => useSetLessonCompleted(), { wrapper });
+
+		await result.current.mutateAsync({ mediaId: 'm1', completed: true });
+		expect(client.getQueryData(keys.recent)).toBeUndefined();
+	});
+});
+
+describe('useSignOut', () => {
+	afterEach(() => { setDeleteOwner(null); vi.restoreAllMocks(); });
+	const signOut = () => {
+		const client = new QueryClient();
+		const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+		return renderHook(() => useSignOut(), { wrapper }).result.current.mutateAsync();
+	};
+
+	it('sends a pending deletion before the session ends', async () => {
+		const calls: string[] = [];
+		vi.spyOn(transport, 'logout').mockImplementation(async () => { calls.push('logout'); });
+		setDeleteOwner('u1');
+		deleteWithUndo({ ids: ['n1'], text: 'Note deleted', failureText: 'failed', commit: async () => { await Promise.resolve(); calls.push('delete'); } });
+		await signOut();
+		expect(calls).toEqual(['delete', 'logout']);
+	});
+
+	it('keeps the session when that deletion fails', async () => {
+		const logout = vi.spyOn(transport, 'logout').mockResolvedValue(undefined);
+		setDeleteOwner('u1');
+		deleteWithUndo({ ids: ['n1'], text: 'Note deleted', failureText: 'failed', commit: () => Promise.reject(new Error('offline')) });
+		await expect(signOut()).rejects.toThrow('A deletion could not be saved.');
+		expect(logout).not.toHaveBeenCalled();
 	});
 });

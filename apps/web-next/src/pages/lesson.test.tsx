@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -5,6 +6,7 @@ import { studyDrafts } from '@/components/player/study-drafts';
 import { pauseTimer, pomodoro, startTimer } from '@/lib/pomodoro-store';
 import { clearProgressOutbox, progressOutboxKey, readProgressOutbox } from '@/lib/progress-outbox';
 import { DesktopTransport, transport, type Catalog, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
+import { flushDeletes, setDeleteOwner } from '@/lib/undo';
 import { renderApp } from '@/test/render-app';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -203,9 +205,12 @@ describe('lesson page', () => {
 		const toolbar = screen.getByRole('toolbar', { name: 'Player controls' });
 		expect(toolbar.parentElement?.className).toContain('sm:bg-transparent');
 		expect(toolbar.parentElement?.className).toContain('sm:bg-linear-to-t');
-		expect(screen.getByText('Paused')).toBeTruthy();
+		expect(document.querySelector('[data-paused-indicator]')).toBeTruthy();
+		vi.useFakeTimers();
 		fireEvent.loadStart(video);
+		act(() => { vi.advanceTimersByTime(400); });
 		expect(screen.getByText('Loading…')).toBeTruthy();
+		vi.useRealTimers();
 		Object.defineProperty(video, 'error', { value: { code: 3 }, configurable: true });
 		fireEvent.error(video);
 		expect(await screen.findByRole('alert')).toBeTruthy();
@@ -286,22 +291,317 @@ describe('lesson page', () => {
 		expect(screen.getByRole('heading', { level: 1, name: 'Gone' })).toBeTruthy();
 	});
 
-	it('shows an error with a retry when the lesson progress fails to load', async () => {
+	it('shows an error with a retry when the lesson progress fails to load, queues locally, and holds saves on late recovery', async () => {
 		const studyProgress = vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
 		renderApp('/course/c/c%2FOne', { catalog });
 		expect(await screen.findByText('Could not load your progress for this lesson.')).toBeTruthy();
-		studyProgress.mockImplementation(async (id) => progress(id));
+		expect(screen.getByText(/Your position is kept in this browser/)).toBeTruthy();
+		// The video stays playable; pauses go to the outbox and never overwrite the server while progress is unknown.
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		video.currentTime = 30;
+		fireEvent.pause(video);
+		expect(record).not.toHaveBeenCalled();
+		expect(readProgressOutbox(localStorage, 'http-user:u1')).toMatchObject([{ mediaId: 'one.mp4', positionSeconds: 30 }]);
+
+		// Late recovery returns a larger saved position (40:00): do not yank playback, hold saves, and drop the older outbox entry.
+		studyProgress.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
 		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 		await waitFor(() => expect(screen.queryByText('Could not load your progress for this lesson.')).toBeNull());
+		expect(video.currentTime).toBe(30);
+		expect(await screen.findByText(/previously saved at 40:00/)).toBeTruthy();
+		await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toEqual([]));
+
+		// Continuing to watch below 40:00 must not overwrite 40:00.
+		video.currentTime = 35;
+		fireEvent.pause(video);
+		await Promise.resolve();
+		expect(record).not.toHaveBeenCalled();
+
+		// Passing 40:00 (or clicking Resume / Save from here) releases the hold and resumes saving.
+		video.currentTime = 2405;
+		fireEvent.pause(video);
+		await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 2405));
+		expect(screen.queryByText(/previously saved at 40:00/)).toBeNull();
 	});
 
-	it('shows an error with a retry when the lesson progress fails to load', async () => {
+	it('B1: keeps an active hold when seeking or pausing at or below the moved threshold (including 2.5s rounding down to 2)', async () => {
 		const studyProgress = vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
 		renderApp('/course/c/c%2FOne', { catalog });
-		expect(await screen.findByText('Could not load your progress for this lesson.')).toBeTruthy();
-		studyProgress.mockImplementation(async (id) => progress(id));
+		await screen.findByText('Could not load your progress for this lesson.');
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		video.currentTime = 35;
+		fireEvent.pause(video);
+
+		studyProgress.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
 		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-		await waitFor(() => expect(screen.queryByText('Could not load your progress for this lesson.')).toBeNull());
+		expect(await screen.findByText(/previously saved at 40:00/)).toBeTruthy();
+
+		// Seeking back to 0:02 while held must NOT clear the hold or overwrite 40:00.
+		video.currentTime = 2;
+		fireEvent.pause(video);
+		video.currentTime = 0;
+		fireEvent.pause(video);
+		await Promise.resolve();
+		expect(record).not.toHaveBeenCalled();
+		expect(screen.getByText(/previously saved at 40:00/)).toBeTruthy();
+
+		// Also cover 2.0–2.99s rounding down to 2 before the hold is triggered.
+		cleanup();
+		clearProgressOutbox();
+		studyProgress.mockRejectedValue(new Error('down'));
+		renderApp('/course/c/c%2FOne', { catalog });
+		await screen.findByText('Could not load your progress for this lesson.');
+		const video2 = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		video2.currentTime = 2.5;
+		fireEvent.timeUpdate(video2);
+		fireEvent.pause(video2);
+
+		studyProgress.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		expect(await screen.findByText(/previously saved at 40:00/)).toBeTruthy();
+		video2.currentTime = 2.9;
+		fireEvent.pause(video2);
+		await Promise.resolve();
+		expect(record).not.toHaveBeenCalled();
+	});
+
+	it('B2: holds saves when video moved past 2s from outbox before progress loaded, without leaking stale time across lessons', async () => {
+		localStorage.setItem(progressOutboxKey('http-user:u1'), JSON.stringify([{ mediaId: 'one.mp4', positionSeconds: 1200, at: 5 }]));
+		let resolveProgress!: (value: StudyProgress) => void;
+		const studyProgress = vi.spyOn(transport, 'studyProgress')
+			.mockImplementationOnce(() => new Promise<StudyProgress>((resolve) => { resolveProgress = resolve; }))
+			.mockResolvedValue({ ...progress('two.mp4'), positionSeconds: 2400, recorded: true });
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+		renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		Object.defineProperty(video, 'duration', { value: 3600, configurable: true });
+		// Resumed at 20:00 from outbox before progress arrives (no recordPosition yet).
+		video.currentTime = 1200;
+		fireEvent.timeUpdate(video);
+
+		resolveProgress({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		expect(await screen.findByText(/previously saved at 40:00/)).toBeTruthy();
+		await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toEqual([]));
+
+		// Pressing play/pause at 20:00 must not overwrite 40:00.
+		fireEvent.pause(video);
+		await Promise.resolve();
+		expect(record).not.toHaveBeenCalled();
+
+		// Switching to lesson Two must NOT treat lesson One's stale time as movement on Two.
+		studyProgress.mockImplementation(async (id) => ({ ...progress(id), positionSeconds: 2400, recorded: true }));
+		fireEvent.click(screen.getByRole('button', { name: /^Next:/ }));
+		const videoTwo = await screen.findByLabelText('Lesson player: Two') as HTMLVideoElement;
+		await waitFor(() => expect(videoTwo).toBeTruthy());
+		await Promise.resolve();
+		expect(screen.queryByText(/previously saved at 40:00/)).toBeNull();
+	});
+
+	it('W1: refetches fresh progress before replaying outbox on visibilitychange and keeps entry if refetch fails', async () => {
+		const studyProgress = vi.spyOn(transport, 'studyProgress').mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 10, recorded: true });
+		const record = vi.spyOn(transport, 'recordPosition').mockRejectedValue(new Error('offline'));
+		renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		await screen.findByRole('button', { name: 'Resume from 0:10' });
+
+		video.currentTime = 720;
+		fireEvent.timeUpdate(video);
+		fireEvent.pause(video);
+		await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toMatchObject([{ mediaId: 'one.mp4', positionSeconds: 720 }]));
+		record.mockClear();
+		record.mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+
+		// If refetch fails on tab return, keep the outbox entry and send nothing.
+		studyProgress.mockRejectedValueOnce(new Error('still offline'));
+		act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+		await new Promise((r) => setTimeout(r, 20));
+		expect(record).not.toHaveBeenCalled();
+		expect(readProgressOutbox(localStorage, 'http-user:u1')).toMatchObject([{ mediaId: 'one.mp4', positionSeconds: 720 }]);
+
+		// If another device reached 40:00, refetch sees 2400 and drops 12:00 without overwriting.
+		studyProgress.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+		await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toEqual([]));
+		expect(record).not.toHaveBeenCalled();
+
+		// Playing on from 12:00 must not overwrite the other device's 40:00 either.
+		expect(await screen.findByText(/previously saved at 40:00/)).toBeTruthy();
+		video.currentTime = 725;
+		fireEvent.pause(video);
+		await new Promise((r) => setTimeout(r, 20));
+		expect(record).not.toHaveBeenCalled();
+	});
+
+	it('keeps the next lesson held when a slow Save from here of the previous one returns', async () => {
+		const studyProgress = vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
+		let finishSave!: () => void;
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation((id, positionSeconds) => new Promise((resolve) => { finishSave = () => resolve({ ...progress(id), positionSeconds, recorded: true }); }));
+		renderApp('/course/c/c%2FOne', { catalog });
+		await screen.findByText('Could not load your progress for this lesson.');
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		video.currentTime = 35;
+		fireEvent.pause(video);
+		studyProgress.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		await screen.findByText(/previously saved at 40:00/);
+		fireEvent.click(screen.getByRole('button', { name: 'Save from here' }));
+		await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 35));
+
+		studyProgress.mockRejectedValue(new Error('down'));
+		fireEvent.click(screen.getByRole('button', { name: /^Next:/ }));
+		const two = await screen.findByLabelText('Lesson player: Two') as HTMLVideoElement;
+		await screen.findByText('Could not load your progress for this lesson.');
+		two.currentTime = 50;
+		fireEvent.pause(two);
+		studyProgress.mockResolvedValue({ ...progress('two.mp4'), positionSeconds: 1800, recorded: true });
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		await screen.findByText(/previously saved at 30:00/);
+
+		await act(async () => { finishSave(); await new Promise((r) => setTimeout(r, 20)); });
+		expect(screen.getByText(/previously saved at 30:00/)).toBeTruthy();
+	});
+
+	it('W2: does not claim a text lesson position will sync when progress fails to load', async () => {
+		const md: FileEntry = { name: 'notes.md', path: 'c/Read/notes.md', size: 120, mediaId: 'text-1', kind: 'material', availability: 'available' };
+		const textCatalog: Catalog = { ...catalog, nodes: [{ ...catalog.nodes[0], children: [lesson('Read', [md])] }] };
+		vi.spyOn(transport, 'readMediaSlice').mockResolvedValue({ bytes: new TextEncoder().encode('# Hello\nWorld'), total: 13 });
+		vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
+		renderApp('/course/c/c%2FRead', { catalog: textCatalog });
+		expect(await screen.findByText('Could not load your progress for this lesson.')).toBeTruthy();
+		expect(screen.queryByText(/will sync once progress loads/)).toBeNull();
+	});
+
+	it('W3: clears moved flag when progress arrives while video is at or below 2s so a later rewind does not hold', async () => {
+		let resolveProgress!: (value: StudyProgress) => void;
+		vi.spyOn(transport, 'studyProgress')
+			.mockImplementationOnce(() => new Promise<StudyProgress>((resolve) => { resolveProgress = resolve; }))
+			.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+		renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		video.currentTime = 1;
+		fireEvent.pause(video);
+
+		resolveProgress({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toEqual([]));
+		expect(screen.queryByText(/previously saved at 40:00/)).toBeNull();
+
+		video.currentTime = 15;
+		fireEvent.pause(video);
+		await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 15));
+	});
+
+	it('W4: keeps the hold when Save from here fails so the learner can retry', async () => {
+		const studyProgress = vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
+		const record = vi.spyOn(transport, 'recordPosition').mockRejectedValueOnce(new Error('network')).mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+		renderApp('/course/c/c%2FOne', { catalog });
+		await screen.findByText('Could not load your progress for this lesson.');
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		video.currentTime = 35;
+		fireEvent.pause(video);
+
+		studyProgress.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		expect(await screen.findByText(/previously saved at 40:00/)).toBeTruthy();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Save from here' }));
+		await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 35));
+		// First save failed, so the hold must stay visible.
+		expect(screen.getByText(/previously saved at 40:00/)).toBeTruthy();
+
+		// Retry succeeds and clears the hold.
+		fireEvent.click(screen.getByRole('button', { name: 'Save from here' }));
+		await waitFor(() => expect(screen.queryByText(/previously saved at 40:00/)).toBeNull());
+	});
+
+	it('holds a save attempted while progress is pending and discards it when a larger saved position arrives', async () => {
+		let resolveProgress!: (value: StudyProgress) => void;
+		vi.spyOn(transport, 'studyProgress')
+			.mockImplementationOnce(() => new Promise<StudyProgress>((resolve) => { resolveProgress = resolve; }))
+			.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+		renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		video.currentTime = 18;
+		fireEvent.pause(video);
+		expect(record).not.toHaveBeenCalled();
+		expect(readProgressOutbox(localStorage, 'http-user:u1')).toMatchObject([{ mediaId: 'one.mp4', positionSeconds: 18 }]);
+
+		resolveProgress({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toEqual([]));
+		expect(record).not.toHaveBeenCalled();
+		expect(await screen.findByRole('button', { name: 'Resume from 40:00' })).toBeTruthy();
+
+		// Explicit Save from here releases the hold and saves the current position.
+		fireEvent.click(await screen.findByRole('button', { name: 'Save from here' }));
+		await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 18));
+	});
+
+	it('flushes progress watched while loading failed when retry returns an older server position', async () => {
+		const studyProgress = vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+		renderApp('/course/c/c%2FOne', { catalog });
+		await screen.findByText('Could not load your progress for this lesson.');
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		video.currentTime = 30;
+		fireEvent.pause(video);
+		expect(record).not.toHaveBeenCalled();
+
+		studyProgress.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 10, recorded: true });
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 30));
+		await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toEqual([]));
+	});
+
+	it('updates the progress cache for every lesson saved across a lesson switch', async () => {
+		let resolveFirst!: (value: StudyProgress) => void;
+		const record = vi.spyOn(transport, 'recordPosition')
+			.mockImplementationOnce(() => new Promise<StudyProgress>((resolve) => { resolveFirst = resolve; }))
+			.mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+		const { client } = renderApp('/course/c/c%2FOne', { catalog });
+		const videoOne = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		await waitFor(() => expect(client.getQueryState(['progress', 'one.mp4'])?.status).toBe('success'));
+		videoOne.currentTime = 42;
+		fireEvent.pause(videoOne);
+		expect(record).toHaveBeenCalledWith('one.mp4', 42);
+
+		// Switch to lesson Two while One's save is still in flight, and save Two.
+		fireEvent.click(screen.getByRole('button', { name: /^Next:/ }));
+		const videoTwo = await screen.findByLabelText('Lesson player: Two') as HTMLVideoElement;
+		await waitFor(() => expect(client.getQueryState(['progress', 'two.mp4'])?.status).toBe('success'));
+		videoTwo.currentTime = 15;
+		fireEvent.pause(videoTwo);
+
+		resolveFirst({ ...progress('one.mp4'), positionSeconds: 42, recorded: true });
+		await waitFor(() => expect(record).toHaveBeenCalledWith('two.mp4', 15));
+		await waitFor(() => expect(client.getQueryData<StudyProgress>(['progress', 'one.mp4'])?.positionSeconds).toBe(42));
+		await waitFor(() => expect(client.getQueryData<StudyProgress>(['progress', 'two.mp4'])?.positionSeconds).toBe(15));
+	});
+
+	it('does not seed an unloaded recent history with a single save and invalidates it only once', async () => {
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...progress(id), positionSeconds, recorded: true }));
+		const { client } = renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		await waitFor(() => expect(client.getQueryState(['progress', 'one.mp4'])?.status).toBe('success'));
+		const invalidate = vi.spyOn(client, 'invalidateQueries');
+		// Simulate an unloaded history cache when position saves run.
+		client.removeQueries({ queryKey: ['recent'] });
+
+		video.currentTime = 12;
+		fireEvent.pause(video);
+		await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 12));
+		expect(client.getQueryData(['recent'])).toBeUndefined();
+		expect(invalidate).toHaveBeenCalledTimes(1);
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['recent'] });
+
+		// A second save while history is still unloaded must not trigger another invalidation.
+		video.currentTime = 24;
+		fireEvent.pause(video);
+		await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 24));
+		expect(client.getQueryData(['recent'])).toBeUndefined();
+		expect(invalidate).toHaveBeenCalledTimes(1);
 	});
 
 	it('keeps saved completion and notes reachable when the lesson media is missing', async () => {
@@ -417,7 +717,8 @@ describe('lesson page', () => {
 			expect(screen.getByRole('button', { name: 'Play from 1:23' })).toBeTruthy();
 		});
 
-		it('asks before deleting a rail note and keeps it on cancel', async () => {
+		it('deletes a rail note with Undo and keeps it when undone', async () => {
+			setDeleteOwner('u1');
 			vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
 			vi.mocked(transport.listNotes).mockResolvedValue([
 				{ noteId: 'n-delete', mediaId: 'one.mp4', positionSeconds: 83, content: 'Keep me', createdAt: 1, updatedAt: 1 }
@@ -426,16 +727,16 @@ describe('lesson page', () => {
 			renderApp('/course/c/c%2FOne', { catalog });
 			fireEvent.click(await screen.findByRole('tab', { name: 'Notes 1' }));
 			fireEvent.click(await screen.findByRole('button', { name: 'Delete note at 1:23' }));
-			const dialog = await screen.findByRole('alertdialog');
 			expect(remove).not.toHaveBeenCalled();
-			fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+			expect(screen.queryByText('Keep me')).toBeNull();
+			fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+			expect(await screen.findByText('Keep me')).toBeTruthy();
 			expect(remove).not.toHaveBeenCalled();
-			expect(screen.queryByRole('alertdialog')).toBeNull();
 
 			fireEvent.click(screen.getByRole('button', { name: 'Delete note at 1:23' }));
-			fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete note' }));
+			await act(async () => { await flushDeletes(); });
 			await waitFor(() => expect(remove).toHaveBeenCalledWith('n-delete'));
-			await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+			setDeleteOwner(null);
 		});
 
 		it('can show and hide the course outline and toggle live transcript in the right sidebar', async () => {
@@ -472,7 +773,8 @@ describe('lesson page', () => {
 			await waitFor(() => expect(create).toHaveBeenCalledWith('one.mp4', 'Question', 'Answer', 65));
 		});
 
-		it('asks before deleting a card', async () => {
+		it('deletes a card with Undo', async () => {
+			setDeleteOwner('u1');
 			vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
 			vi.mocked(transport.listFlashcards).mockResolvedValue([{ cardId: 'card-1', mediaId: 'one.mp4', positionSeconds: null, front: 'Question', back: 'Answer', intervalDays: 0, nextDue: 1, createdAt: 1, updatedAt: 1 }]);
 			const remove = vi.spyOn(transport, 'deleteFlashcard').mockResolvedValue(undefined);
@@ -480,9 +782,14 @@ describe('lesson page', () => {
 			fireEvent.click(await screen.findByRole('tab', { name: /^Cards/ }));
 			fireEvent.click(await screen.findByRole('button', { name: 'Delete card: Question' }));
 			expect(remove).not.toHaveBeenCalled();
-			fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete card' }));
+			expect(screen.queryByText('Question')).toBeNull();
+			fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+			expect(await screen.findByText('Question')).toBeTruthy();
+
+			fireEvent.click(screen.getByRole('button', { name: 'Delete card: Question' }));
+			await act(async () => { await flushDeletes(); });
 			await waitFor(() => expect(remove).toHaveBeenCalledWith('card-1'));
-			await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+			setDeleteOwner(null);
 		});
 
 		it('turns a saved note into a card seeded with its content and timestamp', async () => {
@@ -588,6 +895,274 @@ describe('lesson page', () => {
 			expect(record).not.toHaveBeenCalled();
 		});
 
+		it('starts at a saved position of a few seconds, as the resume links promise', async () => {
+			vi.spyOn(transport, 'studyProgress').mockResolvedValue(saved(3));
+			renderApp('/course/c/c%2FOne', { catalog });
+			const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+			await screen.findByRole('button', { name: 'Resume from 0:03' });
+			Object.defineProperty(video, 'duration', { configurable: true, value: 120 });
+			fireEvent.loadedMetadata(video);
+			expect(video.currentTime).toBe(3);
+		});
+
+		describe('reopening with cached progress', () => {
+			const wait = () => act(() => new Promise((r) => setTimeout(r, 20)));
+			/** Opens the lesson at 12:00, leaves it and comes back; the second read of the progress is the test's to answer. */
+			const reopen = async () => {
+				vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(1);
+				vi.spyOn(HTMLMediaElement.prototype, 'duration', 'get').mockReturnValue(3600);
+				const studyProgress = vi.spyOn(transport, 'studyProgress').mockResolvedValue(saved(720));
+				const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...saved(positionSeconds), mediaId: id }));
+				const { client, router } = renderApp('/course/c/c%2FOne', { catalog });
+				// As in the app, where cached progress is always stale.
+				client.setQueryDefaults(['progress'], { staleTime: 0 });
+				await screen.findByRole('button', { name: 'Resume from 12:00' });
+				await act(() => router.navigate('/settings'));
+				let answer!: (value: StudyProgress) => void;
+				let fail!: (cause: Error) => void;
+				studyProgress.mockImplementationOnce(() => new Promise((resolve, reject) => { answer = resolve; fail = reject; }));
+				await act(() => router.navigate('/course/c/c%2FOne'));
+				const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+				const settle = (value: StudyProgress | Error) => act(async () => {
+					if (value instanceof Error) fail(value);
+					else {
+						studyProgress.mockResolvedValue(value);
+						answer(value);
+					}
+					await new Promise((r) => setTimeout(r, 20));
+				});
+				return { client, record, router, settle, studyProgress, video };
+			};
+
+			it('starts at a newer position from another device', async () => {
+				const { settle, video } = await reopen();
+				await settle(saved(2400));
+				expect(video.currentTime).toBe(2400);
+				expect(screen.queryByText(/previously saved at/)).toBeNull();
+			});
+
+			it('holds saves when the learner moved before the newer position arrived', async () => {
+				const { record, settle, video } = await reopen();
+				video.currentTime = 30;
+				fireEvent.pause(video);
+				expect(record).not.toHaveBeenCalled();
+				await settle(saved(2400));
+				expect(video.currentTime).toBe(30);
+				expect(screen.getByText(/previously saved at 40:00/)).toBeTruthy();
+				video.currentTime = 40;
+				fireEvent.pause(video);
+				await wait();
+				expect(record).not.toHaveBeenCalled();
+			});
+
+			it('saves what was watched before the answer when the server is behind', async () => {
+				const { record, settle, video } = await reopen();
+				video.currentTime = 800;
+				fireEvent.pause(video);
+				await settle(saved(720));
+				await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 800));
+				await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toEqual([]));
+				expect(screen.queryByText(/previously saved at/)).toBeNull();
+			});
+
+			it('falls back to the cached position when the refetch fails, and keeps saving', async () => {
+				const { record, settle, video } = await reopen();
+				await settle(new Error('offline'));
+				expect(video.currentTime).toBe(720);
+				video.currentTime = 730;
+				fireEvent.pause(video);
+				await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 730));
+			});
+
+			it('holds saves when the learner moved and went back to the start before the answer', async () => {
+				const { record, settle, video } = await reopen();
+				video.currentTime = 35;
+				fireEvent.timeUpdate(video);
+				video.currentTime = 1;
+				fireEvent.timeUpdate(video);
+				fireEvent.pause(video);
+				await settle(saved(2400));
+				expect(video.currentTime).toBe(1);
+				expect(screen.getByText(/previously saved at 40:00/)).toBeTruthy();
+				video.currentTime = 6;
+				fireEvent.pause(video);
+				await wait();
+				expect(record).not.toHaveBeenCalled();
+			});
+
+			it('resumes, without a hold, when playback never passed two seconds before the answer', async () => {
+				const { record, settle, video } = await reopen();
+				video.currentTime = 1;
+				fireEvent.timeUpdate(video);
+				fireEvent.pause(video);
+				await settle(saved(2400));
+				expect(video.currentTime).toBe(2400);
+				expect(screen.queryByText(/previously saved at/)).toBeNull();
+				video.currentTime = 15;
+				fireEvent.timeUpdate(video);
+				fireEvent.pause(video);
+				await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 15));
+			});
+
+			describe('after the opening read failed', () => {
+				const down = async () => {
+					const opened = await reopen();
+					opened.studyProgress.mockRejectedValue(new Error('offline'));
+					await opened.settle(new Error('offline'));
+					expect(opened.video.currentTime).toBe(720);
+					opened.studyProgress.mockClear();
+					return { ...opened, tick: async (at: number) => {
+						opened.video.currentTime = at;
+						fireEvent.timeUpdate(opened.video);
+						fireEvent.pause(opened.video);
+						await wait();
+					} };
+				};
+				const outbox = () => readProgressOutbox(localStorage, 'http-user:u1');
+
+				it.each([725, 1])('reads before saving %i s, and holds when another device went further', async (at) => {
+					const { record, studyProgress, tick } = await down();
+					studyProgress.mockResolvedValue(saved(2400));
+					await tick(at);
+					expect(record).not.toHaveBeenCalled();
+					expect(screen.getByText(/previously saved at 40:00/)).toBeTruthy();
+					await tick(at + 5);
+					expect(record).not.toHaveBeenCalled();
+					fireEvent.click(screen.getByRole('button', { name: 'Save from here' }));
+					await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', at + 5));
+					await waitFor(() => expect(screen.queryByText(/previously saved at/)).toBeNull());
+					await tick(at + 10);
+					expect(record).toHaveBeenLastCalledWith('one.mp4', at + 10);
+				});
+
+				it('keeps the position in the browser with one read per save while the server is down, then saves again', async () => {
+					const { record, studyProgress, tick } = await down();
+					await tick(725);
+					await tick(730);
+					expect(studyProgress).toHaveBeenCalledTimes(2);
+					expect(record).not.toHaveBeenCalled();
+					expect(outbox()).toMatchObject([{ mediaId: 'one.mp4', positionSeconds: 730 }]);
+
+					// Saves that come while a read is on its way join it, and the newest one wins.
+					let answer!: (value: StudyProgress) => void;
+					studyProgress.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+					await tick(735);
+					await tick(740);
+					expect(studyProgress).toHaveBeenCalledTimes(3);
+					await act(async () => { answer(saved(720)); await new Promise((r) => setTimeout(r, 20)); });
+					expect(record.mock.calls).toEqual([['one.mp4', 740]]);
+					expect(outbox()).toEqual([]);
+					await tick(745);
+					expect(record).toHaveBeenLastCalledWith('one.mp4', 745);
+					expect(studyProgress).toHaveBeenCalledTimes(3);
+				});
+
+				it('still holds when something else read the newer position first', async () => {
+					const { client, record, studyProgress, tick } = await down();
+					await tick(725);
+					studyProgress.mockResolvedValue(saved(2400));
+					await act(() => client.refetchQueries({ queryKey: ['progress', 'one.mp4'] }));
+					await tick(730);
+					expect(record).not.toHaveBeenCalled();
+					expect(screen.getByText(/previously saved at 40:00/)).toBeTruthy();
+				});
+
+				it('holds when a newer position is read before the first save', async () => {
+					const { client, record, studyProgress, tick } = await down();
+					studyProgress.mockResolvedValue(saved(2400));
+					await act(() => client.refetchQueries({ queryKey: ['progress', 'one.mp4'] }));
+					await tick(725);
+					expect(record).not.toHaveBeenCalled();
+					expect(screen.getByText(/previously saved at 40:00/)).toBeTruthy();
+				});
+
+				it('saves a deliberate rewind when nobody else moved the position', async () => {
+					const { record, studyProgress, tick } = await down();
+					studyProgress.mockResolvedValue(saved(720));
+					await tick(300);
+					expect(record).toHaveBeenCalledWith('one.mp4', 300);
+					expect(screen.queryByText(/previously saved at/)).toBeNull();
+				});
+
+				it('keeps the position when the learner leaves before the answer and sends it on the next visit', async () => {
+					const { record, router, studyProgress, video } = await down();
+					studyProgress.mockReturnValueOnce(new Promise(() => {}));
+					video.currentTime = 725;
+					fireEvent.timeUpdate(video);
+					await act(() => router.navigate('/settings'));
+					expect(outbox()).toMatchObject([{ mediaId: 'one.mp4', positionSeconds: 725 }]);
+					expect(record).not.toHaveBeenCalled();
+					cleanup();
+					studyProgress.mockResolvedValue(saved(720));
+					renderApp('/course/c/c%2FOne', { catalog });
+					await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 725));
+				});
+
+				it('still marks the lesson as completed', async () => {
+					const { studyProgress, tick } = await down();
+					const setCompleted = vi.spyOn(transport, 'setCompleted').mockResolvedValue(saved(720, true));
+					await tick(725);
+					studyProgress.mockResolvedValue(saved(720, true));
+					fireEvent.click(screen.getByRole('button', { name: 'Mark as completed' }));
+					expect(await screen.findByRole('button', { name: 'Completed' })).toBeTruthy();
+					expect(setCompleted).toHaveBeenCalledWith('one.mp4', true);
+				});
+			});
+
+			it('starts at the newer position when "Next" leads to a lesson with stale progress', async () => {
+				const { router, settle, studyProgress } = await reopen();
+				await settle(saved(720));
+				const two = (positionSeconds: number) => ({ ...saved(positionSeconds), mediaId: 'two.mp4' });
+				const next = () => fireEvent.click(screen.getByRole('button', { name: /^Next:/ }));
+				studyProgress.mockImplementation(async (id) => (id === 'two.mp4' ? two(600) : saved(720)));
+				next();
+				await screen.findByRole('button', { name: 'Resume from 10:00' });
+				await act(() => router.navigate('/course/c/c%2FOne'));
+				studyProgress.mockImplementation(async (id) => (id === 'two.mp4' ? two(2400) : saved(720)));
+				next();
+				const video = await screen.findByLabelText('Lesson player: Two') as HTMLVideoElement;
+				await waitFor(() => expect(video.currentTime).toBe(2400));
+				expect(screen.queryByText(/previously saved at/)).toBeNull();
+			});
+
+			it('does not wait for the browser to be online', async () => {
+				onlineManager.setOnline(false);
+				try {
+					const { settle, video } = await reopen();
+					await settle(new Error('offline'));
+					expect(video.currentTime).toBe(720);
+				} finally {
+					onlineManager.setOnline(true);
+				}
+			});
+
+			it('neither holds nor jumps on a deliberate rewind while an earlier save is still answering', async () => {
+				const { record, settle, video } = await reopen();
+				await settle(saved(720));
+				let landed!: (value: StudyProgress) => void;
+				record.mockImplementationOnce(() => new Promise((resolve) => { landed = resolve; })).mockReturnValueOnce(new Promise(() => {}));
+				video.currentTime = 900;
+				fireEvent.pause(video);
+				video.currentTime = 1;
+				fireEvent.pause(video);
+				await act(async () => { landed(saved(900)); await new Promise((r) => setTimeout(r, 20)); });
+				expect(video.currentTime).toBe(1);
+				expect(record).toHaveBeenLastCalledWith('one.mp4', 1);
+				expect(screen.queryByText(/previously saved at/)).toBeNull();
+			});
+
+			it('does not step back to its own save in the first two seconds', async () => {
+				const { client, record, settle, video } = await reopen();
+				await settle({ ...progress('one.mp4'), recorded: true });
+				video.currentTime = 1.7;
+				fireEvent.pause(video);
+				await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 1));
+				await waitFor(() => expect(client.getQueryData<StudyProgress>(['progress', 'one.mp4'])?.positionSeconds).toBe(1));
+				await wait();
+				expect(video.currentTime).toBe(1.7);
+			});
+		});
+
 		const outboxKey = progressOutboxKey('http-user:u1');
 		const queued = (positionSeconds: number) => localStorage.setItem(outboxKey, JSON.stringify([{ mediaId: 'one.mp4', positionSeconds, at: 5 }]));
 		const notice = 'Progress is not saved yet. It will retry when the connection is back.';
@@ -666,6 +1241,7 @@ describe('lesson page', () => {
 		});
 
 		it('adds and deletes a bookmark with a label', async () => {
+			setDeleteOwner('u1');
 			const list = vi.spyOn(transport, 'listBookmarks').mockResolvedValue([]);
 			const create = vi.spyOn(transport, 'createBookmark').mockImplementation(async (mediaId, positionSeconds, label) => {
 				const created = { ...bookmark, mediaId, positionSeconds, label };
@@ -681,8 +1257,10 @@ describe('lesson page', () => {
 			expect(await within(screen.getByRole('tabpanel', { name: /Timestamps/ })).findByText('Intro')).toBeTruthy();
 			fireEvent.click(screen.getByRole('button', { name: 'Delete timestamp: Intro' }));
 			expect(remove).not.toHaveBeenCalled();
-			fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete timestamp' }));
+			expect(await screen.findByText('Timestamp deleted')).toBeTruthy();
+			await act(async () => { await flushDeletes(); });
 			await waitFor(() => expect(remove).toHaveBeenCalledWith('b1'));
+			setDeleteOwner(null);
 		});
 	});
 
@@ -747,6 +1325,51 @@ describe('lesson page', () => {
 		expect(video.currentTime).toBe(0);
 		expect(video.muted).toBe(false);
 		expect(play).not.toHaveBeenCalled();
+	});
+
+	it('seeks when navigating to another ?t= timestamp on the lesson already open', async () => {
+		const { router } = renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		Object.defineProperty(video, 'readyState', { value: 2, configurable: true });
+		Object.defineProperty(video, 'duration', { value: 300, configurable: true });
+		video.currentTime = 45;
+		await act(() => router.navigate('/course/c/c%2FOne?t=120'));
+		expect(video.currentTime).toBe(120);
+		await act(() => router.navigate('/course/c/c%2FOne?t=0'));
+		expect(video.currentTime).toBe(0);
+	});
+
+	it('hides transcoding options for remote courses even when server transcoding is enabled', async () => {
+		vi.spyOn(transport, 'mediaCapabilities').mockResolvedValue({ transcoding: true });
+		const remoteCatalog: Catalog = { ...catalog, nodes: [{ ...catalog.nodes[0], remote: true }] };
+		const { client } = renderApp('/course/c/c%2FOne', { catalog: remoteCatalog });
+		await screen.findByLabelText('Lesson player: One');
+		await waitFor(() => expect(client.getQueryState(['media-capabilities'])?.status).toBe('success'));
+		fireEvent.click(screen.getByRole('button', { name: 'Player settings' }));
+		await screen.findByRole('menuitem', { name: 'Loop a section' });
+		expect(screen.queryByRole('menuitem', { name: 'Play with transcoding' })).toBeNull();
+	});
+
+	it('renders a padded empty state with an action when the lesson is not found', async () => {
+		renderApp('/course/c/c%2FMissing', { catalog });
+		expect(await screen.findByRole('heading', { name: 'This lesson is not here any more' })).toBeTruthy();
+		expect(screen.getByText('It may have been renamed or removed.')).toBeTruthy();
+		const open = screen.getByRole('link', { name: 'Open the course' });
+		expect(open.getAttribute('href')).toBe('/course/c');
+	});
+
+	it('wires TextReader with completion, favorite, untimed notes and cards for text lessons', async () => {
+		const md: FileEntry = { name: 'notes.md', path: 'c/Read/notes.md', size: 120, mediaId: 'text-1', kind: 'material', availability: 'available' };
+		const textCatalog: Catalog = { ...catalog, nodes: [{ ...catalog.nodes[0], children: [lesson('Read', [md])] }] };
+		vi.spyOn(transport, 'readMediaSlice').mockResolvedValue({ bytes: new TextEncoder().encode('# Hello\nWorld'), total: 13 });
+		renderApp('/course/c/c%2FRead', { catalog: textCatalog });
+		expect(await screen.findByRole('article', { name: 'notes.md' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Mark as completed' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Favorite lesson' })).toBeTruthy();
+		expect(screen.getByRole('tab', { name: /^Notes/ })).toBeTruthy();
+		expect(screen.getByRole('tab', { name: /^Cards/ })).toBeTruthy();
+		expect(await screen.findByLabelText('Note text')).toBeTruthy();
+		expect(screen.queryByRole('tab', { name: /^Timestamps/ })).toBeNull();
 	});
 
 });

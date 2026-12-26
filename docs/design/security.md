@@ -260,7 +260,7 @@ described below. The desktop application is single-user and has no accounts.
 - **Desktop has no accounts and no at-rest encryption.** Anyone with access to the machine profile
   can read the local database.
 - **Remote source coverage is uneven.** WebDAV and SMB credentials are encrypted at rest with the
-  same store, but remote sources have no custom cover, manual ordering, search indexing or
+  same store, but remote sources have no custom cover, manual ordering or
   transcoding. SMB uses NTLM only (no Kerberos) and no end-to-end test against a real SMB server
   runs in CI; URL validation, error mapping and credential non-disclosure are covered by unit tests.
 

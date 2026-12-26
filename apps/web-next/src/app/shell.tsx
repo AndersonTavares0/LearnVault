@@ -1,15 +1,17 @@
 import { ChevronLeft, ChevronsUpDown, createLucideIcon, History, Keyboard, KeyRound, LogOut, Moon, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { routerPath } from '@/components/course-card';
 import { DesktopTitlebar } from '@/components/desktop-titlebar';
 import { GlobalSearch } from '@/components/global-search';
+import { UserAvatar, userDisplayLabel } from '@/components/user-avatar';
 import { IndexingIndicator } from '@/components/indexing-indicator';
 import { OfflineBanner } from '@/components/offline-banner';
 import { UpdateNotice } from '@/components/update-notice';
 import { FocusMenu } from '@/components/focus-menu';
 import { Button } from '@/components/ui/button';
+import { Toaster } from '@/components/ui/toaster';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLocale } from '@/hooks/use-locale';
 import { useWide } from '@/hooks/use-wide';
@@ -26,12 +28,12 @@ import { reviewSessionActive } from '@/lib/review-session';
 import { setProgressOutboxScope } from '@/lib/progress-outbox';
 import type { SessionBootstrap } from '@/lib/session';
 import { SESSION_EXPIRED_EVENT } from '@/lib/session-guard';
-import { studySyncSupported } from '@/lib/player';
-import { pageAccount, transport, transportKind, type User } from '@/lib/transport';
+import { pageAccount, transportKind, type User } from '@/lib/transport';
+import { setDeleteOwner } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 import { QueryFailure } from '@/components/query-failure';
 import { AccountChanged } from './account-changed';
-import { keys, useCatalog, useRecent, useSession, SESSION_CHANGED_KEY } from './data';
+import { keys, useCatalog, useDueFlashcardCount, useRecent, useSession, SESSION_CHANGED_KEY } from './data';
 import { safeStorage } from './preferences';
 import { useSignOutFlow } from './sign-out';
 
@@ -58,7 +60,7 @@ const navItems = () => [
 /** Cards due now, for the Review badge; the same query the Review page uses. */
 function useDueCount(enabled: boolean): number {
 	const client = useQueryClient();
-	const due = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported && enabled, queryFn: () => transport.dueFlashcardCount() });
+	const due = useDueFlashcardCount(enabled);
 	// Every card a screen creates, grades or deletes is written into a cached list; the count follows all of them.
 	useEffect(() => client.getQueryCache().subscribe((event) => {
 		const [scope, list] = event.query.queryKey;
@@ -174,9 +176,9 @@ export function AppShell() {
 	// A 401, a refused account or a change in another tab re-reads the session; the lines below act on the answer.
 	useEffect(() => {
 		const onExpired = () => {
-			if (!userId) return;
+			if (!userId || !client.getQueryData<SessionBootstrap>(keys.session)?.user) return;
 			setSessionExpired(true);
-			void client.invalidateQueries({ queryKey: keys.session }).then(() => {
+			void client.invalidateQueries({ queryKey: keys.session }, { cancelRefetch: false }).then(() => {
 				if (client.getQueryData<SessionBootstrap>(keys.session)?.user) setSessionExpired(false);
 			});
 		};
@@ -223,6 +225,10 @@ function AppFrame({ user }: { user: User }) {
 		// Released on the way to sign-in, so signing back in reads the queue again and syncs it. The position
 		// queue stays: a closing lesson still saves into it after this cleanup.
 		return () => setFocusOutboxScope(null);
+	}, [userId]);
+	useEffect(() => {
+		setDeleteOwner(userId);
+		return () => setDeleteOwner(null);
 	}, [userId]);
 	useEffect(() => focusSaved.subscribe(() => {
 		void client.invalidateQueries({ queryKey: ['focus-summary'] });
@@ -322,11 +328,11 @@ function AppFrame({ user }: { user: User }) {
 									)}
 								</NavLink>
 							)}
-							<AccountMenu username={user.username} userId={user.userId} isAdmin={Boolean(user.isAdmin)} collapsed={collapsed} />
+							<AccountMenu user={user} collapsed={collapsed} />
 						</div>
 					</div>
 				</header>
-				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+				<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
 					{wide && !lessonRoute && !focusSession && <TopBar locked={locked} />}
 					{locked ? <CredentialsBanner /> : (
 						<>
@@ -336,6 +342,8 @@ function AppFrame({ user }: { user: User }) {
 						</>
 					)}
 					<MainContent key={user.userId} pathname={location.pathname} search={location.search} bare={focusSession} />
+					{/* Clears what holds the bottom edge: the grades of a review, the study sheet of a lesson, the tab bar. */}
+					<Toaster className={focusSession ? 'bottom-[calc(9rem+env(safe-area-inset-bottom))]' : cn('bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:bottom-6', lessonRoute && 'max-sm:bottom-[calc(5.5rem+env(safe-area-inset-bottom))]')} />
 				</div>
 				{!locked && !focusSession && <MobileTabs due={due} hidden={lessonRoute} />}
 			</div>
@@ -417,22 +425,24 @@ function SkipLink() {
 	);
 }
 
-/** Account row at the foot of the rail (Rail board): initials, name, role and the up/down chevrons. On phones the account lives in "Você". */
-function AccountMenu({ username, userId, isAdmin, collapsed = false }: { username: string; userId: string; isAdmin: boolean; collapsed?: boolean }) {
+/** Account row at the foot of the rail (Rail board): avatar, name, role and the up/down chevrons. On phones the account lives in "Você". */
+function AccountMenu({ user, collapsed = false }: { user: Pick<User, 'userId' | 'username' | 'displayName' | 'isAdmin' | 'avatarVersion'>; collapsed?: boolean }) {
 	useLocale();
 	const navigate = useNavigate();
-	const { requestSignOut, dialog } = useSignOutFlow(userId);
+	const { requestSignOut, dialog } = useSignOutFlow(user.userId);
+	const display = userDisplayLabel(user);
+	const isAdmin = Boolean(user.isAdmin);
 
 	return (
 		<>
 			<DropdownMenu>
-				<DropdownMenuTrigger render={<Button variant="ghost" size="icon" title={collapsed ? username : undefined} className={cn('max-lg:hidden', !collapsed && 'lg:h-12 lg:w-full lg:justify-start lg:gap-2.5 lg:px-2 lg:text-left')} aria-label={tr(`Account: ${username}`, `Conta: ${username}`)} />}>
+				<DropdownMenuTrigger render={<Button variant="ghost" size="icon" title={collapsed ? display : undefined} className={cn('max-lg:hidden', !collapsed && 'lg:h-12 lg:w-full lg:justify-start lg:gap-2.5 lg:px-2 lg:text-left')} aria-label={tr(`Account: ${display}`, `Conta: ${display}`)} />}>
 					{/* The initials are drawn by CSS so they stay out of the visible label, which must match "Account: <name>"; the role below it is drawn the same way. */}
-					<span data-initial={username.trim().slice(0, 2).toUpperCase() || '?'} className="grid size-7 shrink-0 place-items-center rounded-full bg-[#414346] text-xs font-semibold text-white before:content-[attr(data-initial)] dark:bg-[#34363A] dark:text-[#E9EAEB]" aria-hidden="true" />
+					<UserAvatar user={user} size="sm" />
 					{!collapsed && (
 						<>
 							<span className="flex min-w-0 flex-col text-left leading-tight">
-								<span className="truncate text-sm font-medium">{username}</span>
+								<span className="truncate text-sm font-medium">{display}</span>
 								{isAdmin && <span aria-hidden="true" data-role={tr('Administrator', 'Administrador')} className="truncate text-xs font-normal text-muted-foreground before:content-[attr(data-role)]" />}
 							</span>
 							<ChevronsUpDown className="ml-auto size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
@@ -442,7 +452,7 @@ function AccountMenu({ username, userId, isAdmin, collapsed = false }: { usernam
 				<DropdownMenuContent align="end" className="w-56">
 					{/* Base UI requires group labels inside a group. */}
 					<DropdownMenuGroup>
-						<DropdownMenuLabel className="truncate">{username}</DropdownMenuLabel>
+						<DropdownMenuLabel className="truncate">{display}</DropdownMenuLabel>
 					</DropdownMenuGroup>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem onClick={() => navigate('/settings#profile')}><UserRound />{tr('Profile', 'Perfil')}</DropdownMenuItem>

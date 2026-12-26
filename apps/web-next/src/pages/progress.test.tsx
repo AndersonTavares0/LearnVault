@@ -49,9 +49,9 @@ describe('progress', () => {
 
 	it('shows a message instead of an empty chart, and no focus time as "0 min"', async () => {
 		vi.spyOn(transport, 'focusSummary').mockResolvedValue({ todayMinutes: 0, weekMinutes: 0, weekSessions: 0, totalMinutes: 0, totalSessions: 0, completionRate: 0, bestDay: null, days: [] });
-		renderApp('/progress', { catalog, rewards });
+		renderApp('/progress', { catalog, rewards, recent: [{ ...done('a'), completed: false, positionSeconds: 90 }] });
 		expect(await screen.findByText('No focus time yet')).toBeTruthy();
-		expect(screen.getByRole('link', { name: 'Start a focus session' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Start a focus session' }).getAttribute('href')).toBe('/course/rust/c%2Fa');
 		expect(screen.queryByRole('table', { name: 'Focus minutes by day', hidden: true })).toBeNull();
 		expect(screen.getByText('0 min')).toBeTruthy();
 	});
@@ -95,6 +95,14 @@ describe('progress', () => {
 		fireEvent.click(screen.getByRole('button', { name: 'Year' }));
 		expect(screen.getByText('Last 12 months')).toBeTruthy();
 		expect(screen.getByRole('table', { name: 'Focus minutes by month', hidden: true })).toBeTruthy();
+	});
+
+	it('uses singular card count when there is one card', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([
+			{ cardId: 'c1', mediaId: 'a', positionSeconds: null, front: 'Q', back: 'A', intervalDays: 1, nextDue: Math.floor(Date.now() / 1000) + 86400, lapses: 0, suspended: false, createdAt: 1, updatedAt: 1 }
+		]);
+		renderApp('/progress', { catalog, rewards });
+		expect(await screen.findByText('1 card, 0 due')).toBeTruthy();
 	});
 
 	it('reports a focus summary failure instead of showing zero activity and can retry', async () => {

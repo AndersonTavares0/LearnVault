@@ -1,6 +1,6 @@
 import { formatMinutes } from '@/lib/catalog';
 import { tr } from '@/lib/i18n';
-import { parseMarkdown, type Block, type Inline } from '@/lib/markdown';
+import { parseMarkdown, safeHref, type Block, type Inline } from '@/lib/markdown';
 import type { ReviewRating } from '@/lib/transport';
 
 /** Anki's plain-text exchange: one card per line, front and back separated by a tab. */
@@ -20,6 +20,42 @@ export type TsvExportOptions = {
 };
 
 export const REVIEW_RATINGS: readonly ReviewRating[] = ['again', 'hard', 'good', 'easy'] as const;
+
+/** Default session size when more cards are due, so a backlog stays finishable without hiding the rest. */
+export const REVIEW_BATCH_SIZE = 20;
+
+export type UpcomingDay = { key: string; label: string; count: number; isToday: boolean };
+
+/** Counts non-suspended cards due over the next 7 local calendar days (today includes anything overdue). */
+export function upcomingDueByDay(cards: readonly { suspended?: boolean; nextDue: number }[], now: number, locale: string): UpcomingDay[] {
+	const base = new Date(now * 1000);
+	const startOfToday = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+	const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short' });
+	const days: UpcomingDay[] = Array.from({ length: 7 }, (_, offset) => {
+		const date = new Date(startOfToday.getFullYear(), startOfToday.getMonth(), startOfToday.getDate() + offset);
+		const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+		const label = offset === 0 ? tr('Today', 'Hoje') : weekday.format(date).replace(/\.$/, '');
+		return { key, label, count: 0, isToday: offset === 0 };
+	});
+	const bounds = Array.from({ length: 8 }, (_, offset) =>
+		Math.floor(new Date(startOfToday.getFullYear(), startOfToday.getMonth(), startOfToday.getDate() + offset).getTime() / 1000)
+	);
+	for (const card of cards) {
+		if (card.suspended) continue;
+		if (card.nextDue < bounds[1]) {
+			days[0].count += 1;
+			continue;
+		}
+		if (card.nextDue >= bounds[7]) continue;
+		for (let i = 1; i < 7; i += 1) {
+			if (card.nextDue < bounds[i + 1]) {
+				days[i].count += 1;
+				break;
+			}
+		}
+	}
+	return days;
+}
 
 export function ratingLabel(rating: ReviewRating): string {
 	switch (rating) {
@@ -83,6 +119,7 @@ function inlineToHtml(inlines: Inline[]): string {
 		.map((item) => {
 			const safe = escapeHtml(item.text);
 			if (item.code) return `<code>${safe}</code>`;
+			if (item.href && !item.href.startsWith('#')) return `<a href="${escapeHtmlAttribute(item.href)}">${safe}</a>`;
 			if (item.bold) return `<b>${safe}</b>`;
 			if (item.italic) return `<i>${safe}</i>`;
 			if (item.underline) return `<u>${safe}</u>`;
@@ -97,8 +134,9 @@ function blockToHtml(block: Block): string {
 	}
 	if (block.kind === 'list') {
 		const tag = block.ordered ? 'ol' : 'ul';
+		const startAttr = block.ordered && block.start && block.start !== 1 ? ` start="${block.start}"` : '';
 		const items = block.items.map((item) => `<li>${inlineToHtml(item)}</li>`).join('');
-		return `<${tag}>${items}</${tag}>`;
+		return `<${tag}${startAttr}>${items}</${tag}>`;
 	}
 	if (block.kind === 'code') {
 		const language = /^[a-z0-9_+-]+$/i.test(block.language ?? '') ? block.language : '';
@@ -258,9 +296,15 @@ function htmlToMarkdown(raw: string): string {
 			const heading = inner.trim();
 			return heading ? `\n${Number(tag[1]) >= 3 ? '###' : '##'} ${heading}\n` : '';
 		}
+		if (tag === 'a') {
+			const href = safeHref(node.getAttribute('href') ?? '');
+			const label = inner.trim();
+			return href && !href.startsWith('#') && label ? `[${label}](${href})` : inner;
+		}
 		if (tag === 'ul' || tag === 'ol') {
 			const items = Array.from(node.children).filter((child) => child.tagName.toLowerCase() === 'li');
-			return `\n${items.map((item, index) => `${tag === 'ol' ? index + 1 + '.' : '-'} ${childrenText(item, depth + 1).trim()}`).join('\n')}\n`;
+			const start = tag === 'ol' ? Math.max(1, Number.parseInt(node.getAttribute('start') ?? '1', 10) || 1) : 1;
+			return `\n${items.map((item, index) => `${tag === 'ol' ? start + index + '.' : '-'} ${childrenText(item, depth + 1).trim()}`).join('\n')}\n`;
 		}
 		if (tag === 'li') return `\n- ${inner.trim()}\n`;
 		if (tag === 'p') return `\n\n${inner}\n\n`;

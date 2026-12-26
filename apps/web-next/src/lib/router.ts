@@ -1,5 +1,6 @@
 import { cleanTitle } from './catalog';
 import { isPdf } from './pdf';
+import { isTextFile } from './text-lesson';
 import { courseIdOf, lessonFromNode, type Catalog, type CatalogNode, type FileEntry, type Lesson } from './transport';
 
 export type Route = 'login' | 'home' | 'course' | 'player' | 'settings' | 'statistics' | 'notes' | 'history';
@@ -150,8 +151,8 @@ export function findLesson(catalog: Catalog | null, courseId: string | null, les
 			// Search and study records can link to a file inside a folder-based lesson.
 			if (node.role === 'lesson' && (loose || node.files.some(playable))) return lessonFromNode(node);
 			if (loose) return { title: loose.name, path: loose.path, media: [loose], subtitles: [], materials: [] };
-			// A PDF kept loose in the course or a module has no lesson node; it still opens in the reader.
-			const document = node.looseFiles.find((file) => file.path === lessonPath && readablePdf(file));
+			// A PDF or text file kept loose in the course or a module has no lesson node; it still opens in the reader.
+			const document = node.looseFiles.find((file) => file.path === lessonPath && readableDocument(file));
 			if (document) return { title: cleanMediaTitle(document.name), path: document.path, media: [], subtitles: [], materials: [document] };
 			if (node.path === lessonPath && node.role === 'module') {
 				// Older links may point at a folder that now lists its numbered videos separately.
@@ -184,6 +185,14 @@ function playableMedia(file: FileEntry): boolean {
 
 function readablePdf(file: FileEntry): boolean {
 	return isPdf(file) && Boolean(file.mediaId) && file.availability?.trim().toLowerCase() !== 'missing';
+}
+
+function readableText(file: FileEntry): boolean {
+	return isTextFile(file) && Boolean(file.mediaId) && file.availability?.trim().toLowerCase() !== 'missing';
+}
+
+function readableDocument(file: FileEntry): boolean {
+	return readablePdf(file) || readableText(file);
 }
 
 // Visible grouping of lessons in the canonical tree: module or category. The first level under the
@@ -257,14 +266,14 @@ export function indexLessonLocations(catalog: Catalog | null): ReadonlyMap<strin
 			}
 		}
 		visit(course, null, true);
-		// Loose files lose to every lesson in this course. A PDF outside a lesson opens in the reader (`findLesson`),
-		// so its progress, notes and cards belong to the course too.
+		// Loose files lose to every lesson in this course. A PDF or text file outside a lesson opens in the reader
+		// (`findLesson`), so its progress, notes and cards belong to the course too.
 		function visitLoose(node: CatalogNode, moduleTitle: string | null): void {
 			for (const file of node.role === 'lesson' ? [] : node.looseFiles) {
 				const id = file.mediaId;
 				if (!id || found.has(id)) continue;
 				const media = playableMedia(file);
-				if (media || readablePdf(file)) found.set(id, { courseId, courseTitle: course.title, moduleTitle, lesson: { title: cleanMediaTitle(file.name), path: file.path, media: media ? [file] : [], subtitles: [], materials: media ? [] : [file] } });
+				if (media || readableDocument(file)) found.set(id, { courseId, courseTitle: course.title, moduleTitle, lesson: { title: cleanMediaTitle(file.name), path: file.path, media: media ? [file] : [], subtitles: [], materials: media ? [] : [file] } });
 			}
 			for (const child of node.children) visitLoose(child, groupsLessons(child) ? child.title : moduleTitle);
 		}

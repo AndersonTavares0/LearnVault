@@ -26,6 +26,11 @@ describe('player preferences', () => {
 			subtitleLanguage: '',
 			pdfView: 'continuous',
 			pdfTheme: 'paper',
+			volume: 1,
+			muted: false,
+			captionsOn: true,
+			captionSize: 'medium',
+			textSize: 'medium',
 			lessons: {},
 			courseSpeeds: {}
 		});
@@ -85,10 +90,25 @@ describe('player preferences', () => {
 			autoNext: 'yes',
 			pdfView: 'scroll',
 			pdfTheme: 'midnight',
-			lessons: { broken: { mediaId: 12, subtitleId: 42 } }
+			volume: 1.2,
+			muted: 'yes',
+			captionsOn: null,
+			captionSize: 'huge',
+			textSize: 3,
+			lessons: { broken: { mediaId: 12, subtitleId: 42 }, [lessonPreferenceKey('c', 'l')]: { textPercent: 101 } }
 		}));
 
 		expect(readPlayerPreferences(storage, 'http-user:user-a')).toEqual(createDefaultPlayerPreferences());
+	});
+
+	it('keeps volume, subtitles, text size and the place in a text', () => {
+		const storage = new MemoryStorage();
+		const preferences = updateLessonPreference(
+			{ ...createDefaultPlayerPreferences(), volume: 0, muted: true, captionsOn: false, captionSize: 'xlarge' as const, textSize: 'small' as const },
+			'course-1', 'reading.md', { textPercent: 45 }
+		);
+		expect(writePlayerPreferences(storage, 'http-user:user-a', preferences)).toBe(true);
+		expect(readPlayerPreferences(storage, 'http-user:user-a')).toEqual(preferences);
 	});
 
 	it('keeps the PDF reading mode and theme per user', () => {

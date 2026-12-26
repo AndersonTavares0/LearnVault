@@ -34,6 +34,11 @@ describe('buildLibrary', () => {
 		expect(library.resume.map((entry) => [entry.location.courseId, entry.progress.mediaId])).toEqual([['rust', 'r2'], ['art', 'a2']]);
 	});
 
+	it('does not resume a lesson whose completion was undone before it was ever watched', () => {
+		const library = buildLibrary({ catalog, recent: [progress('r2', false, 0), progress('r1', false)], favoriteCourseIds: new Set() });
+		expect(library.resume.map((entry) => entry.progress.mediaId)).toEqual(['r1']);
+	});
+
 	it('records the newest study time per course', () => {
 		const library = buildLibrary({
 			catalog,
