@@ -23,8 +23,8 @@ type Props = {
 	activePath?: string | null;
 	/** Opens the starting lesson’s module without marking the lesson as active. */
 	initialOpenPath?: string | null;
-	/** Every module starts open: the list holds only what a search or a filter matched. */
-	openAll?: boolean;
+	/** The whole course, when `nodes` holds only what a search or a filter matched: numbers stay the same and every module starts open. */
+	filteredFrom?: CatalogNode[];
 	/** Bumping `n` opens or closes every module at once (the Expand all / Collapse all buttons). */
 	signal?: { open: boolean; n: number };
 	/** Tighter rows for the player sidebar: shorter lessons and modules. */
@@ -108,8 +108,9 @@ const sheetChevron = 'size-4 shrink-0 text-muted-foreground transition-transform
  * the course page and the player sidebar.
  */
 export function Curriculum(props: Props) {
-	const numbers = lessonNumbers(props.nodes);
-	const labels = lessonLabels(props.nodes);
+	const all = props.filteredFrom ?? props.nodes;
+	const numbers = lessonNumbers(all);
+	const labels = lessonLabels(all);
 	const rootSiblings = props.nodes.map((node) => node.path);
 	return (
 		<ul className={cn(props.compact ? 'space-y-px' : 'border-y border-[var(--study-rule)]')}>
@@ -117,7 +118,7 @@ export function Curriculum(props: Props) {
 				<CurriculumNode
 					key={node.path}
 					node={node}
-					index={index + 1}
+					index={props.filteredFrom ? all.findIndex(({ path }) => path === node.path) + 1 : index + 1}
 					numbers={numbers}
 					labels={labels}
 					parentPath=""
@@ -159,7 +160,7 @@ function ReorderControls({ title, siblingIndex, siblingPaths, parentPath, disabl
 }
 
 function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { node: CatalogNode; index?: number; moduleTitle?: string }) {
-	const [open, setOpen] = useState(() => props.openAll || contains(node, props.activePath ?? props.initialOpenPath));
+	const [open, setOpen] = useState(() => props.filteredFrom !== undefined || contains(node, props.activePath ?? props.initialOpenPath));
 	const [seen, setSeen] = useState(props.signal?.n ?? 0);
 	if (props.signal && props.signal.n !== seen) {
 		setSeen(props.signal.n);

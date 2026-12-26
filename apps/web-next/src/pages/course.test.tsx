@@ -314,6 +314,8 @@ describe('course page', () => {
 		expect(screen.getByRole('link', { name: 'Ownership' }).closest('details')?.open).toBe(true);
 		fireEvent.change(box, { target: { value: 'lifetimes' } });
 		expect(screen.getByText('Lifetimes').closest('details')?.open).toBe(true);
+		// A match keeps the number it has in the course.
+		expect(screen.getByText('2.1')).toBeTruthy();
 		fireEvent.change(box, { target: { value: '' } });
 		expect(screen.getByRole('link', { name: 'Ownership' }).closest('details')?.open).toBe(true);
 		fireEvent.change(box, { target: { value: 'nothing like it' } });

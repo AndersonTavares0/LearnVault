@@ -68,7 +68,7 @@ export function CardTable({ cards, now, lessonLocations: externalLocations }: { 
 	const catalog = useCatalog(!externalLocations);
 	const [text, setText] = useState('');
 	const [filter, setFilter] = useState<Filter>('all');
-	const [deck, setDeck] = useState('');
+	const [deck, setDeck] = useState('all');
 	const [page, setPage] = useState(0);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -87,7 +87,7 @@ export function CardTable({ cards, now, lessonLocations: externalLocations }: { 
 		return [...map].sort((a, b) => a[1].localeCompare(b[1]));
 	}, [rows]);
 
-	const inDeck = useMemo(() => rows.filter((row) => !deck || row.deckId === deck), [rows, deck]);
+	const inDeck = useMemo(() => rows.filter((row) => deck === 'all' || row.deckId === deck), [rows, deck]);
 	const counts = useMemo(() => {
 		const totals = Object.fromEntries(Object.entries(FILTERS).map(([id, matches]) => [id, inDeck.filter((row) => matches(row.card, now)).length]));
 		return { all: inDeck.length, ...totals } as Record<Filter, number>;
@@ -121,7 +121,7 @@ export function CardTable({ cards, now, lessonLocations: externalLocations }: { 
 					<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 					<Input type="search" value={text} onChange={(event) => refilter(setText)(event.target.value)} aria-label={tr('Search cards', 'Buscar cartões')} placeholder={tr('Search front or back', 'Buscar na frente ou no verso')} className="pl-9" />
 				</div>
-				{decks.length > 1 && <OptionSelect aria-label={tr('Deck', 'Baralho')} className="max-w-full min-w-0 max-sm:flex-1 sm:max-w-72" value={deck} onChange={refilter(setDeck)} items={[{ value: '', label: tr('All decks', 'Todos os baralhos') }, ...decks.map(([value, label]) => ({ value, label }))]} />}
+				{decks.length > 1 && <OptionSelect aria-label={tr('Deck', 'Baralho')} className="max-w-full min-w-0 max-sm:flex-1 sm:max-w-72" value={deck} onChange={refilter(setDeck)} items={[{ value: 'all', label: tr('All decks', 'Todos os baralhos') }, ...decks.map(([value, label]) => ({ value, label }))]} />}
 			</div>
 			<div role="group" aria-label={tr('Card state', 'Estado do cartão')} className="-mx-2.5 flex flex-wrap gap-0.5">
 				{filters.map(([id, label]) => (

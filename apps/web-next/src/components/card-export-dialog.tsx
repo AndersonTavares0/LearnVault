@@ -153,7 +153,7 @@ export function CardExportDialog({
 				<DialogHeader>
 					<DialogTitle className="text-base font-semibold">{tr('Export cards', 'Exportar cartões')}</DialogTitle>
 				</DialogHeader>
-				<div className="space-y-4">
+				<div className="min-w-0 space-y-4">
 					<OptionSelect
 						aria-label={tr('Deck to export', 'Baralho para exportar')}
 						className="w-full"
@@ -202,16 +202,16 @@ export function CardExportDialog({
 						{tr('Include suspended', 'Incluir suspensos')}
 					</label>
 
-					<div className="flex items-center justify-end gap-2 pt-1">
+					<div className="flex flex-wrap justify-end gap-2 pt-1">
 						<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{tr('Cancel', 'Cancelar')}</Button>
 						{downloadUrl ? (
 							<a
 								href={downloadUrl}
 								download={filename}
 								onClick={() => onOpenChange(false)}
-								className={buttonVariants()}
+								className={cn(buttonVariants(), 'max-w-full')}
 							>
-								{tr(`Download ${filename}`, `Baixar ${filename}`)}
+								<span className="truncate">{tr(`Download ${filename}`, `Baixar ${filename}`)}</span>
 							</a>
 						) : (
 							<Button type="button" disabled>{tr('No cards to export', 'Nenhum cartão para exportar')}</Button>

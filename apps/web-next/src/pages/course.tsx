@@ -241,6 +241,8 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const dueCards = courseCards.filter((card) => !card.suspended && card.nextDue <= now).length;
 	const progressPercent = lessons.length > 0 ? Math.round((doneLessons / lessons.length) * 100) : 0;
 	const [params, setParams] = useSearchParams();
+	// The ribbon marks one book in the whole library: the course studied last.
+	const isLastStudied = Boolean(recent.data?.[0] && findLessonLocation(catalog.data ?? null, recent.data[0].mediaId)?.courseId === courseId);
 	const tab = TABS.find((id) => id === params.get('tab')) ?? 'content';
 	const setTab = (next: string) => setParams(next === 'content' ? {} : { tab: next }, { replace: true });
 	// Until the history arrives the page cannot tell a new course from one to resume, so it does not guess.
@@ -262,8 +264,8 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 			{catalog.isError && <QueryFailure message={tr('Could not refresh the course.', 'Não foi possível atualizar o curso.')} retry={() => void catalog.refetch()} />}
 			{scanUnverified && <CourseScanNotice status={needsIndexing ? 'not_started' : 'incomplete'} />}
 			<header data-course-hero className="flex flex-col gap-3">
-				<ClothCard course={course} profile={user?.userId ?? ''} ribbon={doneLessons < lessons.length && hasStarted} label={tr('Course', 'Curso')}>
-					<h1 className="pr-10 pb-1 font-heading text-[1.625rem] leading-[1.18] font-medium tracking-[-0.015em] text-balance wrap-anywhere sm:text-[2.125rem]">{course.title}</h1>
+				<ClothCard course={course} profile={user?.userId ?? ''} ribbon={isLastStudied} label={tr('Course', 'Curso')}>
+					<h1 className="pr-10 pb-1 font-heading text-[min(1.625rem,8vw)] leading-[1.18] font-medium tracking-[-0.015em] text-balance wrap-anywhere sm:text-[2.125rem]">{course.title}</h1>
 					<div role="group" aria-label={tr('Course at a glance', 'Resumo do curso')} className="mt-1.5 flex flex-wrap gap-x-3.5 gap-y-1 text-sm text-muted-foreground">
 						{facts.map((fact) => <span key={String(fact)}>{fact}</span>)}
 					</div>
@@ -337,7 +339,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 								<div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-due-soft px-4 py-3 text-sm text-due-text">
 									<TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
 									<p className="min-w-0 flex-1 basis-60"><strong className="font-semibold">{missingLessons === 1 ? tr('1 lesson without media.', '1 aula sem mídia.') : tr(`${missingLessons} lessons without media.`, `${missingLessons} aulas sem mídia.`)}</strong> {tr('Progress is kept; it returns when the file is back.', 'O progresso fica guardado; ele volta quando o arquivo voltar.')}</p>
-									{status !== 'missing' && <button type="button" onClick={() => setStatus('missing')} className="inline-flex min-h-8 items-center rounded-sm underline underline-offset-4 touch:min-h-11 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('Show them', 'Mostrar')}</button>}
+									{status !== 'missing' && lessons.length > 0 && <button type="button" onClick={() => setStatus('missing')} className="inline-flex min-h-8 items-center rounded-sm underline underline-offset-4 touch:min-h-11 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('Show them', 'Mostrar')}</button>}
 								</div>
 							)}
 							{showCurriculum ? (
@@ -375,7 +377,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 										<Curriculum
 											key={filtering ? `${status} ${needle}` : ''}
 											nodes={filteredNodes}
-											openAll={filtering}
+											filteredFrom={filtering ? course.children : undefined}
 											courseId={courseId}
 											completed={completed}
 											favorites={favoriteMedia}
@@ -429,7 +431,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 							</TabsContent>
 						)}
 					</div>
-					{studySyncSupported && <CourseStudy notes={courseNotes.length} cards={courseCards.length} due={dueCards} courseId={courseId} />}
+					{studySyncSupported && <CourseStudy lessonsShown={tab === 'content'} notes={courseNotes.length} cards={courseCards.length} due={dueCards} courseId={courseId} />}
 				</div>
 			</Tabs>
 			<AlertDialog open={confirmReset} onOpenChange={(open) => { setConfirmReset(open); if (!open) { setResetNotes(false); setResetCards(false); } }}>
@@ -523,11 +525,11 @@ function CourseCards({ cards, now, catalog, courseId, loading }: { cards: Flashc
 }
 
 /** "Your study here": what the learner has made in this course. Under lg the tabs carry the counts, so only the due cards show. */
-function CourseStudy({ notes, cards, due, courseId }: { notes: number; cards: number; due: number; courseId: string }) {
+function CourseStudy({ lessonsShown, notes, cards, due, courseId }: { lessonsShown: boolean; notes: number; cards: number; due: number; courseId: string }) {
 	return (
-		<section aria-labelledby="course-study" className={cn('flex flex-col max-lg:order-first', due === 0 && 'max-lg:hidden')}>
+		<section aria-labelledby="course-study" className={cn('flex flex-col max-lg:order-first', (due === 0 || !lessonsShown) && 'max-lg:hidden')}>
 			<h2 id="course-study" className="pb-2 text-base font-semibold max-lg:sr-only">{tr('Your study here', 'Seu estudo aqui')}</h2>
-			<div className="flex flex-col border-y border-[var(--study-rule)] text-sm lg:divide-y lg:divide-[var(--study-rule)]">
+			<div className="flex flex-col border-[var(--study-rule)] text-sm lg:divide-y lg:border-y lg:divide-[var(--study-rule)]">
 				{notes + cards === 0 ? (
 					<p className="py-3 text-muted-foreground max-lg:hidden">{tr('Notes and cards you make in a lesson appear here.', 'As notas e os cartões que você criar numa aula aparecem aqui.')}</p>
 				) : (
@@ -537,7 +539,7 @@ function CourseStudy({ notes, cards, due, courseId }: { notes: number; cards: nu
 					</>
 				)}
 				{due > 0 && (
-					<div className="flex items-center justify-between gap-3 py-2.5">
+					<div className="flex items-center justify-between gap-3 lg:py-2.5">
 						<span className="font-medium text-due-text">{formatCount(due, tr('card due', 'cartão para hoje'), tr('cards due', 'cartões para hoje'))}</span>
 						<Link to={`/review?course=${encodeURIComponent(courseId)}&start=1`} aria-label={due === 1 ? tr('Review 1 card', 'Revisar 1 cartão') : tr(`Review ${due} cards`, `Revisar ${due} cartões`)} className={buttonVariants({ variant: 'outline', size: 'sm' })}>{tr('Review', 'Revisar')}</Link>
 					</div>

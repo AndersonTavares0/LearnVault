@@ -12,6 +12,7 @@ import { CardTable, STAGE_CHIP, stageName } from '@/components/card-table';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { CoursePicker, GONE, nextLabel, type DeckStats } from '@/components/course-picker';
 import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
+import { Markdown } from '@/components/markdown';
 import { OptionSelect } from '@/components/option-select';
 import { QueryFailure } from '@/components/query-failure';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -621,7 +622,7 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 													{lessonNote && (
 														<div className="mt-6 border-t border-[var(--study-rule)] pt-5">
 															<p className="mb-1.5 text-xs text-muted-foreground">{tr('Your note on this lesson', 'Sua nota nesta aula')}</p>
-															<p className="text-sm leading-relaxed whitespace-pre-line wrap-anywhere">{lessonNote.content}</p>
+															<Markdown text={lessonNote.content} />
 														</div>
 													)}
 												</>
