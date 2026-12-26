@@ -123,8 +123,8 @@ test('a running focus block is not credited to the next account', async ({ page,
 	expect(await focusSessions(page, origin)).toHaveLength(0);
 });
 
-// data.ts useSignOut clears the page even when /api/logout failed, so the cookie still opens the account.
-test.fail('a sign-out the server never received is not shown as done', async ({ page, origin }) => {
+// The cookie is HttpOnly, so only the server can end a session; a failed sign-out keeps the page open and offers a retry.
+test('a sign-out the server never received is not shown as done', async ({ page, origin }) => {
 	await signIn(page, origin);
 	await page.route('**/api/logout', (route) => route.abort('connectionrefused'));
 	await page.goto(`${origin}/#/you`);
@@ -132,6 +132,7 @@ test.fail('a sign-out the server never received is not shown as done', async ({ 
 	await page.waitForTimeout(500);
 	const signInPage = page.getByRole('heading', { level: 1, name: 'Sign in' });
 	const shownAsSignedOut = await signInPage.isVisible();
+	await expect(page.getByRole('alertdialog', { name: 'You are still signed in' })).toBeVisible();
 	await page.unroute('**/api/logout');
 	await page.reload();
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

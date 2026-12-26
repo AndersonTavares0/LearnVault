@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { tr } from '@/lib/i18n';
-import { focusSync, retryFocusSessions } from '@/lib/pomodoro-store';
+import { focusSync, pauseTimer, retryFocusSessions } from '@/lib/pomodoro-store';
 import { progressOutbox } from '@/lib/progress-outbox';
 import { useSignOut } from './data';
 import { clearUserLocalData } from './preferences';
@@ -10,19 +10,24 @@ import { clearUserLocalData } from './preferences';
 /**
  * Sign-out with its warning, shared by the desktop account menu and the phone "Você" page.
  * Unsynced focus sessions stay queued for this user; unsaved positions are dropped, so the
- * learner is asked first (docs/design/security.md). Render `dialog` once next to the trigger.
+ * learner is asked first (docs/design/security.md). A sign-out the server did not confirm keeps the
+ * session on screen, because the cookie still opens the account. Render `dialog` once next to the trigger.
  */
 export function useSignOutFlow(userId: string): { requestSignOut: () => void; dialog: ReactNode } {
 	const navigate = useNavigate();
 	const signOut = useSignOut();
 	const [unsynced, setUnsynced] = useState<{ sessions: number; positions: number } | null>(null);
-	const leave = () => signOut.mutate(undefined, { onSettled: () => { clearUserLocalData(userId); navigate('/login', { replace: true }); } });
+	const leave = () => signOut.mutate(undefined, { onSuccess: () => {
+		pauseTimer(); // away from the desk, the block must not finish by itself
+		clearUserLocalData(userId);
+		navigate('/login', { replace: true });
+	} });
 	const requestSignOut = () => {
 		const counts = { sessions: focusSync.get().pending.length, positions: progressOutbox.get().length };
 		if (counts.sessions > 0 || counts.positions > 0) setUnsynced(counts);
 		else leave();
 	};
-	const dialog = (
+	const dialog = (<>
 		<AlertDialog open={unsynced !== null} onOpenChange={(open) => !open && setUnsynced(null)}>
 			<AlertDialogContent>
 				<AlertDialogHeader>
@@ -40,6 +45,18 @@ export function useSignOutFlow(userId: string): { requestSignOut: () => void; di
 				</AlertDialogFooter>
 			</AlertDialogContent>
 		</AlertDialog>
-	);
+		<AlertDialog open={signOut.isError} onOpenChange={(open) => !open && signOut.reset()}>
+			<AlertDialogContent>
+				<AlertDialogHeader>
+					<AlertDialogTitle>{tr('You are still signed in', 'Você ainda está conectado')}</AlertDialogTitle>
+					<AlertDialogDescription>{tr('The server did not confirm the sign-out, so your account stays open in this browser. Try again before you leave a shared computer.', 'O servidor não confirmou a saída, então sua conta continua aberta neste navegador. Tente de novo antes de deixar um computador compartilhado.')}</AlertDialogDescription>
+				</AlertDialogHeader>
+				<AlertDialogFooter>
+					<AlertDialogCancel>{tr('Stay signed in', 'Continuar conectado')}</AlertDialogCancel>
+					<AlertDialogAction onClick={leave}>{tr('Try again', 'Tentar de novo')}</AlertDialogAction>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
+	</>);
 	return { requestSignOut, dialog };
 }

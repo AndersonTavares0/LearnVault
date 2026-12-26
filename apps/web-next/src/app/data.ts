@@ -139,7 +139,9 @@ export function useSignOut() {
 	const client = useQueryClient();
 	return useMutation({
 		mutationFn: () => transport.logout(),
-		onSettled: () => {
+		// Offline, the default would hold the request in silence instead of failing.
+		networkMode: 'always',
+		onSuccess: () => {
 			client.clear();
 			client.setQueryData(keys.session, { user: null, error: '' });
 		}
