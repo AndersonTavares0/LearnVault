@@ -104,6 +104,21 @@ fn wire(rating: &str) -> Value {
     }
 }
 
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+/// Sends what `device` queued to `server`, and gives `reader` everything from cursor 0.
+fn exchange(server: &Database, device: &Database, reader: &Database) {
+    let pending = pending_operations(device, OWNER, 100).unwrap();
+    push_operations(server, OWNER, "here", &pending).unwrap();
+    let batch = pull_operations(server, OWNER, "reader", 0, 100).unwrap();
+    apply_operations(reader, OWNER, &batch.items, batch.cursor).unwrap();
+}
+
 type ReviewRow = (String, i64, i64, i64, i64, i64);
 
 /// Schedule of the card and its whole log, with the state saved before each review.
@@ -119,7 +134,7 @@ fn schedule(db: &Database, owner: &str, card: &str) -> ((i64, i64, i64), Vec<Rev
     let log = conn
         .prepare(
             "SELECT rating, reviewed_at, previous_interval_days, previous_next_due, previous_lapses, next_due
-               FROM flashcard_review WHERE owner_id = ?1 AND card_id = ?2 ORDER BY reviewed_at, review_id",
+               FROM flashcard_review WHERE owner_id = ?1 AND card_id = ?2 ORDER BY review_id",
         )
         .unwrap()
         .query_map([owner, card], |row| {
@@ -170,7 +185,7 @@ fn applying_a_journal_with_every_payload_kind_again_changes_nothing() -> TestRes
         (
             "op-07",
             130,
-            json!({"kind": "note_deleted", "note_id": "n1~op-04"}),
+            json!({"kind": "note_deleted", "note_id": "n1~op-05"}),
         ),
         // Deleted and then written again by a device that had a newer edit.
         ("op-08", 100, note("n2", "gone", 100)),
@@ -678,5 +693,337 @@ fn a_pushed_undo_is_validated_and_no_existing_path_writes_one() -> TestResult {
     assert_eq!(pending_count(&browser, OWNER)?, 1);
     let pulled = pull_operations(&browser, OWNER, "desktop", 0, 10)?;
     assert!(!serde_json::to_string(&pulled)?.contains("flashcard_review_undone"));
+    Ok(())
+}
+
+/// A card with one review from a device whose clock is a year ahead, on every database.
+fn future_review(databases: &[&Database]) -> i64 {
+    let future = now() + 365 * DAY;
+    for db in databases {
+        apply(
+            db,
+            OWNER,
+            vec![
+                ("op-1", 100, card("c1", 100)),
+                ("op-2", future, review("c1", "good", future)),
+            ],
+        );
+    }
+    future
+}
+
+#[test]
+fn a_grade_given_now_counts_after_a_review_dated_in_the_future() -> TestResult {
+    let (here, server, reader) = (database(), database(), database());
+    let future = future_review(&[&here, &server, &reader]);
+    let stuck = schedule(&here, OWNER, "c1");
+
+    let start = now();
+    let again = queue_review(&here, OWNER, "here", "c1", ReviewRating::Again)?;
+    assert_eq!((again.interval_days, again.lapses), (0, 1));
+    assert!((start + 600..start + 660).contains(&again.next_due));
+
+    // Undo removes the learner's grade, not the review that is later on the calendar.
+    undo_flashcard_review(&here, OWNER, "c1")?;
+    assert_eq!(schedule(&here, OWNER, "c1"), stuck);
+    apply(
+        &here,
+        OWNER,
+        vec![("op-2", future, review("c1", "good", future))],
+    );
+    assert_eq!(schedule(&here, OWNER, "c1"), stuck);
+
+    // Without the undo, which is not sent yet, every device reaches the same schedule.
+    let (here, server, reader) = (database(), database(), database());
+    future_review(&[&here, &server, &reader]);
+    queue_review(&here, OWNER, "here", "c1", ReviewRating::Again)?;
+    queue_review(&here, OWNER, "here", "c1", ReviewRating::Hard)?;
+    queue_review(&here, OWNER, "here", "c1", ReviewRating::Again)?;
+    exchange(&server, &here, &reader);
+    assert_eq!(schedule(&here, OWNER, "c1").0.2, 2);
+    for db in [&server, &reader] {
+        assert_eq!(schedule(db, OWNER, "c1"), schedule(&here, OWNER, "c1"));
+    }
+    let before = dump(&reader);
+    exchange(&server, &here, &reader);
+    assert_eq!(dump(&reader), before);
+    Ok(())
+}
+
+#[test]
+fn a_reset_card_with_a_review_dated_in_the_future_can_be_graded_and_undone() -> TestResult {
+    let db = database();
+    let future = future_review(&[&db]);
+    let reset = reset_flashcard(&db, OWNER, "c1")?;
+    let good = queue_review(&db, OWNER, "here", "c1", ReviewRating::Good)?;
+    assert_eq!(good.interval_days, 1);
+    assert!((reset.next_due + DAY..reset.next_due + DAY + 60).contains(&good.next_due));
+
+    let undone = undo_flashcard_review(&db, OWNER, "c1")?;
+    assert_eq!(
+        (undone.interval_days, undone.next_due, undone.lapses),
+        (0, reset.next_due, 0)
+    );
+    let log = schedule(&db, OWNER, "c1").1;
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].1, future, "the other review is still there");
+    Ok(())
+}
+
+#[test]
+fn a_log_written_in_arrival_order_accepts_a_new_grade_and_its_undo() -> TestResult {
+    for reset in [false, true] {
+        let db = database();
+        let future = now() + 365 * DAY;
+        // As earlier versions stored them: each review starts from the state the last one left.
+        apply(&db, OWNER, vec![("op-1", 100, card("c1", 100))]);
+        db.connection().execute(
+            "INSERT INTO flashcard_review
+                 (owner_id, card_id, rating, previous_interval_days, next_due, reviewed_at,
+                  previous_next_due, previous_lapses)
+             VALUES ('ana', 'c1', 'good', 0, ?1 + 86400, ?1, 100, 0),
+                    ('ana', 'c1', 'again', 1, 2600, 2000, ?1 + 86400, 0)",
+            [future],
+        )?;
+        db.connection().execute(
+            "UPDATE flashcard SET interval_days = 0, next_due = 2600, lapses = 1",
+            [],
+        )?;
+        if reset {
+            reset_flashcard(&db, OWNER, "c1")?;
+        }
+        let before = schedule(&db, OWNER, "c1");
+        let start = now();
+        let good = queue_review(&db, OWNER, "here", "c1", ReviewRating::Good)?;
+        assert_eq!(good.interval_days, 1, "reset: {reset}");
+        assert!((start + DAY..start + DAY + 60).contains(&good.next_due));
+        undo_flashcard_review(&db, OWNER, "c1")?;
+        assert_eq!(schedule(&db, OWNER, "c1"), before, "reset: {reset}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_late_review_made_before_a_reset_does_not_change_the_card() -> TestResult {
+    for graded in [false, true] {
+        let db = database();
+        apply(
+            &db,
+            OWNER,
+            vec![
+                ("op-1", 100, card("c1", 100)),
+                ("op-2", 1_000, review("c1", "good", 1_000)),
+            ],
+        );
+        reset_flashcard(&db, OWNER, "c1")?;
+        if graded {
+            queue_review(&db, OWNER, "here", "c1", ReviewRating::Good)?;
+        }
+        let before = schedule(&db, OWNER, "c1");
+        apply(
+            &db,
+            OWNER,
+            vec![("op-3", 2_000, review("c1", "again", 2_000))],
+        );
+        let after = schedule(&db, OWNER, "c1");
+        assert_eq!(after.0, before.0, "graded after the reset: {graded}");
+        assert_eq!(after.1.len(), before.1.len() + 1);
+        assert_eq!(after.1[1].1, 2_000, "logged at its place in time");
+        // One made after the reset does count.
+        let later = now() + 2 * DAY;
+        apply(
+            &db,
+            OWNER,
+            vec![("op-4", later, review("c1", "again", later))],
+        );
+        assert_eq!(schedule(&db, OWNER, "c1").0, (0, later + 600, 1));
+    }
+    Ok(())
+}
+
+#[test]
+fn undoing_a_future_review_gives_the_same_result_before_and_after_the_grades_that_follow_it()
+-> TestResult {
+    let (here, server, reader) = (database(), database(), database());
+    let future = future_review(&[&here, &server]);
+    queue_review(&here, OWNER, "here", "c1", ReviewRating::Again)?;
+    let undo = || ("op-3", now(), undone("c1", "good", future));
+    // A review made in between by a device that never saw the future one.
+    let between = now() + DAY;
+    let other = || ("op-4", between, review("c1", "good", between));
+    apply(&here, OWNER, vec![other(), undo()]);
+
+    apply(&reader, OWNER, vec![("op-1", 100, card("c1", 100)), undo()]);
+    apply(&reader, OWNER, vec![other()]);
+    exchange(&server, &here, &reader);
+    assert_eq!(schedule(&here, OWNER, "c1").1.len(), 2);
+    assert_eq!(schedule(&reader, OWNER, "c1"), schedule(&here, OWNER, "c1"));
+    Ok(())
+}
+
+#[test]
+fn two_grades_in_the_same_second_do_not_depend_on_the_order_of_arrival() -> TestResult {
+    let grades = ["again", "hard", "good", "easy"];
+    for first in grades {
+        for second in grades.into_iter().filter(|grade| *grade != first) {
+            let (one, two) = (database(), database());
+            for (db, order) in [(&one, [first, second]), (&two, [second, first])] {
+                apply(db, OWNER, vec![("op-1", 100, card("c1", 100))]);
+                for grade in order {
+                    apply(db, OWNER, vec![("op", 1_000, review("c1", grade, 1_000))]);
+                }
+            }
+            assert_eq!(schedule(&one, OWNER, "c1"), schedule(&two, OWNER, "c1"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_local_change_is_newer_than_the_version_it_replaces() -> TestResult {
+    // The remote stamp is equal to the local clock, or ahead of it.
+    for ahead in [0, 5, 3_600] {
+        let db = database();
+        let stamp = now() + ahead;
+        let operations = journal(vec![
+            ("op-1", 100, card("c1", 100)),
+            (
+                "op-2",
+                stamp,
+                json!({"kind": "flashcard_updated", "card_id": "c1", "front": "theirs", "back": "A", "updated_at": stamp}),
+            ),
+            ("op-3", stamp, note("n1", "theirs", stamp)),
+            (
+                "op-4",
+                stamp,
+                json!({"kind": "progress", "media_id": "m1", "position_seconds": 10, "completed": false}),
+            ),
+            (
+                "op-5",
+                stamp,
+                json!({"kind": "preference", "video_speed": 150, "audio_speed": 100, "subtitle_language": ""}),
+            ),
+        ]);
+        apply_operations(&db, OWNER, &operations, 5)?;
+        learnvault_core::queue_flashcard_update(&db, OWNER, "here", "c1", "mine", "A")?;
+        let edited = queue_note_update(&db, OWNER, "here", "n1", "mine")?;
+        assert!(edited.updated_at > stamp);
+        learnvault_core::queue_position(&db, OWNER, "here", "m1", 70)?;
+        learnvault_core::queue_preference(&db, OWNER, "here", 200, 100, "")?;
+
+        let before = dump(&db);
+        apply_operations(&db, OWNER, &operations, 5)?;
+        assert_eq!(dump(&db), before, "remote clock ahead by {ahead}");
+        for operation in pending_operations(&db, OWNER, 10)? {
+            assert!(operation.client_at > stamp, "{operation:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newer_version_with_the_same_text_protects_the_note_from_an_older_delete() -> TestResult {
+    let operations = || {
+        vec![
+            ("op-1", 100, note("n1", "same", 100)),
+            ("op-3", 300, note("n1", "same", 300)),
+            (
+                "op-2",
+                200,
+                json!({"kind": "note_deleted", "note_id": "n1"}),
+            ),
+        ]
+    };
+    let db = database();
+    apply(&db, OWNER, operations());
+    assert_eq!(note_ids(&db, OWNER), ["n1"]);
+    let before = dump(&db);
+    apply(&db, OWNER, operations());
+    assert_eq!(dump(&db), before);
+    Ok(())
+}
+
+/// Documented limit (ADR 0007): an edit does not carry the whole card, so it cannot create it.
+#[test]
+fn a_card_edited_after_its_delete_survives_only_where_the_edit_arrived_first() -> TestResult {
+    let delete = || {
+        (
+            "op-2",
+            200,
+            json!({"kind": "flashcard_deleted", "card_id": "c1"}),
+        )
+    };
+    let edit = || {
+        (
+            "op-3",
+            300,
+            json!({"kind": "flashcard_updated", "card_id": "c1", "front": "edited", "back": "A", "updated_at": 300}),
+        )
+    };
+    let (edit_first, delete_first) = (database(), database());
+    apply(
+        &edit_first,
+        OWNER,
+        vec![("op-1", 100, card("c1", 100)), edit(), delete()],
+    );
+    apply(
+        &delete_first,
+        OWNER,
+        vec![("op-1", 100, card("c1", 100)), delete(), edit()],
+    );
+    let fronts = |db: &Database| -> Vec<String> {
+        learnvault_core::list_flashcards(db, OWNER, "m1")
+            .unwrap()
+            .into_iter()
+            .map(|card| card.front)
+            .collect()
+    };
+    assert_eq!(fronts(&edit_first), ["edited"]);
+    assert!(fronts(&delete_first).is_empty());
+
+    // A full card dated after the delete brings it back everywhere.
+    let full = || {
+        let mut value = card("c1", 100);
+        value["front"] = json!("edited");
+        value["text_updated_at"] = json!(300);
+        vec![("op-4", 300, value)]
+    };
+    apply(&edit_first, OWNER, full());
+    apply(&delete_first, OWNER, full());
+    assert_eq!(fronts(&edit_first), fronts(&delete_first));
+    Ok(())
+}
+
+#[test]
+fn a_delete_made_with_a_slow_clock_wins_only_when_it_is_dated_after_the_text() -> TestResult {
+    // The text was written an hour ahead of the clock of the device that deletes it.
+    let stamp = now() + 3_600;
+    let (here, server, reader) = (database(), database(), database());
+    for db in [&here, &server, &reader] {
+        apply(
+            db,
+            OWNER,
+            vec![
+                ("op-1", stamp, note("n1", "text", stamp)),
+                ("op-2", stamp, card("c1", stamp)),
+            ],
+        );
+    }
+    // Documented limit: an older desktop dates the delete with its own clock, and the text stays.
+    let old_delete = SyncOperationInput {
+        op_id: "op-3".into(),
+        client_at: now(),
+        payload: payload(json!({"kind": "note_deleted", "note_id": "n1"})),
+    };
+    push_operations(&server, OWNER, "old", &[old_delete])?;
+    assert_eq!(note_ids(&server, OWNER), ["n1"]);
+
+    queue_note_delete(&here, OWNER, "here", "n1")?;
+    learnvault_core::queue_flashcard_delete(&here, OWNER, "here", "c1")?;
+    exchange(&server, &here, &reader);
+    for db in [&server, &reader] {
+        assert!(note_ids(db, OWNER).is_empty());
+        assert!(learnvault_core::list_flashcards(db, OWNER, "m1")?.is_empty());
+    }
     Ok(())
 }

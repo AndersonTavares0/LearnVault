@@ -12,7 +12,7 @@
 //! broken system and are recorded as a known limitation, instead of being masked by a
 //! repeated identifier.
 
-use uuid::Uuid;
+use uuid::{NoContext, Timestamp, Uuid};
 
 /// Generates an opaque library identifier.
 pub fn new_library_id() -> String {
@@ -50,4 +50,21 @@ pub fn new_bookmark_id() -> String {
 /// Generates an opaque identifier for a sync operation or a device.
 pub fn new_sync_id() -> String {
     Uuid::now_v7().to_string()
+}
+
+/// Generates a sync identifier greater than `previous`, which may come from a device whose clock
+/// is ahead: the greatest version of a note is the current one.
+pub(crate) fn new_sync_id_after(previous: &str) -> String {
+    let id = new_sync_id();
+    if id.as_str() > previous {
+        return id;
+    }
+    let Some(timestamp) = Uuid::parse_str(previous)
+        .ok()
+        .and_then(|previous| previous.get_timestamp())
+    else {
+        return id;
+    };
+    let (seconds, _) = timestamp.to_unix();
+    Uuid::new_v7(Timestamp::from_unix(NoContext, seconds + 1, 0)).to_string()
 }

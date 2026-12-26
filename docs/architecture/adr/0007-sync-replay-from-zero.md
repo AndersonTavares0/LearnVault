@@ -59,9 +59,20 @@ Verified in the code (`crates/core/src/sync.rs`, `crates/core/src/study.rs`):
 - Devices that receive the same reviews in a different order now reach the same schedule.
 - Each edit of a synced note leaves one small tombstone. The server prunes tombstones after 180 days (ADR 0005); it does not replay
   its own journal. The desktop does not prune them.
-- Known limits: a note edited after a pull by a version older than this one has no tombstone, so its first replay adds one copy
-  of the replaced text. A progress or preference change made in the same second as a pulled one can be replaced by it. The
-  rule holds between devices with reasonable clocks, as every last-write-wins rule here does.
+- Known limits:
+  - A note edited after a pull by a version older than this one has no tombstone, so its first replay adds one copy of the
+    replaced text.
+  - Undone reviews from another device return once on the first replay, because no review-undo operation was sent before
+    this change.
+  - A delete sent by an older desktop with a slow clock can be dated before the text it meant to remove; the server ignores
+    it and keeps the text.
+  - A card kept because its edit is newer than an older delete is not recreated on devices that already applied the delete
+    first; package 5 must queue a full card when keeping or editing it.
+  - Unmarking a completed lesson does not survive a replay of the journal, because a position operation carrying the earlier
+    completion flag is merged with `OR`.
+  - A progress or preference change made in the same second as a pulled one can be replaced by it (local writes are now
+    stamped strictly newer than what they replace). The rule holds between devices with reasonable clocks, as every
+    last-write-wins rule here does.
 
 ## Validation and rollback
 

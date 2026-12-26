@@ -31,7 +31,8 @@
 //!   skipped, so an offline create never resurrects a deleted row, and a delete never removes
 //!   a note or card whose text is newer than it. A bookmark never changes, so its delete is final;
 //! - card reviews: identified by card, instant and rating, and scheduled in the order they
-//!   were made, whatever the order of arrival. An undone review leaves a tombstone and never
+//!   were made, whatever the order of arrival. A grade given on top of a review dated in the
+//!   future says so (`follows`) and is scheduled after it. An undone review leaves a tombstone and never
 //!   comes back;
 //! - preferences: last write wins by `client_at`.
 //!
@@ -212,6 +213,9 @@ pub enum SyncPayload {
         rating: String,
         /// Review instant reported by the device.
         reviewed_at: i64,
+        /// Instant of a review dated later that this one was made on top of (a clock was ahead).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        follows: Option<i64>,
     },
     /// Card review undone on the device; the fields identify the review.
     ///
@@ -671,6 +675,18 @@ fn enqueue_in(
     payload: &SyncPayload,
     client_at: i64,
 ) -> Result<String> {
+    let op_id = crate::ids::new_sync_id();
+    enqueue_as(conn, owner_id, device_id, payload, client_at, op_id)
+}
+
+fn enqueue_as(
+    conn: &Connection,
+    owner_id: &str,
+    device_id: &str,
+    payload: &SyncPayload,
+    client_at: i64,
+    op_id: String,
+) -> Result<String> {
     validate_id(device_id, "device")?;
     // A coalesced position keeps the completion flag seen in the dropped operations:
     // completion is monotonic per media, and dropping it would hide it from every
@@ -693,7 +709,6 @@ fn enqueue_in(
         other => other.clone(),
     };
     let payload = &payload;
-    let op_id = crate::ids::new_sync_id();
     conn.execute(
         "INSERT INTO sync_outbox (op_id, owner_id, device_id, client_at, payload, queued_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -767,7 +782,9 @@ pub fn queue_position(
             position_seconds,
             completed: progress.completed,
         };
-        Ok((progress, payload, now_unix_seconds()))
+        // Not older than the stored row, which may have been stamped ahead of this clock.
+        let client_at = progress.updated_at.max(now_unix_seconds());
+        Ok((progress, payload, client_at))
     })
 }
 
@@ -786,7 +803,8 @@ pub fn queue_completed(
             position_seconds: progress.position_seconds,
             completed,
         };
-        Ok((progress, payload, now_unix_seconds()))
+        let client_at = progress.updated_at.max(now_unix_seconds());
+        Ok((progress, payload, client_at))
     })
 }
 
@@ -835,13 +853,24 @@ fn queue_note(
         created_at: note.created_at,
         updated_at: note.updated_at,
     };
-    let op_id = enqueue_in(&transaction, owner_id, device_id, &payload, note.updated_at)?;
-    // The version edited here was replaced on purpose: receiving it again must not make a copy.
     let replaced: Option<String> = transaction.query_row(
         "SELECT sync_version FROM study_note WHERE owner_id = ?1 AND note_id = ?2",
         params![owner_id, note.note_id],
         |row| row.get(0),
     )?;
+    let op_id = match &replaced {
+        Some(version) => crate::ids::new_sync_id_after(version),
+        None => crate::ids::new_sync_id(),
+    };
+    let op_id = enqueue_as(
+        &transaction,
+        owner_id,
+        device_id,
+        &payload,
+        note.updated_at,
+        op_id,
+    )?;
+    // The version edited here was replaced on purpose: receiving it again must not make a copy.
     if let Some(version) = replaced {
         settle_version(
             &transaction,
@@ -1037,16 +1066,16 @@ pub fn queue_review(
     rating: ReviewRating,
 ) -> Result<Flashcard> {
     queue_change(db, owner_id, device_id, |conn| {
-        let (card, reviewed_at) =
-            crate::study::review_flashcard_timed_on(conn, owner_id, card_id, rating)?;
+        let review = crate::study::review_flashcard_timed_on(conn, owner_id, card_id, rating)?;
         Ok((
-            card.clone(),
+            review.card.clone(),
             SyncPayload::FlashcardReview {
-                card_id: card.card_id,
+                card_id: review.card.card_id,
                 rating: rating.as_str().to_owned(),
-                reviewed_at,
+                reviewed_at: review.reviewed_at,
+                follows: review.follows,
             },
-            reviewed_at,
+            review.reviewed_at,
         ))
     })
 }
@@ -1254,7 +1283,8 @@ fn apply_payload(
             card_id,
             rating,
             reviewed_at,
-        } => apply_review(conn, owner_id, card_id, rating, *reviewed_at),
+            follows,
+        } => apply_review(conn, owner_id, card_id, rating, *reviewed_at, *follows),
         SyncPayload::FlashcardReviewUndone {
             card_id,
             rating,
@@ -1428,8 +1458,21 @@ fn apply_note(
         return Ok(());
     }
     if row_content == content {
-        // No text to keep now, and none to copy if this version comes again after an edit.
-        return settle_version(conn, owner_id, note_id, op_id, updated_at);
+        // One of the two versions adds no text, so it never needs a copy. The row belongs to the
+        // newer one, or a delete made between them would remove it.
+        let older = match row_version.as_deref() {
+            Some(version) if version < op_id => {
+                conn.execute(
+                    "UPDATE study_note
+                        SET position_seconds = ?1, updated_at = MAX(updated_at, ?2), sync_version = ?3
+                      WHERE note_id = ?4",
+                    params![position_seconds, updated_at, op_id, note_id],
+                )?;
+                version
+            }
+            _ => op_id,
+        };
+        return settle_version(conn, owner_id, note_id, older, updated_at);
     }
 
     match row_version {
@@ -1862,6 +1905,7 @@ fn apply_review(
     card_id: &str,
     rating: &str,
     reviewed_at: i64,
+    follows: Option<i64>,
 ) -> Result<()> {
     let card_id = card_id.trim();
     if card_id.is_empty() {
@@ -1882,8 +1926,7 @@ fn apply_review(
     }
     // Cards travel now, but the create may reference media this device does not have yet. The
     // review then stays only in the journal, and a replay applies it once the card is here.
-    crate::study::record_review_on(conn, owner_id, card_id, rating, reviewed_at)?;
-    Ok(())
+    crate::study::record_review_on(conn, owner_id, card_id, rating, reviewed_at, follows)
 }
 
 /// Undoes a review once: a repeated undo finds the tombstone of the first.
