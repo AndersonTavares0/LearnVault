@@ -85,6 +85,28 @@ impl fmt::Display for CourseRootError {
 
 impl std::error::Error for CourseRootError {}
 
+/// Copies a settings file that cannot be understood to a free `<name>.unreadable-N` beside it.
+///
+/// Callers run it before replacing the file, so a corrupted list or one written by a newer
+/// version is never lost. An error means the file must not be replaced.
+pub fn preserve_unreadable(path: &Path) -> std::io::Result<()> {
+    let mut attempt = 1u32;
+    let copy = loop {
+        let mut name = path.as_os_str().to_owned();
+        name.push(format!(".unreadable-{attempt}"));
+        let candidate = PathBuf::from(name);
+        if std::fs::symlink_metadata(&candidate).is_err() {
+            break candidate;
+        }
+        attempt += 1;
+    };
+    std::fs::copy(path, &copy)?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&copy)?
+        .sync_all()
+}
+
 /// Legacy identifier of the first library.
 ///
 /// The root configured by the old deployment (and the root persisted by the desktop before

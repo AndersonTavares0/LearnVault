@@ -23,7 +23,9 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use learnvault_core::{CourseRoot, LEGACY_LIBRARY_ID, course_id_from_path, course_title};
+use learnvault_core::{
+    CourseRoot, LEGACY_LIBRARY_ID, course_id_from_path, course_title, preserve_unreadable,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -61,9 +63,18 @@ struct RegistryFile {
 
 /// Persisted entry of a course. The path is the only durable information.
 #[derive(Debug, Serialize, Deserialize)]
-struct StoredCourse {
+pub(crate) struct StoredCourse {
     id: String,
     path: PathBuf,
+}
+
+impl From<&RegisteredCourse> for StoredCourse {
+    fn from(course: &RegisteredCourse) -> Self {
+        Self {
+            id: course.id.clone(),
+            path: course.root.as_path().to_path_buf(),
+        }
+    }
 }
 
 /// Path of the registry file for a database. It sits next to the database, in the data directory;
@@ -76,24 +87,38 @@ pub(crate) fn registry_path(database_path: &Path) -> PathBuf {
     parent.join(REGISTRY_FILE_NAME)
 }
 
+/// Persisted entries, including those whose folder is absent. `Ok(None)` means there is no file;
+/// an error means the file exists but cannot be understood.
+fn read_registry(path: &Path) -> Result<Option<Vec<StoredCourse>>, RegistryError> {
+    let raw = match fs::read(path) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(RegistryError::Unreadable),
+    };
+    match serde_json::from_slice::<RegistryFile>(&raw) {
+        Ok(stored) if stored.version == REGISTRY_VERSION => Ok(Some(stored.courses)),
+        _ => Err(RegistryError::Unreadable),
+    }
+}
+
+/// Entries to edit before a write. The file, not memory, is the base: memory lacks the courses
+/// whose drive is absent.
+fn stored_courses(path: &Path, courses: &[RegisteredCourse]) -> Vec<StoredCourse> {
+    read_registry(path)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| courses.iter().map(StoredCourse::from).collect())
+}
+
 /// Loads the persisted registry.
 ///
 /// A missing, corrupted or unknown-version file results in an empty registry; each
 /// entry is revalidated with [`CourseRoot::resolve`] and a root that was removed, became inaccessible or was
-/// replaced by a link is silently dropped (the persisted list is not rewritten by
-/// a read). No path appears in messages.
+/// replaced by a link is left out of the result but stays in the file, so it returns through
+/// [`restore_returned_courses`]. No path appears in messages.
 pub(crate) fn load_registry(path: &Path) -> Vec<RegisteredCourse> {
-    let Ok(raw) = fs::read(path) else {
-        return Vec::new();
-    };
-    let Ok(stored) = serde_json::from_slice::<RegistryFile>(&raw) else {
-        return Vec::new();
-    };
-    if stored.version != REGISTRY_VERSION {
-        return Vec::new();
-    }
     let mut courses: Vec<RegisteredCourse> = Vec::new();
-    for entry in stored.courses {
+    for entry in read_registry(path).ok().flatten().unwrap_or_default() {
         let Ok(root) = CourseRoot::resolve(&entry.path) else {
             continue;
         };
@@ -108,6 +133,28 @@ pub(crate) fn load_registry(path: &Path) -> Vec<RegisteredCourse> {
         });
     }
     courses
+}
+
+/// Adds the persisted courses whose folder was absent and can be read again.
+///
+/// Folders are resolved without the lock, because an absent network share can take long to fail.
+pub(crate) fn restore_returned_courses(
+    courses: &std::sync::RwLock<Vec<RegisteredCourse>>,
+    courses_file: &Path,
+) {
+    let loaded = load_registry(courses_file);
+    let Ok(mut guard) = courses.write() else {
+        return;
+    };
+    // A course removed while the folders were being resolved must not come back.
+    let stored = stored_courses(courses_file, &guard);
+    for course in loaded {
+        if stored.iter().any(|entry| entry.id == course.id)
+            && !guard.iter().any(|known| known.id == course.id)
+        {
+            guard.push(course);
+        }
+    }
 }
 
 /// Seed course of legacy mode: the root configured by `--library-root`/`LIBRARY_DIR`
@@ -219,23 +266,19 @@ fn push_seeded_course_root(courses: &mut Vec<RegisteredCourse>, root: CourseRoot
 ///
 /// The temporary file is created exclusively (`create_new`) and swapped by `rename`; on Windows,
 /// since the standard API does not replace an existing destination, the destination is removed immediately
-/// before the swap. Serialization is the responsibility of the state's write lock.
-pub(crate) fn store_registry(
-    path: &Path,
-    courses: &[RegisteredCourse],
-) -> Result<(), RegistryError> {
+/// before the swap. Serialization is the responsibility of the state's write lock. An existing
+/// file that cannot be understood is copied beside itself first.
+pub(crate) fn store_registry(path: &Path, courses: Vec<StoredCourse>) -> Result<(), RegistryError> {
     let directory = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(directory).map_err(|_| RegistryError::WriteFailed)?;
 
+    if read_registry(path).is_err() {
+        preserve_unreadable(path).map_err(|_| RegistryError::WriteFailed)?;
+    }
+
     let stored = RegistryFile {
         version: REGISTRY_VERSION,
-        courses: courses
-            .iter()
-            .map(|course| StoredCourse {
-                id: course.id.clone(),
-                path: course.root.as_path().to_path_buf(),
-            })
-            .collect(),
+        courses,
     };
     let payload = serde_json::to_vec(&stored).map_err(|_| RegistryError::WriteFailed)?;
 
@@ -286,6 +329,8 @@ pub(crate) fn replace_file(source: &Path, dest: &Path) -> std::io::Result<()> {
 pub(crate) enum RegistryError {
     /// The registry could not be written safely.
     WriteFailed,
+    /// The registry exists but cannot be read, is corrupted or has an unknown version.
+    Unreadable,
 }
 
 /// Response for a registered course, without the path.
@@ -598,13 +643,22 @@ fn import_course(
 ) -> Result<RegisteredCourse, ImportFailure> {
     let candidate = Path::new(path);
     let root = CourseRoot::resolve(candidate).map_err(|_| ImportFailure::InvalidPath)?;
-    let course = RegisteredCourse {
+    let mut course = RegisteredCourse {
         id: course_id_from_path(root.as_path()),
         title: course_title(root.as_path()),
         root,
     };
 
     let mut guard = courses.write().map_err(|_| ImportFailure::WriteFailed)?;
+    let mut stored = stored_courses(courses_file, &guard);
+    // A folder back from an absent drive keeps the identity it was registered with.
+    let known = stored
+        .iter()
+        .find(|entry| entry.path == course.root.as_path())
+        .map(|entry| entry.id.clone());
+    if let Some(id) = &known {
+        course.id.clone_from(id);
+    }
     if guard.iter().any(|registered| registered.id == course.id) {
         return Err(ImportFailure::Duplicate);
     }
@@ -615,29 +669,29 @@ fn import_course(
     }) {
         return Err(ImportFailure::Overlap);
     }
-    let mut next = guard.clone();
-    next.push(course.clone());
-    store_registry(courses_file, &next).map_err(|_| ImportFailure::WriteFailed)?;
-    *guard = next;
+    if known.is_none() {
+        stored.push((&course).into());
+        store_registry(courses_file, stored).map_err(|_| ImportFailure::WriteFailed)?;
+    }
+    guard.push(course.clone());
     Ok(course)
 }
 
-/// Removes the course from the registry and persists the remaining list.
+/// Removes the course from the registry and persists the remaining list. A course whose drive is
+/// absent exists only in the file and can be removed too.
 fn remove_course(
     courses: &std::sync::RwLock<Vec<RegisteredCourse>>,
     courses_file: &Path,
     course_id: &str,
 ) -> Result<bool, RegistryError> {
     let mut guard = courses.write().map_err(|_| RegistryError::WriteFailed)?;
-    let next: Vec<RegisteredCourse> = guard
-        .iter()
-        .filter(|course| course.id != course_id)
-        .cloned()
-        .collect();
-    let removed = next.len() != guard.len();
+    let mut stored = stored_courses(courses_file, &guard);
+    let before = stored.len();
+    stored.retain(|entry| entry.id != course_id);
+    let removed = stored.len() != before;
     if removed {
-        store_registry(courses_file, &next)?;
-        *guard = next;
+        store_registry(courses_file, stored)?;
+        guard.retain(|course| course.id != course_id);
     }
     Ok(removed)
 }
@@ -660,7 +714,7 @@ mod tests {
 
     use super::{
         ImportFailure, RegisteredCourse, RegistryFile, import_course, load_registry, registry_path,
-        remove_course, seeded_courses, store_registry,
+        remove_course, restore_returned_courses, seeded_courses, store_registry,
     };
 
     fn write_registry_file(path: &std::path::Path, contents: &str) {
@@ -808,6 +862,65 @@ mod tests {
     }
 
     #[test]
+    fn a_course_on_an_absent_drive_survives_writes_and_returns() {
+        let temp = tempdir().unwrap();
+        let registry = temp.path().join("courses.json");
+        let drive = temp.path().join("drive");
+        let unplugged = temp.path().join("unplugged");
+        for path in [drive.join("A"), drive.join("B"), temp.path().join("C")] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        let root_b = drive.join("B").canonicalize().unwrap();
+        // The historical identity cannot be derived from the path again.
+        let stored = serde_json::json!({ "version": 1, "courses": [
+            { "id": "course-a", "path": drive.join("A").canonicalize().unwrap() },
+            { "id": "library-1", "path": root_b },
+        ]});
+        write_registry_file(&registry, &stored.to_string());
+        std::fs::rename(&drive, &unplugged).unwrap();
+
+        let courses = RwLock::new(load_registry(&registry));
+        assert!(courses.read().unwrap().is_empty());
+        let other = temp.path().join("C");
+        import_course(&courses, &registry, other.to_str().unwrap()).unwrap();
+        assert!(remove_course(&courses, &registry, "course-a").unwrap());
+
+        std::fs::rename(&unplugged, &drive).unwrap();
+        restore_returned_courses(&courses, &registry);
+        restore_returned_courses(&courses, &registry);
+        let ids = |courses: &[RegisteredCourse]| -> Vec<String> {
+            courses.iter().map(|course| course.id.clone()).collect()
+        };
+        let in_memory = ids(&courses.read().unwrap());
+        assert_eq!(in_memory.len(), 2);
+        assert_eq!(in_memory[1], "library-1");
+        assert_eq!(load_registry(&registry).len(), 2);
+
+        // Importing the returned folder before a refresh recovers the same identity.
+        let courses = RwLock::new(Vec::new());
+        let returned = import_course(&courses, &registry, root_b.to_str().unwrap()).unwrap();
+        assert_eq!(returned.id, "library-1");
+        assert_eq!(load_registry(&registry).len(), 2);
+    }
+
+    #[test]
+    fn an_unreadable_registry_is_kept_beside_the_new_one() {
+        let temp = tempdir().unwrap();
+        let registry = temp.path().join("courses.json");
+        let course = temp.path().join("Curso");
+        std::fs::create_dir(&course).unwrap();
+
+        for (copy, original) in [(1, "\0\0\0"), (2, r#"{"version":99,"courses":[]}"#)] {
+            write_registry_file(&registry, original);
+            let courses = RwLock::new(load_registry(&registry));
+            import_course(&courses, &registry, course.to_str().unwrap()).unwrap();
+            let kept = temp.path().join(format!("courses.json.unreadable-{copy}"));
+            assert_eq!(std::fs::read_to_string(kept).unwrap(), original);
+            assert_eq!(load_registry(&registry).len(), 1);
+        }
+    }
+
+    #[test]
     fn import_rejects_duplicates_and_invalid_paths() {
         let temp = tempdir().unwrap();
         let registry = temp.path().join("courses.json");
@@ -873,13 +986,13 @@ mod tests {
         let course = temp.path().join("Curso");
         std::fs::create_dir(&course).unwrap();
         let root = learnvault_core::CourseRoot::resolve(&course).unwrap();
-        let courses = vec![RegisteredCourse {
+        let courses = [RegisteredCourse {
             id: "course-1".to_owned(),
             title: "Curso".to_owned(),
             root,
         }];
 
-        store_registry(&registry, &courses).unwrap();
+        store_registry(&registry, courses.iter().map(Into::into).collect()).unwrap();
         let raw = std::fs::read_to_string(&registry).unwrap();
         let parsed: RegistryFile = serde_json::from_str(&raw).unwrap();
         assert_eq!(parsed.version, 1);
