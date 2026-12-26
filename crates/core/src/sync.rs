@@ -1427,6 +1427,29 @@ pub fn queue_review(
     })
 }
 
+/// Undoes the latest review of a card and queues `flashcard_review_undone` in the same
+/// transaction.
+pub fn queue_review_undo(
+    db: &Database,
+    owner_id: &str,
+    device_id: &str,
+    card_id: &str,
+) -> Result<Flashcard> {
+    queue_change(db, owner_id, device_id, |conn| {
+        let (card, rating, reviewed_at, undone_at) =
+            crate::study::undo_flashcard_review_timed_on(conn, owner_id, card_id)?;
+        Ok((
+            card.clone(),
+            SyncPayload::FlashcardReviewUndone {
+                card_id: card.card_id,
+                rating: rating.as_str().to_owned(),
+                reviewed_at,
+            },
+            undone_at,
+        ))
+    })
+}
+
 /// Stores the playback preferences and queues the operation in a single transaction.
 pub fn queue_preference(
     db: &Database,

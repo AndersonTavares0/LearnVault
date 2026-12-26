@@ -1758,12 +1758,25 @@ pub fn reset_flashcard(db: &Database, owner_id: &str, card_id: &str) -> Result<F
 /// The last one is the last scheduled, which is the learner's grade even when another review is
 /// dated in the future.
 /// A card reset after that review keeps the reset. The undo leaves a tombstone, so replaying the
-/// sync journal does not bring the review back, but it is not sent to other devices yet.
+/// sync journal does not bring the review back.
 pub fn undo_flashcard_review(db: &Database, owner_id: &str, card_id: &str) -> Result<Flashcard> {
     validate_owner(owner_id)?;
     let tx = db.connection().unchecked_transaction()?;
-    card_on(&tx, owner_id, card_id)?;
-    let (rating, reviewed_at) = tx
+    let (card, _, _, _) = undo_flashcard_review_timed_on(&tx, owner_id, card_id)?;
+    tx.commit()?;
+    Ok(card)
+}
+
+/// Undoes the last scheduled review inside an active connection and returns
+/// `(card, rating, reviewed_at, undone_at)`.
+pub(crate) fn undo_flashcard_review_timed_on(
+    conn: &Connection,
+    owner_id: &str,
+    card_id: &str,
+) -> Result<(Flashcard, ReviewRating, i64, i64)> {
+    validate_owner(owner_id)?;
+    card_on(conn, owner_id, card_id)?;
+    let (rating, reviewed_at) = conn
         .query_row(
             "SELECT rating, reviewed_at FROM flashcard_review
               WHERE owner_id = ?1 AND card_id = ?2
@@ -1775,17 +1788,10 @@ pub fn undo_flashcard_review(db: &Database, owner_id: &str, card_id: &str) -> Re
         .optional()?
         .ok_or(Error::NoReviewToUndo)?;
     let rating = ReviewRating::parse(&rating).ok_or(Error::InvalidFlashcardRating)?;
-    undo_review_on(
-        &tx,
-        owner_id,
-        card_id,
-        rating,
-        reviewed_at,
-        now_unix_seconds(),
-    )?;
-    let card = card_on(&tx, owner_id, card_id)?;
-    tx.commit()?;
-    Ok(card)
+    let undone_at = now_unix_seconds();
+    undo_review_on(conn, owner_id, card_id, rating, reviewed_at, undone_at)?;
+    let card = card_on(conn, owner_id, card_id)?;
+    Ok((card, rating, reviewed_at, undone_at))
 }
 
 /// Aggregated review counts for an owner across standard time periods.
