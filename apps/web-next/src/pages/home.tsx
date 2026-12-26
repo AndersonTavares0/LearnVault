@@ -258,6 +258,8 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 				)}
 				{library.entries.length === 0 ? (
 					<EmptyLibrary isAdmin={Boolean(user?.isAdmin)} onMessage={setMessage} onDiscovered={setDiscovered} />
+				) : filter === 'favorites' && favorites.isError && !favorites.data ? (
+					<QueryFailure message={tr('Could not load your favorites.', 'Não foi possível carregar seus favoritos.')} retry={() => void favorites.refetch()} />
 				) : library.visible.length === 0 ? (
 					<EmptyResults filter={query || category ? 'all' : filter} onClear={() => setParams({}, { replace: true })} />
 				) : view === 'shelf' ? (

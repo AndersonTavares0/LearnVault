@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshLibrary } from '@/lib/library-refresh';
 import { resolveSession, type SessionBootstrap } from '@/lib/session';
 import { studySyncSupported } from '@/lib/player';
-import { STUDY_NOT_AVAILABLE, transport, transportKind, type MediaBookmark, type MissionId, type NewPdfAnnotation, type PdfAnnotationColor, type RewardSummary, type StudyFavorites, type StudyProgress } from '@/lib/transport';
+import { STUDY_NOT_AVAILABLE, transport, transportKind, type MediaBookmark, type MissionId, type NewPdfAnnotation, type PdfAnnotationColor, type RewardSummary, type StudyProgress } from '@/lib/transport';
 
 /** Query keys shared by every screen; invalidating one refreshes all its readers. */
 export const keys = {
@@ -59,17 +59,7 @@ export function useRecent(enabled = true) {
 }
 
 export function useFavorites(enabled = true) {
-	return useQuery({
-		queryKey: keys.favorites,
-		enabled: enabled && studySyncSupported,
-		queryFn: async (): Promise<StudyFavorites> => {
-			try {
-				return await transport.listFavorites();
-			} catch {
-				return { courseIds: [], mediaIds: [] };
-			}
-		}
-	});
+	return useQuery({ queryKey: keys.favorites, enabled: enabled && studySyncSupported, queryFn: () => transport.listFavorites() });
 }
 
 /** Streak, weekly goal and missions in one call (the study summary is part of it). */

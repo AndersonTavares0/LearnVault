@@ -247,6 +247,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	// Until the history arrives the page cannot tell a new course from one to resume, so it does not guess.
 	const progressPending = studySyncSupported && recent.isPending;
 	const progressUnknown = recent.isError && !recent.data;
+	const favoritesUnknown = favorites.isError && !favorites.data;
 	const stoppedHere = resumeLesson ? lastStudied!.location! : null;
 	const target = stoppedHere ?? nextLessonLocation;
 	const targetIntro = stoppedHere ? tr('You stopped in', 'Você parou em') : hasStarted ? tr('Next lesson', 'Próxima aula') : tr('First lesson', 'Primeira aula');
@@ -305,7 +306,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 									<p className="w-full text-sm">{missingLessons > 0 ? tr('The lesson files cannot be found right now.', 'Os arquivos das aulas não foram encontrados agora.') : tr('No lessons available', 'Nenhuma aula disponível')}</p>
 								)}
 								{studySyncSupported && entry && (
-									<Button variant="outline" size="lg" className="max-sm:flex-1" aria-label={tr('Favorite course', 'Favoritar curso')} aria-pressed={entry.favorite} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ courseId, favorite: !entry.favorite })}>
+									<Button variant="outline" size="lg" className="max-sm:flex-1" aria-label={tr('Favorite course', 'Favoritar curso')} aria-pressed={entry.favorite} disabled={toggleFavorite.isPending || favoritesUnknown} onClick={() => toggleFavorite.mutate({ courseId, favorite: !entry.favorite })}>
 										<Star className={cn(entry.favorite && 'fill-current')} aria-hidden="true" />{tr('Favorite', 'Favoritar')}
 									</Button>
 								)}
@@ -319,6 +320,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					)}
 				</ClothCard>
 				{progressUnknown && <QueryFailure message={tr('Could not load your progress in this course.', 'Não foi possível carregar seu progresso neste curso.')} retry={() => void recent.refetch()} />}
+				{favoritesUnknown && <QueryFailure message={tr('Could not load your favorites.', 'Não foi possível carregar seus favoritos.')} retry={() => void favorites.refetch()} />}
 				{toggleFavorite.isError && <p role="alert" className="text-sm text-destructive">{tr('Could not update favorites. Try again.', 'Não foi possível atualizar os favoritos. Tente novamente.')}</p>}
 			</header>
 

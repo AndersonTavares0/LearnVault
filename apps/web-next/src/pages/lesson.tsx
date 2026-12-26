@@ -122,6 +122,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const mediaId = pdf?.mediaId ?? (lesson ? lessonStudyMediaId(lesson.media, preferredMediaId) : null);
 	const hasNotes = studySyncSupported && Boolean(mediaId);
 	const completed = useMemo(() => new Set((recent.data ?? []).filter((item) => item.completed).map((item) => item.mediaId)), [recent.data]);
+	const favoritesUnknown = favorites.isError && !favorites.data;
 	const favoriteMedia = useMemo(() => new Set(favorites.data?.mediaIds ?? []), [favorites.data]);
 	const progress = useQuery({ queryKey: ['progress', mediaId], enabled: Boolean(mediaId) && studySyncSupported, queryFn: () => transport.studyProgress(mediaId!) });
 	const isDone = Boolean(mediaId && (progress.data?.completed ?? completed.has(mediaId)));
@@ -340,7 +341,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		</div>
 	);
 	const favoriteButton = studySyncSupported && mediaId && (
-		<Button variant="ghost" size="icon-sm" aria-pressed={favoriteMedia.has(mediaId)} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ mediaId, favorite: !favoriteMedia.has(mediaId) })} aria-label={favoriteMedia.has(mediaId) ? tr('Remove lesson from favorites', 'Remover aula dos favoritos') : tr('Favorite lesson', 'Favoritar aula')} className={favoriteMedia.has(mediaId) ? 'text-due' : 'text-muted-foreground'}>
+		<Button variant="ghost" size="icon-sm" aria-pressed={favoriteMedia.has(mediaId)} disabled={toggleFavorite.isPending || favoritesUnknown} onClick={() => toggleFavorite.mutate({ mediaId, favorite: !favoriteMedia.has(mediaId) })} aria-label={favoriteMedia.has(mediaId) ? tr('Remove lesson from favorites', 'Remover aula dos favoritos') : tr('Favorite lesson', 'Favoritar aula')} className={favoriteMedia.has(mediaId) ? 'text-due' : 'text-muted-foreground'}>
 			<Star className={cn(favoriteMedia.has(mediaId) && 'fill-current')} aria-hidden="true" />
 		</Button>
 	);
@@ -362,6 +363,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const { variables: mark, isError: markFailed } = setCompleted;
 	const { variables: star, isError: starFailed } = toggleFavorite;
 	const saveFailure = <>
+		{mediaId && favoritesUnknown && <QueryFailure message={tr('Could not load your favorites.', 'Não foi possível carregar seus favoritos.')} retry={() => void favorites.refetch()} />}
 		{markFailed && mark.mediaId === mediaId && <QueryFailure message={mark.completed ? tr('This lesson could not be marked as completed.', 'Não foi possível marcar esta aula como concluída.') : tr('This lesson could not be marked as not completed.', 'Não foi possível desmarcar esta aula.')} retry={() => complete(mark.mediaId, mark.completed)} />}
 		{starFailed && star.mediaId === mediaId && <QueryFailure message={tr('Your favorites could not be updated.', 'Não foi possível atualizar seus favoritos.')} retry={() => toggleFavorite.mutate(star)} />}
 	</>;
