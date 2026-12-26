@@ -5,6 +5,7 @@ import { studyDrafts } from '@/components/player/study-drafts';
 import { pauseTimer, pomodoro, startTimer } from '@/lib/pomodoro-store';
 import { clearProgressOutbox, progressOutboxKey, readProgressOutbox } from '@/lib/progress-outbox';
 import { DesktopTransport, transport, type Catalog, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
+import { flushDeletes, setDeleteOwner } from '@/lib/undo';
 import { renderApp } from '@/test/render-app';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -203,9 +204,12 @@ describe('lesson page', () => {
 		const toolbar = screen.getByRole('toolbar', { name: 'Player controls' });
 		expect(toolbar.parentElement?.className).toContain('sm:bg-transparent');
 		expect(toolbar.parentElement?.className).toContain('sm:bg-linear-to-t');
-		expect(screen.getByText('Paused')).toBeTruthy();
+		expect(document.querySelector('[data-paused-indicator]')).toBeTruthy();
+		vi.useFakeTimers();
 		fireEvent.loadStart(video);
+		act(() => { vi.advanceTimersByTime(400); });
 		expect(screen.getByText('Loading…')).toBeTruthy();
+		vi.useRealTimers();
 		Object.defineProperty(video, 'error', { value: { code: 3 }, configurable: true });
 		fireEvent.error(video);
 		expect(await screen.findByRole('alert')).toBeTruthy();
@@ -666,6 +670,7 @@ describe('lesson page', () => {
 		});
 
 		it('adds and deletes a bookmark with a label', async () => {
+			setDeleteOwner('u1');
 			const list = vi.spyOn(transport, 'listBookmarks').mockResolvedValue([]);
 			const create = vi.spyOn(transport, 'createBookmark').mockImplementation(async (mediaId, positionSeconds, label) => {
 				const created = { ...bookmark, mediaId, positionSeconds, label };
@@ -681,8 +686,10 @@ describe('lesson page', () => {
 			expect(await within(screen.getByRole('tabpanel', { name: /Timestamps/ })).findByText('Intro')).toBeTruthy();
 			fireEvent.click(screen.getByRole('button', { name: 'Delete timestamp: Intro' }));
 			expect(remove).not.toHaveBeenCalled();
-			fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete timestamp' }));
+			expect(await screen.findByText('Timestamp deleted')).toBeTruthy();
+			await act(async () => { await flushDeletes(); });
 			await waitFor(() => expect(remove).toHaveBeenCalledWith('b1'));
+			setDeleteOwner(null);
 		});
 	});
 
