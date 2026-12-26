@@ -29,8 +29,8 @@ const TEXT_SIZES: Record<ReadingSize, string> = {
 
 const SURFACES: Record<PdfTheme, string> = {
 	paper: 'bg-card text-card-foreground',
-	sepia: 'bg-[#FBF6EC] text-[#2C241B] [--muted:#EFE6D5] [--muted-foreground:#5C5142] [--border:#E6DBC8] [--border-strong:#CFC0A7] [--foreground:#2C241B]',
-	night: 'bg-[#1B1C1F] text-[#E6E7E9] [--muted:#26282B] [--muted-foreground:#9B9DA0] [--border:#2C2E31] [--border-strong:#4A4C50] [--foreground:#E6E7E9]'
+	sepia: 'bg-[#FBF6EC] text-[#2C241B] [--muted:#EFE6D5] [--muted-foreground:#5C5142] [--panel:#EFE6D5] [--study-rule:#E6DBC8] [--border:#E6DBC8] [--border-strong:#CFC0A7] [--foreground:#2C241B]',
+	night: 'bg-[#1B1C1F] text-[#E6E7E9] [--muted:#26282B] [--muted-foreground:#9B9DA0] [--panel:#26282B] [--study-rule:#2C2E31] [--border:#2C2E31] [--border-strong:#4A4C50] [--foreground:#E6E7E9]'
 };
 
 const BAR_SURFACES: Record<PdfTheme, string> = {
@@ -40,6 +40,35 @@ const BAR_SURFACES: Record<PdfTheme, string> = {
 };
 
 const clampPercent = (value: number) => Math.max(0, Math.min(100, Math.round(value)));
+
+function isScrollableY(element: HTMLElement): boolean {
+	const { overflowY } = getComputedStyle(element);
+	return overflowY === 'auto' || overflowY === 'scroll';
+}
+
+function findScrollContainer(article: HTMLElement): HTMLElement {
+	if (isScrollableY(article)) return article;
+	let node = article.parentElement;
+	while (node) {
+		if (isScrollableY(node)) return node;
+		node = node.parentElement;
+	}
+	return (document.scrollingElement as HTMLElement | null) ?? document.documentElement ?? article;
+}
+
+function scrollMetrics(article: HTMLElement, scroller: HTMLElement): { pos: number; max: number; start: number } {
+	if (scroller === article) {
+		return { pos: article.scrollTop, max: Math.max(0, article.scrollHeight - article.clientHeight), start: 0 };
+	}
+	const isDoc = scroller === document.documentElement || scroller === document.body;
+	const viewport = isDoc ? window.innerHeight : scroller.clientHeight;
+	if (article.scrollHeight <= viewport) return { pos: 0, max: 0, start: 0 };
+	const scrollerTop = isDoc ? 0 : scroller.getBoundingClientRect().top;
+	const start = Math.max(0, article.getBoundingClientRect().top - scrollerTop + scroller.scrollTop);
+	const totalMax = Math.max(0, scroller.scrollHeight - viewport);
+	const end = Math.min(totalMax, start + Math.max(0, article.scrollHeight - viewport));
+	return { pos: scroller.scrollTop - start, max: Math.max(0, end - start), start };
+}
 
 /**
  * Reads a text or Markdown file from the course without altering it: Geist in a 68ch column,
@@ -53,11 +82,15 @@ export function TextReader({ file, courseId, mediaId }: Props) {
 	const savedPercent = preferences.lessons[key]?.textPercent ?? 0;
 
 	const [percent, setPercent] = useState(() => clampPercent(savedPercent));
+	const [shortText, setShortText] = useState(false);
 	const [returnedAt, setReturnedAt] = useState<number | null>(() => (savedPercent > 0 ? clampPercent(savedPercent) : null));
 	const boxRef = useRef<HTMLElement>(null);
 	const restoredRef = useRef(false);
+	const restoringRef = useRef<{ top: number; until: number } | null>(null);
 	const frameRef = useRef(0);
+	const restoreFrameRef = useRef(0);
 	const saveTimerRef = useRef<number | null>(null);
+	const pendingPercentRef = useRef<number | null>(null);
 	const prefsRef = useRef(preferences);
 	const saveRef = useRef(savePreferences);
 	useEffect(() => {
@@ -75,48 +108,118 @@ export function TextReader({ file, courseId, mediaId }: Props) {
 
 	useEffect(() => () => {
 		cancelAnimationFrame(frameRef.current);
-		if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
-	}, []);
-
-	// Restore saved scroll position silently once content has rendered.
-	useEffect(() => {
-		if (restoredRef.current || !content.isSuccess || savedPercent <= 0) return;
-		restoredRef.current = true;
-		const element = boxRef.current;
-		if (!element) return;
-		requestAnimationFrame(() => {
-			const max = element.scrollHeight - element.clientHeight;
-			if (max > 0) element.scrollTop = Math.round((savedPercent / 100) * max);
-		});
-	}, [content.isSuccess, savedPercent]);
+		cancelAnimationFrame(restoreFrameRef.current);
+		if (saveTimerRef.current !== null) {
+			window.clearTimeout(saveTimerRef.current);
+			saveTimerRef.current = null;
+			const pending = pendingPercentRef.current;
+			pendingPercentRef.current = null;
+			if (pending !== null) saveRef.current(updateLessonPreference(prefsRef.current, courseId, file.path, { textPercent: pending }));
+		}
+	}, [courseId, file.path]);
 
 	const persistPercent = (next: number) => {
+		pendingPercentRef.current = next;
 		if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
 		saveTimerRef.current = window.setTimeout(() => {
 			saveTimerRef.current = null;
-			saveRef.current(updateLessonPreference(prefsRef.current, courseId, file.path, { textPercent: next }));
+			const value = pendingPercentRef.current;
+			pendingPercentRef.current = null;
+			if (value !== null) saveRef.current(updateLessonPreference(prefsRef.current, courseId, file.path, { textPercent: value }));
 		}, 350);
 	};
 
-	const onScroll = (element: HTMLElement) => {
+	const handleScroll = (scroller: HTMLElement) => {
+		const article = boxRef.current;
+		if (!article) return;
+		const restoring = restoringRef.current;
+		if (restoring) {
+			if (performance.now() <= restoring.until && Math.abs(scroller.scrollTop - restoring.top) <= 2) return;
+			restoringRef.current = null;
+		}
 		if (frameRef.current !== 0) return;
 		frameRef.current = requestAnimationFrame(() => {
 			frameRef.current = 0;
-			const max = element.scrollHeight - element.clientHeight;
+			const { pos, max } = scrollMetrics(article, scroller);
 			if (max <= 0) return;
-			const next = clampPercent((element.scrollTop / max) * 100);
+			const next = clampPercent((pos / max) * 100);
+			setShortText(false);
 			setPercent(next);
 			setReturnedAt(null);
 			persistPercent(next);
 		});
 	};
+	const handleScrollRef = useRef(handleScroll);
+	useEffect(() => {
+		handleScrollRef.current = handleScroll;
+	});
+
+	// Restore saved scroll position silently once content has rendered, and mark restored even when savedPercent is 0 so later saves never jump.
+	useEffect(() => {
+		if (restoredRef.current || !content.isSuccess) return;
+		restoredRef.current = true;
+		const element = boxRef.current;
+		if (!element) return;
+		restoreFrameRef.current = requestAnimationFrame(() => {
+			restoreFrameRef.current = 0;
+			const scroller = findScrollContainer(element);
+			const { max, start } = scrollMetrics(element, scroller);
+			if (element.scrollHeight > 0 && max <= 0 && content.data.text.trim() !== '') {
+				setShortText(true);
+				return;
+			}
+			if (savedPercent <= 0 || max <= 0) return;
+			const target = Math.round(start + (savedPercent / 100) * max);
+			restoringRef.current = { top: target, until: performance.now() + 250 };
+			scroller.scrollTop = target;
+		});
+	}, [content.isSuccess, content.data, savedPercent]);
+
+	// On phones the page (or shell <main>) scrolls instead of <article>; follow whichever ancestor owns scrolling.
+	useEffect(() => {
+		if (!content.isSuccess) return;
+		let cleanupListener = () => {};
+		const bind = () => {
+			cleanupListener();
+			const article = boxRef.current;
+			if (!article) return;
+			const scroller = findScrollContainer(article);
+			if (scroller === article) {
+				cleanupListener = () => {};
+				return;
+			}
+			const isDoc = scroller === document.documentElement || scroller === document.body;
+			const target: EventTarget = isDoc ? window : scroller;
+			const listener = () => handleScrollRef.current(scroller);
+			target.addEventListener('scroll', listener, { passive: true });
+			cleanupListener = () => target.removeEventListener('scroll', listener);
+		};
+		bind();
+		const media = window.matchMedia?.('(min-width: 640px)');
+		media?.addEventListener?.('change', bind);
+		return () => {
+			cleanupListener();
+			media?.removeEventListener?.('change', bind);
+		};
+	}, [content.isSuccess]);
 
 	const startFromTop = () => {
-		if (boxRef.current) boxRef.current.scrollTop = 0;
+		restoringRef.current = null;
+		pendingPercentRef.current = null;
+		if (saveTimerRef.current !== null) {
+			window.clearTimeout(saveTimerRef.current);
+			saveTimerRef.current = null;
+		}
+		const element = boxRef.current;
+		if (element) {
+			const scroller = findScrollContainer(element);
+			scroller.scrollTop = 0;
+			if (element.scrollTop > 0) element.scrollTop = 0;
+		}
 		if (typeof window !== 'undefined' && window.scrollY > 0) window.scrollTo?.({ top: 0 });
 		setPercent(0);
+		setShortText(false);
 		setReturnedAt(null);
-		if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
 		savePreferences(updateLessonPreference(preferences, courseId, file.path, { textPercent: 0 }));
 	};
 
@@ -129,7 +232,7 @@ export function TextReader({ file, courseId, mediaId }: Props) {
 	}
 
 	return (
-		<div className={cn('overflow-hidden rounded-lg border border-border', SURFACES[theme])}>
+		<div className={cn('overflow-clip rounded-lg border border-border', SURFACES[theme])}>
 			<div className={cn('sticky top-0 z-10 flex min-h-11 items-center justify-between gap-2 border-b px-3 py-1 sm:static sm:px-4', BAR_SURFACES[theme])}>
 				<div className="flex min-w-0 items-center gap-2 text-xs tabular-nums">
 					{returnedAt !== null ? (
@@ -145,7 +248,7 @@ export function TextReader({ file, courseId, mediaId }: Props) {
 							</button>
 						</>
 					) : (
-						<span>{tr(`${percent}% read`, `${percent}% lido`)}</span>
+						<span>{tr(`${shortText ? 100 : percent}% read`, `${shortText ? 100 : percent}% lido`)}</span>
 					)}
 				</div>
 
@@ -191,7 +294,7 @@ export function TextReader({ file, courseId, mediaId }: Props) {
 				// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable region needs keyboard access
 				tabIndex={0}
 				aria-label={file.name}
-				onScroll={(event) => onScroll(event.currentTarget)}
+				onScroll={(event) => handleScroll(event.currentTarget)}
 				className="px-5 py-6 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:max-h-[70vh] sm:overflow-y-auto sm:px-8 sm:py-8"
 			>
 				{content.isPending ? (

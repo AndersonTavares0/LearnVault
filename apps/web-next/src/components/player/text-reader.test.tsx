@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keys } from '@/app/data';
 import { TextReader } from '@/components/player/text-reader';
-import { createDefaultPlayerPreferences, lessonPreferenceKey, playerPreferencesScope, writePlayerPreferences } from '@/lib/player-preferences';
+import { createDefaultPlayerPreferences, lessonPreferenceKey, playerPreferencesScope, readPlayerPreferences, writePlayerPreferences } from '@/lib/player-preferences';
 import { transport, transportKind, type FileEntry } from '@/lib/transport';
 import { admin } from '@/test/render-app';
 
@@ -51,6 +51,7 @@ describe('TextReader', () => {
 		expect(safe.target).toBe('_blank');
 		expect(safe.rel).toBe('noopener noreferrer');
 		expect(screen.queryByRole('link', { name: 'Bad' })).toBeNull();
+		expect(screen.getByText(/\[Bad\]\(javascript:alert\(1\)\)/)).toBeTruthy();
 		expect(screen.getByText('Image: Chart')).toBeTruthy();
 		expect(document.querySelector('img')).toBeNull();
 	});
@@ -88,6 +89,113 @@ describe('TextReader', () => {
 
 		fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Sepia' }));
 		expect(screen.getByRole('article').parentElement?.className).toContain('bg-[#FBF6EC]');
+		expect(screen.getByRole('article').parentElement?.className).toContain('[--panel:#EFE6D5]');
+		expect(screen.getByRole('article').parentElement?.className).toContain('overflow-clip');
+
+		fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Night' }));
+		expect(screen.getByRole('article').parentElement?.className).toContain('[--panel:#26282B]');
+	});
+
+	it('keeps Back at 45% when restore fires a scroll event, and tracks a scrollable ancestor', async () => {
+		const scope = playerPreferencesScope(transportKind, admin.userId);
+		const prefs = createDefaultPlayerPreferences();
+		prefs.lessons[lessonPreferenceKey('c', mdFile.path)] = { textPercent: 45 };
+		writePlayerPreferences(localStorage, scope, prefs);
+
+		vi.spyOn(transport, 'readMediaSlice').mockResolvedValue({ bytes: new TextEncoder().encode('Long text'), total: 9 });
+		const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { queueMicrotask(() => cb(performance.now())); return 1; });
+		const origScrollHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight');
+		const origClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+		Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { value: 2000, configurable: true });
+		Object.defineProperty(HTMLElement.prototype, 'clientHeight', { value: 1000, configurable: true });
+		try {
+			const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			client.setQueryData(keys.session, { user: admin, error: '' });
+			render(
+				<QueryClientProvider client={client}>
+					<div data-testid="scroller" style={{ overflowY: 'auto' }}>
+						<TextReader file={mdFile} courseId="c" mediaId={mdFile.mediaId ?? null} />
+					</div>
+				</QueryClientProvider>
+			);
+			await screen.findByText('Long text');
+			const scroller = screen.getByTestId('scroller');
+			const article = screen.getByRole('article');
+			scroller.getBoundingClientRect = () => ({ top: 0 } as DOMRect);
+			article.getBoundingClientRect = () => ({ top: -scroller.scrollTop } as DOMRect);
+
+			// Restore writes scrollTop = 450 and a scroll event fires immediately after.
+			await waitFor(() => expect(scroller.scrollTop).toBe(450));
+			fireEvent.scroll(scroller);
+			expect(screen.getByText('Back at 45%')).toBeTruthy();
+
+			// A real user scroll away from 450px updates percentage and dismisses the pill.
+			scroller.scrollTop = 700;
+			fireEvent.scroll(scroller);
+			expect(await screen.findByText('70% read')).toBeTruthy();
+			expect(screen.queryByText('Back at 45%')).toBeNull();
+		} finally {
+			raf.mockRestore();
+			if (origScrollHeight) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', origScrollHeight);
+			else delete (HTMLElement.prototype as { scrollHeight?: unknown }).scrollHeight;
+			if (origClientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', origClientHeight);
+			else delete (HTMLElement.prototype as { clientHeight?: unknown }).clientHeight;
+		}
+	});
+
+	it('never jumps on the first read after saving and flushes a pending save on unmount', async () => {
+		const scope = playerPreferencesScope(transportKind, admin.userId);
+		vi.spyOn(transport, 'readMediaSlice').mockResolvedValue({ bytes: new TextEncoder().encode('Long text'), total: 9 });
+		const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { queueMicrotask(() => cb(performance.now())); return 1; });
+		const origScrollHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight');
+		const origClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+		Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { value: 2000, configurable: true });
+		Object.defineProperty(HTMLElement.prototype, 'clientHeight', { value: 1000, configurable: true });
+		try {
+			const view = renderReader(mdFile);
+			await screen.findByText('Long text');
+			const article = screen.getByRole('article');
+			article.style.overflowY = 'auto';
+
+			article.scrollTop = 234;
+			fireEvent.scroll(article);
+			expect(await screen.findByText('23% read')).toBeTruthy();
+			await new Promise((resolve) => setTimeout(resolve, 400));
+			expect(article.scrollTop).toBe(234);
+			article.scrollTop = 416;
+			fireEvent.scroll(article);
+			expect(await screen.findByText('42% read')).toBeTruthy();
+			// Unmount before the 350ms debounce fires: pending percent must still be saved.
+			view.unmount();
+			const saved = readPlayerPreferences(localStorage, scope);
+			expect(saved.lessons[lessonPreferenceKey('c', mdFile.path)]?.textPercent).toBe(42);
+		} finally {
+			raf.mockRestore();
+			if (origScrollHeight) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', origScrollHeight);
+			else delete (HTMLElement.prototype as { scrollHeight?: unknown }).scrollHeight;
+			if (origClientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', origClientHeight);
+			else delete (HTMLElement.prototype as { clientHeight?: unknown }).clientHeight;
+		}
+	});
+
+	it('shows 100% read when the whole text fits without scrolling', async () => {
+		vi.spyOn(transport, 'readMediaSlice').mockResolvedValue({ bytes: new TextEncoder().encode('Short text'), total: 10 });
+		const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { queueMicrotask(() => cb(performance.now())); return 1; });
+		const origScrollHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight');
+		const origClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+		Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { value: 200, configurable: true });
+		Object.defineProperty(HTMLElement.prototype, 'clientHeight', { value: 500, configurable: true });
+		try {
+			renderReader(mdFile);
+			await screen.findByText('Short text');
+			expect(await screen.findByText('100% read')).toBeTruthy();
+		} finally {
+			raf.mockRestore();
+			if (origScrollHeight) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', origScrollHeight);
+			else delete (HTMLElement.prototype as { scrollHeight?: unknown }).scrollHeight;
+			if (origClientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', origClientHeight);
+			else delete (HTMLElement.prototype as { clientHeight?: unknown }).clientHeight;
+		}
 	});
 
 	it('restores saved reading percentage without calling recordPosition and offers Start from the top', async () => {
