@@ -193,7 +193,7 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 				{props.compact ? (
 				<summary className={cn('flex h-9 cursor-pointer list-none items-center gap-2 border-t border-[var(--study-rule)] px-2 text-xs text-secondary-foreground transition-colors duration-150 touch:min-h-11 group-open:border-t-0 group-open:pt-1 group-open:pb-2.5 group-open:h-auto group-open:font-semibold group-open:text-foreground hover:text-foreground [&::-webkit-details-marker]:hidden', current && 'text-foreground')}>
 					<ChevronRight className="size-4 shrink-0 text-muted-foreground group-open:hidden" aria-hidden="true" />
-					<span className="min-w-0 flex-1 truncate">{index !== undefined && !numberedTitle.test(normalizeForSearch(node.title)) && `${tr('Module', 'Módulo')} ${index} · `}{node.title}{current && <span className="sr-only">{tr(' (current module)', ' (módulo atual)')}</span>}</span>
+					<span className="relative min-w-0 flex-1 truncate">{index !== undefined && !numberedTitle.test(normalizeForSearch(node.title)) && `${tr('Module', 'Módulo')} ${index} · `}{node.title}{current && <span className="sr-only">{tr(' (current module)', ' (módulo atual)')}</span>}</span>
 					{total > 0 && <span className="shrink-0 font-normal text-muted-foreground" aria-hidden="true">{done}/{total}</span>}
 					{total > 0 && <span className="sr-only">{tr(`${done} of ${total} done`, `${done} de ${total} concluídas`)}</span>}
 				</summary>

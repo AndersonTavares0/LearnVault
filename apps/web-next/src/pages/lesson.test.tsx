@@ -5,6 +5,7 @@ import { studyDrafts } from '@/components/player/study-drafts';
 import { pauseTimer, pomodoro, startTimer } from '@/lib/pomodoro-store';
 import { clearProgressOutbox, progressOutboxKey, readProgressOutbox } from '@/lib/progress-outbox';
 import { DesktopTransport, transport, type Catalog, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
+import { flushDeletes, setDeleteOwner } from '@/lib/undo';
 import { renderApp } from '@/test/render-app';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -203,9 +204,12 @@ describe('lesson page', () => {
 		const toolbar = screen.getByRole('toolbar', { name: 'Player controls' });
 		expect(toolbar.parentElement?.className).toContain('sm:bg-transparent');
 		expect(toolbar.parentElement?.className).toContain('sm:bg-linear-to-t');
-		expect(screen.getByText('Paused')).toBeTruthy();
+		expect(document.querySelector('[data-paused-indicator]')).toBeTruthy();
+		vi.useFakeTimers();
 		fireEvent.loadStart(video);
+		act(() => { vi.advanceTimersByTime(400); });
 		expect(screen.getByText('Loading…')).toBeTruthy();
+		vi.useRealTimers();
 		Object.defineProperty(video, 'error', { value: { code: 3 }, configurable: true });
 		fireEvent.error(video);
 		expect(await screen.findByRole('alert')).toBeTruthy();
@@ -666,6 +670,7 @@ describe('lesson page', () => {
 		});
 
 		it('adds and deletes a bookmark with a label', async () => {
+			setDeleteOwner('u1');
 			const list = vi.spyOn(transport, 'listBookmarks').mockResolvedValue([]);
 			const create = vi.spyOn(transport, 'createBookmark').mockImplementation(async (mediaId, positionSeconds, label) => {
 				const created = { ...bookmark, mediaId, positionSeconds, label };
@@ -681,8 +686,10 @@ describe('lesson page', () => {
 			expect(await within(screen.getByRole('tabpanel', { name: /Timestamps/ })).findByText('Intro')).toBeTruthy();
 			fireEvent.click(screen.getByRole('button', { name: 'Delete timestamp: Intro' }));
 			expect(remove).not.toHaveBeenCalled();
-			fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete timestamp' }));
+			expect(await screen.findByText('Timestamp deleted')).toBeTruthy();
+			await act(async () => { await flushDeletes(); });
 			await waitFor(() => expect(remove).toHaveBeenCalledWith('b1'));
+			setDeleteOwner(null);
 		});
 	});
 
@@ -747,6 +754,51 @@ describe('lesson page', () => {
 		expect(video.currentTime).toBe(0);
 		expect(video.muted).toBe(false);
 		expect(play).not.toHaveBeenCalled();
+	});
+
+	it('seeks when navigating to another ?t= timestamp on the lesson already open', async () => {
+		const { router } = renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		Object.defineProperty(video, 'readyState', { value: 2, configurable: true });
+		Object.defineProperty(video, 'duration', { value: 300, configurable: true });
+		video.currentTime = 45;
+		await act(() => router.navigate('/course/c/c%2FOne?t=120'));
+		expect(video.currentTime).toBe(120);
+		await act(() => router.navigate('/course/c/c%2FOne?t=0'));
+		expect(video.currentTime).toBe(0);
+	});
+
+	it('hides transcoding options for remote courses even when server transcoding is enabled', async () => {
+		vi.spyOn(transport, 'mediaCapabilities').mockResolvedValue({ transcoding: true });
+		const remoteCatalog: Catalog = { ...catalog, nodes: [{ ...catalog.nodes[0], remote: true }] };
+		const { client } = renderApp('/course/c/c%2FOne', { catalog: remoteCatalog });
+		await screen.findByLabelText('Lesson player: One');
+		await waitFor(() => expect(client.getQueryState(['media-capabilities'])?.status).toBe('success'));
+		fireEvent.click(screen.getByRole('button', { name: 'Player settings' }));
+		await screen.findByRole('menuitem', { name: 'Loop a section' });
+		expect(screen.queryByRole('menuitem', { name: 'Play with transcoding' })).toBeNull();
+	});
+
+	it('renders a padded empty state with an action when the lesson is not found', async () => {
+		renderApp('/course/c/c%2FMissing', { catalog });
+		expect(await screen.findByRole('heading', { name: 'This lesson is not here any more' })).toBeTruthy();
+		expect(screen.getByText('It may have been renamed or removed.')).toBeTruthy();
+		const open = screen.getByRole('link', { name: 'Open the course' });
+		expect(open.getAttribute('href')).toBe('/course/c');
+	});
+
+	it('wires TextReader with completion, favorite, untimed notes and cards for text lessons', async () => {
+		const md: FileEntry = { name: 'notes.md', path: 'c/Read/notes.md', size: 120, mediaId: 'text-1', kind: 'material', availability: 'available' };
+		const textCatalog: Catalog = { ...catalog, nodes: [{ ...catalog.nodes[0], children: [lesson('Read', [md])] }] };
+		vi.spyOn(transport, 'readMediaSlice').mockResolvedValue({ bytes: new TextEncoder().encode('# Hello\nWorld'), total: 13 });
+		renderApp('/course/c/c%2FRead', { catalog: textCatalog });
+		expect(await screen.findByRole('article', { name: 'notes.md' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Mark as completed' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Favorite lesson' })).toBeTruthy();
+		expect(screen.getByRole('tab', { name: /^Notes/ })).toBeTruthy();
+		expect(screen.getByRole('tab', { name: /^Cards/ })).toBeTruthy();
+		expect(await screen.findByLabelText('Note text')).toBeTruthy();
+		expect(screen.queryByRole('tab', { name: /^Timestamps/ })).toBeNull();
 	});
 
 });

@@ -50,4 +50,17 @@ describe('lesson page on a phone', () => {
 		expect(screen.getByRole('button', { name: 'Open study panel' })).toBeTruthy();
 		expect(screen.queryByRole('tabpanel')).toBeNull();
 	});
+
+	it('scrolls the phone sheet back to the top when making a card from a note', async () => {
+		vi.spyOn(transport, 'listNotes').mockResolvedValue([{ noteId: 'n1', mediaId: 'one.mp4', content: 'Remember this', positionSeconds: 12, createdAt: 1, updatedAt: 1 }]);
+		renderApp('/course/c/c%2FOne', { catalog });
+		fireEvent.click(await screen.findByRole('tab', { name: /Notes/ }));
+		const make = await screen.findByRole('button', { name: /Make card from note/ });
+		const scroller = make.closest('.overflow-y-auto') as HTMLElement;
+		expect(scroller).toBeTruthy();
+		scroller.scrollTop = 240;
+		fireEvent.click(make);
+		expect(scroller.scrollTop).toBe(0);
+		expect(screen.getByRole('tab', { name: /Cards/, selected: true })).toBeTruthy();
+	});
 });
