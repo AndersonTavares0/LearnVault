@@ -56,10 +56,16 @@ describe('production shell contract', () => {
 	it('keeps the screens and the PDF engine out of the opening scripts', () => {
 		buildOutputsIfNeeded('build');
 		const shell = readFileSync(join(HTTP_ROOT, '200.html'), 'utf8');
-		const scripts = [...shell.matchAll(/(?:src|href)="(\/_app\/[^"]+\.js)"/g)].map((match) => readFileSync(join(HTTP_ROOT, match[1])).byteLength);
-		// 825 kB when the screens were split (1,250 kB before). The server sends them uncompressed.
-		expect(scripts.length).toBeGreaterThan(0);
-		expect(scripts.reduce((sum, size) => sum + size, 0)).toBeLessThan(900_000);
+		const assets = [...shell.matchAll(/(?:src|href)="\/(_app\/[^"]+)"/g)].map((match) => match[1]);
+		// The server answers 503 to a file when four are already being opened, and a page whose stylesheet
+		// is refused stays unstyled: the shell asks for the entry and the styles only.
+		expect(assets.map((name) => name.split('.').pop()).sort()).toEqual(['css', 'js']);
+		const entry = assets.find((name) => name.endsWith('.js'))!;
+		const imported = [...readFileSync(join(HTTP_ROOT, entry), 'utf8').matchAll(/(?:from|import)\s*["`']\.\/([^"`']+\.js)["`']/g)].map((match) => `_app/immutable/${match[1]}`);
+		expect(imported.length).toBeGreaterThan(0);
+		// 906 kB when the screens were split (1,250 kB before). The server sends them uncompressed.
+		const opening = new Set([entry, ...imported]);
+		expect([...opening].reduce((sum, name) => sum + readFileSync(join(HTTP_ROOT, name)).byteLength, 0)).toBeLessThan(950_000);
 	}, 60_000);
 
 	it('makes no third-party requests from the shell or styles', () => {

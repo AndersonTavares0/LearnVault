@@ -43,14 +43,15 @@ export default defineConfig(({ mode }) => {
 			assetsInlineLimit: 0,
 			emptyOutDir: true,
 			// The desktop webview is current and the polyfill would add a network `fetch` to the offline bundle.
-			modulePreload: desktop ? { polyfill: false } : {},
+			// The page itself asks only for the entry and the styles; see `codeSplitting` below for why.
+			modulePreload: { polyfill: !desktop, resolveDependencies: (_file, deps, { hostType }) => (hostType === 'html' ? [] : deps) },
 			rolldownOptions: {
 				input: { '200': 'src/app.html' },
 				output: {
 					codeSplitting: {
-						// Rarely changes between releases, so a browser keeps it cached across an upgrade. Icons
-						// belong here too: on their own they become a dozen chunks of 200 bytes each.
-						groups: [{ name: 'vendor', test: /node_modules[\\/](react|react-dom|react-router|scheduler|@tanstack|lucide-react)[\\/]/ }]
+						// One chunk for everything the screens have in common. The server answers 503 to a static file
+						// when four are already being opened, so the page must not ask for many small ones at once.
+						groups: [{ name: 'shared', minShareCount: 2 }]
 					}
 				}
 			}
