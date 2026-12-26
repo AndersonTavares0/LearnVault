@@ -63,6 +63,24 @@ Limits of the check:
 - When the installed version matches the channel's version format, the updater installs only newer versions; otherwise it logs the comparison and exits without touching the containers.
 - `LEARNVAULT_GITHUB_REPO` must use `owner/name`. `LEARNVAULT_VERIFY_SIGNATURE` defaults to `true` when unset or empty and otherwise accepts only `true` or `false`. Any other value stops the update.
 
+### First Start with Podman Quadlet
+
+`deploy/quadlet/learnvault.container` runs under your own user. Edit its paths, then create the two administrator secrets it mounts. Each file holds one value:
+
+```sh
+mkdir -p ~/.config/containers/systemd
+cp deploy/quadlet/learnvault.container ~/.config/containers/systemd/
+touch ~/stacks/learnvault/learnvault.env   # extra settings; the file must exist
+podman secret create learnvault_admin_username ~/stacks/learnvault/secrets/admin_username
+podman secret create learnvault_admin_password ~/stacks/learnvault/secrets/admin_password
+systemctl --user daemon-reload
+systemctl --user start learnvault
+```
+
+- The unit maps your user to UID 10001 in the container, so your user must own the data and cache folders.
+- Keep both secrets after the first start: the container does not start without them.
+- Do not set `ADMIN_USERNAME` or `ADMIN_PASSWORD` in `learnvault.env`. The server refuses to start when a credential comes from both a variable and a file.
+
 ### Automatic Updates with Podman Quadlet
 
 `deploy/quadlet/learnvault.container` pulls `ghcr.io/andersontavares0/learnvault:stable` and sets `AutoUpdate=registry`. Enable the native Podman timer to apply new releases:

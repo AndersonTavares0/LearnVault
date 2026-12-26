@@ -17,7 +17,7 @@
     }
 
     # Reverse proxy to the LearnVault container
-    reverse_proxy learnvault:8090 {
+    reverse_proxy learnvault:{$PORT:8090} {
         header_up X-Forwarded-Proto {scheme}
         header_up X-Forwarded-Host {host}
         header_up X-Real-IP {remote_host}
