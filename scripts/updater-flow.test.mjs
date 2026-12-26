@@ -1,13 +1,26 @@
-import { test } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { delimiter, join, resolve } from 'node:path';
+import { availableParallelism, tmpdir } from 'node:os';
+import { execFile } from 'node:child_process';
 
 const root = resolve(import.meta.dirname, '..');
 const daemon = readFileSync(join(root, 'deploy/scripts/updater-daemon.sh'), 'utf8');
 const functions = daemon.slice(daemon.indexOf('# Return minutes'), daemon.indexOf('if [ "$AUTO_UPDATE"'));
+
+// Every test has its own directory and child processes, so they are collected here and run in parallel at the end.
+const cases = [];
+const test = (name, body) => cases.push([name, body]);
+
+// The timeout only stops a hang: Git for Windows needs seconds for the processes Linux starts in milliseconds.
+const run = (command, args, { input, ...options } = {}) => new Promise(done => {
+    const child = execFile(command, args, { timeout: 60_000, ...options }, (error, stdout, stderr) => done({ status: error ? error.code : 0, stdout, stderr }));
+    child.stdin.on('error', () => {}); // the script may exit without reading its input
+    child.stdin.end(input);
+});
+// The scripts only know POSIX paths; with C:\x they would create a relative "C:" folder.
+const posix = path => process.platform === 'win32' ? path.replace(/^([A-Za-z]):/, (_, drive) => `/${drive.toLowerCase()}`).replaceAll('\\', '/') : path;
 
 for (const [window, clock, status] of [
     ['03:15-05:30', '03:14', 1], ['03:15-05:30', '03:15', 0],
@@ -18,9 +31,9 @@ for (const [window, clock, status] of [
     ['03:60-05:00', '03:00', 2], ['03:00-03:00', '03:00', 2],
     ['3:00-05:00', '03:00', 2], ['bad', '03:00', 2],
 ]) {
-    test(`maintenance window ${window} at ${clock} returns ${status}`, () => {
-        const result = spawnSync('sh', ['-c', `${functions}\nin_window "$1" "$2"`, 'test', window, clock]);
-        assert.equal(result.status, status, result.stderr?.toString());
+    test(`maintenance window ${window} at ${clock} returns ${status}`, async () => {
+        const result = await run('sh', ['-c', `${functions}\nin_window "$1" "$2"`, 'test', window, clock]);
+        assert.equal(result.status, status, result.stderr);
     });
 }
 
@@ -69,56 +82,46 @@ fi
     writeFileSync(log, '');
     const composeLog = join(directory, 'compose.log');
     writeFileSync(composeLog, '');
+    const home = posix(directory);
     const env = {
-        PATH: `${bin}:${process.env.PATH}`, HOME: directory,
-        DATA_DIR: directory, TEST_LOG: log, TEST_COUNTER: join(directory, 'counter'),
-        TEST_COSIGN_LOG: cosignLog, TEST_COSIGN_EXIT: '0', TEST_COSIGN_DIGEST: 'a'.repeat(64),
-        TEST_COMPOSE_LOG: composeLog, TEST_COMPOSE_FILES: `${directory}/compose.yaml`,
+        PATH: `${bin}${delimiter}${process.env.PATH}`, HOME: home,
+        DATA_DIR: home, TEST_LOG: posix(log), TEST_COUNTER: `${home}/counter`,
+        TEST_COSIGN_LOG: posix(cosignLog), TEST_COSIGN_EXIT: '0', TEST_COSIGN_DIGEST: 'a'.repeat(64),
+        TEST_COMPOSE_LOG: posix(composeLog), TEST_COMPOSE_FILES: `${home}/compose.yaml`,
         TEST_COMPOSE_HASH: 'running-hash',
-        TEST_CONTAINER_PORT: '8090', TEST_INSTALLED_VERSION: 'v1.0.0', TEST_DATA_MOUNT: directory,
+        TEST_CONTAINER_PORT: '8090', TEST_INSTALLED_VERSION: 'v1.0.0', TEST_DATA_MOUNT: home,
         TEST_ACTIVE_VERSION: 'v1.0.1', TEST_START_EXIT: '0', TEST_PULL_EXIT: '0', TEST_BACKUP_EXIT: '0',
         ...settings,
     };
     return { env, log, directory, cosignLog, composeLog };
 }
 
-test('update reads both versions through the port configured in the service', t => {
+test('update reads both versions through the port configured in the service', async t => {
     const f = fixture(t, { PORT: '8090', TEST_CONTAINER_PORT: '18096' });
-    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
-        env: f.env, encoding: 'utf8', timeout: 2000,
-    });
+    const result = await run('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: f.env });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /Installed version: v1\.0\.0/);
     assert.match(result.stdout, /updated to version 1\.0\.1 and validated/);
 });
 
-test('an unreadable installed version leaves the service and database untouched', t => {
+test('an unreadable installed version leaves the service and database untouched', async t => {
     const f = fixture(t, { TEST_INSTALLED_VERSION: '' });
-    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
-        env: f.env, encoding: 'utf8', timeout: 2000,
-    });
+    const result = await run('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: f.env });
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.doesNotMatch(readFileSync(f.log, 'utf8'), /backup|pull |compose up|compose stop/);
 });
 
-test('a standalone update records readable history in the running service data mount', t => {
+test('a standalone update records readable history in the running service data mount', async t => {
     const f = fixture(t);
     delete f.env.DATA_DIR;
     const history = join(f.directory, 'update-history.json');
-    const prevUmask = process.umask(0o077);
-    try {
-        for (let attempt = 0; attempt < 2; attempt++) {
-            rmSync(f.env.TEST_COUNTER, { force: true });
-            const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
-                env: f.env, encoding: 'utf8', timeout: 2000,
-            });
-            assert.equal(result.status, 0, result.stdout + result.stderr);
-        }
-    } finally {
-        process.umask(prevUmask);
+    for (let attempt = 0; attempt < 2; attempt++) {
+        rmSync(join(f.directory, 'counter'), { force: true });
+        const result = await run('sh', ['-c', 'umask 077; exec sh "$@"', 'sh', join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: f.env });
+        assert.equal(result.status, 0, result.stdout + result.stderr);
     }
     assert.deepEqual(JSON.parse(readFileSync(history, 'utf8')).map(entry => entry.status), ['success', 'success']);
-    assert.equal(statSync(history).mode & 0o777, 0o644);
+    if (process.platform !== 'win32') assert.equal(statSync(history).mode & 0o777, 0o644); // Windows has no permission bits
 });
 
 for (const settings of [
@@ -131,17 +134,17 @@ for (const settings of [
     { CHECK_INTERVAL_SECONDS: '2147483648' },
     { CHECK_INTERVAL_SECONDS: '10000000000' },
 ]) {
-    test(`invalid daemon configuration fails before Docker: ${JSON.stringify(settings)}`, t => {
+    test(`invalid daemon configuration fails before Docker: ${JSON.stringify(settings)}`, async t => {
         const fixtureData = fixture(t, { AUTO_UPDATE: 'true', ...settings });
-        const result = spawnSync('sh', [join(root, 'deploy/scripts/updater-daemon.sh')], { env: fixtureData.env, timeout: 2000 });
+        const result = await run('sh', [join(root, 'deploy/scripts/updater-daemon.sh')], { env: fixtureData.env });
         assert.equal(result.status, 1);
         assert.equal(readFileSync(fixtureData.log, 'utf8'), '');
     });
 }
 
-test('automatic updates remain opt-in even when settings are invalid', t => {
+test('automatic updates remain opt-in even when settings are invalid', async t => {
     const fixtureData = fixture(t, { AUTO_UPDATE: 'false', CHECK_INTERVAL_SECONDS: '0' });
-    const result = spawnSync('sh', [join(root, 'deploy/scripts/updater-daemon.sh')], { env: fixtureData.env, timeout: 2000 });
+    const result = await run('sh', [join(root, 'deploy/scripts/updater-daemon.sh')], { env: fixtureData.env });
     assert.equal(result.status, 99);
     assert.equal(readFileSync(fixtureData.log, 'utf8'), '');
 });
@@ -160,11 +163,9 @@ for (const [name, settings, expectedStatus, rollback] of [
     ['hostile image repository', { LEARNVAULT_IMAGE_REPO: 'ghcr.io/x;touch /tmp/pwn' }, 1, false],
     ['image repository that looks like an option', { LEARNVAULT_IMAGE_REPO: '--all-tags' }, 1, false],
 ]) {
-    test(`update ${name}`, t => {
+    test(`update ${name}`, async t => {
         const fixtureData = fixture(t, settings);
-        const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
-            env: fixtureData.env, encoding: 'utf8', timeout: 2000,
-        });
+        const result = await run('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: fixtureData.env });
         assert.equal(result.status, expectedStatus, result.stderr);
         const calls = readFileSync(fixtureData.log, 'utf8');
         if (rollback) {
@@ -182,12 +183,10 @@ for (const [name, settings, expectedStatus, rollback] of [
     });
 }
 
-test('update and rollback use the running project and all its Compose overlays in order', t => {
+test('update and rollback use the running project and all its Compose overlays in order', async t => {
     const f = fixture(t, { COMPOSE_PROJECT_NAME: 'incorrect', COMPOSE_FILE: 'compose.yaml', TEST_START_EXIT: '1' });
-    const overlays = ['compose.yaml', 'compose.secrets.yaml', 'compose.proxy.yaml'].map(file => join(f.directory, file)).join(',');
-    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
-        env: { ...f.env, TEST_COMPOSE_FILES: overlays }, encoding: 'utf8', timeout: 2000,
-    });
+    const overlays = ['compose.yaml', 'compose.secrets.yaml', 'compose.proxy.yaml'].map(file => posix(join(f.directory, file))).join(',');
+    const result = await run('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: { ...f.env, TEST_COMPOSE_FILES: overlays } });
     assert.equal(result.status, 1, result.stderr);
     const calls = readFileSync(f.composeLog, 'utf8').trim().split('\n');
     for (const command of ['compose up -d --no-build learnvault', 'compose stop learnvault', 'compose run --rm', 'compose up -d learnvault']) {
@@ -195,13 +194,11 @@ test('update and rollback use the running project and all its Compose overlays i
     }
 });
 
-test('relative updater state stays in the invoking directory when Compose runs elsewhere', t => {
+test('relative updater state stays in the invoking directory when Compose runs elsewhere', async t => {
     const f = fixture(t, { DATA_DIR: 'state' });
     const caller = join(f.directory, 'caller');
     mkdirSync(caller);
-    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
-        cwd: caller, env: f.env, encoding: 'utf8', timeout: 2000,
-    });
+    const result = await run('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { cwd: caller, env: f.env });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(JSON.parse(readFileSync(join(caller, 'state', 'update-history.json'), 'utf8'))[0].status, 'success');
     assert.throws(() => readFileSync(join(caller, 'state', '.update.lock')), { code: 'ENOENT' });
@@ -211,20 +208,18 @@ for (const [settings, message] of [
     [{ TEST_COMPOSE_HASH: 'different' }, /Compose settings do not match/],
     [{ TEST_PINNED_IMAGE: 'learnvault-rust:local' }, /Compose does not select the target release image/],
 ]) {
-    test(`refuses to replace the service: ${message.source}`, t => {
+    test(`refuses to replace the service: ${message.source}`, async t => {
         const f = fixture(t, settings);
-        const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
-            env: f.env, encoding: 'utf8', timeout: 2000,
-        });
+        const result = await run('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: f.env });
         assert.equal(result.status, 1, result.stderr);
         assert.match(result.stdout, message);
         assert.doesNotMatch(readFileSync(f.log, 'utf8'), /backup|pull |compose up|compose stop/);
     });
 }
 
-test('the target image is verified against the release workflow identity', t => {
+test('the target image is verified against the release workflow identity', async t => {
     const fixtureData = fixture(t);
-    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: fixtureData.env, encoding: 'utf8', timeout: 2000 });
+    const result = await run('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: fixtureData.env });
     assert.equal(result.status, 0, result.stderr);
     const call = readFileSync(fixtureData.cosignLog, 'utf8');
     assert.match(call, /^verify ghcr\.io\/andersontavares0\/learnvault:1\.0\.1 /);
@@ -232,9 +227,9 @@ test('the target image is verified against the release workflow identity', t => 
     assert.match(call, /--certificate-identity-regexp \^https:\/\/github\\\.com\/AndersonTavares0\/LearnVault\/\\\.github\/workflows\/release\\\.yml@refs\//);
 });
 
-test('the image that is pulled and started is the verified digest, not the tag', t => {
+test('the image that is pulled and started is the verified digest, not the tag', async t => {
     const fixtureData = fixture(t);
-    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: fixtureData.env, encoding: 'utf8', timeout: 2000 });
+    const result = await run('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: fixtureData.env });
     assert.equal(result.status, 0, result.stderr);
     const calls = readFileSync(fixtureData.log, 'utf8');
     const digest = `ghcr.io/andersontavares0/learnvault@sha256:${'a'.repeat(64)}`;
@@ -243,21 +238,21 @@ test('the image that is pulled and started is the verified digest, not the tag',
     assert.doesNotMatch(calls, /learnvault:1\.0\.1/);
 });
 
-test('the signer identity accepts only the release workflow of this repository', () => {
+test('the signer identity accepts only the release workflow of this repository', async () => {
     const script = readFileSync(join(root, 'deploy/scripts/update.sh'), 'utf8');
     const fn = script.slice(script.indexOf('signer_identity_regex() {'), script.indexOf('log() {'));
-    const regex = spawnSync('sh', ['-c', `${fn}\nsigner_identity_regex "$1"`, 'test', 'AndersonTavares0/LearnVault'], { encoding: 'utf8' }).stdout;
-    const matches = id => spawnSync('grep', ['-Eq', regex], { input: id }).status === 0;
+    const { stdout: regex } = await run('sh', ['-c', `${fn}\nsigner_identity_regex "$1"`, 'test', 'AndersonTavares0/LearnVault']);
+    const matches = async id => (await run('grep', ['-Eq', regex], { input: id })).status === 0;
     const base = 'https://github.com/AndersonTavares0/LearnVault/.github/workflows/release.yml';
-    assert.ok(matches(`${base}@refs/tags/v0.9.0`));
-    assert.ok(matches(`${base}@refs/tags/v0.9.0-rc.5`));
-    assert.ok(matches(`${base}@refs/heads/main`));
-    assert.ok(!matches(`${base}@refs/heads/feature`));
-    assert.ok(!matches(`${base}@refs/tags/v0.9`));
-    assert.ok(!matches(base.replace('release.yml', 'ci.yml') + '@refs/tags/v0.9.0'));
-    assert.ok(!matches(base.replace('AndersonTavares0', 'Evil') + '@refs/tags/v0.9.0'));
-    assert.ok(!matches(base.replace('LearnVault', 'LearnVault2') + '@refs/tags/v0.9.0'));
-    assert.ok(!matches(`x${base}@refs/tags/v0.9.0`));
+    assert.ok(await matches(`${base}@refs/tags/v0.9.0`));
+    assert.ok(await matches(`${base}@refs/tags/v0.9.0-rc.5`));
+    assert.ok(await matches(`${base}@refs/heads/main`));
+    assert.ok(!await matches(`${base}@refs/heads/feature`));
+    assert.ok(!await matches(`${base}@refs/tags/v0.9`));
+    assert.ok(!await matches(base.replace('release.yml', 'ci.yml') + '@refs/tags/v0.9.0'));
+    assert.ok(!await matches(base.replace('AndersonTavares0', 'Evil') + '@refs/tags/v0.9.0'));
+    assert.ok(!await matches(base.replace('LearnVault', 'LearnVault2') + '@refs/tags/v0.9.0'));
+    assert.ok(!await matches(`x${base}@refs/tags/v0.9.0`));
 });
 
 // The channel decides which releases may be installed; the signature check is separate.
@@ -269,41 +264,39 @@ for (const [name, settings, target, status, pulled] of [
     ['an older release is skipped', {}, '0.9.0', 0, false],
     ['an unknown channel is refused', { LEARNVAULT_CHANNEL: 'nightly' }, '1.0.1', 1, false],
 ]) {
-    test(`update channel: ${name}`, t => {
+    test(`update channel: ${name}`, async t => {
         const fixtureData = fixture(t, settings);
-        const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), target], {
-            env: fixtureData.env, encoding: 'utf8', timeout: 2000,
-        });
+        const result = await run('sh', [join(root, 'deploy/scripts/update.sh'), target], { env: fixtureData.env });
         assert.equal(result.status, status, result.stderr);
         const calls = readFileSync(fixtureData.log, 'utf8');
         assert.equal(/pull /.test(calls), pulled, calls);
     });
 }
 
-test('signature checking can be turned off for a private mirror', t => {
+test('signature checking can be turned off for a private mirror', async t => {
     const fixtureData = fixture(t, { LEARNVAULT_VERIFY_SIGNATURE: 'false', TEST_COSIGN_EXIT: '1' });
-    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: fixtureData.env, encoding: 'utf8', timeout: 2000 });
+    const result = await run('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: fixtureData.env });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(readFileSync(fixtureData.cosignLog, 'utf8'), '');
 });
 
-test('an existing update lock prevents a second attempt from touching Docker', t => {
+test('an existing update lock prevents a second attempt from touching Docker', async t => {
     const fixtureData = fixture(t);
     mkdirSync(join(fixtureData.directory, '.update.lock'));
-    const result = spawnSync('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], {
-        env: fixtureData.env, encoding: 'utf8', timeout: 2000,
-    });
+    const result = await run('sh', [join(root, 'deploy/scripts/update.sh'), '1.0.1'], { env: fixtureData.env });
     assert.equal(result.status, 1);
     assert.equal(readFileSync(fixtureData.log, 'utf8'), '');
 });
 
 for (const interval of ['1', '0008', '2147483647']) {
-    test(`valid daemon interval ${interval} reaches the polling loop`, t => {
+    test(`valid daemon interval ${interval} reaches the polling loop`, async t => {
         const fixtureData = fixture(t, { AUTO_UPDATE: 'true', CHECK_INTERVAL_SECONDS: interval });
-        const result = spawnSync('sh', [join(root, 'deploy/scripts/updater-daemon.sh')], {
-            env: fixtureData.env, timeout: 2000,
-        });
+        const result = await run('sh', [join(root, 'deploy/scripts/updater-daemon.sh')], { env: fixtureData.env });
         assert.equal(result.status, 99);
         assert.match(readFileSync(fixtureData.log, 'utf8'), /compose version/);
     });
 }
+
+describe('updater flow', { concurrency: availableParallelism() }, () => {
+    for (const [name, body] of cases) it(name, body);
+});
