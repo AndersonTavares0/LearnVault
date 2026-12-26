@@ -132,13 +132,31 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const favoritesUnknown = favorites.isError && !favorites.data;
 	const favoriteMedia = useMemo(() => new Set(favorites.data?.mediaIds ?? []), [favorites.data]);
 	const progress = useQuery({ queryKey: ['progress', mediaId], enabled: Boolean(mediaId) && studySyncSupported, queryFn: () => transport.studyProgress(mediaId!) });
+	const hasProgressData = Boolean(progress.data);
 	const progressUnknown = Boolean(mediaId) && studySyncSupported && progress.isError && !progress.data;
+	const minSaved = pdf ? 1 : 5;
+	const minMoved = pdf ? 1 : 2;
 	const [heldResume, setHeldResume] = useState<{ mediaId: string; savedAt: number } | null>(null);
 	const movedBeforeLoadRef = useRef<string | null>(null);
-	const currentPosRef = useRef(0);
+	const currentPosRef = useRef<{ mediaId: string | null; value: number }>({ mediaId: null, value: 0 });
+	const trackedPosRef = useRef<number | null>(null);
 	useEffect(() => {
-		currentPosRef.current = pdf ? (pdfAt?.page ?? 0) : time;
-	}, [pdf, pdfAt?.page, time, mediaId]);
+		if (currentPosRef.current.mediaId !== mediaId) {
+			// Ignore any stale position carried over from the previous lesson.
+			movedBeforeLoadRef.current = null;
+			currentPosRef.current = { mediaId, value: 0 };
+			trackedPosRef.current = pdf ? (pdfAt?.page ?? 0) : 0;
+			return;
+		}
+		const value = pdf ? (pdfAt?.page ?? 0) : time;
+		if (trackedPosRef.current !== value) {
+			trackedPosRef.current = value;
+			currentPosRef.current = { mediaId, value };
+		}
+		if (mediaId && !progress.data && currentPosRef.current.value > minMoved) {
+			movedBeforeLoadRef.current = mediaId;
+		}
+	}, [mediaId, pdf, pdfAt?.page, time, progress.data, minMoved]);
 	const clearHold = useCallback(() => {
 		movedBeforeLoadRef.current = null;
 		setHeldResume(null);
@@ -175,22 +193,23 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		// Never overwrite an unread server position (pending, failed, or retrying); keep it in the outbox instead.
 		if (!state?.data) {
 			movedBeforeLoadRef.current = id;
-			currentPosRef.current = Math.max(currentPosRef.current, seconds);
+			const prev = currentPosRef.current.mediaId === id ? currentPosRef.current.value : 0;
+			currentPosRef.current = { mediaId: id, value: Math.max(prev, seconds) };
 			queuePosition({ mediaId: id, positionSeconds: seconds, at: nextAttemptAt() });
 			return;
 		}
 		const saved = state.data;
-		const minSaved = pdf ? 1 : 5;
-		const minMoved = pdf ? 1 : 2;
+		const alreadyHeld = heldResume?.mediaId === id;
 		const shouldHold = saved.recorded && !saved.completed && requestedPosition === null && saved.positionSeconds > minSaved;
-		if (shouldHold && (movedBeforeLoadRef.current === id || heldResume?.mediaId === id)) {
-			const targetSaved = heldResume?.mediaId === id ? heldResume.savedAt : saved.positionSeconds;
-			if (seconds > minMoved && seconds < targetSaved) {
+		if (shouldHold && (movedBeforeLoadRef.current === id || alreadyHeld)) {
+			const targetSaved = alreadyHeld ? heldResume.savedAt : saved.positionSeconds;
+			// Once held, any save below the saved position stays held (including 0-2 s or page 1).
+			if (seconds < targetSaved && (alreadyHeld || seconds > minMoved)) {
 				setHeldResume((current) => (current?.mediaId === id && current.savedAt === targetSaved ? current : { mediaId: id, savedAt: targetSaved }));
 				return;
 			}
 			clearHold();
-		} else if (movedBeforeLoadRef.current === id || heldResume?.mediaId === id) {
+		} else if (movedBeforeLoadRef.current === id || alreadyHeld) {
 			clearHold();
 		}
 		await saver.request(id, seconds);
@@ -201,37 +220,57 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	useEffect(() => {
 		if (!mediaId || !progress.data || movedBeforeLoadRef.current !== mediaId) return;
 		const saved = progress.data;
-		const minSaved = pdf ? 1 : 5;
-		const minMoved = pdf ? 1 : 2;
-		if (saved.recorded && !saved.completed && requestedPosition === null && saved.positionSeconds > minSaved && currentPosRef.current > minMoved && currentPosRef.current < saved.positionSeconds) {
+		const currentPos = currentPosRef.current.mediaId === mediaId ? currentPosRef.current.value : 0;
+		if (saved.recorded && !saved.completed && requestedPosition === null && saved.positionSeconds > minSaved && currentPos > minMoved && currentPos < saved.positionSeconds) {
 			setHeldResume({ mediaId, savedAt: saved.positionSeconds });
-		} else if (saved.completed || !saved.recorded || currentPosRef.current >= saved.positionSeconds) {
+		} else {
 			clearHold();
 		}
-	}, [mediaId, progress.data, pdf, requestedPosition, clearHold]);
+	}, [mediaId, progress.data, minSaved, minMoved, requestedPosition, clearHold]);
 
-	// Retry an unsaved position when the lesson opens and when the tab comes back. A newer
-	// server position wins over the queue; an older one leaves the local position as resume point.
+	// Retry an unsaved position when the lesson opens and when the tab comes back. Refetch
+	// progress first so a stale cache never replays an older position over another device.
 	useEffect(() => {
-		if (!mediaId || progress.isPending || !progress.data) return;
-		const flush = () => {
+		if (!mediaId || !studySyncSupported) return;
+		let active = true;
+		let checking = false;
+		const flush = async () => {
 			// A save in flight already carries a newer position; retrying now would only
 			// queue an older one behind it and let it land last.
-			if (saver.saving) return;
+			if (checking || saver.saving) return;
 			const entry = progressOutbox.get().find((item) => item.mediaId === mediaId);
 			if (!entry) return;
-			const remote = progress.data;
-			if (remote?.completed || (remote?.recorded && remote.positionSeconds >= entry.positionSeconds)) {
-				clearPosition(mediaId, entry.at);
+			checking = true;
+			let remote: StudyProgress;
+			try {
+				remote = await client.fetchQuery({
+					queryKey: ['progress', mediaId],
+					queryFn: () => transport.studyProgress(mediaId),
+					staleTime: 0
+				});
+			} catch {
+				// Refetch failed: keep the entry for the next retry.
+				return;
+			} finally {
+				checking = false;
+			}
+			if (!active || saver.saving) return;
+			const latest = progressOutbox.get().find((item) => item.mediaId === mediaId);
+			if (!latest) return;
+			if (remote.completed || (remote.recorded && remote.positionSeconds >= latest.positionSeconds)) {
+				clearPosition(mediaId, latest.at);
 				return;
 			}
-			void recordPosition(mediaId, entry.positionSeconds);
+			void recordPosition(mediaId, latest.positionSeconds);
 		};
-		flush();
-		const onVisibility = () => { if (document.visibilityState === 'visible') flush(); };
+		void flush();
+		const onVisibility = () => { if (document.visibilityState === 'visible') void flush(); };
 		document.addEventListener('visibilitychange', onVisibility);
-		return () => document.removeEventListener('visibilitychange', onVisibility);
-	}, [mediaId, progress.isPending, progress.data]); // eslint-disable-line react-hooks/exhaustive-deps -- recordPosition is recreated each render; the effect follows the lesson and its saved progress
+		return () => {
+			active = false;
+			document.removeEventListener('visibilitychange', onVisibility);
+		};
+	}, [mediaId, hasProgressData]); // eslint-disable-line react-hooks/exhaustive-deps -- runs once per lesson, when progress first loads, and on tab return; never loops on cache updates
 
 	const lessonNotes = useLessonNotes(mediaId);
 	const lessonCards = useQuery({ queryKey: ['flashcards', mediaId], enabled: Boolean(mediaId) && studySyncSupported, queryFn: () => transport.listFlashcards(mediaId!) });
@@ -489,11 +528,13 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const progressErrorNotice = progressUnknown ? (
 		<div className="space-y-1">
 			<QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />
-			<p role="status" className="text-sm text-muted-foreground">
-				{pdf
-					? tr('New pages are kept in this browser and will sync once progress loads, without overwriting a further page on the server.', 'As novas páginas ficam guardadas neste navegador e serão sincronizadas quando o progresso carregar, sem sobrescrever uma página mais adiante no servidor.')
-					: tr('Your position is kept in this browser and will sync once progress loads, without overwriting a later saved position on the server.', 'Sua posição fica guardada neste navegador e será sincronizada quando o progresso carregar, sem sobrescrever uma posição mais adiante no servidor.')}
-			</p>
+			{!text && (
+				<p role="status" className="text-sm text-muted-foreground">
+					{pdf
+						? tr('New pages are kept in this browser and will sync once progress loads, without overwriting a further page on the server.', 'As novas páginas ficam guardadas neste navegador e serão sincronizadas quando o progresso carregar, sem sobrescrever uma página mais adiante no servidor.')
+						: tr('Your position is kept in this browser and will sync once progress loads, without overwriting a later saved position on the server.', 'Sua posição fica guardada neste navegador e será sincronizada quando o progresso carregar, sem sobrescrever uma posição mais adiante no servidor.')}
+				</p>
+			)}
 		</div>
 	) : null;
 	const heldResumeNotice = heldResume?.mediaId === mediaId ? (
@@ -506,9 +547,16 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			<button
 				type="button"
 				onClick={() => {
-					const at = pdf ? (pdfAt?.page ?? 0) : Math.floor(time || currentPosRef.current);
-					clearHold();
-					if (mediaId && at > 0) void saver.request(mediaId, at);
+					const currentPos = currentPosRef.current.mediaId === mediaId ? currentPosRef.current.value : 0;
+					const at = pdf ? (pdfAt?.page ?? 0) : Math.floor(time || currentPos);
+					if (!mediaId) return;
+					if (at <= 0) {
+						clearHold();
+						return;
+					}
+					void saver.request(mediaId, at).then((result) => {
+						if (result.kind !== 'error') clearHold();
+					});
 				}}
 				className="inline-flex min-h-8 items-center text-sm text-foreground underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current touch:min-h-11 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
 			>
@@ -528,7 +576,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 				{localPosition !== null && !progressUnknown && <p role="status" aria-live="polite" className="px-3 py-1 text-sm text-muted-foreground">{tr('Progress is not saved yet. It will retry when the connection is back.', 'O progresso ainda não foi salvo. Vamos tentar de novo quando a conexão voltar.')}</p>}
 				{studySyncSupported && pdf.mediaId && progress.isPending ? (
 					<p role="status" className="p-4 text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>
-				) : !studySyncSupported || !pdf.mediaId || progress.data || pdfResumeAt !== null ? (
+				) : !studySyncSupported || !pdf.mediaId || progress.data || pdfResumeAt !== null || localPosition !== null ? (
 					<ErrorBoundary key={pdf.mediaId ?? pdf.path}>
 						<PdfReader key={`${pdf.path}:${requestedPosition ?? ''}`} file={pdf} courseId={courseId} initialPage={pdfResumeAt} onPage={(page, pages) => { setPdfAt({ page, pages }); if (pdf.mediaId) void recordPosition(pdf.mediaId, page); }} preferences={preferences} onPreferencesChange={savePreferences} course={outline} leftOpen={contentOpen} onLeftOpen={setContentOpen} rightOpen={panelOpen} onRightOpen={setPanelOpen} openTab={cardSeed ? { id: 'cards', key: cardSeed.key } : undefined} tabs={[
 							{ id: 'contents', label: tr('Contents', 'Conteúdo'), content: outline },
