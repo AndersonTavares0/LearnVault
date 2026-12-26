@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '@/lib/i18n';
+import { studyDrafts } from '@/components/player/study-drafts';
 import { transport, type Catalog, type Flashcard } from '@/lib/transport';
 import { reviewSessionActive } from '@/lib/review-session';
 import { chooseOption } from '@/test/choose-option';
@@ -21,6 +22,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	setLocale('en');
+	studyDrafts.set({ owner: null, values: {} });
 	cleanup();
 	vi.restoreAllMocks();
 });
@@ -541,5 +543,31 @@ describe('review', () => {
 		await client.invalidateQueries({ queryKey: ['flashcards', 'all'], refetchType: 'none' });
 		await router.navigate('/review?course=rust&start=1');
 		expect(await screen.findByRole('heading', { name: 'front fresh' })).toBeTruthy();
+	});
+
+	it('keeps new-card:<courseId> and session card-edit:<id> drafts across remount', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1)]);
+		renderApp('/review?course=rust', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'New card' }));
+		const dialog = await screen.findByRole('dialog', { name: 'New card' });
+		fireEvent.change(within(dialog).getByLabelText('Front'), { target: { value: 'draft question' } });
+		expect(studyDrafts.get().values['new-card:rust']).toEqual({ mediaId: 'own', front: 'draft question', back: '' });
+
+		cleanup();
+		renderApp('/review?course=rust', { catalog });
+		const reopened = await screen.findByRole('dialog', { name: 'New card' });
+		expect((within(reopened).getByLabelText('Front') as HTMLTextAreaElement).value).toBe('draft question');
+		fireEvent.click(within(reopened).getByRole('button', { name: 'Cancel' }));
+		expect(studyDrafts.get().values['new-card:rust']).toBeUndefined();
+
+		// Session inline edit draft survives remount.
+		fireEvent.click(screen.getByRole('button', { name: 'Start review' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+		fireEvent.change(screen.getByLabelText('Front'), { target: { value: 'edited in session' } });
+		expect(studyDrafts.get().values['card-edit:a']).toEqual({ front: 'edited in session', back: 'back a' });
+
+		cleanup();
+		renderApp('/review?course=rust&start=1', { catalog });
+		expect((await screen.findByLabelText('Front') as HTMLTextAreaElement).value).toBe('edited in session');
 	});
 });

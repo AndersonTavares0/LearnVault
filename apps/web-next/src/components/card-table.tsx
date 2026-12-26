@@ -2,15 +2,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { useCatalog } from '@/app/data';
+import { useCatalog, useSession } from '@/app/data';
 import { routerPath } from '@/components/course-card';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { GONE } from '@/components/course-picker';
 import { OptionSelect } from '@/components/option-select';
 import { CardFields } from '@/components/card-fields';
+import { studyDrafts, useDraft } from '@/components/player/study-drafts';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { useStore } from '@/hooks/use-store';
 import { cardStage, extractClozeAnswers, hasCloze, ratingLabel } from '@/lib/cards';
 import { getLocale, tr } from '@/lib/i18n';
 import { parseInline } from '@/lib/markdown';
@@ -21,6 +23,7 @@ import { cn } from '@/lib/utils';
 
 const CARDS = ['flashcards', 'all'] as const;
 const PAGE = 20;
+const NO_EDIT: { front: string; back: string } | null = null;
 type Stage = ReturnType<typeof cardStage>;
 type Filter = 'all' | 'due' | 'scheduled' | 'new' | 'learning' | 'mastered' | 'hard' | 'lapses' | 'suspended';
 
@@ -67,6 +70,8 @@ const FILTERS: Record<Exclude<Filter, 'all'>, (card: Flashcard, now: number) => 
  */
 export function CardTable({ cards, now, lessonLocations: externalLocations }: { cards: Flashcard[]; now: number; lessonLocations?: ReadonlyMap<string, LessonLocation> }) {
 	const catalog = useCatalog(!externalLocations);
+	const user = useSession().data?.user?.userId;
+	const drafts = useStore(studyDrafts);
 	const [text, setText] = useState('');
 	const [filter, setFilter] = useState<Filter>('all');
 	const [deck, setDeck] = useState('all');
@@ -98,7 +103,10 @@ export function CardTable({ cards, now, lessonLocations: externalLocations }: { 
 	const pages = Math.max(1, Math.ceil(shown.length / PAGE));
 	const current = Math.min(page, pages - 1);
 	const visible = shown.slice(current * PAGE, (current + 1) * PAGE);
-	const selected = rows.find((row) => row.card.cardId === selectedId) ?? null;
+	const restoredId = selectedId === null && user && drafts.owner === user
+		? rows.find((row) => drafts.values[`card-edit:${row.card.cardId}`] != null)?.card.cardId ?? null
+		: null;
+	const selected = rows.find((row) => row.card.cardId === (selectedId ?? restoredId)) ?? null;
 	// Filters change what is listed, so they all go back to the first page.
 	const refilter = <T,>(set: (value: T) => void) => (value: T) => { set(value); setPage(0); };
 
@@ -178,7 +186,10 @@ export function CardTable({ cards, now, lessonLocations: externalLocations }: { 
 
 function CardEditor({ card, location, now, onClose }: { card: Flashcard; location: LessonLocation | null; now: number; onClose: () => void }) {
 	const client = useQueryClient();
-	const [text, setText] = useState({ front: card.front, back: card.back });
+	const [draft, setDraft] = useDraft<{ front: string; back: string } | null>(`card-edit:${card.cardId}`, NO_EDIT);
+	const text = draft ?? { front: card.front, back: card.back };
+	const setText = (next: { front: string; back: string }) => setDraft(next.front === card.front && next.back === card.back ? NO_EDIT : next);
+	const close = () => { setDraft(NO_EDIT); onClose(); };
 	const [confirmDelete, setConfirmDelete] = useState(false);
 	// The answers of the blanks are the back when none is written.
 	const back = text.back.trim() || extractClozeAnswers(text.front).map((item) => item.answer).join(' · ').trim();
@@ -186,7 +197,7 @@ function CardEditor({ card, location, now, onClose }: { card: Flashcard; locatio
 		mutationFn: () => transport.updateFlashcard(card.cardId, text.front.trim(), back),
 		onSuccess: (updated) => {
 			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === updated.cardId ? updated : item)));
-			onClose();
+			close();
 		}
 	});
 	const remove = useMutation({
@@ -195,7 +206,7 @@ function CardEditor({ card, location, now, onClose }: { card: Flashcard; locatio
 			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== card.cardId));
 			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 			setConfirmDelete(false);
-			onClose();
+			close();
 		}
 	});
 	const toggleSuspend = useMutation({
@@ -222,7 +233,7 @@ function CardEditor({ card, location, now, onClose }: { card: Flashcard; locatio
 
 	return (
 		// With text changed, a click outside does not throw it away.
-		<Dialog open onOpenChange={(open) => { if (!open) onClose(); }} disablePointerDismissal={dirty}>
+		<Dialog open onOpenChange={(open) => { if (!open) close(); }} disablePointerDismissal={dirty}>
 			<DialogContent className="sm:max-w-lg">
 			<div className="flex min-w-0 flex-wrap items-baseline gap-x-3 pr-8">
 				<DialogTitle className="text-base font-semibold">{tr('Edit card', 'Editar cartão')}</DialogTitle>

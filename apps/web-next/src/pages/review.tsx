@@ -14,6 +14,7 @@ import { CoursePicker, GONE, nextLabel, type DeckStats } from '@/components/cour
 import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
 import { Markdown } from '@/components/markdown';
 import { OptionSelect } from '@/components/option-select';
+import { useDraft } from '@/components/player/study-drafts';
 import { QueryFailure } from '@/components/query-failure';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -37,6 +38,9 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 const CARDS = ['flashcards', 'all'] as const;
 /** The review deck that queues every due card, across courses. */
 const ALL = '__all';
+const NO_CARD_EDIT: { front: string; back: string } | null = null;
+type NewCardDraft = { mediaId: string; front: string; back: string };
+const NO_NEW_CARD: NewCardDraft | null = null;
 
 type CardStage = ReturnType<typeof cardStage>;
 
@@ -276,8 +280,8 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 	const notes = useNotes();
 	const [revealed, setRevealed] = useState(false);
 	const [showShortcuts, setShowShortcuts] = useState(false);
-	const [sessionEditing, setSessionEditing] = useState<{ cardId: string; front: string; back: string } | null>(null);
-	const [creating, setCreating] = useState(false);
+	const [editingCardId, setEditingCardId] = useState<string | null>(null);
+	const [newCardDraft, setNewCardDraft] = useDraft<NewCardDraft | null>(`new-card:${courseId}`, NO_NEW_CARD);
 	const [exporting, setExporting] = useState(false);
 	const [deleting, setDeleting] = useState<Flashcard | null>(null);
 	const courseLessons = useMemo(() => {
@@ -285,6 +289,18 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		const course = findCourse(catalog.data ?? null, courseId);
 		return course ? collectCourseLessons(course.children) : [];
 	}, [catalog.data, courseId]);
+
+	// A card deleted elsewhere while the session runs is skipped instead of ending the session early.
+	const live = useMemo(() => (queue ?? []).filter((id) => cards.some((card) => card.cardId === id)), [queue, cards]);
+	const current = queue && done < live.length ? cards.find((card) => card.cardId === live[done]) ?? null : null;
+	const [editDraft, setEditDraft] = useDraft<{ front: string; back: string } | null>(current ? `card-edit:${current.cardId}` : 'card-edit:__none', NO_CARD_EDIT);
+	const sessionEditing = current && (editingCardId === current.cardId || editDraft !== null)
+		? { cardId: current.cardId, front: editDraft?.front ?? current.front, back: editDraft?.back ?? current.back }
+		: null;
+	const updateSessionEdit = (text: { front: string; back: string }) => {
+		if (!current) return;
+		setEditDraft(text.front === current.front && text.back === current.back ? NO_CARD_EDIT : { front: text.front, back: text.back });
+	};
 
 	const wrapper = useRef<HTMLDivElement>(null);
 	// Focus moves once the change is on screen: Show answer takes the focus as it appears, so an earlier call would lose it.
@@ -294,15 +310,16 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		const frame = requestAnimationFrame(() => wrapper.current?.focus());
 		return () => cancelAnimationFrame(frame);
 	}, [focusRequest]);
-	const startEditing = () => { if (current) setSessionEditing({ cardId: current.cardId, front: current.front, back: current.back }); };
-	const stopEditing = () => { setSessionEditing(null); focusSession(); };
+	const startEditing = () => { if (current) setEditingCardId(current.cardId); };
+	const stopEditing = () => { setEditDraft(NO_CARD_EDIT); setEditingCardId(null); focusSession(); };
 	/** Takes a card out of the queue. A practiced card can also sit behind, so the position moves back with it. */
 	const dropFromSession = (cardId: string) => {
 		const behind = (queue ?? []).slice(0, done).filter((id) => id === cardId).length;
 		setQueue((q) => (q ? q.filter((id) => id !== cardId) : q));
 		if (behind > 0) { setDone(done - behind); setUndoStack([]); }
 		setRevealed(false);
-		setSessionEditing(null);
+		setEditDraft(NO_CARD_EDIT);
+		setEditingCardId(null);
 		focusSession();
 	};
 	const retryRef = useRef<HTMLButtonElement>(null);
@@ -319,7 +336,8 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 			void client.invalidateQueries({ queryKey: ['flashcard-reviews', card.cardId] });
 			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
 			setRevealed(false);
-			setSessionEditing(null);
+			setEditDraft(NO_CARD_EDIT);
+			setEditingCardId(null);
 			setDone((value) => value + 1);
 			setEndedAt(nowMs());
 		},
@@ -352,7 +370,8 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 			if (entry.rating === 'again' && !practice) {
 				setMissedIds((ids) => ids.filter((id) => id !== entry.card.cardId));
 			}
-			setSessionEditing(null);
+			setEditDraft(NO_CARD_EDIT);
+			setEditingCardId(null);
 			setRevealed(false);
 			setDone(entry.previousDone);
 			focusSession();
@@ -392,9 +411,6 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		}
 	});
 
-	// A card deleted elsewhere while the session runs is skipped instead of ending the session early.
-	const live = useMemo(() => (queue ?? []).filter((id) => cards.some((card) => card.cardId === id)), [queue, cards]);
-	const current = queue && done < live.length ? cards.find((card) => card.cardId === live[done]) ?? null : null;
 	// The button that was focused disappears when the answer shows or the last card is graded, so focus moves to the session itself and 1-4 keep working.
 	const finished = !current;
 	useEffect(() => { if (revealed || finished) wrapper.current?.focus(); }, [revealed, finished]);
@@ -415,7 +431,8 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		setTally({});
 		setMissedIds([]);
 		setUndoStack([]);
-		setSessionEditing(null);
+		setEditDraft(NO_CARD_EDIT);
+		setEditingCardId(null);
 		// Drops start/practice from the address, so a reload does not start the session again.
 		void navigate(courseId === ALL ? '/review' : `/review?course=${encodeURIComponent(courseId)}`, { replace: true });
 	};
@@ -432,7 +449,8 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 		setTally({});
 		setMissedIds([]);
 		setUndoStack([]);
-		setSessionEditing(null);
+		setEditDraft(NO_CARD_EDIT);
+		setEditingCardId(null);
 	};
 	const lastUndo = undoStack.at(-1) ?? null;
 	const canUndo = Boolean(lastUndo) && !review.isPending && !undoReview.isPending && (practice || typeof transport.undoFlashcardReview === 'function');
@@ -616,7 +634,7 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 								<article className="flex min-h-[max(16rem,46dvh)] flex-1 flex-col rounded-[var(--radius-xl)] border border-border bg-card p-5 sm:px-12 sm:py-10" aria-live="polite">
 									{sessionEditing && sessionEditing.cardId === current.cardId ? (
 										<form onSubmit={submitSessionEdit} className="my-auto space-y-3" aria-label={tr('Edit card', 'Editar cartão')}>
-											<CardFields id="session-edit" focusOnOpen value={sessionEditing} onChange={(text) => setSessionEditing({ ...sessionEditing, ...text })} />
+											<CardFields id="session-edit" focusOnOpen value={sessionEditing} onChange={updateSessionEdit} />
 											{saveEdit.error && <p role="alert" className="text-sm text-destructive">{tr('Could not save the card. Your text is still here; try again.', 'Não foi possível salvar o cartão. O texto continua aqui; tente de novo.')}</p>}
 											<div className="flex items-center justify-between gap-2">
 												<span className="hidden text-xs text-muted-foreground sm:inline">{tr('Ctrl+Enter saves · Esc cancels', 'Ctrl+Enter salva · Esc cancela')}</span>
@@ -733,7 +751,7 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 				description={(['new', 'learning', 'due', 'mastered'] as const).filter((stage) => stages[stage] > 0).map((stage) => `${stages[stage]} ${{ new: tr('new', 'novos'), learning: tr('learning', 'aprendendo'), due: tr('to review', 'a revisar'), mastered: tr('mastered', 'dominados') }[stage]}`).join(' · ')}
 				actions={
 					<>
-						{courseLessons.length > 0 && <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setCreating(true)}>{tr('New card', 'Novo cartão')}</Button>}
+						{courseLessons.length > 0 && <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setNewCardDraft({ mediaId: courseLessons[0].mediaId, front: '', back: '' })}>{tr('New card', 'Novo cartão')}</Button>}
 						{courseLessons.length > 0 && <CardImportButton fixedCourse={{ title, lessons: courseLessons }} existingCards={cards} onImported={onSyncNow} />}
 						{cards.length > 0 && <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setExporting(true)}>{tr('Export', 'Exportar')}</Button>}
 					</>
@@ -763,17 +781,17 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 					<CardTable cards={cards} now={now} lessonLocations={lessonLocations} />
 				</>
 			)}
-			{creating && <NewCardDialog lessons={courseLessons} onClose={() => setCreating(false)} onCreated={onSyncNow} />}
+			{newCardDraft && courseLessons.length > 0 && <NewCardDialog lessons={courseLessons} draft={newCardDraft} onDraftChange={setNewCardDraft} onClose={() => setNewCardDraft(NO_NEW_CARD)} onCreated={onSyncNow} />}
 			<CardExportDialog open={exporting} onOpenChange={setExporting} cards={allCards} catalog={catalog.data ?? null} now={now} initialDeckId={courseId} />
 		</div>
 	);
 }
 
 /** Writes a card straight into a deck; it belongs to the lesson picked here. */
-function NewCardDialog({ lessons, onClose, onCreated }: { lessons: { mediaId: string; title: string }[]; onClose: () => void; onCreated?: () => void }) {
+function NewCardDialog({ lessons, draft, onDraftChange, onClose, onCreated }: { lessons: { mediaId: string; title: string }[]; draft: NewCardDraft; onDraftChange: (next: NewCardDraft) => void; onClose: () => void; onCreated?: () => void }) {
 	const client = useQueryClient();
-	const [mediaId, setMediaId] = useState(lessons[0].mediaId);
-	const [text, setText] = useState({ front: '', back: '' });
+	const mediaId = lessons.some((lesson) => lesson.mediaId === draft.mediaId) ? draft.mediaId : lessons[0].mediaId;
+	const text = { front: draft.front, back: draft.back };
 	const [answer, setAnswer] = useState(false);
 	// The answers of the blanks are the back when none is written.
 	const back = text.back.trim() || extractClozeAnswers(text.front).map((item) => item.answer).join(' · ').trim();
@@ -795,10 +813,10 @@ function NewCardDialog({ lessons, onClose, onCreated }: { lessons: { mediaId: st
 					{lessons.length > 1 && (
 						<div className="space-y-1.5">
 							<Label htmlFor="new-card-lesson">{tr('Lesson', 'Aula')}</Label>
-							<OptionSelect id="new-card-lesson" aria-label={tr('Lesson', 'Aula')} className="w-full" value={mediaId} onChange={setMediaId} items={lessons.map((lesson) => ({ value: lesson.mediaId, label: lesson.title }))} />
+							<OptionSelect id="new-card-lesson" aria-label={tr('Lesson', 'Aula')} className="w-full" value={mediaId} onChange={(nextMediaId) => onDraftChange({ ...draft, mediaId: nextMediaId })} items={lessons.map((lesson) => ({ value: lesson.mediaId, label: lesson.title }))} />
 						</div>
 					)}
-					<CardFields id="new-card" focusOnOpen value={text} onChange={setText} />
+					<CardFields id="new-card" focusOnOpen value={text} onChange={(nextText) => onDraftChange({ ...draft, mediaId, ...nextText })} />
 					{text.front.trim() && (hasCloze(text.front) || /[*_`]/.test(text.front)) && (
 						<div className="space-y-1.5 rounded-lg bg-[var(--sheet-soft)] p-3 text-sm">
 							<div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">

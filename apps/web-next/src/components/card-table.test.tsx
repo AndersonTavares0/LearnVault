@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '@/lib/i18n';
+import { studyDrafts } from '@/components/player/study-drafts';
 import { transport, type Catalog, type Flashcard } from '@/lib/transport';
 import { chooseOption } from '@/test/choose-option';
 import { renderApp } from '@/test/render-app';
@@ -19,6 +20,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	setLocale('en');
+	studyDrafts.set({ owner: null, values: {} });
 	cleanup();
 	vi.restoreAllMocks();
 });
@@ -88,5 +90,22 @@ describe('all cards table', () => {
 		expect(screen.queryByRole('button', { name: 'front goodOnce' })).toBeNull();
 		expect(screen.getByRole('button', { name: 'front hardOnce' })).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'front lapsed' })).toBeTruthy();
+	});
+
+	it('keeps unsaved card edits in card-edit:<id> and reopens the dialog after remount', async () => {
+		renderApp('/review', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'front a' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Edit card' });
+		fireEvent.change(within(dialog).getByLabelText('Front'), { target: { value: 'unsaved front' } });
+		expect(studyDrafts.get().values['card-edit:a']).toEqual({ front: 'unsaved front', back: 'back a' });
+
+		// Simulate session expiry (unmount) and re-login (remount) as the same user.
+		cleanup();
+		renderApp('/review', { catalog });
+		const reopened = await screen.findByRole('dialog', { name: 'Edit card' });
+		expect((within(reopened).getByLabelText('Front') as HTMLTextAreaElement).value).toBe('unsaved front');
+		// Reverting to original clears the draft.
+		fireEvent.change(within(reopened).getByLabelText('Front'), { target: { value: 'front a' } });
+		expect(studyDrafts.get().values['card-edit:a']).toBeUndefined();
 	});
 });
