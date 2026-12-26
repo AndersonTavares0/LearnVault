@@ -69,7 +69,7 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await expect(page.getByText('Synthetic QA note')).toBeVisible();
 		await nav.getByRole('link', { name: pt ? 'Progresso' : 'Progress' }).tap();
 		await page.getByRole('main').getByRole('link', { name: pt ? 'Histórico de aulas' : 'Watch history' }).tap();
-		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Histórico' : 'History' })).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Histórico de aulas' : 'Watch history' })).toBeVisible();
 		await nav.getByRole('link', { name: pt ? 'Revisão' : 'Review' }).tap();
 		await page.getByRole('link', { name: pt ? /^Revisar os \d+/ : /^Review all \d+/ }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: 'Synthetic QA question' })).toBeVisible();

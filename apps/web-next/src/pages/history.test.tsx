@@ -36,7 +36,7 @@ describe('Watch history', () => {
 	it('lists watched lessons by recency with position, completion and a resume link', async () => {
 		renderApp('/history', { catalog, recent: [progress('r2', 95, false, 2), progress('r1', 0, true, 1)] });
 
-		expect(await screen.findByRole('heading', { name: 'History' })).toBeTruthy();
+		expect(await screen.findByRole('heading', { name: 'Watch history' })).toBeTruthy();
 		const rows = within(screen.getByRole('list', { name: 'Watched lessons' })).getAllByRole('listitem');
 		expect(rows.map((row) => row.textContent)).toEqual([
 			expect.stringContaining('Borrowing'),

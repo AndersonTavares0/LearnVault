@@ -153,7 +153,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		{ id: 'library', label: tr('Go to Library', 'Ir para Biblioteca'), keywords: 'library biblioteca cursos courses' },
 		{ id: 'notes', label: tr('Go to Notes', 'Ir para Notas'), keywords: 'notes notas' },
 		{ id: 'progress', label: tr('Go to Progress', 'Ir para Progresso'), keywords: 'progress progresso' },
-		{ id: 'history', label: tr('Go to History', 'Ir para Histórico'), keywords: 'history histórico' },
+		{ id: 'history', label: tr('Go to Watch history', 'Ir para Histórico de aulas'), keywords: 'history histórico aulas' },
 		{ id: 'settings', label: tr('Go to Settings', 'Ir para Configurações'), keywords: 'settings configurações ajustes' },
 		{ id: 'theme', label: tr('Switch light/dark theme', 'Alternar tema claro/escuro'), keywords: 'theme tema escuro claro dark light' },
 		{ id: 'focus', label: tr('Start the focus timer', 'Iniciar o timer de foco'), keywords: 'focus timer pomodoro foco' }

@@ -104,7 +104,7 @@ export function HistoryPage() {
 
 	return (
 		<div className="space-y-8">
-			<PageHeader icon={History} title={tr('History', 'Histórico')} description={tr('What you opened and where you stopped', 'O que você abriu e onde parou')} actions={rows.length > 0 && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setConfirmClear(true)}>{tr('Clear history', 'Limpar histórico')}</Button>} />
+			<PageHeader icon={History} title={tr('Watch history', 'Histórico de aulas')} description={tr('What you opened and where you stopped', 'O que você abriu e onde parou')} actions={rows.length > 0 && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setConfirmClear(true)}>{tr('Clear history', 'Limpar histórico')}</Button>} />
 			{rows.length > 0 && (
 				<div className="flex flex-wrap items-center gap-2">
 					<Input type="search" value={text} onChange={(event) => setText(event.target.value)} aria-label={tr('Search lesson or course', 'Buscar aula ou curso')} placeholder={tr('Search lesson or course', 'Buscar aula ou curso')} className="h-9 w-72 bg-card" />

@@ -49,7 +49,7 @@ const navItems = () => [
 	{ to: '/review', label: tr('Review', 'Revisão'), icon: ReviewGlyph },
 	{ to: '/notes', label: tr('Notes', 'Notas'), icon: NotesGlyph },
 	{ to: '/progress', label: tr('Progress', 'Progresso'), icon: ProgressGlyph },
-	{ to: '/history', label: tr('Watch history', 'Histórico'), icon: History, end: true }
+	{ to: '/history', label: tr('Watch history', 'Histórico de aulas'), icon: History, end: true }
 ];
 
 /** Cards due now, for the Review badge; the same query the Review page uses. */

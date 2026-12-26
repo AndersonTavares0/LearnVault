@@ -142,7 +142,7 @@ test('progress links to watch history, player shortcuts respect focus scope, and
 	await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible();
 	await expectNoAxeViolations(page, 'progress with history link');
 	await page.goto(`${origin}/#/history`);
-	await expect(page.getByRole('heading', { level: 1, name: 'History' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: 'Watch history' })).toBeVisible();
 
 	// Lesson: create a flashcard, then test inline review retry on failure.
 	await page.goto(`${origin}/#/library`);
