@@ -553,13 +553,15 @@ fn has_numbered_lessons(files: &[CatalogFile]) -> bool {
     let mut sequence = std::collections::BTreeSet::new();
     for file in files.iter().filter(|file| file.kind == MediaKind::Media) {
         let stem = file_stem(&file.name);
-        let prefix = dotted_numbered_prefix(stem).or_else(|| {
-            let end = stem.find([' ', '_', '-', '.'])?;
-            let prefix = &stem[..end];
-            (prefix.ends_with(|c: char| c.is_ascii_digit())
-                && prefix.bytes().all(|byte| byte.is_ascii_alphanumeric()))
-            .then_some(prefix)
-        });
+        let prefix = dotted_numbered_prefix(stem)
+            .or_else(|| {
+                let end = stem.find([' ', '_', '-', '.'])?;
+                let prefix = &stem[..end];
+                (prefix.ends_with(|c: char| c.is_ascii_digit())
+                    && prefix.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+                .then_some(prefix)
+            })
+            .or_else(|| word_number(stem));
         let Some(prefix) = prefix else {
             return false;
         };
@@ -568,6 +570,20 @@ fn has_numbered_lessons(files: &[CatalogFile]) -> bool {
         }
     }
     sequence.len() > 1
+}
+
+/// Number of `Aula 01`, `Lesson 1 - Intro` or a bare `1`. The word is left out of the result, so
+/// different words with the same number (`Aula 01`, `Resumo 01`) stay together.
+fn word_number(stem: &str) -> Option<&str> {
+    let separators = [' ', '_', '-', '.'];
+    let start = stem.find(|c: char| c.is_ascii_digit())?;
+    let word = stem[..start].trim_end_matches(separators);
+    let digits = &stem[start..];
+    let end = digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(digits.len());
+    let ends_number = digits[end..].is_empty() || digits[end..].starts_with(separators);
+    (!word.contains(separators) && ends_number).then_some(&digits[..end])
 }
 
 /// Dotted numeric prefixes need a title separator so generic names such as `0.1.mp4` stay files.
