@@ -99,8 +99,8 @@ const almostDoneTimer = (page: Page) => page.evaluate(() => localStorage.setItem
 })));
 const focusSessions = async (page: Page, origin: string) => (await (await page.request.get(`${origin}/api/focus/sessions`)).json()).items;
 
-// pomodoro-store.ts gives each open tab its own timer from the same storage, and each records the block.
-test.fail('one focus block counts once with two tabs open', async ({ page, origin, context }) => {
+// Every open tab follows the same stored timer; the block has one id, so the server keeps it once.
+test('one focus block counts once with two tabs open', async ({ page, origin, context }) => {
 	await signInWithLessons(page, origin, 2);
 	const other = await context.newPage();
 	await almostDoneTimer(page);
@@ -110,8 +110,8 @@ test.fail('one focus block counts once with two tabs open', async ({ page, origi
 	expect(await focusSessions(page, origin)).toHaveLength(1);
 });
 
-// The running timer is stored without an account, so the next person who signs in receives it.
-test.fail('a running focus block is not credited to the next account', async ({ page, origin }) => {
+// The stored timer carries its account, and signing out pauses it.
+test('a running focus block is not credited to the next account', async ({ page, origin }) => {
 	await signInWithLessons(page, origin, 2);
 	await expect(await page.request.post(`${origin}/api/admin/users`, { headers: { Origin: origin }, data: { username: 'ana', password: 'a long student passphrase', allowed_course_ids: null } })).toBeOK();
 	await almostDoneTimer(page);
