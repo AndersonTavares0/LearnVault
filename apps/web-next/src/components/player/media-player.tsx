@@ -37,6 +37,8 @@ type Props = {
 	/** Called every few seconds and on pause with the absolute position. */
 	onPosition: (mediaId: string, seconds: number) => void;
 	onEnded: (mediaId: string) => void;
+	/** Called when playback starts or the learner seeks, so overlays like UpNextPanel close. */
+	onActivity?: () => void;
 	onTime: (seconds: number) => void;
 	/** The media's length once the browser knows it, for the lesson's meta line. */
 	onDuration?: (seconds: number) => void;
@@ -93,7 +95,7 @@ function useCaptions(subtitle: FileEntry | null, courseId: string) {
 	return { src: null, message, download: url };
 }
 
-export function MediaPlayer({ lesson, courseId, remote = false, initialPosition, exactPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onTime, onDuration, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, transcriptOpen = false, onTranscript, handle, audioHeading }: Props) {
+export function MediaPlayer({ lesson, courseId, remote = false, initialPosition, exactPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onActivity, onTime, onDuration, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, transcriptOpen = false, onTranscript, handle, audioHeading }: Props) {
 	const lessonPreference = preferences.lessons[lessonPreferenceKey(courseId, lesson.path)] ?? {};
 	const available = (files: FileEntry[]) => files.filter((file) => file.availability?.trim().toLowerCase() !== 'missing');
 	const playable = selectPlayableMedia(lesson.media, preferredMediaId ?? lessonPreference.mediaId);
@@ -222,6 +224,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		const target = Math.max(0, element.duration ? Math.min(seconds, (transcode?.offset ?? 0) + element.duration) : seconds);
 		if (transcode) setTranscode({ ...transcode, offset: target });
 		else element.currentTime = target;
+		onActivity?.();
 		const id = playable?.mediaId;
 		if (id && target > 0) {
 			lastKnown.current = target;
@@ -440,7 +443,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		onEmptied: () => { setLoading(false); setPlaying(false); },
 		onDurationChange: () => { const element = media.current; if (element && Number.isFinite(element.duration)) setTotal((transcode?.offset ?? 0) + element.duration); },
 		onVolumeChange: () => { const element = media.current; if (element) { setVolume(element.volume); setMuted(element.muted); } },
-		onPlay: () => setPlaying(true),
+		onPlay: () => { setPlaying(true); onActivity?.(); },
 		onPause: () => {
 			setPlaying(false);
 			reached(absoluteTime());
