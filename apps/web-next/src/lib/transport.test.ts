@@ -1670,6 +1670,13 @@ describe('pdf annotations', () => {
 
 			await http.deleteFlashcard('c1', { keepalive: true });
 			expect(fetchMock).toHaveBeenLastCalledWith('/api/study/flashcards/c1', { method: 'DELETE', keepalive: true });
+
+			// Passes a timeout signal on /api/me so a hung check cannot block later retries (N16).
+			fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+			await http.me();
+			const meCall = fetchMock.mock.calls.at(-1)!;
+			expect(meCall[0]).toBe('/api/me');
+			expect((meCall[1] as RequestInit | undefined)?.signal).toBeDefined();
 		} finally {
 			vi.unstubAllGlobals();
 		}

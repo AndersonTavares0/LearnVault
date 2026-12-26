@@ -1394,7 +1394,8 @@ export class HttpTransport implements Transport {
 	async me() {
 		if (this.meRequest) return this.meRequest;
 		this.meRequest = (async () => {
-			const response = await request('/api/me');
+			const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(10_000) : undefined;
+			const response = await request('/api/me', signal ? { signal } : undefined);
 			if (response.status === 401) return null;
 			// Any other failure says nothing about the session, so it must not look like a sign-out.
 			if (!response.ok) throw new Error(tr('Could not check your session.', 'Não foi possível verificar sua sessão.'));
