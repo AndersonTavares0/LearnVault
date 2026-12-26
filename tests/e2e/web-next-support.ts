@@ -44,7 +44,8 @@ export async function signInWithLessons(page: Page, origin: string, count: numbe
 /** Opens a lesson and waits for its note editor. */
 export async function openLesson(page: Page, lesson: Lesson) {
 	await page.goto(lesson.url);
-	await expect(page.locator('#note-draft')).toBeVisible();
+	// Attached, not visible: on a phone the tools rest in a closed sheet.
+	await expect(page.locator('#note-draft')).toBeAttached();
 }
 
 /** Sets the app theme regardless of the current or system theme. */

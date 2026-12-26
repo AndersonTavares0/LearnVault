@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, ChevronLeft, ChevronRight, CircleCheck, FileText, PanelLeft, PanelRight, Search, Star, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, ChevronLeft, CircleCheck, PanelLeft, PanelRight, Search, Star, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { safeStorage } from '@/app/preferences';
 import { ErrorBoundary } from '@/components/error-boundary';
@@ -45,10 +45,9 @@ import { keys, useCatalog, useFavorites, useRecent, useSession, useSetLessonComp
 
 const path = (hash: string) => hash.replace(/^#/, '');
 const AUTO_NEXT_SECONDS = 5;
+const tabCount = 'text-2xs text-muted-foreground';
 /** Writing in a field, or text of this lesson not saved yet: autoplay stays out of the way. */
 const isWriting = (mediaId: string) => hasDraft(mediaId) || Boolean(document.activeElement?.matches('textarea, [contenteditable="true"], input:not([type="range"], [type="checkbox"], [type="radio"])'));
-// On phones only the open tab keeps its count, so five tabs fit one row down to 320px.
-const PHONE_COUNTS = 'max-sm:[&:not([data-active])>span]:hidden';
 
 /**
  * Lesson page, laid out as a study workspace: the player, its title and the study
@@ -70,6 +69,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const toggleFavorite = useToggleLessonFavorite();
 	const player = useRef<PlayerHandle | null>(null);
 	const playerArea = useRef<HTMLDivElement>(null);
+	const tabStrip = useRef<HTMLDivElement>(null);
 	// From lg the lesson uses the full content width (app.css, html[data-lesson]).
 	useEffect(() => {
 		document.documentElement.dataset.lesson = '';
@@ -315,6 +315,12 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		setContentOpen(true);
 	};
 	const closeBreak = () => setBreakPhase(null);
+	// The keyboard goes back to the tab, which is what stays of the sheet.
+	const closeSheetOnEscape = (event: KeyboardEvent) => {
+		if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return; // a dialog of the sheet keeps its own Escape
+		setSheetOpen(false);
+		tabStrip.current?.querySelector<HTMLElement>('[data-active]')?.focus();
+	};
 
 	const moduleTitle = location?.moduleTitle === displayTitle ? null : location?.moduleTitle;
 	const materialCount = lesson.materials.length + lesson.subtitles.length;
@@ -334,14 +340,17 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		</div>
 	);
 	const favoriteButton = studySyncSupported && mediaId && (
-		<Button variant="ghost" size="icon" aria-pressed={favoriteMedia.has(mediaId)} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ mediaId, favorite: !favoriteMedia.has(mediaId) })} aria-label={favoriteMedia.has(mediaId) ? tr('Remove lesson from favorites', 'Remover aula dos favoritos') : tr('Favorite lesson', 'Favoritar aula')} className={favoriteMedia.has(mediaId) ? 'text-due' : 'text-muted-foreground'}>
+		<Button variant="ghost" size="icon-sm" aria-pressed={favoriteMedia.has(mediaId)} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ mediaId, favorite: !favoriteMedia.has(mediaId) })} aria-label={favoriteMedia.has(mediaId) ? tr('Remove lesson from favorites', 'Remover aula dos favoritos') : tr('Favorite lesson', 'Favoritar aula')} className={favoriteMedia.has(mediaId) ? 'text-due' : 'text-muted-foreground'}>
 			<Star className={cn(favoriteMedia.has(mediaId) && 'fill-current')} aria-hidden="true" />
 		</Button>
 	);
 	const markButton = studySyncSupported && mediaId && (
-		<Button variant="outline" className="max-sm:h-11" aria-pressed={isDone} disabled={setCompleted.isPending} title={tr('Mark or unmark this lesson completed regardless of playback position', 'Marcar ou desmarcar esta aula como concluída, independente da posição do vídeo')} onClick={() => complete(mediaId, !isDone)}>
-						<CircleCheck className={cn(isDone && 'text-primary')} />{isDone ? tr('Completed', 'Concluída') : tr('Mark as completed', 'Marcar como concluída')}
-					</Button>
+		<Button variant="outline" className="max-sm:flex-1" aria-pressed={isDone} disabled={setCompleted.isPending} title={tr('Mark or unmark this lesson completed regardless of playback position', 'Marcar ou desmarcar esta aula como concluída, independente da posição do vídeo')} onClick={() => complete(mediaId, !isDone)}>
+			<CircleCheck aria-hidden="true" />{isDone ? tr('Completed', 'Concluída') : tr('Mark as completed', 'Marcar como concluída')}
+		</Button>
+	);
+	const nextButton = next && (
+		<Button className="max-sm:flex-1" title={next.title} onClick={() => goTo(next.path)}>{tr('Next', 'Próxima')}: {labels.get(next.path)}<span className="sr-only"> {next.title}</span><ArrowRight aria-hidden="true" /></Button>
 	);
 	const makeCard = (content: string, at: number | null) => {
 		player.current?.pause();
@@ -376,11 +385,10 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	) : null;
 	const header = (
 		<header className="flex items-center justify-between gap-3 lg:sticky lg:top-0 lg:z-30 lg:h-[52px] lg:flex-nowrap lg:gap-2 lg:border-b lg:border-border lg:bg-card lg:px-3">
-			<Link to={path(href('course', courseId))} aria-label={tr('Back to course', 'Voltar ao curso')} className="hidden size-9 shrink-0 items-center justify-center rounded-lg text-secondary-foreground hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:inline-flex"><ChevronLeft className="size-[18px]" strokeWidth={1.75} aria-hidden="true" /></Link>
 			{pdf && <Button variant="ghost" size="icon" className="hidden shrink-0 @min-[56rem]/lesson:inline-flex" aria-pressed={contentOpen} onClick={() => setContentOpen(!contentOpen)} aria-label={contentOpen ? tr('Hide contents', 'Ocultar conteúdo') : tr('Show contents', 'Mostrar conteúdo')}><PanelLeft strokeWidth={1.75} /></Button>}
-			<nav aria-label={tr('Breadcrumb', 'Caminho')} className="flex min-w-0 flex-1 items-center gap-1.5 text-sm lg:text-[13px]">
-				<Link to={path(href('course', courseId))} className="inline-flex min-h-11 min-w-0 items-center gap-1 font-medium text-muted-foreground hover:text-foreground">
-					<ChevronLeft className="size-4 shrink-0 lg:hidden" aria-hidden="true" /><span className="truncate">{course.title}</span>
+			<nav aria-label={tr('Breadcrumb', 'Caminho')} className="flex min-w-0 flex-1 items-center gap-1.5 text-sm lg:text-xs">
+				<Link to={path(href('course', courseId))} title={tr('Back to course', 'Voltar ao curso')} className="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-md font-medium text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+					<ChevronLeft className="size-4 shrink-0" aria-hidden="true" /><span className="sr-only">{tr('Back to course', 'Voltar ao curso')} </span><span className="truncate">{course.title}</span>
 				</Link>
 				{moduleTitle && <span aria-hidden="true" className="hidden text-muted-foreground lg:inline">/</span>}
 				{moduleTitle && <span className="hidden min-w-0 truncate text-muted-foreground lg:inline">{moduleTitle}</span>}
@@ -391,20 +399,14 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 				{cinemaActive && <Button variant="secondary" className="hidden lg:inline-flex" onClick={exitCinema}>{tr('Exit cinema', 'Sair do cinema')}</Button>}
 				{pdf && (pdfAt || pdf.pageCount) && (
 					<span className="hidden text-xs text-muted-foreground lg:inline">
-						{pdfAt
-							? <>{tr('Read up to p.', 'Lido até a p.')} <span className="font-mono tabular-nums">{pdfAt.page}</span> {tr('of', 'de')} <span className="font-mono tabular-nums">{pdfAt.pages}</span></>
-							: <><span className="font-mono tabular-nums">{pdf.pageCount}</span> {pdf.pageCount === 1 ? tr('page', 'página') : tr('pages', 'páginas')}</>}
+						{pdfAt ? tr(`Read up to p. ${pdfAt.page} of ${pdfAt.pages}`, `Lido até a p. ${pdfAt.page} de ${pdfAt.pages}`) : pdf.pageCount === 1 ? tr('1 page', '1 página') : tr(`${pdf.pageCount} pages`, `${pdf.pageCount} páginas`)}
 					</span>
 				)}
-				{pdf && studySyncSupported && mediaId && (
-					<Button variant="ghost" size="icon" className="hidden lg:inline-flex" aria-pressed={favoriteMedia.has(mediaId)} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ mediaId, favorite: !favoriteMedia.has(mediaId) })} aria-label={favoriteMedia.has(mediaId) ? tr('Remove lesson from favorites', 'Remover aula dos favoritos') : tr('Favorite lesson', 'Favoritar aula')}>
-						<Star className={cn(favoriteMedia.has(mediaId) ? 'fill-current text-due' : 'text-muted-foreground')} aria-hidden="true" />
-					</Button>
-				)}
+				{pdf && <span className="hidden lg:inline-flex">{favoriteButton}</span>}
 				{phone && <Button variant="ghost" size="icon" aria-label={tr('Search', 'Buscar')} onClick={(event) => { event.currentTarget.focus(); window.dispatchEvent(new Event('learnvault:search')); }}><Search strokeWidth={1.75} aria-hidden="true" /></Button>}
 				<span className="hidden items-center gap-0.5 max-sm:flex lg:flex"><FocusMenu /><GlobalSearch collapsed shortcut={/Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K'} /></span>
-				{!phone && markButton}
-				{next && <Button className="hidden lg:inline-flex" onClick={() => goTo(next.path)}>{tr('Next', 'Próxima')}{labels.get(next.path) ? `: ${labels.get(next.path)}` : ''}<ArrowRight aria-hidden="true" /></Button>}
+				{/* The PDF fills the page, so its actions stay in the bar; every other lesson has them beside the title. */}
+				{pdf && !phone && <>{markButton}{nextButton}</>}
 				{pdf ? (
 					<Button variant="ghost" size="icon" className="hidden shrink-0 lg:inline-flex" aria-pressed={panelOpen} onClick={() => setPanelOpen(!panelOpen)} aria-label={panelOpen ? tr('Hide panel', 'Ocultar painel') : tr('Show panel', 'Mostrar painel')}><PanelRight strokeWidth={1.75} /></Button>
 				) : !cinemaActive ? (
@@ -415,9 +417,10 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	);
 	if (pdf) {
 		return (
-			<div className={cn('@container/lesson flex min-h-0 flex-col lg:h-dvh', phone && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>
+			<div className={cn('@container/lesson flex min-h-0 flex-col lg:h-dvh', phone && 'pb-[calc(1rem+env(safe-area-inset-bottom))]')}>
 				{header}
 				<h1 className="sr-only">{displayTitle}</h1>
+				{phone && <div className="flex flex-wrap gap-2 px-3 pb-3">{markButton}{nextButton}</div>}
 				{saveFailure}
 				{progress.isError && <QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />}
 				{localPosition !== null && <p role="status" aria-live="polite" className="px-3 py-1 text-sm text-muted-foreground">{tr('Progress is not saved yet. It will retry when the connection is back.', 'O progresso ainda não foi salvo. Vamos tentar de novo quando a conexão voltar.')}</p>}
@@ -430,13 +433,45 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						]} />
 					</ErrorBoundary>
 				) : <p role="status" className="p-4 text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>}
-				{phone && markButton && <div className="px-3 pt-3">{markButton}</div>}
 			</div>
 		);
 	}
+	const canResume = playableMedia && resumeAt !== null && time < resumeAt;
+	const facts = [
+		text ? tr('Text', 'Texto') : audioLesson ? tr('Audio', 'Áudio') : null,
+		// The audio card already says "Track 2 of 9".
+		position >= 0 && !audioLesson ? tr(`Lesson ${position + 1} of ${sequence.length}`, `Aula ${position + 1} de ${sequence.length}`) : null,
+		duration > 0 || (selectedMedia?.durationSeconds ?? 0) > 0 ? formatDuration(duration > 0 ? duration : selectedMedia!.durationSeconds!) : null,
+		text ? formatFileSize(text.size) : null,
+		subtitleLabel
+	].filter(Boolean).join(', ');
+	const titleBlock = (
+		<div className="grid gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-y-1">
+			<div className={cn('flex min-w-0 items-start gap-1.5', audioLesson && 'sr-only')}>
+				<h1 className="min-w-0 font-heading text-xl leading-tight font-medium tracking-[-0.015em] text-balance [overflow-wrap:anywhere] sm:pt-1 sm:text-2xl">{displayTitle}</h1>
+				{!audioLesson && favoriteButton && <span className="-my-1.5 shrink-0 sm:my-0">{favoriteButton}</span>}
+			</div>
+			<p className="text-xs text-muted-foreground max-sm:-mt-2 sm:col-start-1 sm:row-start-2 sm:self-center">
+				{facts}{materialCount > 0 && <>{facts && ', '}<button type="button" onClick={showMaterials} className="inline-flex min-h-6 items-center underline decoration-[var(--border-strong)] underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{materialCount === 1 ? tr('1 material', '1 material') : tr(`${materialCount} materials`, `${materialCount} materiais`)}</button></>}
+			</p>
+			<div className="flex flex-wrap items-start gap-2 sm:col-start-2 sm:row-start-1">{markButton}{nextButton}</div>
+			{(canResume || (next && playableMedia)) && (
+				<div className="flex flex-wrap items-center justify-end gap-x-3 sm:col-start-2 sm:row-start-2">
+					{canResume && <Button variant="ghost" size="sm" onClick={() => player.current?.seek(resumeAt)}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>}
+					{next && playableMedia && <label className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md text-xs whitespace-nowrap text-secondary-foreground hover:text-foreground has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 touch:min-h-11" title={tr('When playback ends, mark completed and advance after 5 s', 'Ao chegar ao fim, marca como concluída e avança em 5 s')}>
+						<input type="checkbox" className="peer sr-only" checked={preferences.autoNext} onChange={(event) => savePreferences({ ...preferences, autoNext: event.target.checked })} />
+						<span aria-hidden="true" className="relative inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full bg-input transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] peer-checked:bg-primary">
+							<span className={cn('size-3.5 translate-x-0.5 rounded-full bg-card transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]', preferences.autoNext && 'translate-x-[14px]')} />
+						</span>
+						{tr('Autoplay next', 'Próxima automática')}
+					</label>}
+				</div>
+			)}
+		</div>
+	);
 	const phoneSheet = phone && !audioLesson;
 	return (
-		<div className={cn('@container/lesson space-y-3.5 lg:space-y-0', phoneSheet && 'pb-[calc(min(28dvh,13rem)+env(safe-area-inset-bottom))]')}>
+		<div className={cn('@container/lesson space-y-3.5 lg:space-y-0', phoneSheet && 'pb-[calc(6rem+env(safe-area-inset-bottom))]')}>
 			{!pdf && !text && <ShortcutsDialog />}
 			{header}
 
@@ -445,6 +480,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			<div className={cn('grid gap-x-0 gap-y-6 lg:gap-y-0 lg:items-start', sidebarVisible ? 'lg:grid-cols-[minmax(0,1fr)_340px] [:root[data-sidebar=left]_&]:lg:grid-cols-[340px_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)]')}>
 				{/* Udemy-inspired main stage: player on top, clean study tabs directly below it. */}
 				<div className={cn('min-w-0 space-y-4 lg:col-start-1 lg:row-start-1 lg:px-6 lg:py-5', sidebarVisible && '[:root[data-sidebar=left]_&]:lg:col-start-2', phone && 'flex flex-col gap-3 space-y-0')}>
+					{text && titleBlock}
 					<div ref={playerArea} className={cn('relative', !pdf && !text && 'max-sm:order-first max-sm:-mx-5', !pdf && !text && playableMedia && !audioLesson && 'max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:bg-background', cinemaActive && 'lg:rounded-[var(--radius-lg)] lg:bg-[#141210] lg:p-5')}>
 						{/* While the break screen is up, the player under it takes no focus or keys. */}
 						<div inert={Boolean(breakPhase)}>
@@ -503,141 +539,44 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						</p>
 					)}
 
-					<div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-						<div className={cn('min-w-0 flex-1 basis-52 space-y-1', audioLesson && 'sr-only')}>
-							<h1 className="font-heading text-2xl leading-tight font-medium tracking-[-0.015em] text-balance [overflow-wrap:anywhere] max-sm:text-lg lg:text-2xl">{displayTitle}</h1>
-							<p className="text-[13px] text-muted-foreground">
-								{[
-									text ? tr('Text', 'Texto') : audioLesson ? tr('Audio', 'Áudio') : tr('Video', 'Vídeo'),
-									duration > 0 || (selectedMedia?.durationSeconds ?? 0) > 0 ? <span key="d" className="font-mono tabular-nums">{formatDuration(duration > 0 ? duration : selectedMedia!.durationSeconds!)}</span> : null,
-									position >= 0 ? <span key="p" className="tabular-nums">{tr(`Lesson ${position + 1} of ${sequence.length}`, `Aula ${position + 1} de ${sequence.length}`)}</span> : null,
-									subtitleLabel,
-									materialCount > 0 ? <button key="m" type="button" onClick={showMaterials} className="inline-flex min-h-6 items-center underline underline-offset-2 hover:text-foreground">{materialCount === 1 ? tr('1 material', '1 material') : tr(`${materialCount} materials`, `${materialCount} materiais`)}</button> : null
-								].filter(Boolean).flatMap((part, index) => (index === 0 ? [part] : [<span key={`s${index}`} aria-hidden="true"> · </span>, part]))}
-							</p>
-						</div>
-						{!audioLesson && favoriteButton}
-						{phone && markButton}
-						{next && playableMedia && <label className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 text-[13px] whitespace-nowrap text-secondary-foreground hover:text-foreground has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 max-sm:ml-auto" title={tr('When playback ends, mark completed and advance after 5 s', 'Ao chegar ao fim, marca como concluída e avança em 5 s')}>
-							<input type="checkbox" className="peer sr-only" checked={preferences.autoNext} onChange={(event) => savePreferences({ ...preferences, autoNext: event.target.checked })} />
-							<span aria-hidden="true" className="relative inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full bg-border-strong/45 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] peer-checked:bg-primary">
-								<span className={cn('size-3.5 translate-x-0.5 rounded-full bg-card shadow-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]', preferences.autoNext && 'translate-x-[14px]')} />
-							</span>
-							{tr('Autoplay next', 'Próxima automática')}
-						</label>}
-					</div>
+					{!text && titleBlock}
 
 					{saveFailure}
-
-					{(next || (!pdf && playableMedia && resumeAt !== null && time < resumeAt)) && <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 text-sm', !(playableMedia && resumeAt !== null && time < resumeAt) && 'lg:hidden')}>
-						{!pdf && playableMedia && resumeAt !== null && time < resumeAt && (
-							<Button variant="secondary" onClick={() => player.current?.seek(resumeAt)}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>
-						)}
-						{next && <Button variant="ghost" onClick={() => goTo(next.path)} className="h-auto min-h-11 max-w-full min-w-0 justify-start px-2.5 py-2 text-left whitespace-normal lg:hidden"><span className="shrink-0 text-muted-foreground">{tr('Up next', 'A seguir')}:</span><span className="min-w-0 font-medium [overflow-wrap:anywhere]">{next.title}</span><ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /></Button>}
-					</div>}
 
 					{/* Below-the-video workspace: 4 clean tabs on desktop (Overview · Notes · Cards · Timestamps); bottom sheet with Contents & Transcript on phones (in-flow for audio lessons). */}
 					<div className={cn(
 						phoneSheet
-							? ['fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-[18px] border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-16px_40px_-20px_rgba(0,0,0,.4)]', sheetOpen ? 'h-[min(65dvh,max(16rem,calc(100dvh-23rem)))]' : 'h-[min(28dvh,13rem)]']
+							? ['fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-[18px] border-t border-border bg-card pb-[env(safe-area-inset-bottom)]', sheetOpen && 'h-[min(65dvh,max(16rem,calc(100dvh-23rem)))]']
 							: 'pt-1'
 					)}>
 						{phoneSheet && (
-							<button type="button" aria-expanded={sheetOpen} aria-label={sheetOpen ? tr('Close study panel', 'Fechar painel de estudo') : tr('Open study panel', 'Abrir painel de estudo')} onClick={() => setSheetOpen(!sheetOpen)} className="mx-auto flex min-h-11 w-full shrink-0 items-center justify-center focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+							<button type="button" aria-expanded={sheetOpen} aria-label={sheetOpen ? tr('Close study panel', 'Fechar painel de estudo') : tr('Open study panel', 'Abrir painel de estudo')} onClick={() => setSheetOpen(!sheetOpen)} className="relative flex h-8 w-full shrink-0 items-center justify-center rounded-t-[18px] after:absolute after:inset-x-0 after:-top-3 after:h-3 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 								<i aria-hidden="true" className="h-1 w-9 rounded-full bg-border-strong" />
 							</button>
 						)}
-						<Tabs value={activeTab} onValueChange={(value) => { setTab(String(value)); setSheetOpen(true); }} className={cn('gap-0', phoneSheet && 'min-h-0 flex-1')}>
-							<TabsList variant="line" aria-label={tr('Lesson tools', 'Ferramentas da aula')} onClickCapture={() => setSheetOpen(true)} onKeyDownCapture={(event) => { if (event.key === 'Enter' || event.key === ' ') setSheetOpen(true); }} className={cn("w-full justify-start gap-5 overflow-x-auto border-b border-border px-0 group-data-horizontal/tabs:h-11 [&>[role=tab]]:h-11 [&>[role=tab]]:flex-none [&>[role=tab]]:rounded-none [&>[role=tab]]:px-0 [&>[role=tab]]:text-[13.5px] [&>[role=tab]]:after:inset-x-0 [&>[role=tab]]:after:-bottom-px [&>[role=tab]]:after:rounded-none", phone && 'gap-x-3 px-3 group-data-horizontal/tabs:h-auto flex-wrap [&>[role=tab]]:text-[12.5px]')}>
-								<TabsTrigger value="overview">{tr('Overview', 'Visão geral')}</TabsTrigger>
-								{hasNotes && <TabsTrigger value="notes" className={PHONE_COUNTS}>{tr('Notes', 'Notas')}{' '}<span className="font-mono text-[11px] tabular-nums text-muted-foreground">{noteCount}</span></TabsTrigger>}
-								{hasCards && <TabsTrigger value="cards" className={PHONE_COUNTS}>{tr('Cards', 'Cartões')}{' '}<span className="font-mono text-[11px] tabular-nums text-muted-foreground">{cardCount}</span></TabsTrigger>}
-								{hasNotes && playableMedia && <TabsTrigger value="marks" className={PHONE_COUNTS}>{audioLesson ? tr('Chapters', 'Capítulos') : tr('Timestamps', 'Marcadores')}{' '}<span className="font-mono text-[11px] tabular-nums text-muted-foreground">{bookmarks.data?.length ?? 0}</span></TabsTrigger>}
+						<Tabs value={activeTab} onValueChange={(value) => { setTab(String(value)); setSheetOpen(true); }} onKeyDown={phoneSheet && sheetOpen ? closeSheetOnEscape : undefined} className={cn('gap-0', phoneSheet && 'min-h-0 flex-1')}>
+							{/* One row that scrolls sideways when it does not fit; the tab in use is brought into view. */}
+							<TabsList ref={tabStrip} variant="line" aria-label={tr('Lesson tools', 'Ferramentas da aula')} onClickCapture={(event) => { setSheetOpen(true); if (event.target instanceof Element) event.target.closest('[role=tab]')?.scrollIntoView?.({ inline: 'center', block: 'nearest' }); }} onKeyDownCapture={(event) => { if (event.key === 'Enter' || event.key === ' ') setSheetOpen(true); }} className={cn('w-full shrink-0 justify-start gap-5 overflow-x-auto border-b border-border p-0 [scrollbar-width:none] group-data-horizontal/tabs:h-11 [&>[role=tab]]:h-11 [&>[role=tab]]:flex-none [&>[role=tab]]:rounded-none [&>[role=tab]]:px-0 [&>[role=tab]]:after:inset-x-0', phoneSheet && 'px-5')}>
+								{hasNotes && <TabsTrigger value="notes">{tr('Notes', 'Notas')}{' '}<span className={tabCount}>{noteCount}</span></TabsTrigger>}
+								{hasCards && <TabsTrigger value="cards">{tr('Cards', 'Cartões')}{' '}<span className={tabCount}>{cardCount}</span></TabsTrigger>}
 								<TabsTrigger value="contents" className="lg:hidden">{tr('Contents', 'Conteúdo')}</TabsTrigger>
+								<TabsTrigger value="overview">{tr('Overview', 'Visão geral')}</TabsTrigger>
+								{hasNotes && playableMedia && <TabsTrigger value="marks">{audioLesson ? tr('Chapters', 'Capítulos') : tr('Timestamps', 'Marcadores')}{' '}<span className={tabCount}>{bookmarks.data?.length ?? 0}</span></TabsTrigger>}
 								{hasNotes && playableMedia && <TabsTrigger value="transcript" className="lg:hidden">{tr('Transcript', 'Transcrição')}</TabsTrigger>}
 							</TabsList>
-							<div onClickCapture={phoneSheet && !sheetOpen ? () => setSheetOpen(true) : undefined} className={cn(phoneSheet && 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5', phoneSheet && !sheetOpen && 'overflow-hidden')}>
+							{/* At rest the sheet is only its handle and tabs, and what they open takes no focus. */}
+							<div hidden={phoneSheet && !sheetOpen} className={cn(phoneSheet && 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5')}>
 								<TabsContent value="overview" className="space-y-5 py-5">
-									{((bookmarks.data?.length ?? 0) > 0 || materialCount > 0 || next) ? (
-										<section aria-label={tr('In this lesson', 'Nesta aula')} className={cn('grid gap-6', (bookmarks.data?.length ?? 0) > 0 && (materialCount > 0 || next) ? 'sm:grid-cols-2' : 'grid-cols-1')}>
-											{(bookmarks.data?.length ?? 0) > 0 && (
-												<div className="min-w-0 space-y-2">
-													<h2 className="text-[11px] font-medium tracking-[0.06em] uppercase text-muted-foreground">
-														{tr('Chapters', 'Capítulos')} · <span className="font-mono tabular-nums">{bookmarks.data!.length}</span>
-													</h2>
-													<ol className="space-y-1">
-														{(() => {
-															const sorted = [...bookmarks.data!].sort((a, b) => a.positionSeconds - b.positionSeconds);
-															const currentIdx = sorted.reduce((acc, b, idx) => (time >= b.positionSeconds ? idx : acc), -1);
-															return sorted.map((chapter, idx) => {
-																const isCurrent = idx === currentIdx;
-																const isPast = currentIdx > idx;
-																return (
-																	<li key={chapter.bookmarkId}>
-																		<button
-																			type="button"
-																			onClick={() => player.current?.seek(chapter.positionSeconds)}
-																			className={cn(
-																				'flex w-full min-h-9 items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
-																				isCurrent && 'border border-border bg-card font-medium'
-																			)}
-																		>
-																			<span className={cn('shrink-0 rounded-md px-1.5 py-0.5 font-mono text-xs tabular-nums', isCurrent ? 'bg-ink-blue-soft font-medium text-ink-blue-text' : 'text-muted-foreground')}>
-																				{formatDuration(chapter.positionSeconds)}
-																			</span>
-																			<span className="min-w-0 flex-1 truncate">{chapter.label || tr('Bookmark', 'Marcador')}</span>
-																			{isCurrent ? (
-																				<span className="shrink-0 font-mono text-xs text-muted-foreground">{tr('now', 'agora')}</span>
-																			) : isPast ? (
-																				<CircleCheck className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-																			) : null}
-																		</button>
-																	</li>
-																);
-															});
-														})()}
-													</ol>
-												</div>
-											)}
-											{(materialCount > 0 || next) && (
-												<div className="min-w-0 space-y-4">
-													{materialCount > 0 && (
-														<div data-lesson-materials tabIndex={-1} className="space-y-2 outline-none">
-															<h2 className="text-[11px] font-medium tracking-[0.06em] uppercase text-muted-foreground">
-																{tr('Materials', 'Materiais')} · <span className="font-mono tabular-nums">{materialCount}</span>
-															</h2>
-															<Materials files={[...lesson.subtitles, ...lesson.materials]} courseId={courseId} />
-														</div>
-													)}
-													{next && (
-														<Link to={path(href('course', courseId, next.path))} className="group flex items-center justify-between gap-3 rounded-[10px] border border-border bg-card px-3.5 py-3 transition-colors hover:border-border-strong focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-															<span className="min-w-0">
-																<span className="block text-[11px] font-medium tracking-[0.06em] uppercase text-muted-foreground">{tr('Up next', 'A seguir')}</span>
-																<span className="mt-0.5 block truncate text-sm font-medium text-foreground">
-																	{labels.get(next.path) && <span className="mr-1.5 font-mono text-muted-foreground">{labels.get(next.path)}</span>}
-																	{next.title}
-																	{(() => {
-																		const nextNode = findNodeByPath(course.children, next.path);
-																		const nextMedia = nextNode ? [...nextNode.files, ...nextNode.looseFiles].find((file) => file.durationSeconds || file.pageCount) : undefined;
-																		if (nextMedia?.durationSeconds) return <span className="ml-2 font-mono text-xs font-normal text-muted-foreground tabular-nums">{formatDuration(nextMedia.durationSeconds)}</span>;
-																		if (nextMedia?.pageCount) return <span className="ml-2 font-mono text-xs font-normal text-muted-foreground tabular-nums">{nextMedia.pageCount} p.</span>;
-																		return null;
-																	})()}
-																</span>
-															</span>
-															<ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" aria-hidden="true" />
-														</Link>
-													)}
-												</div>
-											)}
+									{materialCount > 0 ? (
+										<section data-lesson-materials tabIndex={-1} aria-labelledby="lesson-materials" className="space-y-2 outline-none">
+											<h2 id="lesson-materials" className="text-base font-semibold">{tr('Materials', 'Materiais')}</h2>
+											<Materials files={[...lesson.subtitles, ...lesson.materials]} courseId={courseId} />
 										</section>
-									) : (
-										<p className="text-sm text-muted-foreground">{tr('No extra materials or chapters in this lesson yet.', 'Nenhum material extra ou capítulo nesta aula ainda.')}</p>
-									)}
+									) : <p className="text-sm text-muted-foreground">{tr('This lesson has no extra materials.', 'Esta aula não tem materiais extras.')}</p>}
 									{!pdf && !text && playableMedia && (
 										<p className="hidden flex-wrap gap-x-3.5 gap-y-1 border-t border-border pt-4 text-xs text-muted-foreground lg:flex">
 											{[['K', tr('play/pause', 'pausar')], ['J L', '10 s'], ['[ ]', tr('speed', 'velocidade')], ['N', tr('new note', 'nova nota')], ['B', tr('timestamp', 'marcador')], ['?', tr('all shortcuts', 'todos os atalhos')]].map(([keys, label]) => {
-												const chips = keys.split(' ').map((key) => <kbd key={key} className="mr-1 rounded border border-b-2 border-border-strong bg-card px-[5px] py-px font-mono text-[11px] text-muted-foreground">{key}</kbd>);
+												const chips = keys.split(' ').map((key) => <kbd key={key} className="mr-1 rounded border border-b-2 border-border-strong bg-card px-[5px] py-px font-mono text-2xs text-muted-foreground">{key}</kbd>);
 												return keys === '?'
 													? <button key={keys} type="button" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={() => window.dispatchEvent(new Event(SHORTCUTS_EVENT))} className="rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">{chips}{label}</button>
 													: <span key={keys}>{chips}{label}</span>;
@@ -684,26 +623,21 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 					<div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
 						{sideMode === 'transcript' ? (
 							<div className="flex min-w-0 items-center gap-2">
-								<button type="button" onClick={() => setSideMode('contents')} className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
-									<ChevronLeft className="size-3.5" aria-hidden="true" />
-									{tr('Contents', 'Conteúdo')}
-								</button>
+								<Button variant="ghost" size="xs" className="-ml-2 text-muted-foreground" onClick={() => setSideMode('contents')}><ChevronLeft aria-hidden="true" />{tr('Contents', 'Conteúdo')}</Button>
 								<span aria-hidden="true" className="text-border-strong">/</span>
 								<span className="truncate text-sm font-medium text-foreground">{tr('Transcript', 'Transcrição')}</span>
 							</div>
 						) : (
 							<div className="flex min-w-0 items-center gap-2">
-								<span className="truncate text-sm font-semibold text-foreground">{tr('Course contents', 'Conteúdo do curso')}</span>
-								<span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{overall.done}/{overall.total}</span>
+								<span className="truncate text-sm font-semibold text-foreground">{tr('Contents', 'Conteúdo')}</span>
+								<span className="shrink-0 text-xs text-muted-foreground">{tr(`${overall.done} of ${overall.total}`, `${overall.done} de ${overall.total}`)}</span>
 							</div>
 						)}
 						<div className="flex shrink-0 items-center gap-1">
 							{sideMode === 'contents' && transcriptPanel && (
-								<button type="button" onClick={() => setSideMode('transcript')} className="inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
-									{tr('Transcript', 'Transcrição')}
-								</button>
+								<Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setSideMode('transcript')}>{tr('Transcript', 'Transcrição')}</Button>
 							)}
-							<Button variant="ghost" size="icon-sm" onClick={() => setContentOpen(false)} aria-label={tr('Close panel', 'Fechar painel')} className="shrink-0 text-muted-foreground hover:text-foreground">
+							<Button variant="ghost" size="icon-xs" onClick={() => setContentOpen(false)} aria-label={tr('Close panel', 'Fechar painel')} className="shrink-0 text-muted-foreground hover:text-foreground">
 								<X className="size-4" aria-hidden="true" />
 							</Button>
 						</div>
@@ -715,16 +649,6 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			</div>
 		</div>
 	);
-}
-
-/** Finds a lesson node anywhere in a course tree by its exact path (including PDF/text lessons). */
-function findNodeByPath(nodes: CatalogNode[], targetPath: string): CatalogNode | null {
-	for (const node of nodes) {
-		if (node.path === targetPath) return node;
-		const hit = findNodeByPath(node.children, targetPath);
-		if (hit) return hit;
-	}
-	return null;
 }
 
 /** The modules and lessons whose titles contain the text; a module is kept when one of its lessons matches. */
@@ -762,17 +686,14 @@ function TextLesson({ file, courseId }: { file: FileEntry; courseId: string }) {
 	const url = transport.mediaUrl(file, courseId);
 	const content = useQuery({ queryKey: ['lesson-text', courseId, file.mediaId ?? file.path], enabled: Boolean(url), staleTime: Infinity, queryFn: () => loadText(file, courseId) });
 	return (
-		<div className="space-y-3">
-			<p role="note" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-				<span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--segment)] px-2.5 py-0.5 text-xs font-medium text-foreground"><FileText className="size-3.5" aria-hidden="true" />{tr('Text', 'Texto')}</span>
-				<span>{formatFileSize(file.size)}</span>
-				<span>{tr('Read it here; the original file is never changed.', 'Leia aqui; o arquivo original nunca é alterado.')}</span>
-			</p>
+		<div>
 			{content.isPending ? <p role="status" className="text-muted-foreground">{tr('Loading…', 'Carregando…')}</p> : content.isError ? (
-				<p role="alert" className="rounded-lg border bg-card p-4">{tr('Could not load this text.', 'Não foi possível carregar este texto.')}</p>
+				<QueryFailure message={tr('Could not load this text.', 'Não foi possível carregar este texto.')} retry={() => void content.refetch()} />
 			) : (
-				<article aria-label={file.name} className="max-h-[70vh] overflow-auto rounded-lg border bg-card p-5">
-					<pre className="font-sans text-[15px] leading-relaxed break-words whitespace-pre-wrap">{content.data.text}</pre>
+				// Beside the study tabs the text scrolls in its own box, so notes stay in reach; on phones they are in the sheet.
+				// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a box that scrolls needs the keyboard
+				<article tabIndex={0} aria-label={file.name} className="rounded-lg border bg-card p-5 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:max-h-[70vh] sm:overflow-auto sm:p-8">
+					<pre className="mx-auto max-w-[72ch] font-sans text-base leading-relaxed break-words whitespace-pre-wrap">{content.data.text}</pre>
 					{content.data.truncated && <p className="mt-4 text-sm text-muted-foreground">{tr('This file is long; only the beginning is shown. Open it from Materials to read all of it.', 'Este arquivo é longo; só o começo é mostrado. Abra-o em Materiais para ler tudo.')}</p>}
 				</article>
 			)}

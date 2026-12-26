@@ -169,12 +169,13 @@ test('opens a lesson from a search hit on a file inside its folder', async ({ pa
 
 	await expect(page.getByRole('heading', { level: 1, name: 'Ownership' })).toBeVisible();
 	await expect(page.getByRole('button', { name: /^Next:/ })).toBeEnabled();
-	const source = page.getByLabel('Video', { exact: true });
-	await expect(source.locator('option:checked')).toHaveText('Supplement.mp4');
-	await source.selectOption({ label: 'Lesson.mp4' });
-	await expect(source.locator('option:checked')).toHaveText('Lesson.mp4');
+	const source = page.getByRole('combobox', { name: 'Version' });
+	await expect(source).toContainText('Supplement.mp4');
+	await source.click();
+	await page.getByRole('option', { name: 'Lesson.mp4' }).click();
+	await expect(source).toContainText('Lesson.mp4');
 	await page.reload();
-	await expect(page.getByLabel('Video', { exact: true }).locator('option:checked')).toHaveText('Lesson.mp4');
+	await expect(source).toContainText('Lesson.mp4');
 });
 
 test('Escape closes the desktop search and keeps focus in its field (issue #756)', async ({ page, origin }) => {

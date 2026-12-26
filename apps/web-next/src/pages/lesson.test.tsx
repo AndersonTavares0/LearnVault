@@ -57,13 +57,13 @@ describe('lesson page', () => {
 		expect(await screen.findByRole('heading', { level: 1, name: 'One' })).toBeTruthy();
 		expect(screen.getByLabelText('Lesson player: One').getAttribute('src')).toBe('/api/media?course=c&path=c%2Fone.mp4');
 		expect(screen.queryByRole('button', { name: 'Previous' })).toBeNull();
-		expect((screen.getByRole('button', { name: /^Up next:/ }) as HTMLButtonElement).disabled).toBe(false);
+		expect((screen.getByRole('button', { name: /^Next:/ }) as HTMLButtonElement).disabled).toBe(false);
 		expect(screen.getByText(/Lesson 1 of/)).toBeTruthy();
 		// The outline sits in its own column on desktop; the tabs under the video are the study tools.
 		const outline = within(screen.getByRole('complementary', { name: 'Course outline' }));
 		expect(await outline.findByRole('link', { name: /Two/ })).toBeTruthy();
 		expect(outline.getByText('0 of 2 video lessons done')).toBeTruthy();
-		expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Notes 0', 'Cards 0', 'Timestamps 0', 'Contents', 'Transcript']);
+		expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Notes 0', 'Cards 0', 'Contents', 'Overview', 'Timestamps 0', 'Transcript']);
 	});
 
 	it('opens the shortcut cheat sheet with ? anywhere except while typing', async () => {
@@ -86,7 +86,7 @@ describe('lesson page', () => {
 		const video = await screen.findByLabelText('Lesson player: One');
 		expect(video.hasAttribute('controls')).toBe(false);
 		expect(screen.getByRole('slider', { name: 'Seek' }).className).toContain('min-h-11');
-		expect(screen.getByRole('slider', { name: 'Volume' }).className).toContain('min-h-11');
+		expect(screen.getByRole('slider', { name: 'Volume' }).className).toContain('touch:h-11');
 		for (const name of ['Play', 'Back 10s', 'Forward 10s', 'Mute', 'Player settings', 'Cinema mode', 'Fullscreen']) expect(screen.getAllByRole('button', { name }).length).toBe(1);
 		expect(screen.getByRole('combobox', { name: 'Speed' })).toBeTruthy();
 	});
@@ -710,7 +710,7 @@ describe('lesson page', () => {
 		fireEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
 		expect(screen.getByText('Back 1')).toBeTruthy();
 
-		fireEvent.click(screen.getByRole('button', { name: /^Up next:/ }));
+		fireEvent.click(screen.getByRole('button', { name: /^Next:/ }));
 		expect(await screen.findByRole('heading', { level: 1, name: 'Two' })).toBeTruthy();
 		expect(await screen.findByText('Front 2')).toBeTruthy();
 		expect(screen.queryByText('Back 2')).toBeNull();
