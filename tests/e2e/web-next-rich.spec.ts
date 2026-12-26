@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TINY_VP9_WEBM_BASE64, TINY_WEBM_BASE64 } from './fixtures/tiny-webm';
 import { makeHostilePdfs, makePdf } from './fixtures/make-pdf';
-import { collectCspViolations, createTest, expectNoAxeViolations, setTheme, signIn } from './web-next-support';
+import { chooseModuleAction, collectCspViolations, createTest, expectNoAxeViolations, setTheme, signIn } from './web-next-support';
 
 // The parts of the React app that need real media: the player's control bar, notes with formatting,
 // the PDF editor and the dark theme. The library has one playable video lesson and one PDF lesson.
@@ -160,7 +160,7 @@ test('the PDF editor searches, marks, takes a note and exports the marks', async
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await openCourse(page, origin);
 	await setTheme(page, 'light');
-	await page.getByRole('button', { name: 'Expand all' }).click();
+	await chooseModuleAction(page, 'Expand all');
 	await page.getByRole('link', { name: 'Guide' }).first().click();
 	await expect(page.getByRole('toolbar', { name: 'PDF controls' })).toBeVisible();
 	const text = page.locator('.pdf-text-layer span').first();
@@ -284,22 +284,25 @@ test('a module row opens to show its lessons and closes again', async ({ page, o
 	await openCourse(page, origin);
 	const lesson = page.getByRole('link', { name: /^Open lesson.*Video/ });
 	const main = page.getByRole('main');
-	const expandAll = main.getByRole('button', { name: 'Expand all' });
-	const collapseAll = main.getByRole('button', { name: 'Collapse all' });
+	const actions = main.getByRole('button', { name: 'Module actions' });
+	const press = async (name: string) => {
+		await actions.press('Enter');
+		await page.getByRole('menuitem', { name }).press('Enter');
+	};
 	for (const theme of ['light', 'dark'] as const) {
 		await setTheme(page, theme);
 		for (const width of [375, 1440]) {
 			await page.setViewportSize({ width, height: 900 });
 			expect(await main.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-			await expandAll.press('Enter');
+			await press('Expand all');
 			await expect(lesson).toBeVisible();
-			await collapseAll.press('Enter');
+			await press('Collapse all');
 			await expect(lesson).toBeHidden();
-			await expect(collapseAll).toBeFocused();
+			await expect(actions).toBeFocused();
 		}
 	}
-	await expandAll.click();
-	await collapseAll.click();
+	await chooseModuleAction(page, 'Expand all');
+	await chooseModuleAction(page, 'Collapse all');
 	await expect(lesson).toBeHidden();
 	await page.locator('summary', { hasText: 'Video' }).click();
 	await expect(lesson).toBeVisible();
@@ -332,7 +335,7 @@ async function expectBarMatchesVideo(page: Page) {
 
 async function openPair(page: Page, origin: string) {
 	await openCourse(page, origin);
-	await page.getByRole('button', { name: 'Expand all' }).click();
+	await chooseModuleAction(page, 'Expand all');
 	await page.getByRole('link', { name: /^Both/ }).first().click();
 	await expect(page.getByRole('slider', { name: 'Seek' })).toBeVisible();
 }
@@ -414,7 +417,7 @@ for (const name of ['script', 'cycle', 'truncated']) {
 		const popups: string[] = [];
 		page.on('popup', (popup) => popups.push(popup.url()));
 		await openCourse(page, origin);
-		await page.getByRole('button', { name: 'Expand all' }).click();
+		await chooseModuleAction(page, 'Expand all');
 		await page.getByRole('link', { name: new RegExp(`^${name}`) }).first().click();
 		// The reader either draws the file or says it cannot open it; both are fine, a hang is not.
 		await expect(page.getByRole('toolbar', { name: 'PDF controls' }).or(page.getByRole('alert')).first()).toBeVisible({ timeout: 15_000 });

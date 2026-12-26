@@ -77,7 +77,7 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await expect(page.getByText('Synthetic QA note', { exact: true }).first()).toBeVisible();
 		await page.getByRole('button', { name: pt ? /Bom/ : /Good/ }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Revisão de hoje feita' : 'Session done' })).toBeVisible();
-		await page.getByRole('button', { name: pt ? 'Voltar ao baralho' : 'Back to the deck' }).tap();
+		await page.getByRole('button', { name: pt ? 'Voltar à Revisão' : 'Back to Review' }).tap();
 
 		await nav.getByRole('link', { name: pt ? 'Você' : 'You' }).tap();
 		await page.getByRole('main').getByRole('link', { name: pt ? 'Configurações' : 'Settings' }).tap();

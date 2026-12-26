@@ -185,7 +185,7 @@ test('anki cloze, paste import with duplicate skip, inline session edit, and tsv
 
 	// Empty-state Anki import on /review via paste preview (including a Cloze card and duplicate check).
 	await page.getByRole('link', { name: 'Review', exact: true }).click();
-	await expect(page.getByRole('heading', { level: 1, name: 'Cards to review' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: 'Review' })).toBeVisible();
 	await page.getByRole('button', { name: /Import from Anki/ }).click();
 	await page.getByRole('button', { name: /Paste from Anki/i }).click();
 	await page.getByLabel('Paste Anki export or delimited lines').fill('The {{c1::borrow checker::rust}} enforces aliasing rules.\tChecked at compile time\n"Line 1\nLine 2"\t"Multi-line answer"\n"Line 1\nLine 2"\t"Multi-line answer"');
@@ -198,7 +198,7 @@ test('anki cloze, paste import with duplicate skip, inline session edit, and tsv
 	// Deck overview appears with course link and Anki export dialog.
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
 	await expect(page.getByRole('dialog', { name: /Export cards/i })).toBeVisible();
-	await expect(page.getByRole('radio', { name: /Anki/i })).toBeVisible();
+	await expect(page.getByRole('radio', { name: /Anki · tab/i })).toBeVisible();
 	await page.keyboard.press('Escape');
 	await page.getByRole('link', { name: /^Review all \d+/ }).click();
 
@@ -245,7 +245,7 @@ test('anki import retries only the unsaved cards after a partial failure, even w
 	await page.getByRole('button', { name: 'Done' }).click();
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
 	await expect(page.getByRole('dialog', { name: /Export cards/i })).toBeVisible();
-	await expect(page.getByRole('radio', { name: /Anki/i })).toBeVisible();
+	await expect(page.getByRole('radio', { name: /Anki · tab/i })).toBeVisible();
 	await page.keyboard.press('Escape');
 
 	await page.reload();

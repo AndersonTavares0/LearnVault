@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildPdf } from './fixtures/make-pdf';
-import { collectCspViolations, createTest, expectNoAxeViolations, setTheme, signIn } from './web-next-support';
+import { chooseModuleAction, collectCspViolations, createTest, expectNoAxeViolations, setTheme, signIn } from './web-next-support';
 
 // Continuous reading, keyboard shortcuts and night mode in the PDF reader, behind the real
 // server and its CSP. Fixtures are generated in memory, so no PDF is committed.
@@ -71,7 +71,7 @@ async function openReader(page: Page, origin: string, name = 'Continuous') {
 	}
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.getByRole('link', { name: 'Course' }).first().click();
-	await page.getByRole('button', { name: 'Expand all' }).click();
+	await chooseModuleAction(page, 'Expand all');
 	await page.getByRole('link', { name: new RegExp(name) }).first().click();
 	await expect(reader(page)).toBeVisible();
 	await expect(page.locator('[data-page="1"] .pdf-text-layer')).toContainText('Page one: ownership.', { timeout: 15_000 });

@@ -67,6 +67,12 @@ export function collectCspViolations(page: Page): string[] {
 	page.on('console', (message) => { if (message.type() === 'error' && /Content Security Policy/.test(message.text())) violations.push(message.text()); });
 	return violations;
 }
+/** The course page keeps Expand all, Collapse all and Reorder in one menu. */
+export async function chooseModuleAction(page: Page, name: string) {
+	await page.getByRole('button', { name: 'Module actions' }).click();
+	await page.getByRole('menuitem', { name }).click();
+}
+
 /** The default library: two lessons whose media is not playable (enough for navigation tests). */
 export async function basicLibrary(library: string) {
 	for (const lesson of ['01 Ownership', '02 Borrowing']) {
