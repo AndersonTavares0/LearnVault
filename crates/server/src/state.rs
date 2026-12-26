@@ -466,10 +466,10 @@ impl AppState {
         allow_attempt_at(&self.login_attempts, source, now, true).await
     }
 
-    /// Gives back the attempt a successful sign-in reserved at `reserved_at`.
+    /// Gives back the attempt reserved at `reserved_at` by a sign-in that succeeded or that the
+    /// server could not process.
     ///
-    /// Only that attempt: failures stay counted, so signing in to an owned account never buys
-    /// more guesses against another one. A reservation from an expired window returns nothing.
+    /// Only that attempt: wrong passwords stay counted, so neither buys more guesses against another one. A reservation from an expired window returns nothing.
     pub(crate) async fn refund_login_attempt(&self, source: &str, reserved_at: Instant) {
         if let Some(entry) = self.login_attempts.lock().await.get_mut(source)
             && entry.started <= reserved_at

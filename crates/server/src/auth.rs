@@ -285,6 +285,13 @@ fn invalid_credentials() -> Response {
         .into_response()
 }
 
+/// Answers a sign-in the server could not process. Its attempt is returned: no password was
+/// refused, so the answer helps no guess.
+async fn login_unavailable(state: &AppState, source: &str, reserved_at: Instant) -> Response {
+    state.refund_login_attempt(source, reserved_at).await;
+    no_store(service_unavailable())
+}
+
 pub(crate) async fn login(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
@@ -315,7 +322,7 @@ pub(crate) async fn login(
     }
     let user = match state.user(request.username).await {
         Ok(user) => user,
-        Err(_) => return no_store(service_unavailable()),
+        Err(_) => return login_unavailable(&state, &source, reserved_at).await,
     };
     let password = request.password;
     // An unknown user verifies against a dummy hash so both paths cost the same Argon2 time.
@@ -324,7 +331,7 @@ pub(crate) async fn login(
         |user| user.password_hash.clone(),
     );
     let Some(blocking_task) = state.try_acquire_password_hash() else {
-        return no_store(service_unavailable());
+        return login_unavailable(&state, &source, reserved_at).await;
     };
     let valid = tokio::task::spawn_blocking(move || {
         let _blocking_task = blocking_task;
@@ -353,7 +360,7 @@ pub(crate) async fn login(
     {
         Ok(true) => state.refund_login_attempt(&source, reserved_at).await,
         Ok(false) => return no_store(invalid_credentials()),
-        Err(_) => return no_store(service_unavailable()),
+        Err(_) => return login_unavailable(&state, &source, reserved_at).await,
     }
     let mut response = Json(UserResponse {
         user_id: user.user_id,
@@ -1483,11 +1490,34 @@ mod tests {
             get("/api/study/notes", cookie).await,
             StatusCode::SERVICE_UNAVAILABLE
         );
-        assert_eq!(
-            login(PASSWORD).await.status(),
-            StatusCode::SERVICE_UNAVAILABLE
-        );
+        // More than the five attempts of a window: none of them counts.
+        for _ in 0..7 {
+            assert_eq!(
+                login(PASSWORD).await.status(),
+                StatusCode::SERVICE_UNAVAILABLE
+            );
+        }
         run("ALTER TABLE user_away RENAME TO user").await;
         assert_eq!(get("/api/me", cookie).await, StatusCode::OK);
+
+        let hashes: Vec<_> = std::iter::from_fn(|| state.try_acquire_password_hash()).collect();
+        for _ in 0..7 {
+            assert_eq!(
+                login("a wrong guess").await.status(),
+                StatusCode::SERVICE_UNAVAILABLE
+            );
+        }
+        drop(hashes);
+        // The guesses the server does check are limited as before.
+        for _ in 0..5 {
+            assert_eq!(
+                login("a wrong guess").await.status(),
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        assert_eq!(
+            login(PASSWORD).await.status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
     }
 }

@@ -43,8 +43,9 @@ described below. The desktop application is single-user and has no accounts.
   window, with the tracking table capped at 1024 sources. At capacity, the oldest non-throttled
   source bucket is evicted to admit a new source; throttled buckets stay in place. Excess requests
   receive `429 try again later` (`crates/server/src/state.rs`). A successful sign-in gives back only
-  its own attempt (at most 30 per window), so people behind one address do not lock each other out
-  while failed attempts stay counted, whichever account succeeds in between.
+  its own attempt, and so does one the server refuses with `503` without rejecting the password (together
+  at most 30 per window), so people behind one address do not lock each other out while failed attempts
+  stay counted, whichever account succeeds in between.
 - The socket address is used unless the direct peer is in `TRUSTED_PROXY_IPS`. For a trusted peer,
   only `X-Forwarded-For` is used: the server walks the chain right to left, skips configured trusted
   proxy addresses, and selects the first untrusted address. `X-Real-IP` is ignored. Proxies must
