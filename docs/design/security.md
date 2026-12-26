@@ -42,7 +42,10 @@ described below. The desktop application is single-user and has no accounts.
 - Every login runs the same-origin check and a per-source rate limit: 5 attempts per 60-second
   window, with the tracking table capped at 1024 sources. At capacity, the oldest non-throttled
   source bucket is evicted to admit a new source; throttled buckets stay in place. Excess requests
-  receive `429 try again later` (`crates/server/src/state.rs`).
+  receive `429 try again later` (`crates/server/src/state.rs`). A successful sign-in gives back only
+  its own attempt, and so does one the server refuses with `503` without rejecting the password (together
+  at most 30 per window), so people behind one address do not lock each other out while failed attempts
+  stay counted, whichever account succeeds in between.
 - The socket address is used unless the direct peer is in `TRUSTED_PROXY_IPS`. For a trusted peer,
   only `X-Forwarded-For` is used: the server walks the chain right to left, skips configured trusted
   proxy addresses, and selects the first untrusted address. `X-Real-IP` is ignored. Proxies must
@@ -65,7 +68,20 @@ described below. The desktop application is single-user and has no accounts.
   background scheduler (`crates/core/src/auth.rs`, `crates/server/src/state.rs`).
 - A `401` from any `/api` call other than `/api/login` raises `learnvault:session-expired`; the SPA
   re-reads the session and returns to the sign-in screen instead of showing stale or empty pages
-  (`apps/web-next/src/lib/session-guard.ts`).
+  (`apps/web-next/src/lib/session-guard.ts`). Only a `401` from `/api/me` ends the session on screen; any
+  other failure keeps it, or offers a retry when nothing is loaded yet.
+- All tabs of a browser share one cookie, so another tab can sign in as someone else. A page belongs to the first
+  account it saw until that account signs out there, and names it in `X-LearnVault-User` on every API call except
+  `/api/me` and `/api/login`. The server compares it with the owner of the cookie before any handler runs and answers
+  `409 account_changed` on a mismatch, so nothing of one account is written to, or read for, another. The header is a
+  consistency check, never a credential: the cookie alone decides who is signed in, the header can only refuse, and
+  requests without it (older clients, sync, media elements, scripts) work as before.
+- After a mismatch, or when another tab announces a sign-in or sign-out through `localStorage`, the page asks
+  `/api/me` who is signed in. A new account gets a new document, so no cache, queue or timer of the previous one
+  survives in memory. If the previous account left unsaved lesson or note text, the page stops, says so without
+  showing the text, and reloads only after an explicit discard; when that account signs in again, the text is back.
+  Positions and focus sessions refused this way stay in the previous account's own queue
+  (`apps/web-next/src/lib/transport.ts`, `apps/web-next/src/app/account-changed.tsx`).
 
 ## 3. CSRF and transport
 

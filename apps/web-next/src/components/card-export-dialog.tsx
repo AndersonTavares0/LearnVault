@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { cardStage, cardsToCsv, cardsToMarkdown, cardsToTsv } from '@/lib/cards';
+import { OptionSelect } from '@/components/option-select';
+import { cardStage, cardsToClozeTsv, cardsToCsv, cardsToMarkdown, cardsToTsv, hasCloze } from '@/lib/cards';
 import { formatCount } from '@/lib/catalog';
 import { tr } from '@/lib/i18n';
 import { findLessonLocation } from '@/lib/router';
 import type { Catalog, Flashcard } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 
-type ExportFormat = 'anki' | 'markdown' | 'csv';
+type ExportFormat = 'anki' | 'cloze' | 'markdown' | 'csv';
 
 function slugify(value: string): string {
 	return value
@@ -68,17 +69,19 @@ export function CardExportDialog({
 		];
 	}, [open, cards, catalog]);
 
+	const hasBlanks = useMemo(() => open && cards.some((card) => hasCloze(card.front)), [open, cards]);
 	const activeDeck = deckOptions.find((option) => option.id === deckId) ?? deckOptions[0];
 
 	const filtered = useMemo(() => {
 		if (!open) return [];
 		return cards.filter((card) => {
 			if (!includeSuspended && card.suspended) return false;
+			if (format === 'cloze' && !hasCloze(card.front)) return false;
 			if (activeDeck.id === '__all') return true;
 			const loc = findLessonLocation(catalog, card.mediaId);
 			return (loc?.courseId ?? '__gone') === activeDeck.id;
 		});
-	}, [open, cards, includeSuspended, activeDeck.id, catalog]);
+	}, [open, cards, includeSuspended, format, activeDeck.id, catalog]);
 
 	const { content, mime, filename } = useMemo(() => {
 		const base = activeDeck.id === '__all' ? 'learnvault-cards' : slugify(activeDeck.title);
@@ -111,10 +114,11 @@ export function CardExportDialog({
 				filename: `${base}.csv`
 			};
 		}
+		const cloze = format === 'cloze';
 		return {
-			content: cardsToTsv(enriched, { deckName: activeDeck.id === '__all' ? undefined : activeDeck.title, includeTags: true }),
+			content: (cloze ? cardsToClozeTsv : cardsToTsv)(enriched, { deckName: activeDeck.id === '__all' ? undefined : activeDeck.title, includeTags: true }),
 			mime: 'text/tab-separated-values',
-			filename: `${base}.txt`
+			filename: cloze ? `${base}-cloze.txt` : `${base}.txt`
 		};
 	}, [open, activeDeck, filtered, catalog, format, now]);
 
@@ -124,8 +128,13 @@ export function CardExportDialog({
 		{
 			id: 'anki',
 			title: tr('Anki · tab-separated text', 'Anki · texto separado por tab'),
-			description: tr('Import in Anki via File › Import. Cloze blanks become the Cloze type.', 'Importe no Anki em Arquivo › Importar. Lacunas viram o tipo Cloze.')
+			description: tr('Every card. Import in Anki via File › Import.', 'Todos os cartões. Importe no Anki em Arquivo › Importar.')
 		},
+		...(hasBlanks ? [{
+			id: 'cloze' as const,
+			title: tr('Anki · Cloze notes', 'Anki · notas Cloze'),
+			description: tr('Only the cards with blanks, ready for Anki’s Cloze note type.', 'Só os cartões com lacunas, prontos para o tipo Cloze do Anki.')
+		}] : []),
 		{
 			id: 'markdown',
 			title: 'Markdown',
@@ -142,21 +151,16 @@ export function CardExportDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-[460px]">
 				<DialogHeader>
-					<DialogTitle className="font-heading text-lg font-medium">{tr('Export cards', 'Exportar cartões')}</DialogTitle>
+					<DialogTitle className="text-base font-semibold">{tr('Export cards', 'Exportar cartões')}</DialogTitle>
 				</DialogHeader>
-				<div className="space-y-4">
-					<select
+				<div className="min-w-0 space-y-4">
+					<OptionSelect
 						aria-label={tr('Deck to export', 'Baralho para exportar')}
+						className="w-full"
 						value={activeDeck.id}
-						onChange={(event) => setDeckId(event.target.value)}
-						className="h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-					>
-						{deckOptions.map((option) => (
-							<option key={option.id} value={option.id}>
-								{option.title} · {formatCount(option.count, tr('card', 'cartão'), tr('cards', 'cartões'))}
-							</option>
-						))}
-					</select>
+						onChange={setDeckId}
+						items={deckOptions.map((option) => ({ value: option.id, label: `${option.title} · ${formatCount(option.count, tr('card', 'cartão'), tr('cards', 'cartões'))}` }))}
+					/>
 
 					<fieldset className="space-y-2">
 						<legend className="sr-only">{tr('Export format', 'Formato de exportação')}</legend>
@@ -166,8 +170,8 @@ export function CardExportDialog({
 								<div
 									key={item.id}
 									className={cn(
-										'flex items-start gap-3 rounded-xl border p-3.5 transition-colors',
-										selected ? 'border-foreground bg-card ring-1 ring-foreground' : 'border-border bg-card hover:border-border-strong'
+										'flex items-start gap-3 rounded-lg border p-3 transition-colors',
+										selected ? 'border-border-strong bg-[var(--segment)]' : 'border-border hover:border-border-strong'
 									)}
 								>
 									<input
@@ -188,7 +192,7 @@ export function CardExportDialog({
 						})}
 					</fieldset>
 
-					<label className="flex min-h-9 cursor-pointer items-center gap-2.5 text-sm text-foreground">
+					<label className="flex min-h-9 touch:min-h-11 cursor-pointer items-center gap-2.5 text-sm text-foreground">
 						<input
 							type="checkbox"
 							checked={includeSuspended}
@@ -198,16 +202,16 @@ export function CardExportDialog({
 						{tr('Include suspended', 'Incluir suspensos')}
 					</label>
 
-					<div className="flex items-center justify-end gap-2 pt-1">
+					<div className="flex flex-wrap justify-end gap-2 pt-1">
 						<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{tr('Cancel', 'Cancelar')}</Button>
 						{downloadUrl ? (
 							<a
 								href={downloadUrl}
 								download={filename}
 								onClick={() => onOpenChange(false)}
-								className={buttonVariants()}
+								className={cn(buttonVariants(), 'max-w-full')}
 							>
-								{tr(`Download ${filename}`, `Baixar ${filename}`)}
+								<span className="truncate">{tr(`Download ${filename}`, `Baixar ${filename}`)}</span>
 							</a>
 						) : (
 							<Button type="button" disabled>{tr('No cards to export', 'Nenhum cartão para exportar')}</Button>

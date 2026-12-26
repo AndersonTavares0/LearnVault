@@ -7,6 +7,7 @@ import { admin, renderApp } from '@/test/render-app';
 
 afterEach(() => {
 	cleanup();
+	vi.restoreAllMocks();
 	setLocale('en');
 });
 
@@ -31,6 +32,19 @@ describe('Login page', () => {
 		act(() => client.setQueryData(keys.session, { user: null, error: 'Wrong username or password' }));
 		expect((await screen.findByRole('alert')).textContent).toContain('Wrong username or password');
 		expect(screen.getByLabelText('Username').getAttribute('aria-describedby')).toBe('login-error');
+	});
+
+	it('puts a failed sign-in under the password and goes back to that field', async () => {
+		vi.spyOn(transport, 'login').mockRejectedValue(new Error('Wrong username or password'));
+		renderApp('/login', { user: null });
+		fireEvent.change(await screen.findByLabelText('Username'), { target: { value: 'ana' } });
+		const password = screen.getByLabelText('Password', { selector: 'input' }) as HTMLInputElement;
+		fireEvent.change(password, { target: { value: 'nope' } });
+		fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+		const alert = await screen.findByRole('alert');
+		expect(password.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		await waitFor(() => expect(document.activeElement).toBe(password));
+		expect(password.value).toBe('');
 	});
 
 	it('switches language', async () => {

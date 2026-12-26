@@ -111,7 +111,7 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 	await expectNoAxeViolations(page, 'lesson');
 
 	await page.goto(`${origin}/#/progress`);
-	await expect(page.getByRole('region', { name: 'Summary' }).getByText(/weekly goal \d+ of \d+ days/)).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Summary' }).getByText(/^\d+ of \d+ days$/)).toBeVisible();
 	await expect(page.getByRole('heading', { name: /^Badges/ })).toBeVisible();
 	await expectNoAxeViolations(page, 'progress');
 
@@ -169,12 +169,13 @@ test('opens a lesson from a search hit on a file inside its folder', async ({ pa
 
 	await expect(page.getByRole('heading', { level: 1, name: 'Ownership' })).toBeVisible();
 	await expect(page.getByRole('button', { name: /^Next:/ })).toBeEnabled();
-	const source = page.getByLabel('Video', { exact: true });
-	await expect(source.locator('option:checked')).toHaveText('Supplement.mp4');
-	await source.selectOption({ label: 'Lesson.mp4' });
-	await expect(source.locator('option:checked')).toHaveText('Lesson.mp4');
+	const source = page.getByRole('combobox', { name: 'Version' });
+	await expect(source).toContainText('Supplement.mp4');
+	await source.click();
+	await page.getByRole('option', { name: 'Lesson.mp4' }).click();
+	await expect(source).toContainText('Lesson.mp4');
 	await page.reload();
-	await expect(page.getByLabel('Video', { exact: true }).locator('option:checked')).toHaveText('Lesson.mp4');
+	await expect(source).toContainText('Lesson.mp4');
 });
 
 test('Escape closes the desktop search and keeps focus in its field (issue #756)', async ({ page, origin }) => {
@@ -203,15 +204,15 @@ test('Space activates the focused Close button during flashcard review', async (
 		data: { media_id: mediaId, front: 'Test question', back: 'Test answer' }
 	})).toBeOK();
 
-	await page.goto(`${origin}/#/review?course=__all`);
-	await page.getByRole('button', { name: 'Start review' }).click();
+	await page.goto(`${origin}/#/review`);
+	const startReview = page.getByRole('link', { name: 'Review all 1' });
+	await startReview.click();
 	const showAnswer = page.getByRole('button', { name: 'Show answer' });
 	await expect(showAnswer).toBeFocused();
 	await page.keyboard.press('Space');
 	await expect(page.getByText('Test answer')).toBeVisible();
 	await page.getByRole('button', { name: 'Leave review' }).click();
 
-	const startReview = page.getByRole('button', { name: 'Start review' });
 	await startReview.click();
 	const close = page.getByRole('button', { name: 'Leave review' });
 	await close.focus();

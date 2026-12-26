@@ -24,14 +24,26 @@ use crate::{
 };
 
 const SESSION_LIFETIME_SECONDS: i64 = 12 * 60 * 60;
-const MAX_BLOCKING_TASKS: usize = 4;
+/// Requests fail with `503` instead of queueing, so this must cover the bursts of several browsers:
+/// each opens six connections and every file open, cover read and database query takes a slot.
+const MAX_BLOCKING_TASKS: usize = 32;
+/// Argon2id takes 64 MiB per hash, so it keeps its own, much lower ceiling.
+const MAX_PASSWORD_HASHES: usize = 4;
 const LOGIN_ATTEMPT_WINDOW: Duration = Duration::from_secs(60);
 const MAX_LOGIN_ATTEMPTS_PER_WINDOW: u32 = 5;
+/// Successful sign-ins per window that give their attempt back. The ceiling keeps the Argon2
+/// work and the session rows one valid account can cause bounded.
+const MAX_LOGIN_REFUNDS_PER_WINDOW: u32 = 30;
 const MAX_LOGIN_ATTEMPT_BUCKETS: usize = 1024;
 const MAX_SPA_SHELL_SIZE: u64 = 16 * 1024 * 1024;
-const MAX_SPA_ASSET_STREAMS: usize = 3;
-const MAX_SPA_SHELL_STREAMS: usize = 1;
-const MAX_MEDIA_STREAMS: usize = 4;
+const MAX_SPA_ASSET_STREAMS: usize = 64;
+const MAX_SPA_SHELL_STREAMS: usize = 16;
+const MAX_MEDIA_STREAMS: usize = 32;
+/// Half of the total, so one account cannot take every slot. A browser opens at most six
+/// connections over HTTP/1.1, which leaves room for several tabs and devices.
+const MAX_MEDIA_STREAMS_PER_USER: usize = 16;
+/// Each transcode is an FFmpeg process, so it is limited apart from plain streams.
+const MAX_TRANSCODES: usize = 4;
 
 /// Minimal shared state of the HTTP application.
 #[derive(Clone, Debug)]
@@ -54,8 +66,8 @@ pub struct AppState {
     /// File of the key that encrypts the sources' secrets.
     pub(crate) source_key_path: PathBuf,
     pub(crate) database: Arc<Mutex<Database>>,
-    pub(crate) login_attempts: Arc<Mutex<HashMap<String, (u32, Instant)>>>,
-    pub(crate) credential_attempts: Arc<Mutex<HashMap<String, (u32, Instant)>>>,
+    pub(crate) login_attempts: Arc<Mutex<HashMap<String, Attempts>>>,
+    pub(crate) credential_attempts: Arc<Mutex<HashMap<String, Attempts>>>,
     pub(crate) rescan_lock: Arc<Mutex<()>>,
     pub(crate) manual_rescan_jobs: Arc<Mutex<crate::catalog::ManualRescanJobs>>,
     /// Coordinates live database replacement during backup restore with concurrent readers.
@@ -68,11 +80,17 @@ pub struct AppState {
     pub(crate) update: UpdateChecker,
     spa_shell: Option<Arc<SpaShell>>,
     spa_shell_too_large: bool,
+    /// Compressed `_app/immutable` files, filled on first use. Their names carry a content hash.
+    pub(crate) spa_gzip: Arc<crate::spa::GzipCache>,
     blocking_tasks: Arc<Semaphore>,
+    password_hashes: Arc<Semaphore>,
     backup_ops: Arc<Semaphore>,
     spa_asset_streams: Arc<Semaphore>,
     spa_shell_streams: Arc<Semaphore>,
     media_streams: Arc<Semaphore>,
+    /// One entry per account that has played something.
+    user_media_streams: Arc<std::sync::Mutex<HashMap<String, Arc<Semaphore>>>>,
+    transcodes: Arc<Semaphore>,
 }
 
 /// Initialization error that is safe for the server's logs.
@@ -128,11 +146,15 @@ impl AppState {
             manual_rescan_jobs: Arc::new(Mutex::new(crate::catalog::ManualRescanJobs::default())),
             restore_lock: Arc::new(tokio::sync::RwLock::new(())),
             indexer: Indexer::default(),
+            spa_gzip: Arc::default(),
             blocking_tasks: Arc::new(Semaphore::new(MAX_BLOCKING_TASKS)),
+            password_hashes: Arc::new(Semaphore::new(MAX_PASSWORD_HASHES)),
             backup_ops: Arc::new(Semaphore::new(1)),
             spa_asset_streams: Arc::new(Semaphore::new(MAX_SPA_ASSET_STREAMS)),
             spa_shell_streams: Arc::new(Semaphore::new(MAX_SPA_SHELL_STREAMS)),
             media_streams: Arc::new(Semaphore::new(MAX_MEDIA_STREAMS)),
+            user_media_streams: Arc::default(),
+            transcodes: Arc::new(Semaphore::new(MAX_TRANSCODES)),
         }
     }
 
@@ -270,11 +292,15 @@ impl AppState {
             inline_style_hashes: inline_style_hashes.into(),
             spa_shell,
             spa_shell_too_large,
+            spa_gzip: Arc::default(),
             blocking_tasks: Arc::new(Semaphore::new(MAX_BLOCKING_TASKS)),
+            password_hashes: Arc::new(Semaphore::new(MAX_PASSWORD_HASHES)),
             backup_ops: Arc::new(Semaphore::new(1)),
             spa_asset_streams: Arc::new(Semaphore::new(MAX_SPA_ASSET_STREAMS)),
             spa_shell_streams: Arc::new(Semaphore::new(MAX_SPA_SHELL_STREAMS)),
             media_streams: Arc::new(Semaphore::new(MAX_MEDIA_STREAMS)),
+            user_media_streams: Arc::default(),
+            transcodes: Arc::new(Semaphore::new(MAX_TRANSCODES)),
         })
     }
 
@@ -317,6 +343,11 @@ impl AppState {
     /// accounted for until the work actually finishes.
     pub fn try_acquire_blocking_task(&self) -> Option<OwnedSemaphorePermit> {
         self.blocking_tasks.clone().try_acquire_owned().ok()
+    }
+
+    /// Reserves one of the few Argon2id slots; move it into the `spawn_blocking` closure.
+    pub(crate) fn try_acquire_password_hash(&self) -> Option<OwnedSemaphorePermit> {
+        self.password_hashes.clone().try_acquire_owned().ok()
     }
 
     /// Reserves the single backup/encrypt/restore permit so heavy snapshots are serialized.
@@ -386,9 +417,28 @@ impl AppState {
             .expect("o semáforo de streams de asset da SPA nunca é fechado")
     }
 
-    /// Reserves an authenticated media stream until the body is consumed or dropped.
-    pub(crate) fn try_acquire_media_stream(&self) -> Option<OwnedSemaphorePermit> {
-        self.media_streams.clone().try_acquire_owned().ok()
+    /// Reserves an authenticated media stream, from the user's share and from the total, until
+    /// the body is consumed or dropped.
+    pub(crate) fn try_acquire_media_stream(
+        &self,
+        user_id: &str,
+    ) -> Option<(OwnedSemaphorePermit, OwnedSemaphorePermit)> {
+        let user_streams = self
+            .user_media_streams
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .entry(user_id.to_owned())
+            .or_insert_with(|| Arc::new(Semaphore::new(MAX_MEDIA_STREAMS_PER_USER)))
+            .clone();
+        Some((
+            user_streams.try_acquire_owned().ok()?,
+            self.media_streams.clone().try_acquire_owned().ok()?,
+        ))
+    }
+
+    /// Reserves one FFmpeg process until its body is consumed or dropped.
+    pub(crate) fn try_acquire_transcode(&self) -> Option<OwnedSemaphorePermit> {
+        self.transcodes.clone().try_acquire_owned().ok()
     }
 
     /// Returns the immutable shell loaded at startup only if the configured file still
@@ -406,16 +456,28 @@ impl AppState {
         self.spa_shell_too_large
     }
 
-    pub(crate) async fn allow_login_attempt(&self, source: &str) -> bool {
-        self.allow_login_attempt_at(source, Instant::now()).await
-    }
-
     pub(crate) async fn allow_credential_attempt(&self, key: &str) -> bool {
         self.allow_credential_attempt_at(key, Instant::now()).await
     }
 
-    async fn allow_login_attempt_at(&self, source: &str, now: Instant) -> bool {
+    /// Reserves one login attempt before the password is checked, so concurrent guesses cannot
+    /// exceed the limit.
+    pub(crate) async fn allow_login_attempt_at(&self, source: &str, now: Instant) -> bool {
         allow_attempt_at(&self.login_attempts, source, now, true).await
+    }
+
+    /// Gives back the attempt reserved at `reserved_at` by a sign-in that succeeded or that the
+    /// server could not process.
+    ///
+    /// Only that attempt: wrong passwords stay counted, so neither buys more guesses against another one. A reservation from an expired window returns nothing.
+    pub(crate) async fn refund_login_attempt(&self, source: &str, reserved_at: Instant) {
+        if let Some(entry) = self.login_attempts.lock().await.get_mut(source)
+            && entry.started <= reserved_at
+            && entry.refunds < MAX_LOGIN_REFUNDS_PER_WINDOW
+        {
+            entry.count = entry.count.saturating_sub(1);
+            entry.refunds += 1;
+        }
     }
 
     async fn allow_credential_attempt_at(&self, key: &str, now: Instant) -> bool {
@@ -465,8 +527,9 @@ impl AppState {
             Ok(session)
         })
         .await
-        .map_err(StateError::Blocking)?
-        .map_err(StateError::Database)
+        // Callers answer 503 to this one and 401 to the rest: a failed read must not look like a sign-out.
+        .map_err(|_| StateError::Capacity)?
+        .map_err(|_: CoreError| StateError::Capacity)
     }
 
     pub(crate) async fn create_session(
@@ -852,15 +915,22 @@ fn has_src_attribute(tag: &[u8]) -> bool {
     false
 }
 
+/// Attempts of one source in the current window.
+#[derive(Debug)]
+pub(crate) struct Attempts {
+    count: u32,
+    refunds: u32,
+    started: Instant,
+}
+
 async fn allow_attempt_at(
-    table: &Mutex<HashMap<String, (u32, Instant)>>,
+    table: &Mutex<HashMap<String, Attempts>>,
     key: &str,
     now: Instant,
     evict_unthrottled_at_capacity: bool,
 ) -> bool {
     let mut attempts = table.lock().await;
-    attempts
-        .retain(|_, (_, started)| now.saturating_duration_since(*started) < LOGIN_ATTEMPT_WINDOW);
+    attempts.retain(|_, entry| now.saturating_duration_since(entry.started) < LOGIN_ATTEMPT_WINDOW);
     let key = key.to_owned();
     if attempts.len() >= MAX_LOGIN_ATTEMPT_BUCKETS && !attempts.contains_key(&key) {
         if !evict_unthrottled_at_capacity {
@@ -868,22 +938,24 @@ async fn allow_attempt_at(
         }
         let oldest_unthrottled = attempts
             .iter()
-            .filter(|(_, (count, _))| *count < MAX_LOGIN_ATTEMPTS_PER_WINDOW)
-            .min_by_key(|(_, (_, started))| *started)
+            .filter(|(_, entry)| entry.count < MAX_LOGIN_ATTEMPTS_PER_WINDOW)
+            .min_by_key(|(_, entry)| entry.started)
             .map(|(source, _)| source.clone());
         let Some(source) = oldest_unthrottled else {
             return false;
         };
         attempts.remove(&source);
     }
-    let entry = attempts.entry(key).or_insert((0, now));
-    if now.saturating_duration_since(entry.1) >= LOGIN_ATTEMPT_WINDOW {
-        *entry = (0, now);
-    }
-    if entry.0 >= MAX_LOGIN_ATTEMPTS_PER_WINDOW {
+    // Expired entries were dropped above, so an existing one is in its window.
+    let entry = attempts.entry(key).or_insert(Attempts {
+        count: 0,
+        refunds: 0,
+        started: now,
+    });
+    if entry.count >= MAX_LOGIN_ATTEMPTS_PER_WINDOW {
         return false;
     }
-    entry.0 += 1;
+    entry.count += 1;
     true
 }
 
@@ -914,6 +986,33 @@ mod tests {
             cookie_secure: false,
             update_check: true,
         }
+    }
+
+    #[tokio::test]
+    async fn password_hashes_and_transcodes_keep_their_own_low_ceiling() {
+        let state = AppState::new(config());
+        let hashes: Vec<_> = std::iter::from_fn(|| state.try_acquire_password_hash()).collect();
+        let transcodes: Vec<_> = std::iter::from_fn(|| state.try_acquire_transcode()).collect();
+
+        assert_eq!((hashes.len(), transcodes.len()), (4, 4));
+        assert!(state.has_blocking_capacity());
+        assert!(state.try_acquire_media_stream("user").is_some());
+    }
+
+    #[tokio::test]
+    async fn one_user_cannot_take_every_media_stream() {
+        let state = AppState::new(config());
+        let all = |user: &str| -> Vec<_> {
+            std::iter::from_fn(|| state.try_acquire_media_stream(user)).collect()
+        };
+        let first = all("first");
+        let second = all("second");
+
+        assert_eq!((first.len(), second.len()), (16, 16));
+        assert!(state.try_acquire_media_stream("third").is_none());
+        drop(first);
+        assert!(state.try_acquire_media_stream("second").is_none());
+        assert_eq!(all("third").len(), 16);
     }
 
     #[tokio::test]
@@ -1030,7 +1129,7 @@ mod tests {
         assert_eq!(attempts.len(), 1024);
         assert!(attempts.contains_key("admin"));
         assert!(attempts.contains_key("new-user"));
-        assert_eq!(attempts["admin"].0, 5);
+        assert_eq!(attempts["admin"].count, 5);
     }
 
     #[tokio::test]
@@ -1042,6 +1141,27 @@ mod tests {
         }
         assert!(!state.allow_login_attempt_at("192.0.2.10", now).await);
         assert!(state.allow_login_attempt_at("192.0.2.11", now).await);
+    }
+
+    #[tokio::test]
+    async fn login_refunds_are_bounded_and_never_cross_windows() {
+        let state = AppState::new(config());
+        let now = Instant::now();
+        for _ in 0..30 {
+            assert!(state.allow_login_attempt_at("home", now).await);
+            state.refund_login_attempt("home", now).await;
+        }
+        for _ in 0..5 {
+            assert!(state.allow_login_attempt_at("home", now).await);
+            state.refund_login_attempt("home", now).await;
+        }
+        assert!(!state.allow_login_attempt_at("home", now).await);
+
+        // A slow sign-in from the previous window does not erase a failure from this one.
+        let later = now + super::LOGIN_ATTEMPT_WINDOW;
+        assert!(state.allow_login_attempt_at("home", later).await);
+        state.refund_login_attempt("home", now).await;
+        assert_eq!(state.login_attempts.lock().await["home"].count, 1);
     }
 
     #[tokio::test]

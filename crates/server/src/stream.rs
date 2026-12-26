@@ -8,26 +8,29 @@ use std::{
 use axum::body::Bytes;
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
-    sync::{OwnedSemaphorePermit, mpsc},
+    sync::mpsc,
     time::{Instant, Sleep},
 };
 use tokio_stream::{Stream, wrappers::ReceiverStream};
 
 const CHUNK_SIZE: usize = 8 * 1024;
 
+/// Whatever reservation the stream holds; dropping it gives the capacity back.
+type SharedPermit = Arc<Mutex<Option<Box<dyn Send>>>>;
+
 /// Produces the body outside the `Body`, so that the idle deadline keeps applying even when the
 /// transport stops polling the stream. The producer owns the reader and the permit: on expiry,
 /// both are dropped and the channel is closed, ending the body after any chunk already queued.
 pub(crate) fn idle_timeout_stream<R>(
     reader: R,
-    permit: OwnedSemaphorePermit,
+    permit: impl Send + 'static,
     timeout: Duration,
 ) -> IdleTimeoutStream
 where
     R: AsyncRead + Unpin + Send + 'static,
 {
     let (sender, receiver) = mpsc::channel(1);
-    let permit = Arc::new(Mutex::new(Some(permit)));
+    let permit: SharedPermit = Arc::new(Mutex::new(Some(Box::new(permit))));
     let task_permit = permit.clone();
     let task = tokio::spawn(async move {
         let mut reader = reader;
@@ -96,7 +99,7 @@ where
     }
 }
 
-fn release_permit(permit: &Arc<Mutex<Option<OwnedSemaphorePermit>>>) {
+fn release_permit(permit: &SharedPermit) {
     // A standard `Mutex` is never poisoned by a `panic` in another executor here, but an
     // `expect` in `poll_next`/`Drop` would turn poison into a `panic` per request:
     // recover the guard and release the permit anyway.
@@ -110,7 +113,7 @@ fn release_permit(permit: &Arc<Mutex<Option<OwnedSemaphorePermit>>>) {
 
 pub(crate) struct IdleTimeoutStream {
     receiver: ReceiverStream<std::io::Result<Bytes>>,
-    permit: Arc<Mutex<Option<OwnedSemaphorePermit>>>,
+    permit: SharedPermit,
     task: tokio::task::AbortHandle,
 }
 

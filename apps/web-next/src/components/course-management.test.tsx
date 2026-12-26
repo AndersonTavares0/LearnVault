@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import { chooseOption } from '@/test/choose-option';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CourseManagement } from '@/components/course-management';
 import { courseCategoriesStore, setCourseCategory } from '@/lib/course-categories';
@@ -131,10 +132,9 @@ describe('CourseManagement', () => {
 		vi.spyOn(transport, 'catalog').mockResolvedValue({ nodes: [{ ...course(), courseId: 'c2', title: 'Other' }] } as never);
 		setCourseCategory('c2', 'Math', null);
 		show();
-		await choose('Set category');
-		const select = await screen.findByRole('combobox', { name: 'Category' });
-		await waitFor(() => expect(within(select).getByRole('option', { name: 'Math' })).toBeTruthy());
-		fireEvent.change(select, { target: { value: '__new__' } });
+		await choose('Category and description');
+		await screen.findByRole('combobox', { name: 'Category' });
+		await chooseOption('Category', /New category/);
 		fireEvent.change(await screen.findByLabelText('New category name'), { target: { value: 'Systems' } });
 		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 		await waitFor(() => expect(courseCategoriesStore.get().c1).toBe('Systems'));

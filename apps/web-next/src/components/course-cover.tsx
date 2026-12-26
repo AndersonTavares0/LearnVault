@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CoverArt } from '@/components/cover-art';
-import { selectCourseCoverSource } from '@/lib/cover';
+import { useStore } from '@/hooks/use-store';
+import { coverColorsStore, coverIndex, selectCourseCoverSource } from '@/lib/cover';
 import { IndexedDbThumbnailCacheAdapter, loadCourseThumbnail, observeThumbnailVisibility, ThumbnailCache, ThumbnailTaskQueue } from '@/lib/thumbnails';
 import { courseIdOf, transport, type CatalogNode } from '@/lib/transport';
 import { cn } from '@/lib/utils';
@@ -11,41 +12,42 @@ let thumbnailCache: ThumbnailCache | null = null;
 const thumbnailQueue = new ThumbnailTaskQueue();
 const mediaUrl = transport.mediaUrl.bind(transport);
 
-type Props = {
+type CoverProps = {
 	course: CatalogNode;
 	profile: string;
 	className?: string;
 	eager?: boolean;
-	/** The blue ribbon says "you stopped here": only the one course under way gets it, never every started cover. */
+	/** The ribbon says "you stopped here": only the one course under way gets it, never every started cover. */
 	ribbon?: boolean;
-	/** Lessons total, shown under the generated title. */
-	total?: number;
-	/** Small thumbnails draw the gradient only. */
+	/** Small thumbnails leave the title out. */
 	compact?: boolean;
 };
 
-/** A low-resolution check avoids displaying nearly solid frames as course artwork. */
-function hasImageDetail(image: HTMLImageElement): boolean {
+/** What a 32×32 copy of an image tells: a nearly solid frame is no artwork, and a white slide needs dimming at night. */
+export function readImage(image: HTMLImageElement): { detailed: boolean; light: boolean } {
 	try {
 		const canvas = document.createElement('canvas');
 		// 32×32 keeps a slide's title line visible; 8×8 averaged it away and hid real lecture frames.
 		canvas.width = canvas.height = 32;
 		const context = canvas.getContext('2d');
-		if (!context) return true;
+		if (!context) return { detailed: true, light: false };
 		context.drawImage(image, 0, 0, 32, 32);
 		const { data } = context.getImageData(0, 0, 32, 32);
-		for (let i = 4; i < data.length; i += 4) {
-			if (Math.abs(data[i] - data[0]) > 16 || Math.abs(data[i + 1] - data[1]) > 16 || Math.abs(data[i + 2] - data[2]) > 16 || Math.abs(data[i + 3] - data[3]) > 16) return true;
+		let detailed = false;
+		let sum = 0;
+		for (let i = 0; i < data.length; i += 4) {
+			detailed ||= Math.abs(data[i] - data[0]) > 16 || Math.abs(data[i + 1] - data[1]) > 16 || Math.abs(data[i + 2] - data[2]) > 16 || Math.abs(data[i + 3] - data[3]) > 16;
+			sum += data[i] + data[i + 1] + data[i + 2];
 		}
-		return false;
+		return { detailed, light: sum / (data.length * 0.75) > 170 };
 	} catch {
 		// Some transports prevent reading pixels. Keep an image that cannot be inspected.
-		return true;
+		return { detailed: true, light: false };
 	}
 }
 
-/** Decorative course art: a detailed source image or a generated cover. */
-export function CourseCover({ course, profile, className, eager = false, ribbon = false, total = 0, compact = false }: Props) {
+/** The course's own picture, if it has one: the cover someone chose, else a frame of its first video. */
+function useCourseImage(course: CatalogNode, profile: string) {
 	const element = useRef<HTMLSpanElement>(null);
 	const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
 	const manualCoverUrl = transport.coverUrl(courseIdOf(course), course.coverVersion ?? null);
@@ -71,15 +73,52 @@ export function CourseCover({ course, profile, className, eager = false, ribbon 
 		};
 	}, [course, profile, manualCoverUrl]);
 
-	const image = source === 'manual' ? manualCoverUrl : source === 'thumbnail' ? thumbnailUrl : null;
+	return { element, image: source === 'manual' ? manualCoverUrl : source === 'thumbnail' ? thumbnailUrl : null };
+}
+
+function CoverImage({ src, eager, className }: { src: string; eager: boolean; className: string }) {
 	return (
-		<span ref={element} aria-hidden="true" className={cn('relative block aspect-[4/3] overflow-hidden rounded-[var(--radius)] bg-muted ring-1 ring-inset ring-foreground/10 dark:ring-white/12', className)}>
-			<CoverArt title={course.title} courseId={courseIdOf(course)} total={total} compact={compact} />
-			{image && <img key={image} src={image} alt="" width={600} height={400} loading={eager ? 'eager' : 'lazy'} decoding="async" className="absolute inset-0 size-full object-cover opacity-0 data-[ready]:opacity-100 dark:brightness-[1.02] dark:saturate-[1.04]" onLoad={({ currentTarget }) => {
-				if (hasImageDetail(currentTarget)) currentTarget.dataset.ready = '';
-			}} />}
-			{/* The ribbon is blue ink: "you stopped here". */}
-			{!compact && ribbon && <span className="absolute top-0 right-[10%] h-[17%] max-h-8 w-[11%] max-w-4 bg-ink-blue [clip-path:polygon(0_0,100%_0,100%_100%,50%_75%,0_100%)]" />}
+		<img key={src} src={src} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" className={cn('cover-image opacity-0 data-[ready]:opacity-100', className)} onLoad={({ currentTarget: image }) => {
+			const { detailed, light } = readImage(image);
+			image.toggleAttribute('data-light', light);
+			image.toggleAttribute('data-portrait', image.naturalHeight > image.naturalWidth);
+			image.toggleAttribute('data-ready', detailed);
+		}} />
+	);
+}
+
+const Ribbon = ({ className }: { className: string }) => <span aria-hidden="true" className={cn('cover-ribbon absolute top-0 [clip-path:polygon(0_0,100%_0,100%_100%,50%_78%,0_100%)]', className)} />;
+
+/**
+ * Decorative course art: always a cloth book. A landscape picture (a video frame, a slide) is a plate tipped in
+ * above the title, never cropped; a portrait one is a real cover and fills the book.
+ */
+export function CourseCover({ course, profile, className, eager = false, ribbon = false, compact = false }: CoverProps) {
+	const { element, image } = useCourseImage(course, profile);
+	return (
+		<span ref={element} aria-hidden="true" className={cn('book-cover group/cover relative block overflow-hidden', className)}>
+			<CoverArt title={course.title} courseId={courseIdOf(course)} compact={compact} />
+			{image && <CoverImage src={image} eager={eager} className="absolute top-[7%] right-[8%] left-[11%] max-h-[52%] w-[81%] rounded-[2px] object-cover object-top data-[portrait]:inset-0 data-[portrait]:size-full data-[portrait]:max-h-none data-[portrait]:rounded-none" />}
+			{!compact && ribbon && <Ribbon className="right-[10%] h-[17%] max-h-8 w-[11%] max-w-4" />}
 		</span>
+	);
+}
+
+/**
+ * The book you have open: a full-width card in the course's cloth for the one thing to do next (Home's Continue,
+ * the course page). Everything inside takes the cream ink through `.on-cloth` (app.css).
+ */
+export function ClothCard({ course, profile, label, ribbon = false, className, children }: { course: CatalogNode; profile: string; label: string; ribbon?: boolean; className?: string; children: ReactNode }) {
+	useStore(coverColorsStore);
+	const { element, image } = useCourseImage(course, profile);
+	return (
+		<section aria-label={label} className={cn(`cover-plate cover-g${coverIndex(courseIdOf(course), course.title)} on-cloth relative min-w-0 overflow-hidden rounded-r-[var(--radius-xl)] rounded-l-[4px] py-6 pr-5 pl-7 sm:py-8 sm:pr-8 sm:pl-10`, className)}>
+			{/* The text column never depends on the picture arriving, so nothing moves when it does. */}
+			<div className="relative flex min-w-0 flex-col xl:max-w-[60%]">{children}</div>
+			<span ref={element} aria-hidden="true" className="absolute inset-y-8 right-8 hidden w-[31%] items-center justify-end xl:flex">
+				{image && <CoverImage src={image} eager className="max-h-full max-w-full rounded-[3px] shadow-[0_8px_24px_-10px_rgb(0_0_0/0.5)]" />}
+			</span>
+			{ribbon && <Ribbon className="right-6 h-9 w-[18px] sm:right-8" />}
+		</section>
 	);
 }

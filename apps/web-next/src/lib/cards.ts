@@ -1,3 +1,4 @@
+import { formatMinutes } from '@/lib/catalog';
 import { tr } from '@/lib/i18n';
 import { parseMarkdown, type Block, type Inline } from '@/lib/markdown';
 import type { ReviewRating } from '@/lib/transport';
@@ -27,6 +28,13 @@ export function ratingLabel(rating: ReviewRating): string {
 		case 'good': return tr('Good', 'Bom');
 		case 'easy': return tr('Easy', 'Fácil');
 	}
+}
+
+/** Rough time to review some cards, three a minute: "about 9 min", "about 2 h 45 min" (to five minutes from an hour on). */
+export function aboutReviewTime(cards: number): string {
+	const minutes = Math.max(1, Math.round(cards / 3));
+	const time = formatMinutes(minutes < 60 ? minutes : Math.round(minutes / 5) * 5);
+	return tr(`about ${time}`, `cerca de ${time}`);
 }
 
 /** Matches backend `schedule_review` rules so rating buttons preview the exact next interval. */

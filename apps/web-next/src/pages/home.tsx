@@ -1,4 +1,4 @@
-import { BookOpen, Bookmark, ChevronRight, FileText, FolderPlus, LayoutGrid, List, MoreHorizontal, PenLine, Play, Plus, RefreshCw, Rows3, Search, Video, X } from 'lucide-react';
+import { BookOpen, FileText, Folder, FolderPlus, LayoutGrid, List, MoreHorizontal, Play, Plus, RefreshCw, Rows3, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { flushSync } from 'react-dom';
@@ -16,13 +16,15 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { CourseCover } from '@/components/course-cover';
-import { countCatalogNode, displayLessonTitle, formatCount, lessonDurationSeconds, lessonPageCount, playableLessons } from '@/lib/catalog';
-import { coverIndex } from '@/lib/cover';
+import { ClothCard, CourseCover } from '@/components/course-cover';
+import { EmptyState } from '@/components/empty-state';
+import { WeekMarks, goalDays } from '@/components/week-marks';
+import { countCatalogNode, displayLessonTitle, formatCount, playableLessons } from '@/lib/catalog';
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
 import { appearanceStore } from '@/lib/appearance';
 import { categoryDisplayName, courseCategoriesStore, setCourseCategory } from '@/lib/course-categories';
+import { aboutReviewTime } from '@/lib/cards';
 import { buildGamification } from '@/lib/gamification';
 import { getLocale, tr } from '@/lib/i18n';
 import { plainTextMarkdown } from '@/lib/markdown';
@@ -129,7 +131,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 
 	// Only the course studied last and still under way wears the blue ribbon.
 	const activeId = library.entries.filter((entry) => entry.status === 'in_progress').sort((a, b) => b.lastStudiedAt - a.lastStudiedAt)[0]?.courseId ?? null;
-	if (catalog.isPending) return <LibrarySkeleton />;
+	if (catalog.isPending) return <LibrarySkeleton mode={mode} />;
 	if (catalog.isError && !catalog.data) return <QueryFailure page message={tr('Could not load your library.', 'Não foi possível carregar sua biblioteca.')} retry={() => void catalog.refetch()} />;
 
 	const profile = user?.userId ?? '';
@@ -137,25 +139,12 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 	const resultsKey = JSON.stringify([view, query, filter, category, sort]);
 
 	const completedCourses = library.entries.filter((entry) => entry.status === 'completed').length;
-	const showStrip = mode === 'home' && !filtered && library.entries.length > 0;
-	const next = showStrip && studySyncSupported && look.showContinue ? upNext(catalog.data, recent.data ?? []) : null;
-	// From lg up the library leads with a wide hero and a habit strip; below it the phone layout is unchanged.
-	const strip = showStrip && wide ? (
-		<div className="flex min-w-0 flex-col gap-4">
-			{next && <WideResume next={next} catalog={catalog.data} profile={profile} />}
-			<HabitStrip rewards={rewards.data} completedCourses={completedCourses} />
-		</div>
-	) : showStrip && (
-		<div className="flex min-w-0 flex-col gap-4">
-			{next && <ResumeCard next={next} profile={profile} />}
-			<PhoneStats rewards={rewards.data} />
-		</div>
-	);
+	const next = mode === 'home' && studySyncSupported && look.showContinue ? upNext(catalog.data, recent.data ?? []) : null;
 	const status = <StatusFilter counts={library.counts} filter={filter} onFilter={(value) => setParam('filter', value === 'all' ? null : value)} />;
 	const search = (
-		<div role="search" className="relative min-w-0 lg:w-52 lg:flex-none">
+		<div role="search" className="relative min-w-0 lg:max-w-88 lg:flex-1">
 			<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-			<Input type="search" value={queryText} onChange={(event) => { const text = event.target.value; setQueryText(text); sentQuery.current = text; setParam('q', text || null); }} placeholder={tr('Search courses', 'Buscar cursos')} aria-label={tr('Search courses', 'Buscar cursos')} className="h-9 pl-9 pointer-coarse:h-11" />
+			<Input type="search" value={queryText} onChange={(event) => { const text = event.target.value; setQueryText(text); sentQuery.current = text; setParam('q', text || null); }} placeholder={tr('Search courses', 'Buscar cursos')} aria-label={tr('Search courses', 'Buscar cursos')} className="pl-9" />
 		</div>
 	);
 	const tools = <Filters categories={library.categories} category={category} onCategory={(value) => setParam('category', value)} view={view} onView={changeView} sort={sort} onSort={changeSort} />;
@@ -201,14 +190,15 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 
 	if (mode === 'home') {
 		const studying = library.entries.filter((entry) => entry.status === 'in_progress' && entry.next && entry.courseId !== next?.courseId);
+		const today = <Today rewards={rewards.data} completedCourses={completedCourses} wide={wide} />;
 		return (
-			<div className="flex flex-col gap-7">
+			<div className="flex flex-col gap-6 lg:gap-8">
 				<header className="flex flex-wrap items-end gap-3">
 					<div className="flex min-w-0 flex-col gap-1">
 						<h1 className="study-page-title">{user ? greeting(user.displayName?.trim() || user.username) : tr('My learning', 'Início')}</h1>
 						<p className="text-sm text-muted-foreground first-letter:uppercase">{new Date().toLocaleDateString(getLocale(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
 					</div>
-					<Link to="/settings#home" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'ml-auto max-lg:hidden')}>{tr('Customize home', 'Personalizar início')}</Link>
+					<Link to="/settings#home" className={cn(quietLink, 'ml-auto max-lg:hidden')}>{tr('Customize home', 'Personalizar início')}</Link>
 				</header>
 				{status_line}
 				{discoveredBanner}
@@ -216,14 +206,19 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 					<EmptyLibrary isAdmin={Boolean(user?.isAdmin)} onMessage={setMessage} onDiscovered={setDiscovered} />
 				) : (
 					<>
-						{strip}
-						{(studying.length > 0 || recent.isPending || recent.isError || (studySyncSupported && look.showBookmarks)) && (
-							<div className="grid min-w-0 gap-6 empty:hidden lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-								{(studying.length > 0 || recent.isPending || recent.isError) && <UpNextQueue entries={studying} catalog={catalog.data} loading={recent.isPending} error={recent.isError} retry={() => void recent.refetch()} />}
+						{/* What to do now on the left; how the week is going and what you wrote on the right. */}
+						<div className="grid min-w-0 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-x-10 xl:grid-cols-[minmax(0,1fr)_19rem]">
+							<div className="contents min-w-0 flex-col gap-8 lg:flex">
+								{next && <ResumeHero next={next} catalog={catalog.data} profile={profile} />}
+								{!wide && today}
+								{(studying.length > 0 || recent.isPending || recent.isError) && <UpNextQueue entries={studying} catalog={catalog.data} profile={profile} loading={recent.isPending} error={recent.isError} retry={() => void recent.refetch()} />}
+								{studying.length < 3 && !recent.isPending && <ShelfPreview entries={library.entries.filter((entry) => entry.courseId !== next?.courseId && !studying.includes(entry))} profile={profile} total={library.entries.length} />}
+							</div>
+							<div className="flex min-w-0 flex-col gap-8">
+								{wide && today}
 								{studySyncSupported && look.showBookmarks ? <Marks mediaIds={favorites.data?.mediaIds ?? []} catalog={catalog.data} favoritesPending={favorites.isPending} favoritesError={favorites.isError} retryFavorites={() => void favorites.refetch()} /> : null}
 							</div>
-						)}
-						{wide && <ShelfPreview entries={library.entries} profile={profile} total={library.entries.length} activeId={activeId} resumeCourseId={next?.courseId ?? null} />}
+						</div>
 					</>
 				)}
 			</div>
@@ -236,7 +231,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 			<header className="flex flex-wrap items-end gap-3">
 				<div className="flex min-w-0 flex-col gap-1">
 					<h1 id="library-heading" tabIndex={-1} className="study-page-title">{tr('Library', 'Biblioteca')}</h1>
-					{library.entries.length > 0 && <p className="text-sm text-muted-foreground"><span className="font-mono">{library.entries.length}</span> {library.entries.length === 1 ? tr('course', 'curso') : tr('courses', 'cursos')} · <span className="font-mono">{lessonTotal}</span> {lessonTotal === 1 ? tr('lesson', 'aula') : tr('lessons', 'aulas')}</p>}
+					{library.entries.length > 0 && <p className="text-sm text-muted-foreground">{library.entries.length} {library.entries.length === 1 ? tr('course', 'curso') : tr('courses', 'cursos')} · {lessonTotal} {lessonTotal === 1 ? tr('lesson', 'aula') : tr('lessons', 'aulas')}</p>}
 				</div>
 				<div className="ml-auto flex flex-wrap items-center gap-2">
 					{library.entries.length > 0 && <LibraryActions admin={Boolean(user?.isAdmin)} onMessage={setMessage} onDiscovered={setDiscovered} phoneMenu={<PhoneSortView sort={sort} onSort={changeSort} view={view} onView={changeView} />} />}
@@ -248,10 +243,10 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 				<h2 id="courses-heading" className="sr-only">{filtered ? tr('Results', 'Resultados') : tr('Your library', 'Sua biblioteca')}</h2>
 				{library.entries.length > 0 && (
 					<div className="flex min-w-0 flex-col gap-2.5">
-						<div className="flex min-w-0 flex-col gap-2.5 border-t border-[var(--study-rule)] pt-3 lg:flex-row lg:flex-wrap lg:items-center">
+						<div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
 							{search}
-							{status}
 							{tools}
+							{status}
 						</div>
 						{filtered && library.visible.length > 0 && (
 							<div className="flex flex-wrap items-center justify-between gap-x-2 text-sm text-muted-foreground">
@@ -263,6 +258,8 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 				)}
 				{library.entries.length === 0 ? (
 					<EmptyLibrary isAdmin={Boolean(user?.isAdmin)} onMessage={setMessage} onDiscovered={setDiscovered} />
+				) : filter === 'favorites' && favorites.isError && !favorites.data ? (
+					<QueryFailure message={tr('Could not load your favorites.', 'Não foi possível carregar seus favoritos.')} retry={() => void favorites.refetch()} />
 				) : library.visible.length === 0 ? (
 					<EmptyResults filter={query || category ? 'all' : filter} onClear={() => setParams({}, { replace: true })} />
 				) : view === 'shelf' ? (
@@ -270,7 +267,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 				) : (
 					<div>
 						{view === 'list' && (
-							<div aria-hidden="true" className="hidden items-center gap-4 px-3 pb-2 text-xs font-medium text-muted-foreground sm:flex">
+							<div aria-hidden="true" className="-mx-3 hidden items-center gap-4 px-3 pb-2 text-xs font-medium text-muted-foreground sm:flex">
 								<div className="w-11 shrink-0" />
 								<div className="min-w-0 flex-1">{tr('Course', 'Curso')}</div>
 								<div className="w-56 shrink-0">{tr('Progress', 'Progresso')}</div>
@@ -287,7 +284,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 							canManage={Boolean(user?.isAdmin)}
 							activeId={activeId}
 							variant={view === 'covers' ? 'grid' : view}
-							className={view === 'covers' ? 'grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-[repeat(auto-fill,minmax(9.75rem,1fr))]' : view === 'compact' ? 'divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]' : ''}
+							className={view === 'covers' ? 'grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-x-6' : view === 'compact' ? 'divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]' : ''}
 						/>
 					</div>
 				)}
@@ -296,36 +293,38 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 	);
 }
 
-/** "A seguir": the next lesson of every other course under way, newest first, with its kind and place in the course. */
-function UpNextQueue({ entries, catalog, loading, error, retry }: { entries: CourseEntry[]; catalog: Catalog | undefined; loading: boolean; error: boolean; retry: () => void }) {
+const quietLink = 'inline-flex min-h-8 items-center rounded-sm text-sm text-muted-foreground underline decoration-[var(--border-strong)] underline-offset-4 touch:min-h-11 hover:text-foreground hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+
+/** "A seguir": where every other course under way stopped, newest first. */
+function UpNextQueue({ entries, catalog, profile, loading, error, retry }: { entries: CourseEntry[]; catalog: Catalog | undefined; profile: string; loading: boolean; error: boolean; retry: () => void }) {
 	const items = [...entries].sort((a, b) => b.lastStudiedAt - a.lastStudiedAt).slice(0, 5);
 	if (items.length === 0 && !loading && !error) return null;
 	return (
-		<section aria-labelledby="up-next-heading" className="flex min-w-0 flex-col gap-2.5">
-			<div className="flex items-center gap-2.5">
+		<section aria-labelledby="up-next-heading" className="flex min-w-0 flex-col gap-2">
+			<div className="flex items-center justify-between gap-3">
 				<h2 id="up-next-heading" className="text-base font-semibold">{tr('Up next', 'A seguir')}</h2>
-				<Link to="/library?filter=in_progress" className="ml-auto text-sm text-muted-foreground hover:text-foreground hover:underline">{tr('All in progress', 'Todos em andamento')}</Link>
+				<Link to="/library?filter=in_progress" className={quietLink}>{tr('All in progress', 'Todos em andamento')}</Link>
 			</div>
 			{items.length === 0 && loading ? (
 				<p role="status" className="text-sm text-muted-foreground">{tr('Loading your next lessons…', 'Carregando suas próximas aulas…')}</p>
 			) : items.length === 0 && error ? (
 				<QueryFailure message={tr('Could not load your recent lessons.', 'Não foi possível carregar suas aulas recentes.')} retry={retry} />
 			) : (
-				<ol className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card">
+				<ol className="study-surface overflow-hidden">
 					{items.map((entry) => {
 						const lesson = findLessonNode(entry.course, entry.next!.path);
 						const number = lessonLabels(entry.course.children).get(entry.next!.path);
-						const duration = lesson ? lessonDurationSeconds(lesson) : null;
-						const pages = lesson && duration === null ? lessonPageCount(lesson) : null;
+						const percent = entry.total ? Math.round((entry.done / entry.total) * 100) : 0;
 						return (
-							<li key={entry.courseId}>
-								<Link to={routerPath(href('course', entry.courseId, entry.next!.path))} className="flex min-h-[53px] items-center gap-3 border-b border-[var(--study-rule)] px-4 py-2 last:border-b-0 hover:bg-[var(--sheet-soft)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-									<span aria-hidden="true" className={`cover-plate cover-g${coverIndex(entry.courseId, entry.course.title)} h-7 w-1 shrink-0 rounded-sm shadow-none`} />
-									<span className="flex min-w-0 flex-1 flex-col leading-tight">
-										<span className="truncate font-medium">{displayLessonTitle(entry.next!.title, findLessonLocation(catalog ?? null, lesson ? lessonMediaId(lesson) : null)?.moduleTitle)}</span>
-										<span className="truncate text-xs text-muted-foreground">{entry.course.title}{number && <> · <span className="font-mono">{number}</span></>}</span>
+							<li key={entry.courseId} className="border-b border-[var(--study-rule)] last:border-b-0">
+								<Link to={routerPath(href('course', entry.courseId, entry.next!.path))} className="flex items-center gap-3.5 px-4 py-2.5 transition-colors duration-150 hover:bg-[var(--sheet-soft)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset">
+									<CourseCover course={entry.course} profile={profile} compact className="w-8 shrink-0" />
+									<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+										<span className="truncate text-sm font-medium">{displayLessonTitle(entry.next!.title, findLessonLocation(catalog ?? null, lesson ? lessonMediaId(lesson) : null)?.moduleTitle)}</span>
+										<span className="truncate text-xs text-muted-foreground">{entry.course.title}{number && ` · ${number}`}</span>
 									</span>
-									{lesson && <span className="shrink-0 text-xs text-muted-foreground">{duration ? <span className="font-mono tabular-nums">{formatDuration(duration)}</span> : pages ? <span className="font-mono tabular-nums">{pages} p.</span> : lessonKindLabel(lesson)}</span>}
+									<span aria-hidden="true" className="h-1 w-24 shrink-0 overflow-hidden rounded-full bg-[var(--segment)] max-xl:hidden"><span className="block h-full rounded-full bg-ink-blue" style={{ width: `${percent}%` }} /></span>
+									<span className="w-9 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{percent}%</span>
 								</Link>
 							</li>
 						);
@@ -358,8 +357,8 @@ function Marks({ mediaIds, catalog, favoritesPending, favoritesError, retryFavor
 			const location = findLessonLocation(catalog ?? null, annotation.mediaId);
 			return location ? [{ key: `a:${annotation.annotationId}`, kind: 'highlight', location, text: annotation.quote || annotation.content || location.lesson.title, position: annotation.page, positionLabel: `p. ${annotation.page}`, at: annotation.updatedAt || annotation.createdAt }] : [];
 		})
-	].sort((a, b) => b.at - a.at).slice(0, 5);
-	const starred = mediaIds.map((id) => findLessonLocation(catalog ?? null, id)).filter((location): location is LessonLocation => location !== null && !unified.some((item) => item.location.lesson.path === location.lesson.path)).slice(0, 5 - unified.length);
+	].sort((a, b) => b.at - a.at).slice(0, 4);
+	const starred = mediaIds.map((id) => findLessonLocation(catalog ?? null, id)).filter((location): location is LessonLocation => location !== null && !unified.some((item) => item.location.lesson.path === location.lesson.path)).slice(0, 4 - unified.length);
 	const pending = favoritesPending || notes.isPending || bookmarks.isPending || annotations.isPending;
 	const failed = favoritesError || notes.isError || bookmarks.isError || annotations.isError;
 	const hasMarks = unified.length + starred.length > 0;
@@ -371,39 +370,33 @@ function Marks({ mediaIds, catalog, favoritesPending, favoritesError, retryFavor
 		if (annotations.isError) void annotations.refetch();
 	};
 	const labelOf = (location: LessonLocation) => lessonLabels(findCourse(catalog ?? null, location.courseId)?.children ?? []).get(location.lesson.path);
-	const chip = 'font-mono text-ink-blue-text tabular-nums';
-	const row = 'flex gap-2.5 px-4 py-2.5 hover:bg-[var(--sheet-soft)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+	const row = 'group/mark flex flex-col gap-0.5 rounded-sm py-2.5 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+	const quote = 'line-clamp-2 text-sm leading-snug wrap-anywhere decoration-[var(--border-strong)] underline-offset-4 group-hover/mark:underline';
 	return (
-		<section aria-labelledby="bookmarks-heading" className="flex min-w-0 flex-col gap-2.5">
-			<div className="flex items-center">
+		<section aria-labelledby="bookmarks-heading" className="flex min-w-0 flex-col gap-1">
+			<div className="flex items-center justify-between gap-3">
 				<h2 id="bookmarks-heading" className="text-base font-semibold">{tr('Your bookmarks', 'Seus marcadores')}</h2>
-				<Link to="/notes" className="ml-auto text-sm text-muted-foreground hover:text-foreground hover:underline">{tr('See notes', 'Ver notas')}</Link>
+				<Link to="/notes" className={quietLink}>{tr('See notes', 'Ver notas')}</Link>
 			</div>
 			{pending && !hasMarks ? (
 				<p role="status" className="text-sm text-muted-foreground">{tr('Loading your bookmarks…', 'Carregando seus marcadores…')}</p>
 			) : failed && !hasMarks ? (
 				<QueryFailure message={tr('Could not load your bookmarks.', 'Não foi possível carregar seus marcadores.')} retry={retry} />
 			) : (
-				<ul className="rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card py-1.5">
+				<ul className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">
 					{unified.map((item) => (
 						<li key={item.key}>
 							<Link to={routerPath(href('course', item.location.courseId, item.location.lesson.path, item.position))} className={row}>
-								{item.kind === 'bookmark' ? <Bookmark className="mt-0.5 size-[18px] shrink-0 text-ink-blue" aria-hidden="true" /> : <PenLine className="mt-0.5 size-[18px] shrink-0 text-ink-blue" aria-hidden="true" />}
-								<span className="flex min-w-0 flex-1 flex-col leading-snug">
-									<span className="line-clamp-2 font-reading text-sm wrap-anywhere">{item.text}</span>
-									<span className="truncate text-xs text-muted-foreground">{item.kind === 'note' ? tr('Note', 'Nota') : item.kind === 'bookmark' ? tr('Timestamp', 'Marcador') : tr('Highlight', 'Destaque')} · {item.location.courseTitle}{labelOf(item.location) && <> {labelOf(item.location)}</>} · <span className={chip}>{item.positionLabel}</span></span>
-								</span>
+								<span className={quote}>{item.text}</span>
+								<span className="flex min-w-0 gap-1 text-xs text-muted-foreground"><span className="truncate">{item.kind === 'note' ? tr('Note', 'Nota') : item.kind === 'bookmark' ? tr('Timestamp', 'Marcador') : tr('Highlight', 'Destaque')} · {item.location.courseTitle}{labelOf(item.location) && <> {labelOf(item.location)}</>}</span><span className="shrink-0 text-ink-blue-text tabular-nums">{item.positionLabel}</span></span>
 							</Link>
 						</li>
 					))}
 					{starred.map((location) => (
 						<li key={`${location.courseId}/${location.lesson.path}`}>
 							<Link to={routerPath(href('course', location.courseId, location.lesson.path))} className={row}>
-								<Bookmark className="mt-0.5 size-[18px] shrink-0 text-ink-blue" aria-hidden="true" />
-								<span className="flex min-w-0 flex-1 flex-col leading-snug">
-									<span className="truncate font-reading text-sm">{location.lesson.title}</span>
-									<span className="truncate text-xs text-muted-foreground">{tr('Starred', 'Favorita')} · {location.courseTitle}{labelOf(location) && <> {labelOf(location)}</>}</span>
-								</span>
+								<span className={quote}>{location.lesson.title}</span>
+								<span className="truncate text-xs text-muted-foreground">{tr('Starred', 'Favorita')} · {location.courseTitle}{labelOf(location) && <> {labelOf(location)}</>}</span>
 							</Link>
 						</li>
 					))}
@@ -413,55 +406,32 @@ function Marks({ mediaIds, catalog, favoritesPending, favoritesError, retryFavor
 	);
 }
 
-/** "Na estante": six covers from one shelf and the way to the full library. */
-function ShelfPreview({ entries, profile, total, activeId, resumeCourseId }: { entries: CourseEntry[]; profile: string; total: number; activeId: string | null; resumeCourseId: string | null }) {
-	const tabs = [
-		{ key: 'in_progress', label: tr('In progress', 'Em andamento'), pick: (entry: CourseEntry) => entry.status === 'in_progress' },
-		{ key: 'favorites', label: tr('Favorites', 'Favoritos'), pick: (entry: CourseEntry) => entry.favorite },
-		{ key: 'all', label: tr('All', 'Todos'), pick: () => true }
-	] as const;
-	const inProgress = entries.filter((entry) => entry.status === 'in_progress');
-	const onlyResumeInProgress = inProgress.length === 1 && inProgress[0].courseId === resumeCourseId;
-	const [selectedTab, setSelectedTab] = useState<(typeof tabs)[number]['key'] | null>(null);
-	const tab = selectedTab ?? (onlyResumeInProgress ? null : (inProgress.length > 0 ? 'in_progress' : 'all'));
-	const shown = entries.filter((entry) => tabs.find((item) => item.key === (tab ?? 'all'))!.pick(entry) && !(tab === null && onlyResumeInProgress && entry.courseId === resumeCourseId)).sort((a, b) => b.lastStudiedAt - a.lastStudiedAt).slice(0, 6);
+/** "Na estante": what to open when Up next is short. Favorites first, then the newest study; courses under way never repeat here. */
+function ShelfPreview({ entries, profile, total }: { entries: CourseEntry[]; profile: string; total: number }) {
+	const shown = [...entries].sort((a, b) => Number(b.favorite) - Number(a.favorite) || Number(a.status === 'completed') - Number(b.status === 'completed') || b.lastStudiedAt - a.lastStudiedAt).slice(0, 6);
 	return (
-		<section aria-labelledby="shelf-heading" className="flex min-w-0 flex-col gap-3.5">
-			<div className="flex flex-wrap items-center gap-3">
+		<section aria-labelledby="shelf-heading" className="flex min-w-0 flex-col gap-3">
+			<div className="flex items-center justify-between gap-3">
 				<h2 id="shelf-heading" className="text-base font-semibold">{tr('On the shelf', 'Na estante')}</h2>
-				<div role="group" aria-label={tr('Shelf', 'Estante')} className="flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
-					{tabs.map((item) => (
-						<button key={item.key} type="button" aria-pressed={tab === item.key} onClick={() => setSelectedTab(item.key)} className="h-7 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgb(25_29_26/0.12)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">{item.label}</button>
-					))}
-				</div>
-				<Link to="/library" className="ml-auto text-sm text-muted-foreground hover:text-foreground hover:underline">{tr(`Full library · ${total}`, `Biblioteca completa · ${total}`)}</Link>
+				<Link to="/library" className={quietLink}>{tr(`Full library · ${total}`, `Biblioteca completa · ${total}`)}</Link>
 			</div>
-			{shown.length === 0 ? (
-				tab !== null && <p className="text-sm text-muted-foreground">{tab === 'favorites' ? tr('Star a course to keep it here.', 'Marque um curso com estrela para mantê-lo aqui.') : tr('Nothing here yet.', 'Nada aqui ainda.')}</p>
-			) : (
-				<ul className="grid grid-cols-3 gap-5 sm:grid-cols-6">
-					{shown.map((entry) => {
-						const percent = entry.total ? Math.round((entry.done / entry.total) * 100) : 0;
-						return (
-							<li key={entry.courseId} className="min-w-0">
-								<Link to={routerPath(href('course', entry.courseId))} className="flex flex-col gap-2 rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-									<CourseCover course={entry.course} profile={profile} ribbon={entry.courseId === activeId} total={entry.total} className="book-cover w-full" />
-									<span className="line-clamp-2 text-sm leading-snug font-medium">{entry.course.title}</span>
-									<span className="flex items-center gap-2 text-xs text-muted-foreground">
-										<span aria-hidden="true" className="h-[3px] flex-1 overflow-hidden rounded-full bg-border"><span className={cn('block h-full', percent === 100 ? 'bg-primary' : 'bg-ink-blue')} style={{ width: `${percent}%` }} /></span>
-										<span className="font-mono tabular-nums">{percent === 100 ? tr('done', 'feito') : `${percent}%`}</span>
-									</span>
-								</Link>
-							</li>
-						);
-					})}
+			{shown.length > 0 && (
+				<ul className="grid grid-cols-3 gap-4 xl:grid-cols-6">
+					{shown.map((entry) => (
+						<li key={entry.courseId} className="min-w-0">
+							<Link to={routerPath(href('course', entry.courseId))} className="flex flex-col gap-2 rounded-md hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+								<CourseCover course={entry.course} profile={profile} className="w-full" />
+								<span className="line-clamp-2 text-xs leading-snug font-medium wrap-anywhere">{entry.course.title}</span>
+							</Link>
+						</li>
+					))}
 				</ul>
 			)}
 		</section>
 	);
 }
 
-/** Tabs with counters; on phones they scroll sideways instead of stacking or hiding options. */
+/** Filters with counters; on phones they wrap, so every option stays in view. */
 function StatusFilter({ counts, filter, onFilter }: { counts: Record<LibraryFilter, number>; filter: LibraryFilter; onFilter: (value: LibraryFilter) => void }) {
 	const options: { value: LibraryFilter; label: string }[] = [
 		{ value: 'all', label: tr('All', 'Todos') },
@@ -471,7 +441,7 @@ function StatusFilter({ counts, filter, onFilter }: { counts: Record<LibraryFilt
 	];
 	if (studySyncSupported) options.push({ value: 'favorites', label: tr('Favorites', 'Favoritos') });
 	return (
-		<div role="group" aria-label={tr('Show', 'Mostrar')} className="flex flex-wrap gap-0.5 rounded-[9px] bg-[var(--segment)] p-[3px] lg:shrink-0 lg:flex-nowrap">
+		<div role="group" aria-label={tr('Show', 'Mostrar')} className="-mx-2.5 flex flex-wrap gap-0.5 lg:basis-full">
 			{options.map(({ value, label }) => (
 				<button
 					key={value}
@@ -479,12 +449,12 @@ function StatusFilter({ counts, filter, onFilter }: { counts: Record<LibraryFilt
 					aria-pressed={filter === value}
 					onClick={() => onFilter(value)}
 					className={cn(
-						'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 sm:h-[30px] sm:min-h-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-						filter === value ? 'bg-card text-foreground shadow-[0_1px_2px_rgb(25_29_26/0.12)]' : 'text-muted-foreground hover:text-foreground'
+						'inline-flex h-9 min-w-9 shrink-0 touch:h-11 touch:min-w-11 touch:min-w-11 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+						filter === value ? 'bg-[var(--segment)] text-foreground' : 'text-muted-foreground hover:bg-[var(--segment)]/60 hover:text-foreground'
 					)}
 				>
 					{label}
-					<span className="font-mono text-[11px] font-normal text-muted-foreground tabular-nums">{counts[value]}</span>
+					<span className="text-xs font-normal text-muted-foreground tabular-nums">{counts[value]}</span>
 				</button>
 			))}
 		</div>
@@ -519,15 +489,17 @@ function upNext(catalog: Catalog | undefined, recent: StudyProgress[]): UpNext |
 		const studied = lessons.findIndex((node) => node.path === location.lesson.path);
 		const done = lessons.filter(isDone).length;
 		if (studied < 0) {
-			const pdfNode = !item.completed ? findLessonNode(course, location.lesson.path) : null;
-			if (pdfNode && lessonPdfId(pdfNode)) {
+			// A PDF is outside the course's lesson count, so it has no place in "Lesson 2 of 9".
+			const pdf = !item.completed ? findLessonPdf(location.lesson) : null;
+			if (pdf) {
+				const pdfNode = findLessonNode(course, location.lesson.path) ?? { title: location.lesson.title, path: location.lesson.path, role: 'lesson', files: [pdf], looseFiles: [], children: [] };
 				return {
 					courseId: courseIdOf(course),
 					course,
 					lesson: pdfNode,
 					title: displayLessonTitle(pdfNode.title, location.moduleTitle),
-					index: 0,
-					lessons: lessons.length > 0 ? lessons : [pdfNode],
+					index: -1,
+					lessons,
 					done,
 					position: item.positionSeconds
 				};
@@ -556,192 +528,110 @@ function resumeLabel(next: UpNext): string {
 		: tr(`Resume${at} at ${formatDuration(position)}`, `Continuar${at} de ${formatDuration(position)}`);
 }
 
-/** The next unfinished lesson: the course is the headline, the lesson says where to pick up. */
-function ResumeCard({ next, profile }: { next: UpNext; profile: string }) {
-	const { courseId, course, lesson, title, index, lessons, done, position } = next;
-	const percent = lessons.length ? Math.round((done / lessons.length) * 100) : 0;
-	const pdf = Boolean(lessonPdfId(lesson));
-	return (
-		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="min-w-0 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--study-rule)] bg-card">
-			<div className="relative">
-				<CourseCover course={course} profile={profile} eager ribbon total={Math.max(lessons.length, done + 1)} className="h-[150px] aspect-auto w-full rounded-none ring-0" />
-				<Link to={routerPath(href('course', courseId))} aria-label={tr('Open course', 'Abrir curso')} className="absolute inset-0 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset" />
-			</div>
-			<div className="flex flex-col gap-2.5 px-4 py-3.5">
-				<h2 className="font-reading text-lg leading-snug font-normal wrap-anywhere">{displayLessonTitle(title)}</h2>
-				<p className="text-[13px] text-[var(--ink-blue-text)]">
-	{lessonKindLabel(lesson)} · {position
-		? <>{pdf ? tr('stopped on page ', 'parou na página ') : tr('stopped at ', 'parou em ')}<span className="font-mono tabular-nums">{pdf ? position : formatDuration(position)}</span></>
-		: tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}
-</p>
-				<div role="img" aria-label={tr(`${done} of ${lessons.length} lessons · ${percent}%`, `${done} de ${lessons.length} aulas · ${percent}%`)} className="h-0.5 bg-border"><i className="block h-full bg-ink-blue" style={{ width: `${percent}%` }} /></div>
-				<Link to={routerPath(href('course', courseId, lesson.path, position))} className={cn(buttonVariants({ size: 'lg' }), 'w-full text-[15px]')}>{resumeLabel(next)}</Link>
-			</div>
-		</section>
-	);
-}
-
-/** Phone tiles (Mobile board): cards to review today and study time this week, each a link to its page. */
-function PhoneStats({ rewards }: { rewards: RewardSummary | undefined }) {
-	const due = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
-	const focus = useQuery({ queryKey: ['focus-summary'], enabled: studySyncSupported, queryFn: () => transport.focusSummary() });
-	if (!studySyncSupported) return null;
-	const cards = due.data ?? 0;
-	const minutes = focus.data?.weekMinutes ?? 0;
-	const goal = rewards && rewards.weeklyGoal > 0 ? Math.min(1, (rewards.study?.weekActiveDays ?? 0) / rewards.weeklyGoal) : 0;
-	const tile = 'flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--study-rule)] bg-card p-3.5 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
-	return (
-		<div className="grid grid-cols-2 gap-2.5">
-			<Link to="/review" className={tile}>
-				<span className="text-xs text-muted-foreground">{tr('Review', 'Revisão')}</span>
-				<span className="mt-1 font-mono text-2xl tabular-nums">{cards}</span>
-				<span className={cn('text-xs', cards > 0 ? 'text-[var(--due-text)]' : 'text-muted-foreground')}>{tr(cards === 1 ? 'card today' : 'cards today', cards === 1 ? 'cartão hoje' : 'cartões hoje')}</span>
-			</Link>
-			<Link to="/progress" className={tile}>
-				<span className="text-xs text-muted-foreground">{tr('Week', 'Semana')}</span>
-				<span className="mt-1 font-mono text-2xl tabular-nums">{Math.floor(minutes / 60)} h {String(Math.round(minutes % 60)).padStart(2, '0')}</span>
-				<span aria-hidden="true" className="mt-2 h-0.5 bg-border"><i className="block h-full bg-primary" style={{ width: `${Math.round(goal * 100)}%` }} /></span>
-			</Link>
-		</div>
-	);
-}
-
-/** Desktop lead: one "Continuar" sheet (cover with the blue ribbon, lesson in the serif, where you stopped) and the lessons after it. */
-function WideResume({ next, catalog, profile }: { next: UpNext; catalog: Catalog | undefined; profile: string }) {
+/** The one thing to do next, on the cloth of the book it is in: the lesson, where you stopped, and Resume. */
+function ResumeHero({ next, catalog, profile }: { next: UpNext; catalog: Catalog | undefined; profile: string }) {
 	const { courseId, course, lesson, title, index, lessons, done, position } = next;
 	const pdf = Boolean(lessonPdfId(lesson));
 	const percent = lessons.length ? Math.round((done / lessons.length) * 100) : 0;
-	const after = lessons.slice(index + 1, index + 5);
-const labels = lessonLabels(course.children);
-// "módulo 3 · 3 de 7": where this lesson sits in its module, when the course has modules.
-const [moduleNo, inModule] = (labels.get(lesson.path) ?? '').split('.');
-const moduleNode = inModule ? course.children[Number(moduleNo) - 1] : undefined;
-const moduleTotal = moduleNode ? Math.max(Number(inModule) || 0, [...labels.keys()].filter((p) => (labels.get(p) ?? '').startsWith(`${moduleNo}.`)).length) : 0;
-const place = moduleNode ? tr(`module ${moduleNo} · ${inModule} of ${moduleTotal}`, `módulo ${moduleNo} · ${inModule} de ${moduleTotal}`) : tr(`${index + 1} of ${lessons.length}`, `${index + 1} de ${lessons.length}`);
+	const after = index < 0 ? undefined : lessons[index + 1];
 	return (
-		<section aria-label={tr('Continue learning', 'Continuar estudando')} className="grid min-w-0 grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card">
-			<div className="flex min-w-0 gap-6 border-r border-[var(--study-rule)] p-6">
-				<CourseCover course={course} profile={profile} eager ribbon total={Math.max(lessons.length, done + 1)} className="book-cover w-32 shrink-0 self-start" />
-				<div className="flex min-w-0 flex-1 flex-col gap-2">
-					<h2 className="text-[13px] font-medium text-muted-foreground wrap-anywhere">{tr(`Continue · ${course.title}`, `Continuar · ${course.title}`)}</h2>
-					<p className="font-reading text-2xl leading-tight font-medium tracking-tight wrap-anywhere">{title}</p>
-					<p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground tabular-nums">
-						{pdf ? <FileText className="size-[18px]" aria-hidden="true" /> : <Video className="size-[18px]" aria-hidden="true" />}
-						<span>{lessonKindLabel(lesson)}</span>
-						<span aria-hidden="true">·</span>
-						<span>{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</span>
-						{position ? <><span aria-hidden="true">·</span><span>{pdf ? tr('stopped on page', 'parou na página') : tr('stopped at', 'parou em')} <span className="font-mono font-medium text-ink-blue">{pdf ? position : formatDuration(position)}</span></span></> : null}
-					</p>
-					<div role="progressbar" aria-label={tr(`${done} of ${lessons.length} lessons`, `${done} de ${lessons.length} aulas`)} aria-valuemin={0} aria-valuemax={lessons.length} aria-valuenow={done} className="mt-2 mb-1 h-1 w-full overflow-hidden rounded-full bg-[var(--segment)]">
-						<div className="h-full rounded-full bg-ink-blue" style={{ width: `${percent}%` }} />
-					</div>
-					<div className="mt-auto flex flex-wrap items-center gap-2">
-						<Link to={routerPath(href('course', courseId, lesson.path, position))} className={buttonVariants()}>
-							<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{resumeLabel(next)}
-						</Link>
-						<Link to={routerPath(href('course', courseId))} className={buttonVariants({ variant: 'outline' })}>{tr('Open course', 'Abrir curso')}</Link>
-					</div>
+		<ClothCard course={course} profile={profile} ribbon label={tr('Continue learning', 'Continuar estudando')}>
+			<h2 className="pr-10 text-sm font-medium text-muted-foreground wrap-anywhere">{tr(`Continue · ${course.title}`, `Continuar · ${course.title}`)}</h2>
+			<p className="mt-2 line-clamp-4 pb-1 font-heading text-[1.625rem] leading-[1.18] font-medium tracking-[-0.015em] text-balance wrap-anywhere sm:text-[2.125rem]">{title}</p>
+			<p className="mt-2 flex flex-wrap gap-x-1.5 text-sm text-muted-foreground tabular-nums">
+				<span>{lessonKindLabel(lesson)}</span>
+				{index >= 0 && <><span aria-hidden="true">·</span><span>{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</span></>}
+				{position ? <><span aria-hidden="true">·</span><span>{pdf ? tr('stopped on page', 'parou na página') : tr('stopped at', 'parou em')} <span>{pdf ? position : formatDuration(position)}</span></span></> : null}
+			</p>
+			{lessons.length > 0 && <div className="mt-5 flex items-center gap-3">
+				<div role="progressbar" aria-label={tr(`${done} of ${lessons.length} lessons`, `${done} de ${lessons.length} aulas`)} aria-valuemin={0} aria-valuemax={lessons.length} aria-valuenow={done} className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--segment)]">
+					<div className="h-full rounded-full bg-ink-blue" style={{ width: `${percent}%` }} />
 				</div>
+				<span className="shrink-0 text-xs text-muted-foreground tabular-nums">{tr(`${percent}% of the course`, `${percent}% do curso`)}</span>
+			</div>}
+			<div className="mt-6 flex flex-wrap gap-2">
+				<Link to={routerPath(href('course', courseId, lesson.path, position))} className={cn(buttonVariants({ size: 'lg' }), 'max-sm:w-full')}>
+					<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{resumeLabel(next)}
+				</Link>
+				<Link to={routerPath(href('course', courseId))} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'max-sm:-mb-3 max-sm:h-11 max-sm:w-full max-sm:border-transparent max-sm:underline max-sm:underline-offset-4')}>{tr('Open course', 'Abrir curso')}</Link>
 			</div>
-			<div className="flex min-w-0 flex-col gap-1 bg-[var(--sheet-soft)] px-6 py-5">
-				<h3 className="mb-1.5 flex text-[13px] font-medium text-muted-foreground">{tr('After this one', 'Depois desta')}<span className="ml-auto font-mono tabular-nums">{place}</span></h3>
-				{after.length === 0 ? <p className="text-sm text-muted-foreground">{tr('This is the last lesson of the course.', 'Esta é a última aula do curso.')}</p> : (
-					<ol>
-						{after.map((item, offset) => {
-							const media = [...item.files, ...item.looseFiles].find((file) => file.kind === 'media' && file.mediaId);
-							const label = displayLessonTitle(item.title, findLessonLocation(catalog ?? null, media?.mediaId ?? null)?.moduleTitle);
-							const itemDuration = lessonDurationSeconds(item);
-							const itemPages = itemDuration === null ? lessonPageCount(item) : null;
-							return (
-								<li key={item.path}>
-									<Link to={routerPath(href('course', courseId, item.path))} className="flex min-h-[34px] items-baseline text-sm hover:text-ink-blue focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-										<span aria-hidden="true" className="w-[34px] shrink-0 font-mono text-muted-foreground">{labels.get(item.path) ?? index + offset + 2}</span>
-<span className="min-w-0 truncate">{label}</span>
-<span aria-hidden="true" className="dot-leader" />
-<span className="shrink-0 text-xs text-muted-foreground">{itemDuration ? <span className="font-mono tabular-nums">{formatDuration(itemDuration)}</span> : itemPages ? <span className="font-mono tabular-nums">{itemPages} p.</span> : lessonKindLabel(item)}</span>
-									</Link>
-								</li>
-							);
-						})}
-					</ol>
-				)}
-				<p className="mt-auto pt-2.5 text-[13px] text-muted-foreground">{tr(`Course ${percent}% · ${done} of ${lessons.length} lessons`, `Curso ${percent}% · ${done} de ${lessons.length} aulas`)}</p>
-			</div>
-		</section>
+			<p className="mt-5 text-sm text-muted-foreground max-sm:hidden">
+				{after ? <>{tr('After this one:', 'Depois desta:')} <Link to={routerPath(href('course', courseId, after.path))} className="rounded-sm text-foreground underline decoration-[var(--study-rule)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{displayLessonTitle(after.title, findLessonLocation(catalog ?? null, lessonMediaId(after))?.moduleTitle)}</Link></> : index >= 0 && tr('This is the last lesson of the course.', 'Esta é a última aula do curso.')}
+			</p>
+		</ClothCard>
 	);
 }
 
 /**
- * Desktop Today: three sheets in a row (due reviews, weekly goal, streak and level). Each follows its own setting;
- * with all of them hidden the strip goes away and "View full progress" stays reachable from the Progress item.
+ * Today: cards due, the week, and the streak, one line each. The parts follow their own settings, and with all of
+ * them off the block goes away. The phone keeps what is actionable: the cards and the week.
  */
-function HabitStrip({ rewards, completedCourses }: { rewards: RewardSummary | undefined; completedCourses: number }) {
+function Today({ rewards, completedCourses, wide }: { rewards: RewardSummary | undefined; completedCourses: number; wide: boolean }) {
 	const look = useStore(appearanceStore);
 	const dueQuery = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
 	const study = rewards?.study;
 	if (!rewards || !study || !(look.showStreak || look.showXp || look.showGoal || look.showBadges)) return null;
 	const game = buildGamification({ rewards, completedCourses });
-	const goalMet = study.weekActiveDays >= rewards.weeklyGoal;
 	const streak = study.currentStreak;
 	const earned = game.badges.filter((badge) => badge.earned).length;
 	const due = dueQuery.data ?? 0;
-	const week = study.days.slice(-7);
-	const dayLetter = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(getLocale(), { weekday: 'narrow' });
 	return (
-		<section aria-labelledby="today-heading" className="grid min-w-0 grid-cols-3 divide-x divide-[var(--study-rule)] rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card">
-			<h2 id="today-heading" className="sr-only">{tr('Today', 'Hoje')}</h2>
-			<div className="flex min-w-0 items-center gap-4 px-5 py-[18px]">
-				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span className="text-[13px] text-muted-foreground">{tr('Review', 'Revisão')}</span>
-					<span className="text-xl font-semibold tracking-tight"><span className={cn('font-mono', due > 0 && 'text-[var(--due)]')}>{due}</span> {due === 1 ? tr('card due', 'cartão devido') : tr('cards due', 'cartões devidos')}</span>
-					<span className="text-[13px] text-muted-foreground">{due > 0 ? tr(`about ${Math.max(1, Math.round(due / 3))} min`, `cerca de ${Math.max(1, Math.round(due / 3))} min`) : tr('nothing due now', 'nada devido agora')}</span>
+		<section aria-labelledby="today-heading" className="flex min-w-0 flex-col gap-1">
+			<h2 id="today-heading" className="text-base leading-8 font-semibold max-lg:sr-only">{tr('Today', 'Hoje')}</h2>
+			<div className="flex flex-col divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">
+				<div className="flex min-h-[4.25rem] items-center justify-between gap-3 py-3">
+					<p className="flex min-w-0 flex-col">
+						<span className="font-semibold">{due === 0 ? tr('No cards due', 'Nenhum cartão para hoje') : <><span className="text-due">{due}</span> {due === 1 ? tr('card due', 'cartão para hoje') : tr('cards due', 'cartões para hoje')}</>}</span>
+						{due > 0 && <span className="text-xs text-muted-foreground">{aboutReviewTime(due)}</span>}
+					</p>
+					<Link to="/review" className={due > 0 ? buttonVariants({ variant: 'outline' }) : quietLink}>{due > 0 ? tr('Review now', 'Revisar agora') : tr('Review', 'Revisão')}</Link>
 				</div>
-				<Link to="/review" className={buttonVariants({ variant: 'outline' })}>{tr('Review now', 'Revisar agora')}</Link>
-			</div>
-			{look.showGoal ? (
-				<div className="flex min-w-0 flex-col gap-2 px-5 py-[18px]">
-					<span className="flex text-[13px] text-muted-foreground">{tr('Weekly goal', 'Meta da semana')}<span className="ml-auto font-mono tabular-nums">{study.weekActiveDays}/{rewards.weeklyGoal} {tr('days', 'dias')}</span></span>
-					<ol aria-label={tr(`${study.weekActiveDays} of 7 days studied this week`, `${study.weekActiveDays} de 7 dias estudados nesta semana`)} className="grid grid-cols-7 gap-1">
-						{week.map((day) => {
-							const today = day.day === study.today;
-							return (
-								<li key={day.day} className="flex flex-col items-center gap-1">
-									<span aria-hidden="true" className={cn('h-[30px] w-full max-w-[26px] rounded', day.active ? 'bg-primary' : 'bg-[var(--segment)]', today && 'outline-2 outline-offset-1 outline-ink-blue')} />
-									<span className={cn('text-[11px]', today ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{dayLetter(day.day)}</span>
-									<span className="sr-only">{day.active ? tr('studied', 'estudou') : tr('no study', 'sem estudo')}</span>
-								</li>
-							);
-						})}
-					</ol>
-					<span className="sr-only">{goalMet ? tr('Goal reached', 'Meta atingida') : tr(`${rewards.weeklyGoal - study.weekActiveDays} more to reach the goal of ${rewards.weeklyGoal}`, `Faltam ${rewards.weeklyGoal - study.weekActiveDays} para a meta de ${rewards.weeklyGoal}`)}</span>
-				</div>
-			) : <div />}
-			<div className="flex min-w-0 items-center gap-3.5 px-5 py-[18px]">
-				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span className="text-[13px] text-muted-foreground">{tr('Streak', 'Sequência')}</span>
-					{look.showStreak && <span className="text-xl font-semibold tracking-tight"><span className="font-mono">{streak}</span> {streak === 1 ? tr('day in a row', 'dia seguido') : tr('days in a row', 'dias seguidos')}</span>}
-					<span className="text-[13px] text-muted-foreground">
-						{look.showXp && tr(`Level ${game.level.level} · ${game.level.xp} XP`, `Nível ${game.level.level} · ${game.level.xp} XP`)}
-						{look.showXp && look.showBadges && ' · '}
-						{look.showBadges && tr(`Badges ${earned}/${game.badges.length}`, `Emblemas ${earned}/${game.badges.length}`)}
-					</span>
-				</div>
-				<Link to="/progress" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-[13px]')}>{tr('Progress', 'Progresso')}<ChevronRight className="size-3.5" aria-hidden="true" /></Link>
+				{look.showGoal && (
+					<div className="flex min-w-0 flex-col gap-2 py-3.5">
+						<p className="flex justify-between gap-2 text-sm"><span className="font-medium">{tr('Weekly goal', 'Meta da semana')}</span><span className="text-muted-foreground tabular-nums">{goalDays(study.weekActiveDays, rewards.weeklyGoal)}</span></p>
+						<WeekMarks days={study.days} today={study.today} label={tr(`${study.weekActiveDays} of 7 days studied this week`, `${study.weekActiveDays} de 7 dias estudados nesta semana`)} />
+						<span className="sr-only">{study.weekActiveDays >= rewards.weeklyGoal ? tr('Goal reached', 'Meta atingida') : tr(`${rewards.weeklyGoal - study.weekActiveDays} more to reach the goal of ${rewards.weeklyGoal}`, `Faltam ${rewards.weeklyGoal - study.weekActiveDays} para a meta de ${rewards.weeklyGoal}`)}</span>
+					</div>
+				)}
+				{wide && (
+					<div className="flex min-w-0 items-center justify-between gap-3 py-3">
+						<p className="flex min-w-0 flex-col">
+							{look.showStreak && <span className="text-sm font-medium tabular-nums"><span className="sr-only">{tr('Streak', 'Sequência')}</span> <span>{streak} {streak === 1 ? tr('day in a row', 'dia seguido') : tr('days in a row', 'dias seguidos')}</span></span>}
+							<span className="text-xs text-muted-foreground tabular-nums">
+								{look.showXp && tr(`Level ${game.level.level} · ${game.level.xp} XP`, `Nível ${game.level.level} · ${game.level.xp} XP`)}
+								{look.showXp && look.showBadges && ' · '}
+								{look.showBadges && tr(`Badges ${earned}/${game.badges.length}`, `Emblemas ${earned}/${game.badges.length}`)}
+							</span>
+						</p>
+						<Link to="/progress" className={quietLink}>{tr('Progress', 'Progresso')}</Link>
+					</div>
+				)}
 			</div>
 		</section>
 	);
 }
 
-function LibrarySkeleton() {
+/** The shape of the page that is coming: the open book and its rows on Home, the shelf in the library. */
+function LibrarySkeleton({ mode }: { mode: 'home' | 'library' }) {
+	const bar = 'rounded-md bg-[var(--segment)]';
 	return (
-		<div role="status" className="flex flex-col gap-4">
+		<div role="status">
 			<span className="sr-only">{tr('Loading your courses…', 'Carregando seus cursos…')}</span>
-			<div aria-hidden="true" className="flex flex-col gap-4 motion-safe:animate-pulse">
-				<div className="h-44 rounded-[var(--radius-xl)] bg-muted" />
-				<div className="h-11 rounded-lg bg-muted" />
-				<div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] sm:gap-4">
-					{Array.from({ length: 6 }, (_, index) => <div key={index} className="flex flex-col gap-2"><div className="aspect-[5/7] rounded-[var(--radius-lg)] bg-[var(--segment)]" /><div className="h-3 w-3/4 rounded-md bg-[var(--segment)]" /><div className="h-3 w-1/2 rounded-md bg-[var(--segment)]" /></div>)}
-				</div>
+			<div aria-hidden="true" className="flex flex-col gap-6 motion-safe:animate-pulse lg:gap-8">
+				<div className="flex flex-col gap-2"><div className={cn(bar, 'h-9 w-64 max-w-full')} /><div className={cn(bar, 'h-4 w-40')} /></div>
+				{mode === 'home' ? (
+					<div className="flex max-w-3xl flex-col gap-8">
+						<div className={cn(bar, 'h-80 rounded-[var(--radius-xl)]')} />
+						{Array.from({ length: 3 }, (_, index) => <div key={index} className="flex items-center gap-3.5"><div className={cn(bar, 'aspect-[3/4] w-8')} /><div className={cn(bar, 'h-4 w-1/2')} /></div>)}
+					</div>
+				) : (
+					<>
+						<div className={cn(bar, 'h-10')} />
+						<div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-x-6">
+							{Array.from({ length: 10 }, (_, index) => <div key={index} className="flex flex-col gap-3"><div className={cn(bar, 'book-cover')} /><div className={cn(bar, 'h-4 w-3/4')} /><div className={cn(bar, 'h-3 w-1/2')} /></div>)}
+						</div>
+					</>
+				)}
 			</div>
 		</div>
 	);
@@ -753,7 +643,7 @@ function CourseList({ batchKey, entries, profile, canManage, activeId, variant, 
 	profile: string;
 	canManage: boolean;
 	activeId: string | null;
-	variant: 'grid' | 'list' | 'compact' | 'shelf';
+	variant: 'grid' | 'list' | 'compact';
 	className: string;
 }) {
 	const batches = useOutletContext<Map<string, number>>();
@@ -800,10 +690,10 @@ function Shelf({ resultsKey, entries, profile, canManage, activeId }: { resultsK
 				return (
 					<section key={status} aria-label={label} className="space-y-3">
 						<div className="flex items-baseline justify-between gap-3 border-t border-[var(--study-rule)] pt-3">
-							<h3 className="text-lg font-bold">{label}</h3>
+							<h3 className="text-base font-semibold">{label}</h3>
 							<span className="text-sm text-muted-foreground tabular-nums">{items.length}</span>
 						</div>
-						<CourseList batchKey={`${resultsKey}:${status}`} entries={items} profile={profile} canManage={canManage} activeId={activeId} variant="shelf" className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] sm:gap-x-6" />
+						<CourseList batchKey={`${resultsKey}:${status}`} entries={items} profile={profile} canManage={canManage} activeId={activeId} variant="grid" className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-x-6" />
 					</section>
 				);
 			})}
@@ -821,11 +711,7 @@ function EmptyResults({ filter, onClear }: { filter: LibraryFilter; onClear: () 
 	};
 	const [title, hint] = copy[filter] ?? [tr('No results found', 'Nenhum resultado encontrado'), tr('Try another search or remove the active filters.', 'Tente outra busca ou remova os filtros ativos.')];
 	return (
-		<div className="study-surface flex flex-col items-start gap-2 p-5 sm:p-6">
-			<h3 className="text-base font-semibold">{title}</h3>
-			<p className="text-sm text-muted-foreground">{hint}</p>
-			<Button variant="outline" className="mt-1" onClick={onClear}>{filter === 'all' ? tr('Clear filters and search', 'Limpar filtros e busca') : tr('Show all courses', 'Mostrar todos os cursos')}</Button>
-		</div>
+		<EmptyState icon={Search} title={title} actions={<Button variant="outline" onClick={onClear}>{filter === 'all' ? tr('Clear filters and search', 'Limpar filtros e busca') : tr('Show all courses', 'Mostrar todos os cursos')}</Button>}>{hint}</EmptyState>
 	);
 }
 
@@ -849,10 +735,10 @@ function Filters(props: { categories: string[]; category: string | null; onCateg
 	];
 	const sortItems = librarySortItems(props.view);
 	return (
-		<div className={cn('flex min-w-0 flex-wrap items-center gap-2 lg:contents', props.categories.length <= 1 && 'max-sm:hidden')}>
+		<div className={cn('flex min-w-0 flex-wrap items-center gap-2 lg:ml-auto', props.categories.length <= 1 && 'max-sm:hidden')}>
 			{props.categories.length > 1 && (
 				<Select items={categoryItems} value={props.category} onValueChange={(value) => props.onCategory(value ?? null)}>
-					<SelectTrigger aria-label={tr('Category', 'Categoria')} className="h-9 max-w-full shrink-0 pointer-coarse:h-11 max-lg:min-w-32 max-lg:flex-1">
+					<SelectTrigger aria-label={tr('Category', 'Categoria')} className="max-w-full shrink-0 max-lg:min-w-32 max-lg:flex-1">
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent align="start">
@@ -866,7 +752,7 @@ function Filters(props: { categories: string[]; category: string | null; onCateg
 			)}
 			<div className="contents max-sm:hidden">
 <Select items={sortItems} value={props.sort} onValueChange={(value) => { if (value) props.onSort(value as LibrarySort); }}>
-				<SelectTrigger aria-label={tr('Sort', 'Ordenar')} className="h-9 max-w-full shrink-0 pointer-coarse:h-11 max-lg:min-w-20 max-lg:flex-1">
+				<SelectTrigger aria-label={tr('Sort', 'Ordenar')} className="max-w-full shrink-0 max-lg:min-w-20 max-lg:flex-1">
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent align="start">
@@ -886,10 +772,10 @@ function Filters(props: { categories: string[]; category: string | null; onCateg
 				}}
 				aria-label={tr('View', 'Visualização')}
 				spacing={0}
-className="shrink-0 gap-0.5 rounded-[9px] bg-[var(--segment)] p-[3px] lg:ml-auto"
+className="shrink-0 gap-0.5"
 >
 				{views.map(([value, label, Icon]) => (
-<ToggleGroupItem key={value} value={value} aria-label={label} title={label} className="h-[30px] min-h-0 min-w-8 !rounded-md px-2 pointer-coarse:h-11 pointer-coarse:min-w-11 aria-pressed:bg-card aria-pressed:font-normal aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgb(25_29_26/0.12)] hover:bg-transparent aria-pressed:hover:bg-card">
+<ToggleGroupItem key={value} value={value} aria-label={label} title={label} className="size-9 !rounded-lg p-0 aria-pressed:bg-[var(--segment)] aria-pressed:text-foreground">
 						<Icon aria-hidden="true" />
 					</ToggleGroupItem>
 				))}
@@ -932,8 +818,8 @@ function PhoneLibraryMenu({ children }: { children: ReactNode }) {
 	);
 }
 
-/** Admin actions: refresh and import, always visible. */
-export function LibraryActions({ onMessage, onDiscovered, empty = false, admin = true, phoneMenu }: { onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void; /** First run: import leads, refresh becomes a quiet outline button. */ empty?: boolean; /** Not an admin: only the phone menu shows. */ admin?: boolean; /** Sort and view items for the phone menu; the buttons below collapse into it. */ phoneMenu?: ReactNode }) {
+/** Admin actions: refresh and import. Both stay quiet beside a full shelf; import leads on the first run. */
+export function LibraryActions({ onMessage, onDiscovered, empty = false, admin = true, phoneMenu }: { onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void; /** First run: import is the primary action. */ empty?: boolean; /** Not an admin: only the phone menu shows. */ admin?: boolean; /** Sort and view items for the phone menu; the buttons below collapse into it. */ phoneMenu?: ReactNode }) {
 	const rescan = useRescan();
 	const importCourse = useImportCourse();
 	const navigate = useNavigate();
@@ -986,25 +872,13 @@ export function LibraryActions({ onMessage, onDiscovered, empty = false, admin =
 </PhoneLibraryMenu>
 )}
 {admin && <div className={cn('flex items-center gap-2', phoneMenu && 'max-sm:hidden')}>
-{empty ? <>
-				<Button aria-label={importLabel} className="px-3 sm:px-4" disabled={importCourse.isPending} aria-haspopup={transportKind === 'http' ? 'dialog' : undefined} onClick={startImport}>
-				<Plus />
-					<span>{importLabel}</span>
-			</Button>
-				<Button variant="outline" aria-label={tr('Refresh courses', 'Atualizar cursos')} className="min-w-11 px-3 sm:px-3.5" disabled={rescan.isPending} onClick={refresh}>
-				<RefreshCw className={cn(rescan.isPending && 'motion-safe:animate-spin')} />
-				<span className="max-sm:sr-only" aria-hidden="true">{tr('Refresh', 'Atualizar')}</span>
-			</Button>
-			</> : <>
-			<Button variant="outline" aria-label={tr('Refresh courses', 'Atualizar cursos')} className="min-w-11 px-3 sm:px-3.5" disabled={rescan.isPending} onClick={refresh}>
-				<RefreshCw className={cn(rescan.isPending && 'motion-safe:animate-spin')} />
-				<span className="max-sm:sr-only" aria-hidden="true">{tr('Refresh', 'Atualizar')}</span>
-			</Button>
-			<Button aria-label={importLabel} className="px-3 sm:px-4" disabled={importCourse.isPending} aria-haspopup={transportKind === 'http' ? 'dialog' : undefined} onClick={startImport}>
-				<Plus />
-					<span>{importLabel}</span>
-			</Button>
-</>}
+	<Button variant="outline" aria-label={tr('Refresh courses', 'Atualizar cursos')} className={cn(empty && 'order-last')} disabled={rescan.isPending} onClick={refresh}>
+		<RefreshCw className={cn(rescan.isPending && 'motion-safe:animate-spin')} />
+		<span aria-hidden="true">{tr('Refresh', 'Atualizar')}</span>
+	</Button>
+	<Button variant={empty ? 'default' : 'outline'} disabled={importCourse.isPending} aria-haspopup={transportKind === 'http' ? 'dialog' : undefined} onClick={startImport}>
+		<Plus />{importLabel}
+	</Button>
 </div>}
 <Dialog open={importOpen} onOpenChange={(open) => { setImportOpen(open); if (!open) { setImportError(''); importCourse.reset(); } }}>
 				<DialogContent className="sm:max-w-lg">
@@ -1040,25 +914,41 @@ export function LibraryActions({ onMessage, onDiscovered, empty = false, admin =
 	);
 }
 
-/** First run: say what the app does, and put the one action that matters right here. */
+/** First run: say what a course folder looks like, and put the one action that matters right here. */
 function EmptyLibrary({ isAdmin, onMessage, onDiscovered }: { isAdmin: boolean; onMessage: (message: string) => void; onDiscovered?: (items: DiscoveredCourse[]) => void }) {
+	const folders: [indent: string, name: string, role: string][] = [
+		['', tr('Rust from zero', 'Rust do zero'), tr('the course', 'o curso')],
+		['pl-5', tr('1. First steps', '1. Primeiros passos'), tr('a module', 'um módulo')],
+		['pl-10', tr('1. Installing.mp4', '1. Instalação.mp4'), tr('a lesson', 'uma aula')],
+		['pl-10', tr('2. Hello world.mp4', '2. Olá, mundo.mp4'), tr('a lesson', 'uma aula')],
+		['pl-10', tr('Slides.pdf', 'Slides.pdf'), tr('a material', 'um material')]
+	];
 	return (
-		<div className="flex min-h-[22.5rem] flex-col items-center justify-center gap-3 rounded-[14px] border border-border bg-card p-6 text-center">
-			<div aria-hidden="true" className="mb-1.5 flex gap-1.5">
-				<i className="h-[46px] w-[34px] rounded-[3px] bg-[#45505C]" />
-				<i className="h-[46px] w-[34px] rounded-[3px] bg-border" />
-				<i className="h-[46px] w-[34px] rounded-[3px] bg-border" />
+		<section className="grid items-center gap-8 py-4 lg:grid-cols-2 lg:gap-16 lg:py-10">
+			<div className="flex flex-col items-start gap-3">
+				<h2 className="font-heading text-[1.625rem] leading-tight font-medium text-balance">{tr('Your shelf is empty', 'Sua estante está vazia')}</h2>
+				<p className="max-w-[46ch] text-sm leading-relaxed text-muted-foreground">
+					{isAdmin
+						? tr('Import a folder with videos or documents. Your files stay where they are.', 'Importe uma pasta com vídeos ou documentos. Seus arquivos ficam onde estão.')
+						: tr('Courses are added by an administrator. When one is added, it shows up here.', 'Os cursos são adicionados por um administrador. Quando houver um, ele aparece aqui.')}
+				</p>
+				{isAdmin && <div className="mt-2 flex flex-wrap items-center gap-2"><LibraryActions empty onMessage={onMessage} onDiscovered={onDiscovered} /></div>}
+				{isAdmin && transportKind === 'http' && <Link to="/settings#sources" className={quietLink}>{tr('Connect a remote source', 'Conectar fonte remota')}</Link>}
 			</div>
-			<h3 className="font-reading text-[22px] leading-tight text-balance">{tr('Your shelf is empty', 'Sua estante está vazia')}</h3>
-			<p className="max-w-[23.75rem] text-[13px] text-secondary-foreground">
-				{isAdmin
-					? tr('Import a folder with videos or documents. Your files stay where they are.', 'Importe uma pasta com vídeos ou documentos. Seus arquivos ficam onde estão.')
-					: tr('Courses are added by an administrator. When one is added, it shows up here.', 'Os cursos são adicionados por um administrador. Quando houver um, ele aparece aqui.')}
-			</p>
-			{isAdmin && <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2">
-				<LibraryActions empty onMessage={onMessage} onDiscovered={onDiscovered} />
-			</div>}
-			{isAdmin && transportKind === 'http' && <Link to="/settings#sources" className="inline-flex min-h-6 items-center text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground pointer-coarse:min-h-11">{tr('Connect a remote source', 'Conectar fonte remota')}</Link>}
-		</div>
+			{isAdmin && (
+				<figure className="study-surface p-5">
+					<figcaption className="mb-3 text-sm font-medium">{tr('One folder becomes one course', 'Uma pasta vira um curso')}</figcaption>
+					<ul className="flex flex-col gap-2 text-sm">
+						{folders.map(([indent, name, role]) => (
+							<li key={name} className={cn('flex items-center gap-2.5', indent)}>
+								{indent === 'pl-10' ? <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+								<span className="min-w-0 truncate">{name}</span>
+								<span className="ml-auto shrink-0 text-xs text-muted-foreground">{role}</span>
+							</li>
+						))}
+					</ul>
+				</figure>
+			)}
+		</section>
 	);
 }

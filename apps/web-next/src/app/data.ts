@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshLibrary } from '@/lib/library-refresh';
-import { resolveSession } from '@/lib/session';
+import { resolveSession, type SessionBootstrap } from '@/lib/session';
 import { studySyncSupported } from '@/lib/player';
-import { STUDY_NOT_AVAILABLE, transport, transportKind, type MediaBookmark, type MissionId, type NewPdfAnnotation, type PdfAnnotationColor, type RewardSummary, type StudyFavorites, type StudyProgress } from '@/lib/transport';
+import { STUDY_NOT_AVAILABLE, transport, transportKind, type MediaBookmark, type MissionId, type NewPdfAnnotation, type PdfAnnotationColor, type RewardSummary, type StudyProgress } from '@/lib/transport';
 
 /** Query keys shared by every screen; invalidating one refreshes all its readers. */
 export const keys = {
@@ -14,7 +14,7 @@ export const keys = {
 };
 
 export function useSession() {
-	return useQuery({ queryKey: keys.session, queryFn: () => resolveSession(() => transport.me(), transportKind), staleTime: Infinity, retry: false });
+	return useQuery({ queryKey: keys.session, queryFn: ({ client }) => resolveSession(() => transport.me(), transportKind, client.getQueryData<SessionBootstrap>(keys.session)?.user), staleTime: Infinity, retry: false });
 }
 
 export function useCatalog(enabled = true) {
@@ -44,6 +44,8 @@ export function useRecent(enabled = true) {
 	return useQuery({
 		queryKey: keys.recent,
 		enabled: enabled && studySyncSupported,
+		// Every write patches this cache, so opening a screen does not walk all the pages again.
+		staleTime: 30_000,
 		queryFn: async (): Promise<StudyProgress[]> => {
 			try {
 				return await loadStudyState();
@@ -57,17 +59,7 @@ export function useRecent(enabled = true) {
 }
 
 export function useFavorites(enabled = true) {
-	return useQuery({
-		queryKey: keys.favorites,
-		enabled: enabled && studySyncSupported,
-		queryFn: async (): Promise<StudyFavorites> => {
-			try {
-				return await transport.listFavorites();
-			} catch {
-				return { courseIds: [], mediaIds: [] };
-			}
-		}
-	});
+	return useQuery({ queryKey: keys.favorites, enabled: enabled && studySyncSupported, queryFn: () => transport.listFavorites() });
 }
 
 /** Streak, weekly goal and missions in one call (the study summary is part of it). */
@@ -83,7 +75,6 @@ export function useToggleCourseFavorite() {
 	});
 }
 
-/** Reindexes the library and refreshes everything that depends on the catalog. */
 /** Refreshes the local courses and every remote source (see `refreshLibrary`). */
 export function useRescan() {
 	const client = useQueryClient();
@@ -124,18 +115,30 @@ export function useSignIn() {
 	const client = useQueryClient();
 	return useMutation({
 		mutationFn: ({ username, password }: { username: string; password: string }) => transport.login(username, password),
-		onSuccess: (user) => client.setQueryData(keys.session, { user, error: '' })
+		onSuccess: (user) => {
+			// An expired session leaves the last user's lists cached, and they count as fresh for a while.
+			client.removeQueries({ predicate: (query) => query.queryKey[0] !== keys.session[0] });
+			client.setQueryData(keys.session, { user, error: '' });
+			announceSessionChange();
+		}
 	});
 }
+
+/** Written at sign-in and sign-out: the `storage` event makes the other tabs ask who is signed in. */
+export const SESSION_CHANGED_KEY = 'learnvault:session-changed-at';
+const announceSessionChange = () => {
+	try { localStorage.setItem(SESSION_CHANGED_KEY, String(Date.now())); } catch { /* storage blocked: their next request finds out */ }
+};
 
 /** Signs out and drops every cached query so the next user starts clean (docs/design/security.md). */
 export function useSignOut() {
 	const client = useQueryClient();
 	return useMutation({
 		mutationFn: () => transport.logout(),
-		onSettled: () => {
+		onSuccess: () => {
 			client.clear();
 			client.setQueryData(keys.session, { user: null, error: '' });
+			announceSessionChange();
 		}
 	});
 }
@@ -157,15 +160,15 @@ export function useSetLessonsCompleted() {
 	const client = useQueryClient();
 	return useMutation({
 		mutationFn: async ({ mediaIds, completed }: { mediaIds: string[]; completed: boolean }) => {
-			const updated: StudyProgress[] = [];
-			for (const mediaId of mediaIds) updated.push(await transport.setCompleted(mediaId, completed));
-			return updated;
-		},
-		onSuccess: (updated) => {
-			const byId = new Map(updated.map((item) => [item.mediaId, item]));
-			client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [...updated, ...items.filter((item) => !byId.has(item.mediaId))]);
-			for (const item of updated) client.setQueryData(['progress', item.mediaId], item);
-			void client.invalidateQueries({ queryKey: keys.rewards });
+			const updated = new Map<string, StudyProgress>();
+			try {
+				for (const mediaId of mediaIds) updated.set(mediaId, await transport.setCompleted(mediaId, completed));
+			} finally {
+				// When the batch stops halfway, the lessons already saved still show it.
+				client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [...updated.values(), ...items.filter((item) => !updated.has(item.mediaId))]);
+				for (const [mediaId, item] of updated) client.setQueryData(['progress', mediaId], item);
+				void client.invalidateQueries({ queryKey: keys.rewards });
+			}
 		}
 	});
 }

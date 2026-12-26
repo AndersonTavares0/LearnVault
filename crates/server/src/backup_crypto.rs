@@ -18,7 +18,8 @@ const M_COST_KIB: u32 = 64 * 1024;
 const T_COST: u32 = 3;
 const P_COST: u32 = 1;
 /// Upper bounds accepted when reading, so a crafted header cannot demand unbounded memory or time.
-const MAX_M_COST_KIB: u32 = 512 * 1024;
+/// Every version so far writes 64 MiB. This memory adds to the file, which is already in memory.
+const MAX_M_COST_KIB: u32 = 128 * 1024;
 const MAX_T_COST: u32 = 10;
 const MAX_P_COST: u32 = 4;
 pub(crate) const MIN_PASSPHRASE_CHARS: usize = 12;

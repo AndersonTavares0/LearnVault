@@ -355,16 +355,15 @@ fn write_failed_scan(db: &mut Database, library_id: &str) -> rusqlite::Result<()
          ON CONFLICT (library_id) DO NOTHING",
         rusqlite::params![library_id],
     )?;
-    tx.execute(
-        "INSERT INTO scan (library_id, status, completed_at, complete)
-         VALUES (?1, 'failed', ?2, 0)",
-        rusqlite::params![library_id, now_unix_seconds()],
-    )?;
+    insert_scan(&tx, library_id, "failed", false)?;
 
     tx.commit()
 }
 
-/// Inserts the scan record and returns the generated identifier.
+/// Inserts the scan record, drops every superseded one and returns the generated identifier.
+///
+/// Every reader looks only at the newest scan, and the periodic reconcile would otherwise add
+/// one row per course every few minutes for the life of the database.
 fn insert_scan(
     tx: &rusqlite::Transaction<'_>,
     library_id: &str,
@@ -376,7 +375,16 @@ fn insert_scan(
          VALUES (?1, ?2, ?3, ?4)",
         rusqlite::params![library_id, status, now_unix_seconds(), complete],
     )?;
-    Ok(tx.last_insert_rowid())
+    let scan_id = tx.last_insert_rowid();
+    // One pass for all libraries: a database that already grew is cleaned by its first scan,
+    // instead of walking the whole table again for each course.
+    tx.execute_batch(
+        "DELETE FROM scan_inaccessible
+          WHERE scan_id NOT IN (SELECT MAX(scan_id) FROM scan GROUP BY library_id);
+         DELETE FROM scan
+          WHERE scan_id NOT IN (SELECT MAX(scan_id) FROM scan GROUP BY library_id);",
+    )?;
+    Ok(scan_id)
 }
 
 /// Lists the library's known rows, indexed by normalized key.

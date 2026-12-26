@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { setLocale } from './i18n';
 import type { NewPdfAnnotation } from './transport';
 import { findLesson } from './router';
+import { SESSION_EXPIRED_EVENT } from './session-guard';
 import { backupErrorMessage, credentialsChangeMessage, desktopCoverUrl, desktopMediaUrl, DesktopTransport, FocusSessionConflict, HttpTransport, InvalidFocusSession, lessonFromNode, MAX_COVER_BYTES, normalizeBookmark, normalizeCatalog, normalizeFocusSession, normalizeFocusSummary, normalizeRecentStudy, normalizeRewardSummary, normalizeStudyState, normalizeSearchResults, normalizeSourceListing, normalizeSourceRoots, normalizeSourceRootsResult, normalizeSourceScan, normalizeStudyProgress, normalizeStudySummary, normalizeSyncResult, normalizeSyncState, normalizeUpdateStatus, normalizeUser, STUDY_NOT_AVAILABLE, CATALOG_LIMITS, validSyncServerUrl, type Transport } from './transport';
 
 // Tauri is only loaded on the desktop: outside it the module is replaced by the mock, so
@@ -14,6 +15,15 @@ beforeEach(() => {
 });
 
 describe('transport contract', () => {
+	it('returns the same catalog object while the server sends the same ETag', async () => {
+		const respond = (etag: string, title: string) => new Response(JSON.stringify({ complete: true, loose_files: [], nodes: [{ title, path: 'c', role: 'course', course_id: 'c', files: [], loose_files: [], children: [] }] }), { headers: { etag } });
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(respond('"a"', 'One')).mockResolvedValueOnce(respond('"a"', 'One')).mockResolvedValueOnce(respond('"b"', 'Two')));
+		const http = new HttpTransport();
+		const first = await http.catalog();
+		expect(await http.catalog()).toBe(first);
+		expect((await http.catalog()).nodes[0].title).toBe('Two');
+	});
+
 	it('exposes the HTTP transport seam without routing assumptions', () => {
 		const methods: (keyof Transport)[] = ['me', 'login', 'logout', 'catalog', 'importCourse', 'importCoursePath', 'removeCourse', 'rescan', 'updateCredentials', 'studyProgress', 'recordPosition', 'setCompleted', 'recentStudy', 'studyState', 'studySummary', 'listNotes', 'search', 'createNote', 'updateNote', 'deleteNote', 'listBookmarks', 'createBookmark', 'deleteBookmark', 'listPdfAnnotations', 'createPdfAnnotation', 'updatePdfAnnotation', 'deletePdfAnnotation', 'listFlashcards', 'createFlashcard', 'updateFlashcard', 'deleteFlashcard', 'reviewFlashcard', 'listFavorites', 'setCourseFavorite', 'setLessonFavorite', 'recordFocusSession', 'listFocusSessions', 'focusSummary', 'rewardSummary', 'claimDailyMission', 'setWeeklyGoal', 'syncState', 'syncConfigure', 'syncSignIn', 'syncSignOut', 'syncNow', 'userAvatarUrl', 'uploadUserAvatar', 'deleteUserAvatar', 'checkUpdate', 'downloadUpdate', 'restartToUpdate', 'updateHistory', 'mediaUrl', 'coverUrl', 'importCourseCover', 'removeCourseCover', 'mediaCapabilities', 'transcodeUrl', 'openInSystemPlayer'];
 		expect(methods).toHaveLength(60);
@@ -33,6 +43,49 @@ describe('transport contract', () => {
 		await expect(new HttpTransport().login('admin', 'x')).rejects.toThrow(/(Too many sign-in attempts|Muitas tentativas)/);
 		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
 		await expect(new HttpTransport().login('admin', 'x')).rejects.toThrow(/(Incorrect username or password|Usuário ou senha incorretos)/);
+		vi.unstubAllGlobals();
+	});
+	it('names the account of the page on every request until it signs out, and reports a refusal as neither saved nor rejected', async () => {
+		const me = (user_id: string) => Response.json({ user_id, username: user_id, is_admin: false, must_change_credentials: false });
+		const fetchMock = vi.fn();
+		vi.stubGlobal('fetch', fetchMock);
+		const http = new HttpTransport();
+		const sent = () => new Headers(fetchMock.mock.lastCall![1]?.headers).get('X-LearnVault-User');
+		const announced = vi.fn();
+		window.addEventListener(SESSION_EXPIRED_EVENT, announced);
+		try {
+			fetchMock.mockResolvedValueOnce(me('ana'));
+			await http.me();
+			expect(sent()).toBeNull();
+			// The cookie now opens another account: the page still speaks for the first one.
+			fetchMock.mockResolvedValueOnce(me('bia'));
+			expect((await http.me())?.userId).toBe('bia');
+			fetchMock.mockResolvedValueOnce(Response.json({ error: 'account_changed' }, { status: 409 }));
+			const session = { id: 's', kind: 'focus' as const, plannedSeconds: 1, actualSeconds: 1, completed: true, startedAt: 1, endedAt: 2 };
+			const refusal = await http.recordFocusSession(session).catch((error: unknown) => error);
+			expect(sent()).toBe('ana');
+			expect(new Headers(fetchMock.mock.lastCall![1].headers).get('Content-Type')).toBe('application/json');
+			expect(refusal).toBeInstanceOf(Error);
+			expect(refusal).not.toBeInstanceOf(FocusSessionConflict); // that one drops the session from the queue
+			expect(announced).toHaveBeenCalledOnce();
+			fetchMock.mockResolvedValueOnce(Response.json({ error: 'conflict' }, { status: 409 }));
+			await expect(http.recordFocusSession(session)).rejects.toBeInstanceOf(FocusSessionConflict);
+			fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+			await http.logout();
+			expect(sent()).toBe('ana');
+			fetchMock.mockResolvedValueOnce(new Response(null, { status: 500 }));
+			await http.listNotes().catch(() => undefined);
+			expect(sent()).toBeNull();
+		} finally {
+			window.removeEventListener(SESSION_EXPIRED_EVENT, announced);
+			vi.unstubAllGlobals();
+		}
+	});
+	it('says the session ended only when the server says so', async () => {
+		const fetchMock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 })).mockResolvedValueOnce(new Response(null, { status: 503 }));
+		vi.stubGlobal('fetch', fetchMock);
+		await expect(new HttpTransport().me()).resolves.toBeNull();
+		await expect(new HttpTransport().me()).rejects.toThrow();
 		vi.unstubAllGlobals();
 	});
 	it('turns an unreachable server into a readable error and keeps cancellations as they are', async () => {

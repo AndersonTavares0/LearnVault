@@ -6,9 +6,19 @@ The course registry is stored in `courses.json` next to the database. Catalog re
 
 The session cookie has the `Secure` flag by default and travels only over HTTPS. For local development without TLS, pass `--insecure-http`; never use it in production. Guarded writes accept an HTTP(S) `Origin` matching `Host`. If `Origin` is missing or unreadable as header text, the server checks the HTTP(S) `Referer` origin instead. `Host` defaults to `localhost` when absent. A failed check returns `403 csrf_failed`.
 
+`X-LearnVault-User: <user_id>` is an optional request header with the account the client believes is signed in. When the session cookie opens another account, the server returns `409 {"error":"account_changed"}` before the endpoint runs and changes nothing; read `GET /api/me` without the header to learn who is signed in. The header grants nothing: without a valid cookie the answer is still `401`. Requests without it are handled as usual.
+
 ## SPA Delivery in Rust Server
 
 Static serving is off by default. Pass `--web-root` with the web build directory (`crates/server/web/build`), which contains the `200.html` shell. Existing files are served directly, extensionless paths fall back to `200.html`, missing files with an extension return 404, and `/api/*` never falls back to HTML. A missing shell returns 503, and a file or shell larger than 16 MiB returns 413. The shell is served with `Cache-Control: no-cache`, assets under `_app/immutable/` are cached as immutable, and SPA error responses use `no-store`. Errors never reveal local filesystem paths.
+
+### Compression
+
+Clients that send `Accept-Encoding: gzip` get gzip for the text assets under `_app/immutable/` (compressed once per version of the file and kept in memory; a request that arrives during that compression gets the plain file) and for `GET /api/catalog`, `/api/study/state`, `/api/study/notes` and `/api/study/flashcards` when the body is at least 1 KiB. These responses carry `Vary: accept-encoding`, and compressed JSON has no `Content-Length`. Compression is opt-in per route: media, ranges, covers, avatars, backups, search and account responses are never compressed, so no compressed body contains a credential or echoes the request. This holds as long as a reverse proxy in front does not compress on its own; the provided Caddyfile does not.
+
+### Capacity
+
+The server answers `503` instead of queueing without limit. It runs up to 32 blocking tasks (database, files), 64 asset, 16 shell and 32 media streams (16 per account) at once. A stalled SMB stream holds about 1.5 MiB. Password hashing (64 MiB each) and FFmpeg transcodes are limited to 4 each.
 
 ## Health & Authentication Endpoints
 
@@ -16,15 +26,15 @@ Static serving is off by default. Pass `--web-root` with the web build directory
 | --- | --- | --- | --- |
 | `GET` | `/api/healthz` | Public | Database readiness and running version: `{"status":"ok","version":"..."}` (`dev` on source builds) |
 | `POST` | `/api/login` | Public (same origin) | Authenticates `{ "username": "...", "password": "..." }`; returns `{ user_id, username, is_admin, must_change_credentials }` and sets the session cookie. Throttled attempts return `429` |
-| `POST` | `/api/logout` | Public (same origin) | Clears the cookie and returns an empty `204`, revoking the session if present. Returns `503` if session revocation runs out of blocking capacity |
-| `GET` | `/api/me` | Session | Returns `{ user_id, username, is_admin, must_change_credentials }`; `401` without a valid session |
+| `POST` | `/api/logout` | Public (same origin) | Clears the cookie and returns an empty `204`, revoking the session if present. Returns `503` when the server is busy and `500` when the session could not be deleted; in both cases the session is still valid and the cookie is kept |
+| `GET` | `/api/me` | Session | Returns `{ user_id, username, is_admin, must_change_credentials }`; `401` without a valid session, `503` when the session could not be read, which does not end it |
 | `POST` | `/api/account/credentials` | Session (same origin) | Accepts `{ "current_password": "...", "username": "...", "password": "..." }`, updates credentials, revokes older sessions, and returns the account with a new session cookie; `422 invalid_credentials_format` for a rejected value |
 
 Readiness uses a separate read-only SQLite connection that waits at most 500 ms on a lock, so it does not queue behind the shared database connection that scans and writes hold. A missing, unreadable or incompatible database returns `503 {"status":"unavailable"}`, and so does a server with no spare capacity for blocking work. Responses carry `Cache-Control: no-store`.
 
 When the database has no administrator, first start may create temporary credentials (`admin/admin`), and only when the server listens on a loopback address. The account then has `must_change_credentials: true`, and every protected endpoint except `GET /api/me` and `POST /api/account/credentials` returns `403 credentials_change_required` until the password changes. Creating the first administrator on a non-loopback listener requires explicit bootstrap credentials; an existing eligible administrator starts without them, but one still marked for a credential change blocks network startup.
 
-Login attempts are limited to 5 per 60 seconds per client address. The address is the socket peer or, when that peer is listed in `TRUSTED_PROXY_IPS`, the first untrusted address in `X-Forwarded-For` read right to left. `X-Real-IP` is ignored. Proxy setup is in [Distribution & Operations](../operations/distribution.md#reverse-proxy-and-login-rate-limiting).
+Failed login attempts are limited to 5 per 60 seconds per client address; up to 30 sign-ins in that window that succeed, or that the server refuses with `503` before a decision, do not count. The address is the socket peer or, when that peer is listed in `TRUSTED_PROXY_IPS`, the first untrusted address in `X-Forwarded-For` read right to left. `X-Real-IP` is ignored. Proxy setup is in [Distribution & Operations](../operations/distribution.md#reverse-proxy-and-login-rate-limiting).
 
 ## Database Compatibility & Migration
 
@@ -34,7 +44,7 @@ Before bootstrapping or running migrations, the server checks for legacy Go data
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/api/catalog` | Session | Returns top-level course nodes (`role: course` with opaque `course_id` and `title`), with modules, lessons, and materials. Carries a content `ETag` and `Cache-Control: private, no-cache`; a request with a matching `If-None-Match` gets `304 Not Modified` with an empty body |
+| `GET` | `/api/catalog` | Session | Returns top-level course nodes (`role: course` with opaque `course_id` and `title`), with modules, lessons, and materials. Carries a weak content `ETag` (the same for plain and gzip bodies) and `Cache-Control: private, no-cache`; a request with a matching `If-None-Match` (weak comparison, lists and `*`) gets `304 Not Modified` with an empty body |
 | `POST` | `/api/admin/courses` | Admin Session | Accepts `{ "path": "..." }` or `{ "folder": "..." }` (under `--library-root`) to register a course folder. Path must exist, be readable, and not be a symlink; an exact duplicate is `400 course_already_registered` and a path that is a parent or child of a registered course is `409 overlapping_course` |
 | `DELETE` | `/api/admin/courses/{id}` | Admin Session | Unregisters a course folder without deleting course files or study progress |
 | `POST` | `/api/admin/catalog/rescan` | Admin Session | Explicitly rescans all registered courses in a preserving manner: registers new files, confirms known ones, marks missing ones without deleting records. Without `Prefer: respond-async`, returns the result synchronously; with that preference, returns `202 { "id": "..." }` and a same-origin `Location` for polling |
@@ -318,12 +328,14 @@ is refused as `404 media_not_found`. The push body accepts up to 200 operations 
 | Bytes | Content |
 | --- | --- |
 | 10 | Magic `LVBACKUP1\n` |
-| 12 | Argon2id `m` (KiB), `t`, `p` as three `u32` (written as 65536, 3, 1; readers accept at most 524288, 10, 4) |
+| 12 | Argon2id `m` (KiB), `t`, `p` as three `u32` (written as 65536, 3, 1; readers accept at most 131072, 10, 4) |
 | 16 | Random salt |
 | 12 | Random ChaCha20-Poly1305 nonce |
 | rest | Ciphertext of the SQLite backup plus the 16-byte tag |
 
 The key is `Argon2id(passphrase UTF-8, salt)`, 32 bytes. The first 50 bytes (the header) are the AEAD associated data, so editing any header byte or the ciphertext fails authentication. Salt and nonce come from the OS random source. A lost passphrase cannot be recovered.
+
+Restoring a `.lvbackup` holds the whole file (up to 1 GiB) in memory, plus the Argon2 memory its header asks for: 64 MiB for files written by LearnVault, never more than 128 MiB. Only one backup or restore runs at a time.
 
 Restore detects the magic: a `.lvbackup` is decrypted, anything else must start with `SQLite format 3`. Failures leave the running database untouched and return JSON `{ "error": code }`:
 

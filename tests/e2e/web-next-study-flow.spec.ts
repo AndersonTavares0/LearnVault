@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { TINY_WEBM_BASE64 } from './fixtures/tiny-webm';
-import { createTest, setTheme, signIn } from './web-next-support';
+import { chooseSettingsSection, createTest, setTheme, signIn } from './web-next-support';
 
 const test = createTest(async (course) => {
 	const lesson = join(course, '01 Module');
@@ -69,19 +69,19 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await expect(page.getByText('Synthetic QA note')).toBeVisible();
 		await nav.getByRole('link', { name: pt ? 'Progresso' : 'Progress' }).tap();
 		await page.getByRole('main').getByRole('link', { name: pt ? 'Histórico de aulas' : 'Watch history' }).tap();
-		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Histórico' : 'History' })).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Histórico de aulas' : 'Watch history' })).toBeVisible();
 		await nav.getByRole('link', { name: pt ? 'Revisão' : 'Review' }).tap();
-		await page.getByRole('link', { name: pt ? /^Revisar os \d+/ : /^Review all \d+/ }).tap();
+		await page.getByRole('link', { name: pt ? /^Revisar (agora|os \d+)/ : /^Review all \d+/ }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: 'Synthetic QA question' })).toBeVisible();
 		await page.getByRole('button', { name: pt ? 'Mostrar resposta' : 'Show answer' }).tap();
 		await expect(page.getByText('Synthetic QA note', { exact: true }).first()).toBeVisible();
 		await page.getByRole('button', { name: pt ? /Bom/ : /Good/ }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Revisão de hoje feita' : 'Session done' })).toBeVisible();
-		await page.getByRole('button', { name: pt ? 'Voltar ao baralho' : 'Back to the deck' }).tap();
+		await page.getByRole('button', { name: pt ? 'Voltar à Revisão' : 'Back to Review' }).tap();
 
 		await nav.getByRole('link', { name: pt ? 'Você' : 'You' }).tap();
 		await page.getByRole('main').getByRole('link', { name: pt ? 'Configurações' : 'Settings' }).tap();
-		await page.getByRole('navigation', { name: pt ? 'Seções dos ajustes' : 'Settings sections' }).getByRole('combobox').selectOption('updates');
+		await chooseSettingsSection(page, pt ? 'Atualizações' : 'Updates');
 		await page.getByText(pt ? 'Histórico de atualizações (1)' : 'Update history (1)', { exact: true }).tap();
 		await expect(page.getByText(pt ? 'Revertido' : 'Rolled back', { exact: true })).toBeVisible();
 		await expect(page.getByText('Raw Docker diagnostic')).toHaveCount(0);
@@ -95,7 +95,7 @@ test('saving and cancelling a lesson note returns keyboard focus to the opener',
 	await page.getByRole('menuitem', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
-	await page.getByRole('link', { name: 'Start course' }).press('Enter');
+	await page.getByRole('link', { name: /^Start course / }).press('Enter');
 	await expect(page.getByRole('heading', { level: 1, name: 'Capture' })).toBeVisible();
 	await page.getByRole('tablist', { name: 'Lesson tools' }).getByRole('tab', { name: /^Notes/ }).press('Enter');
 	const draft = page.getByRole('textbox', { name: /Note at/ });
@@ -128,7 +128,7 @@ test('saving and cancelling a lesson note returns keyboard focus to the opener',
 	await page.getByRole('button', { name: 'Cancel' }).press('Enter');
 	await expect(notebookEdit).toBeFocused();
 	await notebookEdit.press('Enter');
-	await page.getByRole('textbox', { name: 'Note text' }).press('End');
+	await page.getByRole('textbox', { name: 'Note text' }).press('Control+End');
 	await page.keyboard.type(' in the notebook');
 	await page.getByRole('button', { name: 'Save', exact: true }).press('Enter');
 	await expect(page.getByText('Synthetic QA note edited in the notebook')).toBeVisible();

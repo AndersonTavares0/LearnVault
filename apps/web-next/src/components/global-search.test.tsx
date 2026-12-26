@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { transport, type SearchResults } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
@@ -121,6 +121,14 @@ describe('global search', () => {
 		expect(searchbox().getAttribute('aria-activedescendant')).toBe(options.at(-1)!.id);
 		fireEvent.keyDown(searchbox(), { key: 'ArrowDown' });
 		expect(searchbox().getAttribute('aria-activedescendant')).toBe(options[0].id);
+	});
+
+	it('lets Tab pass: focus alone does not open the palette, a click does', () => {
+		renderApp('/', {});
+		act(() => searchbox().focus());
+		expect(screen.queryByRole('dialog', { name: 'Search library and study tools' })).toBeNull();
+		fireEvent.click(searchbox());
+		expect(screen.getByRole('dialog', { name: 'Search library and study tools' })).toBeTruthy();
 	});
 
 	it('focuses from / and Ctrl+K and closes on Escape', async () => {

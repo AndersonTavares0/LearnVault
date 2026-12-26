@@ -36,9 +36,18 @@ describe('lesson page on a phone', () => {
 		expect(handle.getAttribute('aria-expanded')).toBe('false');
 		// One "Mark as completed" button, in the page body instead of the header.
 		expect(screen.getAllByRole('button', { name: 'Mark as completed' })).toHaveLength(1);
+		// At rest the sheet is only its handle and tabs: nothing in it covers or competes with the page.
+		expect(screen.queryByRole('tabpanel')).toBeNull();
 		fireEvent.click(screen.getByRole('tab', { name: /Contents/ }));
+		expect(screen.getByRole('tabpanel')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Close study panel' }).getAttribute('aria-expanded')).toBe('true');
 		fireEvent.click(screen.getByRole('button', { name: 'Close study panel' }));
 		expect(screen.getByRole('button', { name: 'Open study panel' })).toBeTruthy();
+
+		const tab = screen.getByRole('tab', { name: /Notes/ });
+		fireEvent.click(tab);
+		fireEvent.keyDown(tab, { key: 'Escape' });
+		expect(screen.getByRole('button', { name: 'Open study panel' })).toBeTruthy();
+		expect(screen.queryByRole('tabpanel')).toBeNull();
 	});
 });

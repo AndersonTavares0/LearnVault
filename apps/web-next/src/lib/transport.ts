@@ -4,18 +4,39 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isSourceFailure, sourceFailure } from '@/lib/source-failure';
 import { tr } from './i18n';
+import { SESSION_EXPIRED_EVENT } from './session-guard';
 
 /** What the learner reads when the server cannot be reached at all; the browser's "Failed to fetch" never reaches the UI. */
 export const unreachableMessage = () => tr('Cannot reach the LearnVault server. Check your connection and try again.', 'Não foi possível falar com o servidor do LearnVault. Verifique sua conexão e tente novamente.');
 
 // Every HTTP call below goes through this: a network failure (a TypeError from the browser) becomes a
 // readable, translated error, while a cancellation (AbortError) still passes through as it is.
-const fetch = async (...request: Parameters<typeof globalThis.fetch>): Promise<Response> => {
+const request = async (...request: Parameters<typeof globalThis.fetch>): Promise<Response> => {
 	try {
 		return await globalThis.fetch(...request);
 	} catch (error) {
 		throw error instanceof TypeError ? new Error(unreachableMessage(), { cause: error }) : error;
 	}
+};
+
+// All tabs share one cookie, so another tab can sign in as someone else. A page stays with the first account it saw
+// until that account signs out; every call but the session probe and the sign-in names it, and the server refuses
+// the call when the cookie opens another one. It is a check, never a credential (docs/design/security.md).
+let account: string | null = null;
+export const pageAccount = () => account;
+
+const fetch = async (...call: [url: string, init?: RequestInit]): Promise<Response> => {
+	if (!account) return request(...call);
+	const [url, init] = call;
+	const headers = new Headers(init?.headers);
+	headers.set('X-LearnVault-User', account);
+	const response = await request(url, { ...init, headers });
+	// Thrown here, so no caller mistakes it for a 409 of its own and drops what it was saving.
+	if (response.status === 409 && await responseError(response.clone()) === 'account_changed') {
+		window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+		throw new Error(tr('Another account signed in to this browser, so nothing was saved.', 'Outra conta entrou neste navegador, então nada foi salvo.'));
+	}
+	return response;
 };
 
 /** Stable code the server answers with (403) until the temporary credentials are replaced. */
@@ -1360,17 +1381,34 @@ function orderErrorMessage(status: number): string {
 }
 
 export class HttpTransport implements Transport {
-	async me() { const response = await fetch('/api/me'); return response.ok ? normalizeUser(await response.json()) : null; }
+	async me() {
+		const response = await request('/api/me');
+		if (response.status === 401) return null;
+		// Any other failure says nothing about the session, so it must not look like a sign-out.
+		if (!response.ok) throw new Error(tr('Could not check your session.', 'Não foi possível verificar sua sessão.'));
+		const user = normalizeUser(await response.json());
+		account ??= user.userId;
+		return user;
+	}
 	async login(username: string, password: string) {
-		const response = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+		const response = await request('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
 		if (!response.ok) {
 			// The server limits attempts per username over a 60-second window (crates/server/src/state.rs).
 			if (response.status === 429) throw new Error(tr('Too many sign-in attempts. Wait a minute and try again.', 'Muitas tentativas de entrada. Aguarde um minuto e tente de novo.'));
+			if (response.status === 503) throw new Error(tr('The server is busy. Try again in a moment.', 'O servidor está ocupado. Tente de novo em instantes.'));
 			throw new Error(response.status === 401 ? tr('Incorrect username or password.', 'Usuário ou senha incorretos.') : tr('Could not sign in.', 'Não foi possível entrar.'));
 		}
-		return normalizeUser(await response.json());
+		const user = normalizeUser(await response.json());
+		account ??= user.userId;
+		return user;
 	}
-	async logout() { await fetch('/api/logout', { method: 'POST' }); }
+	async logout() {
+		// The session cookie is HttpOnly: only the server can end it, so anything but its answer means still signed in.
+		const response = await fetch('/api/logout', { method: 'POST' });
+		if (!response.ok) throw new Error(tr('Could not sign out.', 'Não foi possível sair.'));
+		this.lastCatalog = null;
+		account = null;
+	}
 	importCourse() { return Promise.reject(new Error(tr('The desktop application selects folders on disk; on the server provide the course path.', 'O desktop é quem escolhe pastas no disco; no servidor informe o caminho do curso.'))); }
 	async importCoursePath(path: string, folder?: string) {
 		const payload = folder ? { folder } : { path };
@@ -1399,7 +1437,20 @@ export class HttpTransport implements Transport {
 		const payload = await response.json() as { description?: unknown };
 		return typeof payload?.description === 'string' && payload.description.trim() ? payload.description : null;
 	}
-	async catalog() { const response = await fetch('/api/catalog'); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load catalog.', 'Não foi possível carregar o catálogo.')); return normalizeCatalog(await response.json()); }
+	// An unchanged catalog keeps its object: no second parse of a large body, and every derivation stays memoized.
+	private lastCatalog: { etag: string; catalog: Catalog } | null = null;
+	async catalog() {
+		const response = await fetch('/api/catalog');
+		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load catalog.', 'Não foi possível carregar o catálogo.'));
+		const etag = response.headers.get('etag');
+		if (etag && this.lastCatalog?.etag === etag) {
+			void response.body?.cancel();
+			return this.lastCatalog.catalog;
+		}
+		const catalog = normalizeCatalog(await response.json());
+		this.lastCatalog = etag ? { etag, catalog } : null;
+		return catalog;
+	}
 	async rescan(): Promise<RescanResult> {
 		const response = await fetch('/api/admin/catalog/rescan', { method: 'POST', headers: { Prefer: 'respond-async' } });
 		if (response.status === 202) {

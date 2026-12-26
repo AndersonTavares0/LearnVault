@@ -187,6 +187,8 @@ describe('hash router', () => {
 		expect(cleanMediaTitle('01 - Hierarquia visual.mp4')).toBe('Hierarquia visual');
 		expect(cleanMediaTitle('02_Introdução.mkv')).toBe('Introdução');
 		expect(cleanMediaTitle('aula.mp4')).toBe('aula');
+		expect(cleanMediaTitle('100 Days.pdf')).toBe('100 Days');
+		expect(cleanMediaTitle('2024 - ENEM.pdf')).toBe('2024 - ENEM');
 		// A name that would become empty after cleanup falls back to the name itself, never an empty label.
 		expect(cleanMediaTitle('01 - .mp4')).toBe('01 - .mp4');
 	});
@@ -241,6 +243,17 @@ describe('hash router', () => {
 		expect(locations.get('same')).toMatchObject({ courseId: 'first', moduleTitle: 'Outer', lesson: { path: 'first/aula' } });
 		expect(locations.get('root')).toEqual(findLessonLocation(data, 'root'));
 		expect(locations.get('root')?.lesson.title).toBe('Root');
+	});
+
+	it('gives a PDF outside any lesson to its course, as the reader opens it there', () => {
+		const pdf = (id: string, availability = 'available'): FileEntry => ({ name: `08 ${id}.pdf`, path: `mod/08 ${id}.pdf`, size: 1, mediaId: id, kind: 'material', availability });
+		const module = { ...moduleNode('Módulo 1', 'mod', [lessonNode('mod/aula', 'm1')]), looseFiles: [pdf('Handout'), pdf('Gone', 'missing')] };
+		const data = catalog([course('course-1', [module])]);
+
+		const location = findLessonLocation(data, 'Handout');
+		expect(location).toMatchObject({ courseId: 'course-1', moduleTitle: 'Módulo 1', lesson: { title: 'Handout', media: [], materials: [{ mediaId: 'Handout' }] } });
+		expect(findLesson(data, 'course-1', location!.lesson.path)).toEqual(location!.lesson);
+		expect(findLessonLocation(data, 'Gone')).toBeNull();
 	});
 
 	it('keeps an unknown media id in the not-found state', () => {

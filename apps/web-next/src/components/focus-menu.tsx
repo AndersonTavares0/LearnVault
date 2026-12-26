@@ -4,11 +4,12 @@ import { useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useCatalog, useFocusSummary } from '@/app/data';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { BreakOverlay } from '@/components/player/break-overlay';
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
 import { tr } from '@/lib/i18n';
-import { formatClock, modeLabel, modeSeconds, POMODORO_MODES } from '@/lib/pomodoro';
+import { formatClock, modeLabel, POMODORO_MODES } from '@/lib/pomodoro';
 import { abandonTimer, focusSync, pauseTimer, pomodoro, resetTimer, retryFocusSessions, saveSettings, setMode, skipTimer, startTimer } from '@/lib/pomodoro-store';
 import { findLesson } from '@/lib/router';
 import { cn } from '@/lib/utils';
@@ -65,7 +66,8 @@ export function FocusMenu({ collapsed = false }: { collapsed?: boolean }) {
 	const showClock = !collapsed && (running || paused);
 	const mode = modeLabel(state.mode);
 	const focusMode = state.mode === 'focus';
-	const total = Math.max(1, modeSeconds(state.mode, settings));
+	// The block's own length: a new setting applies to the next block, not to the one on screen.
+	const total = Math.max(1, state.totalSeconds);
 	const circle = 2 * Math.PI * 76;
 	const round = (state.cycle % settings.longEvery) + 1;
 
@@ -79,7 +81,7 @@ export function FocusMenu({ collapsed = false }: { collapsed?: boolean }) {
 		const next = Number(value);
 		if (Number.isInteger(next) && next >= 1 && next <= max) saveSettings({ ...settings, [key]: next });
 	};
-	const segment = (active: boolean) => cn('min-h-9 rounded-md text-[13px] transition-colors focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11', active ? 'bg-card font-medium text-foreground shadow-xs' : 'text-secondary-foreground hover:text-foreground');
+	const segment = (active: boolean) => cn('min-h-9 rounded-md text-sm transition-colors focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none touch:min-h-11', active ? 'bg-card font-medium text-foreground shadow-xs' : 'text-secondary-foreground hover:text-foreground');
 	const toggles: [string, boolean, (next: boolean) => void][] = [
 		[tr('Pause the video when focus ends', 'Pausar o vídeo quando o foco acabar'), settings.pauseVideoOnRoundEnd, (next) => saveSettings({ ...settings, pauseVideoOnRoundEnd: next })],
 		[tr('Sound when it ends', 'Som ao terminar'), settings.alarmEnabled, (next) => saveSettings({ ...settings, alarmEnabled: next })],
@@ -90,25 +92,25 @@ export function FocusMenu({ collapsed = false }: { collapsed?: boolean }) {
 		<>
 		<PopoverPrimitive.Root open={open} onOpenChange={(next) => { setOpen(next); setConfirmAbandon(false); }}>
 			<PopoverPrimitive.Trigger render={<Button variant="ghost" size={showClock ? 'sm' : 'icon'} title={collapsed ? tr('Pomodoro timer', 'Cronômetro Pomodoro') : undefined} aria-label={showClock ? undefined : `Pomodoro: ${status}, ${mode}, ${clock}`} className={cn(showClock && 'bg-[var(--segment)] hover:bg-[var(--segment)]')} />}>
-				<Timer />{showClock && <><span className="sr-only">Pomodoro: </span><span className="font-mono tabular-nums">{clock}</span> <span className="text-xs font-normal text-secondary-foreground">{mode.toLowerCase()}</span><span className="sr-only">, {status}</span></>}
+				<Timer />{showClock && <><span className="sr-only">Pomodoro: </span><span className="tabular-nums">{clock}</span> <span className="text-xs font-normal text-secondary-foreground">{mode.toLowerCase()}</span><span className="sr-only">, {status}</span></>}
 			</PopoverPrimitive.Trigger>
 			<PopoverPrimitive.Portal>
 				<PopoverPrimitive.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={12} className="isolate z-50 outline-none">
-					<PopoverPrimitive.Popup aria-label="Pomodoro" className="max-h-(--available-height) w-[min(26.25rem,calc(100vw-1.5rem))] origin-(--transform-origin) overflow-y-auto rounded-[14px] bg-popover p-[22px] text-sm text-popover-foreground shadow-[0_24px_60px_-28px_rgba(25,29,26,0.45)] ring-1 ring-border duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
+					<PopoverPrimitive.Popup aria-label="Pomodoro" className="max-h-(--available-height) w-[min(26.25rem,calc(100vw-1.5rem))] origin-(--transform-origin) overflow-y-auto rounded-xl bg-popover p-5 text-sm text-popover-foreground shadow-[0_24px_60px_-28px_rgba(25,29,26,0.45)] ring-1 ring-border duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
 						<div className="relative mx-auto grid size-40 place-items-center">
 							<svg viewBox="0 0 160 160" aria-hidden="true" className="absolute inset-0 -rotate-90">
 								<circle cx="80" cy="80" r="76" fill="none" strokeWidth="3" className="stroke-border" />
-								<circle cx="80" cy="80" r="76" fill="none" strokeWidth="3" strokeLinecap="round" strokeDasharray={circle} strokeDashoffset={circle * (1 - Math.min(1, Math.max(0, 1 - state.remainingSeconds / total)))} className="stroke-foreground" />
+								<circle cx="80" cy="80" r="76" fill="none" strokeWidth="3" strokeLinecap="round" strokeDasharray={circle} strokeDashoffset={circle * (1 - Math.min(1, Math.max(0, 1 - state.remainingSeconds / total)))} className="stroke-ink-blue" />
 							</svg>
 							<div className="text-center">
-								<p className="font-mono text-[40px] leading-none font-medium tabular-nums" aria-label={tr(`${clock} remaining`, `${clock} restantes`)}>{clock}</p>
+								<p className="text-[2.5rem] leading-none font-semibold tabular-nums" aria-label={tr(`${clock} remaining`, `${clock} restantes`)}>{clock}</p>
 								<p className="mt-1.5 text-xs text-muted-foreground">{focusMode ? tr(`focus ${round} of ${settings.longEvery}`, `foco ${round} de ${settings.longEvery}`) : mode.toLowerCase()}</p>
 							</div>
 						</div>
-						{focusMode && lesson && <p className="mt-3 truncate text-center text-[13px] text-secondary-foreground">{tr(`Studying: ${lesson}`, `Estudando: ${lesson}`)}</p>}
+						{focusMode && lesson && <p className="mt-3 truncate text-center text-sm text-secondary-foreground">{tr(`Studying: ${lesson}`, `Estudando: ${lesson}`)}</p>}
 						<div role="group" aria-label={tr('Timer mode', 'Modo do timer')} className="mt-2 flex flex-wrap justify-center gap-x-3 text-xs">
 							{POMODORO_MODES.map((entry) => (
-								<button key={entry} type="button" aria-pressed={state.mode === entry} onClick={() => setMode(entry)} className={cn('min-h-6 rounded-sm focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11', state.mode === entry ? 'font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}>{modeLabel(entry)}</button>
+								<button key={entry} type="button" aria-pressed={state.mode === entry} onClick={() => setMode(entry)} className={cn('min-h-6 rounded-sm focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none touch:min-h-11 touch:min-w-11', state.mode === entry ? 'font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}>{modeLabel(entry)}</button>
 							))}
 						</div>
 						<p role="status" aria-live="polite" className="mt-2 text-center text-sm text-muted-foreground empty:hidden">{announcement}</p>
@@ -139,14 +141,14 @@ export function FocusMenu({ collapsed = false }: { collapsed?: boolean }) {
 								{([['focusMinutes', tr('Focus (min)', 'Foco (min)'), 120], ['shortMinutes', tr('Break (min)', 'Pausa (min)'), 60]] as const).map(([key, label, max]) => (
 									<label key={key} className="flex flex-col gap-1 text-xs text-muted-foreground">
 										{label}
-										<input type="number" inputMode="numeric" min={1} max={max} defaultValue={settings[key]} onChange={(event) => minutes(key, max)(event.target.value)} className="h-9 rounded-lg border border-input bg-background px-2.5 font-mono text-sm text-foreground pointer-coarse:h-11" />
+										<Input type="number" inputMode="numeric" min={1} max={max} defaultValue={settings[key]} onChange={(event) => minutes(key, max)(event.target.value)} className="text-foreground" />
 									</label>
 								))}
 							</div>
 						)}
 						<div className="mt-3 flex flex-col">
 							{toggles.map(([label, checked, change]) => (
-								<label key={label} className="flex min-h-9 cursor-pointer items-center justify-between gap-3 text-[13px] pointer-coarse:min-h-11">
+								<label key={label} className="flex min-h-9 cursor-pointer items-center justify-between gap-3 text-sm touch:min-h-11">
 									{label}
 									<input type="checkbox" checked={checked} onChange={(event) => change(event.target.checked)} className="size-4 shrink-0 accent-primary" />
 								</label>
@@ -158,7 +160,7 @@ export function FocusMenu({ collapsed = false }: { collapsed?: boolean }) {
 							<p role="status" className="mt-2 text-sm text-muted-foreground">{tr(`${sync.pending.length} session(s) waiting to sync.`, `${sync.pending.length} sessão(ões) aguardando sincronização.`)}</p>
 						) : null}
 						<p className="mt-3 text-xs text-muted-foreground">
-							{summary.data && <>{tr('Today: ', 'Hoje: ')}<span className="font-mono tabular-nums">{summary.data.todayMinutes}</span>{tr(' min of focus. ', ' min de foco. ')}</>}
+							{summary.data && <>{tr('Today: ', 'Hoje: ')}<span className="tabular-nums">{summary.data.todayMinutes}</span>{tr(' min of focus. ', ' min de foco. ')}</>}
 							<Link to="/progress" onClick={() => setOpen(false)} className="underline underline-offset-2 hover:text-foreground">{tr('See progress', 'Ver progresso')}</Link>
 							{' · '}
 							<Link to="/settings#focus" onClick={() => setOpen(false)} className="underline underline-offset-2 hover:text-foreground">{tr('Adjust timers', 'Ajustar tempos')}</Link>

@@ -10,7 +10,7 @@ const buttonVariants = cva(
         // Hover mixes toward the text color: fading the fill (shadcn default) drops label contrast below 4.5:1.
         default: "border-transparent bg-primary text-primary-foreground hover:bg-[color-mix(in_oklch,var(--primary),var(--foreground)_15%)]",
         outline:
-          "border-[var(--study-rule)] bg-card hover:border-[var(--border-strong)] hover:bg-brand-tint/65 hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:bg-transparent dark:hover:bg-muted/60",
+          "border-[var(--border-strong)] bg-card hover:border-foreground/50 hover:bg-brand-tint/65 hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:bg-transparent dark:hover:bg-muted/60",
         secondary:
           "border-transparent bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         selected:
@@ -22,17 +22,16 @@ const buttonVariants = cva(
           "border-transparent bg-destructive text-destructive-foreground hover:bg-[color-mix(in_oklch,var(--destructive),var(--foreground)_15%)] focus-visible:ring-destructive/40",
         link: "border-transparent text-primary underline-offset-4 hover:underline",
       },
-      // LearnVault rule: every target is at least 44×44px (docs/design/accessibility.md);
-      // smaller sizes only shrink padding and text, never the hit area.
+      // 40px with a mouse; `touch:` (a finger or a phone-sized window, app.css) restores the 44px target.
       size: {
         default:
-          "h-11 gap-1.5 px-4 has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3",
-        xs: "h-11 gap-1 px-2 text-xs has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-11 gap-1 px-3 text-[0.8rem] has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-3.5",
+          "h-10 touch:h-11 gap-1.5 px-4 has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3",
+        xs: "h-8 touch:h-11 gap-1 px-2 text-xs has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-9 touch:h-11 gap-1 px-3 text-xs has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-3.5",
         lg: "h-12 gap-1.5 px-5 has-data-[icon=inline-end]:pr-4 has-data-[icon=inline-start]:pl-4",
-        icon: "size-11",
-        "icon-xs": "size-11 [&_svg:not([class*='size-'])]:size-3",
-        "icon-sm": "size-11",
+        icon: "size-10 touch:size-11",
+        "icon-xs": "size-8 touch:size-11 [&_svg:not([class*='size-'])]:size-3",
+        "icon-sm": "size-9 touch:size-11",
         "icon-lg": "size-12",
       },
     },

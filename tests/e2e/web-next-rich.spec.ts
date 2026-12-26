@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TINY_VP9_WEBM_BASE64, TINY_WEBM_BASE64 } from './fixtures/tiny-webm';
 import { makeHostilePdfs, makePdf } from './fixtures/make-pdf';
-import { collectCspViolations, createTest, expectNoAxeViolations, setTheme, signIn } from './web-next-support';
+import { chooseSettingsSection, chooseModuleAction, collectCspViolations, createTest, expectNoAxeViolations, setTheme, signIn } from './web-next-support';
 
 // The parts of the React app that need real media: the player's control bar, notes with formatting,
 // the PDF editor and the dark theme. The library has one playable video lesson and one PDF lesson.
@@ -105,13 +105,13 @@ test('the player settings menu opens inside the fullscreen player', async ({ pag
 	expect(await item.evaluate((element) => Boolean(document.fullscreenElement?.contains(element)))).toBe(true);
 });
 
-test('every lesson tool fits without horizontal scrolling at narrow widths', async ({ page, origin }) => {
+test('the lesson tools stay on one row and the page never scrolls sideways', async ({ page, origin }) => {
 	await openVideoLesson(page, origin, 'light');
 	const tools = page.getByRole('tablist', { name: 'Lesson tools' });
-	// Desktop keeps Course contents / Transcript in the sticky right sidebar and 4 clean tabs below the video; phones add Contents & Transcript.
-	await expect(tools.getByRole('tab')).toHaveText(['Overview', /^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/]);
+	// Desktop keeps Contents and Transcript in the right column; phones add them to the tabs.
+	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, 'Overview', /^Timestamps\s*\d+$/]);
 	await page.setViewportSize({ width: 390, height: 844 });
-	await expect(tools.getByRole('tab')).toHaveText(['Overview', /^Notes\s*\d+$/, /^Cards\s*\d+$/, /^Timestamps\s*\d+$/, 'Contents', 'Transcript']);
+	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, 'Contents', 'Overview', /^Timestamps\s*\d+$/, 'Transcript']);
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
 	for (const theme of ['light', 'dark'] as const) {
 		if (theme === 'dark') {
@@ -124,7 +124,7 @@ test('every lesson tool fits without horizontal scrolling at narrow widths', asy
 		for (const width of [320, 390, 768]) {
 			await page.setViewportSize({ width, height: 844 });
 			const context = `${width}px ${theme}`;
-			expect(await tools.evaluate((list) => list.scrollWidth - list.clientWidth), context).toBeLessThanOrEqual(1);
+			expect(await tools.getByRole('tab').evaluateAll((tabs) => new Set(tabs.map((tab) => tab.getBoundingClientRect().top)).size), context).toBe(1);
 			expect(await page.getByRole('main').evaluate((main) => main.scrollWidth - main.clientWidth), context).toBeLessThanOrEqual(1);
 			for (const tab of await tools.getByRole('tab').all()) {
 				expect(await tab.evaluate((el) => el.getBoundingClientRect().height), context).toBeGreaterThanOrEqual(44);
@@ -160,7 +160,7 @@ test('the PDF editor searches, marks, takes a note and exports the marks', async
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await openCourse(page, origin);
 	await setTheme(page, 'light');
-	await page.getByRole('button', { name: 'Expand all' }).click();
+	await chooseModuleAction(page, 'Expand all');
 	await page.getByRole('link', { name: 'Guide' }).first().click();
 	await expect(page.getByRole('toolbar', { name: 'PDF controls' })).toBeVisible();
 	const text = page.locator('.pdf-text-layer span').first();
@@ -221,7 +221,7 @@ test('main pages keep their content inside narrow and desktop viewports', async 
 			// The content region scrolls now, so a control wider than its card widens it without widening the document.
 			expect(await page.locator('#main').evaluate((element) => element.scrollWidth - element.clientWidth), `${width}px ${route}: content region scrolls sideways`).toBeLessThanOrEqual(1);
 			if (route === '/settings' && width < 1024) {
-				await page.getByLabel('Settings section', { exact: true }).selectOption('users');
+				await chooseSettingsSection(page, 'Users');
 				await expect(page.getByRole('heading', { name: 'Accounts and course access' })).toBeVisible();
 			}
 			expect(await page.locator('main section, main form').evaluateAll((elements) =>
@@ -269,7 +269,7 @@ test('mobile settings stay usable in Portuguese and the dark theme', async ({ pa
 	await page.getByRole('option', { name: 'Português (Brasil)' }).click();
 	for (const width of [320, 390]) {
 		await page.setViewportSize({ width, height: 900 });
-		await page.getByLabel('Seção dos ajustes', { exact: true }).selectOption('users');
+		await chooseSettingsSection(page, 'Usuários');
 		await expect(page.getByRole('heading', { name: 'Contas e acesso a cursos' })).toBeVisible();
 		await expect(page.getByRole('navigation', { name: 'Seções', exact: true }).getByRole('link', { name: 'Início' })).toContainText('Início');
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -284,22 +284,25 @@ test('a module row opens to show its lessons and closes again', async ({ page, o
 	await openCourse(page, origin);
 	const lesson = page.getByRole('link', { name: /^Open lesson.*Video/ });
 	const main = page.getByRole('main');
-	const expandAll = main.getByRole('button', { name: 'Expand all' });
-	const collapseAll = main.getByRole('button', { name: 'Collapse all' });
+	const actions = main.getByRole('button', { name: 'Module actions' });
+	const press = async (name: string) => {
+		await actions.press('Enter');
+		await page.getByRole('menuitem', { name }).press('Enter');
+	};
 	for (const theme of ['light', 'dark'] as const) {
 		await setTheme(page, theme);
 		for (const width of [375, 1440]) {
 			await page.setViewportSize({ width, height: 900 });
 			expect(await main.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-			await expandAll.press('Enter');
+			await press('Expand all');
 			await expect(lesson).toBeVisible();
-			await collapseAll.press('Enter');
+			await press('Collapse all');
 			await expect(lesson).toBeHidden();
-			await expect(collapseAll).toBeFocused();
+			await expect(actions).toBeFocused();
 		}
 	}
-	await expandAll.click();
-	await collapseAll.click();
+	await chooseModuleAction(page, 'Expand all');
+	await chooseModuleAction(page, 'Collapse all');
 	await expect(lesson).toBeHidden();
 	await page.locator('summary', { hasText: 'Video' }).click();
 	await expect(lesson).toBeVisible();
@@ -332,7 +335,7 @@ async function expectBarMatchesVideo(page: Page) {
 
 async function openPair(page: Page, origin: string) {
 	await openCourse(page, origin);
-	await page.getByRole('button', { name: 'Expand all' }).click();
+	await chooseModuleAction(page, 'Expand all');
 	await page.getByRole('link', { name: /^Both/ }).first().click();
 	await expect(page.getByRole('slider', { name: 'Seek' })).toBeVisible();
 }
@@ -348,7 +351,8 @@ test('switching to another video of the lesson keeps the bar in step and clears 
 	const loopChip = page.getByRole('button', { name: /^Loop from|^Looping/ });
 	await expect(loopChip).toHaveAttribute('aria-pressed', 'true');
 
-	await page.getByLabel('Video', { exact: true }).selectOption({ index: 1 });
+	await page.getByRole('combobox', { name: 'Version' }).click();
+	await page.getByRole('listbox').getByRole('option').nth(1).click();
 	await expect(page.getByRole('slider', { name: 'Seek' })).toBeVisible();
 	await expectBarMatchesVideo(page);
 	await expect(loopChip).toHaveCount(0);
@@ -414,7 +418,7 @@ for (const name of ['script', 'cycle', 'truncated']) {
 		const popups: string[] = [];
 		page.on('popup', (popup) => popups.push(popup.url()));
 		await openCourse(page, origin);
-		await page.getByRole('button', { name: 'Expand all' }).click();
+		await chooseModuleAction(page, 'Expand all');
 		await page.getByRole('link', { name: new RegExp(`^${name}`) }).first().click();
 		// The reader either draws the file or says it cannot open it; both are fine, a hang is not.
 		await expect(page.getByRole('toolbar', { name: 'PDF controls' }).or(page.getByRole('alert')).first()).toBeVisible({ timeout: 15_000 });

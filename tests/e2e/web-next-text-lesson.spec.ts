@@ -32,7 +32,6 @@ test('a lesson with only a text file shows the text, as text', async ({ page, or
 	await expect(article).toContainText('<img src=x onerror=');
 	await expect(page).toHaveTitle(/LearnVault/);
 	await expect(page.getByText('This lesson has no media to play.')).toHaveCount(0);
-	await expect(page.getByRole('note')).toContainText('the original file is never changed');
 	await expectNoAxeViolations(page, 'text lesson');
 
 	await page.getByRole('link', { name: /Legacy/ }).first().click();

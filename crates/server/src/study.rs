@@ -1083,16 +1083,10 @@ pub(crate) async fn list_notes(
         let registry = state.clone();
         match run_study(&state, move |db| {
             let notes = learnvault_core::list_all_study_notes(db, &owner)?;
-            let registered = registered_library_ids(db, &registry)?;
+            let visible = visible_media(db, &registry, &owner, admin)?;
             Ok(notes
                 .into_iter()
-                .filter(|note| {
-                    learnvault_core::find_media_library_id(db, &note.media_id)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|library| registered.contains(&library))
-                        && require_media_access(db, &owner, admin, &note.media_id).is_ok()
-                })
+                .filter(|note| visible(&note.media_id))
                 .collect::<Vec<_>>())
         })
         .await
@@ -1591,16 +1585,10 @@ pub(crate) async fn list_flashcards(
         None => {
             // Every card of the owner, but only for lessons they may still open.
             let cards = learnvault_core::list_all_flashcards(db, &owner)?;
-            let registered = registered_library_ids(db, &registry)?;
+            let visible = visible_media(db, &registry, &owner, admin)?;
             Ok(cards
                 .into_iter()
-                .filter(|card| {
-                    learnvault_core::find_media_library_id(db, &card.media_id)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|library| registered.contains(&library))
-                        && require_media_access(db, &owner, admin, &card.media_id).is_ok()
-                })
+                .filter(|card| visible(&card.media_id))
                 .collect::<Vec<_>>())
         }
     })
@@ -2059,6 +2047,26 @@ fn allowed_registered_library_ids(
             .filter(|id| registered.contains(id))
             .collect()),
     }
+}
+
+/// Filter for whole-account lists: the lesson belongs to a registered course the caller may open.
+/// The access rules are read once, so each item only costs the lookup of its library.
+pub(crate) fn visible_media(
+    db: &Database,
+    state: &AppState,
+    user_id: &str,
+    is_admin: bool,
+) -> learnvault_core::Result<impl Fn(&str) -> bool> {
+    let allowed: std::collections::HashSet<String> =
+        allowed_registered_library_ids(db, state, user_id, is_admin)?
+            .into_iter()
+            .collect();
+    Ok(move |media_id: &str| {
+        learnvault_core::find_media_library_id(db, media_id)
+            .ok()
+            .flatten()
+            .is_some_and(|library| allowed.contains(&library))
+    })
 }
 
 /// Library ids still registered: local courses, remote sources and their roots. Cards, notes

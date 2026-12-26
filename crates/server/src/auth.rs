@@ -18,6 +18,7 @@ use std::{
     sync::OnceLock,
 };
 use thiserror::Error;
+use tokio::time::Instant;
 
 const ARGON_MEMORY_KIB: u32 = 64 * 1024;
 const ARGON_ITERATIONS: u32 = 2;
@@ -212,7 +213,7 @@ pub(crate) async fn credentials(
     }
     let current_password = request.current_password.clone();
     let current_hash = user.password_hash.clone();
-    let Some(permit) = state.try_acquire_blocking_task() else {
+    let Some(permit) = state.try_acquire_password_hash() else {
         return private_no_store(service_unavailable());
     };
     let current_valid = tokio::task::spawn_blocking(move || {
@@ -224,7 +225,7 @@ pub(crate) async fn credentials(
     if !current_valid {
         return private_no_store(invalid_credentials());
     }
-    let Some(permit) = state.try_acquire_blocking_task() else {
+    let Some(permit) = state.try_acquire_password_hash() else {
         return private_no_store(service_unavailable());
     };
     let password = request.password;
@@ -284,6 +285,13 @@ fn invalid_credentials() -> Response {
         .into_response()
 }
 
+/// Answers a sign-in the server could not process. Its attempt is returned: no password was
+/// refused, so the answer helps no guess.
+async fn login_unavailable(state: &AppState, source: &str, reserved_at: Instant) -> Response {
+    state.refund_login_attempt(source, reserved_at).await;
+    no_store(service_unavailable())
+}
+
 pub(crate) async fn login(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
@@ -295,7 +303,8 @@ pub(crate) async fn login(
         return csrf_failed();
     }
     let source = login_source(peer_addr, &headers, trusted_proxy_ips());
-    if !state.allow_login_attempt(&source).await {
+    let reserved_at = Instant::now();
+    if !state.allow_login_attempt_at(&source, reserved_at).await {
         return no_store(
             (
                 StatusCode::TOO_MANY_REQUESTS,
@@ -313,8 +322,7 @@ pub(crate) async fn login(
     }
     let user = match state.user(request.username).await {
         Ok(user) => user,
-        Err(StateError::Capacity) => return no_store(service_unavailable()),
-        Err(_) => return no_store(invalid_credentials()),
+        Err(_) => return login_unavailable(&state, &source, reserved_at).await,
     };
     let password = request.password;
     // An unknown user verifies against a dummy hash so both paths cost the same Argon2 time.
@@ -322,8 +330,8 @@ pub(crate) async fn login(
         || dummy_hash().to_owned(),
         |user| user.password_hash.clone(),
     );
-    let Some(blocking_task) = state.try_acquire_blocking_task() else {
-        return no_store(service_unavailable());
+    let Some(blocking_task) = state.try_acquire_password_hash() else {
+        return login_unavailable(&state, &source, reserved_at).await;
     };
     let valid = tokio::task::spawn_blocking(move || {
         let _blocking_task = blocking_task;
@@ -350,10 +358,9 @@ pub(crate) async fn login(
         )
         .await
     {
-        Ok(true) => {}
+        Ok(true) => state.refund_login_attempt(&source, reserved_at).await,
         Ok(false) => return no_store(invalid_credentials()),
-        Err(StateError::Capacity) => return no_store(service_unavailable()),
-        Err(_) => return no_store(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+        Err(_) => return login_unavailable(&state, &source, reserved_at).await,
     }
     let mut response = Json(UserResponse {
         user_id: user.user_id,
@@ -400,6 +407,36 @@ pub(crate) async fn strip_untrusted_forwarded_host(
         .map(|ConnectInfo(address)| *address);
     if !is_trusted_proxy(peer, trusted_proxy_ips()) {
         request.headers_mut().remove("x-forwarded-host");
+    }
+    next.run(request).await
+}
+
+/// Refuses a request whose `X-LearnVault-User` is not the account the session cookie opens.
+///
+/// The tabs of a browser share one cookie, so a page of one account can carry the session of the
+/// next one. The header is optional and only ever refuses: it grants nothing by itself.
+pub(crate) async fn refuse_other_account(
+    State(state): State<AppState>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if let Some(expected) = request.headers().get("x-learnvault-user") {
+        match authenticated_user(&state, request.headers()).await {
+            Ok(Some(user)) if user.user_id.as_bytes() != expected.as_bytes() => {
+                return private_no_store(
+                    (
+                        StatusCode::CONFLICT,
+                        Json(ErrorResponse {
+                            error: "account_changed",
+                        }),
+                    )
+                        .into_response(),
+                );
+            }
+            Err(_) => return private_no_store(service_unavailable()),
+            // Without a session the handler answers `401`, as it does without the header.
+            Ok(_) => {}
+        }
     }
     next.run(request).await
 }
@@ -580,13 +617,13 @@ pub(crate) async fn logout(
     if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
-    if let Some(token) = request_token(&headers)
-        && matches!(
-            state.delete_session(hash_session_token(&token)).await,
-            Err(StateError::Capacity)
-        )
-    {
-        return no_store(service_unavailable());
+    // Any failure leaves the session valid, so it must never look like a sign-out.
+    if let Some(token) = request_token(&headers) {
+        match state.delete_session(hash_session_token(&token)).await {
+            Ok(()) => {}
+            Err(StateError::Capacity) => return no_store(service_unavailable()),
+            Err(_) => return no_store(internal_error("logout unavailable")),
+        }
     }
     let mut response = StatusCode::NO_CONTENT.into_response();
     let Some(cookie) = session_cookie(&state, "", true) else {
@@ -803,7 +840,7 @@ pub(crate) async fn create_user(
         return internal_error("user_create_failed");
     };
     let password = request.password;
-    let Some(permit) = state.try_acquire_blocking_task() else {
+    let Some(permit) = state.try_acquire_password_hash() else {
         return private_no_store(service_unavailable());
     };
     let Ok(password_hash) = tokio::task::spawn_blocking(move || {
@@ -1395,5 +1432,92 @@ mod tests {
             &bad,
             &trusted_proxies,
         ));
+    }
+
+    #[tokio::test]
+    async fn a_failing_database_is_neither_a_sign_out_nor_a_wrong_password() {
+        use crate::{AppState, Config, build_router};
+        use axum::{
+            body::Body,
+            http::{Request, StatusCode},
+        };
+        use tower::ServiceExt;
+
+        const PASSWORD: &str = "uma senha local muito segura";
+        let temp = tempfile::tempdir().unwrap();
+        let database = temp.path().join("learnvault.sqlite");
+        let mut config = Config::from_args([
+            "learnvault-server",
+            "--database",
+            database.to_str().unwrap(),
+        ])
+        .unwrap();
+        config.admin_username = Some("admin".to_owned());
+        config.admin_password = Some(PASSWORD.to_owned());
+        let state = AppState::initialize(config).await.unwrap();
+        let app = build_router(state.clone());
+        let login = async |password: &str| {
+            let request = Request::post("/api/login")
+                .header("content-type", "application/json")
+                .header("origin", "http://localhost")
+                .body(Body::from(
+                    serde_json::json!({ "username": "admin", "password": password }).to_string(),
+                ))
+                .unwrap();
+            app.clone().oneshot(request).await.unwrap()
+        };
+        let get = async |path: &str, cookie: &str| {
+            let request = Request::get(path).header("cookie", cookie);
+            app.clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap()
+                .status()
+        };
+        let run = async |sql: &str| {
+            let database = state.database.lock().await;
+            database.connection().execute_batch(sql).unwrap();
+        };
+        let cookie = login(PASSWORD).await.headers()["set-cookie"].clone();
+        let cookie = cookie.to_str().unwrap();
+
+        run("ALTER TABLE user RENAME TO user_away").await;
+        assert_eq!(
+            get("/api/me", cookie).await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            get("/api/study/notes", cookie).await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        // More than the five attempts of a window: none of them counts.
+        for _ in 0..7 {
+            assert_eq!(
+                login(PASSWORD).await.status(),
+                StatusCode::SERVICE_UNAVAILABLE
+            );
+        }
+        run("ALTER TABLE user_away RENAME TO user").await;
+        assert_eq!(get("/api/me", cookie).await, StatusCode::OK);
+
+        let hashes: Vec<_> = std::iter::from_fn(|| state.try_acquire_password_hash()).collect();
+        for _ in 0..7 {
+            assert_eq!(
+                login("a wrong guess").await.status(),
+                StatusCode::SERVICE_UNAVAILABLE
+            );
+        }
+        drop(hashes);
+        // The guesses the server does check are limited as before.
+        for _ in 0..5 {
+            assert_eq!(
+                login("a wrong guess").await.status(),
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        assert_eq!(
+            login(PASSWORD).await.status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
     }
 }

@@ -86,7 +86,7 @@ export function AvatarSettings({ user }: { user: User }) {
 	const initials = user.username.slice(0, 2).toUpperCase();
 	return (
 		<div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4">
-			{preview ? <PreviewCanvas file={preview} label={tr('Preview of the new photo', 'Prévia da nova foto')} /> : src ? <img src={src} alt={tr(`Photo of ${user.username}`, `Foto de ${user.username}`)} onError={() => setFailed(true)} className="size-16 rounded-full object-cover" /> : <span aria-hidden="true" className="grid size-16 place-items-center rounded-full bg-[#45505C] text-[22px] font-medium text-white">{initials}</span>}
+			{preview ? <PreviewCanvas file={preview} label={tr('Preview of the new photo', 'Prévia da nova foto')} /> : src ? <img src={src} alt={tr(`Photo of ${user.username}`, `Foto de ${user.username}`)} onError={() => setFailed(true)} className="size-16 rounded-full object-cover" /> : <span aria-hidden="true" className="grid size-16 place-items-center rounded-full bg-[#45505C] text-[1.375rem] font-medium text-white">{initials}</span>}
 			<div className="min-w-0 flex-1 basis-48">
 				<p className="text-sm font-medium">{tr('Photo', 'Foto')}</p>
 				<p className="text-sm text-muted-foreground">{tr('PNG, JPEG or WebP up to 2 MB. Without a photo, your initials show.', 'PNG, JPG ou WebP até 2 MB. Sem foto, usamos suas iniciais.')}</p>
@@ -135,7 +135,7 @@ export function CredentialsForm({ user }: { user: User }) {
 	return (
 		<form onSubmit={submit} className="divide-y divide-[var(--study-rule)]">
 			<SettingsRow label={tr('Username', 'Usuário')} help={tr('Used to sign in.', 'Usado para entrar.')} htmlFor="new-username">
-				<Input id="new-username" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={username} onChange={(event) => setUsername(event.target.value)} className="w-full font-mono sm:w-60" />
+				<Input id="new-username" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={username} onChange={(event) => setUsername(event.target.value)} className="w-full sm:w-60" />
 			</SettingsRow>
 			<SettingsRow label={tr('Current password', 'Senha atual')} help={tr('Needed to change the username or password.', 'Necessária para trocar usuário ou senha.')}>
 				<div className="w-full sm:w-60"><PasswordField id="current-password" label={tr('Current password', 'Senha atual')} labelClassName="sr-only" autoComplete="current-password" required value={current} onChange={(event) => setCurrent(event.target.value)} /></div>
@@ -232,7 +232,7 @@ export function SessionsList() {
 	if (items.length === 0) return null;
 
 	return (
-		<div className="overflow-hidden rounded-[14px] border border-[var(--study-rule)] bg-card">
+		<div className="overflow-hidden rounded-xl border border-[var(--study-rule)] bg-card">
 			<div className="border-b border-[var(--study-rule)] px-5 py-3">
 				<h3 className="text-sm font-semibold">{tr('Active sessions', 'Sessões ativas')}</h3>
 				<p className="text-xs text-muted-foreground">{tr('Devices currently signed in to your account.', 'Dispositivos conectados à sua conta no momento.')}</p>
@@ -244,7 +244,7 @@ export function SessionsList() {
 							<p className="flex flex-wrap items-center gap-2 font-medium">
 								<span>{summarizeUserAgent(item.userAgent)}</span>
 								{item.isCurrent && (
-									<span className="rounded-md bg-ink-blue-soft px-1.5 py-0.5 text-[11px] font-medium text-ink-blue-text">
+									<span className="rounded-md bg-ink-blue-soft px-1.5 py-0.5 text-2xs font-medium text-ink-blue-text">
 										{tr('Current', 'Atual')}
 									</span>
 								)}

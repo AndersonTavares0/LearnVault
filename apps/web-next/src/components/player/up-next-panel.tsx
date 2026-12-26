@@ -18,18 +18,18 @@ export function UpNextPanel({ seconds, total, done, nextTitle, onPlayNow, onCanc
 	return (
 		<div role="status" aria-live="polite" className="absolute inset-0 z-10 flex items-center justify-center bg-gradient-to-b from-[#0E110F]/55 to-[#0E110F]/85 px-4 text-[#E9EAEB] max-sm:rounded-none sm:rounded-xl">
 			<div className="flex w-full max-w-[26.25rem] flex-col gap-3.5">
-				<p className="flex items-center gap-2 text-[13px] text-[#D6D7D9]"><Check aria-hidden="true" className="size-4" strokeWidth={1.75} /><span className="min-w-0 truncate">{done}</span></p>
+				<p className="flex items-center gap-2 text-xs text-[#D6D7D9]"><Check aria-hidden="true" className="size-4" strokeWidth={1.75} /><span className="min-w-0 truncate">{done}</span></p>
 				<div className="flex items-center gap-3.5 rounded-[10px] border border-white/[0.12] bg-white/[0.07] p-3.5">
 					<div aria-hidden="true" className="relative size-[52px] shrink-0">
 						<svg viewBox="0 0 52 52" width="52" height="52" className="-rotate-90">
 							<circle cx="26" cy="26" r="23" fill="none" stroke="rgba(255,255,255,.2)" strokeWidth="3" />
 							<circle cx="26" cy="26" r="23" fill="none" stroke="#FFFFFF" strokeWidth="3" strokeDasharray={RING} strokeDashoffset={RING * (1 - seconds / total)} strokeLinecap="round" className="transition-[stroke-dashoffset] duration-1000 ease-linear motion-reduce:transition-none" />
 						</svg>
-						<span className="absolute inset-0 grid place-items-center font-mono text-[15px] font-medium tabular-nums">{seconds}</span>
+						<span className="absolute inset-0 grid place-items-center text-sm font-medium">{seconds}</span>
 					</div>
 					<div className="min-w-0 flex-1">
 						<p className="text-xs text-[#A8AAAD]">{tr('Up next', 'A seguir')}</p>
-						<p className="font-reading text-lg leading-snug">{nextTitle}</p>
+						<p className="text-base leading-snug font-medium">{nextTitle}</p>
 						<p className="sr-only">{tr(`Starts in ${seconds} s`, `Começa em ${seconds} s`)}</p>
 					</div>
 				</div>

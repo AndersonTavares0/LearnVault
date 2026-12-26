@@ -19,7 +19,7 @@ use crate::{
     catalog::private_no_store,
     study::{
         registered_library_ids, require_media_access, run_study, study_failure_response,
-        user_or_response,
+        user_or_response, visible_media,
     },
 };
 
@@ -130,7 +130,7 @@ pub(crate) async fn due_count(State(state): State<AppState>, headers: HeaderMap)
     let registry = state.clone();
 
     match run_study(&state, move |db| {
-        let registered = registered_library_ids(db, &registry)?;
+        let visible = visible_media(db, &registry, &owner, admin)?;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
@@ -141,15 +141,7 @@ pub(crate) async fn due_count(State(state): State<AppState>, headers: HeaderMap)
         let cards = learnvault_core::list_all_flashcards(db, &owner)?;
         let due = cards
             .into_iter()
-            .filter(|card| {
-                !card.suspended
-                    && card.next_due <= now
-                    && learnvault_core::find_media_library_id(db, &card.media_id)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|library| registered.contains(&library))
-                    && require_media_access(db, &owner, admin, &card.media_id).is_ok()
-            })
+            .filter(|card| !card.suspended && card.next_due <= now && visible(&card.media_id))
             .count();
         Ok(DueResponse {
             due: i64::try_from(due).unwrap_or(i64::MAX),

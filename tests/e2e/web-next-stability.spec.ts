@@ -111,7 +111,7 @@ test('optional encrypted backup handles wrong passphrases safely and restores wh
 		expect(data.status).not.toBe('running');
 	}).toPass({ timeout: 10_000 });
 	await page.locator('#backup-file').setInputFiles(lvPath);
-	const restorePassword = page.getByLabel('Backup password').last();
+	const restorePassword = page.getByLabel('Backup password', { exact: true });
 	await restorePassword.fill('wrong passphrase attempt');
 	await page.getByRole('button', { name: 'Restore from this backup…' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Replace and restore' }).click();
@@ -142,7 +142,7 @@ test('progress links to watch history, player shortcuts respect focus scope, and
 	await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible();
 	await expectNoAxeViolations(page, 'progress with history link');
 	await page.goto(`${origin}/#/history`);
-	await expect(page.getByRole('heading', { level: 1, name: 'History' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: 'Watch history' })).toBeVisible();
 
 	// Lesson: create a flashcard, then test inline review retry on failure.
 	await page.goto(`${origin}/#/library`);
@@ -185,7 +185,7 @@ test('anki cloze, paste import with duplicate skip, inline session edit, and tsv
 
 	// Empty-state Anki import on /review via paste preview (including a Cloze card and duplicate check).
 	await page.getByRole('link', { name: 'Review', exact: true }).click();
-	await expect(page.getByRole('heading', { level: 1, name: 'Cards to review' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: 'Review' })).toBeVisible();
 	await page.getByRole('button', { name: /Import from Anki/ }).click();
 	await page.getByRole('button', { name: /Paste from Anki/i }).click();
 	await page.getByLabel('Paste Anki export or delimited lines').fill('The {{c1::borrow checker::rust}} enforces aliasing rules.\tChecked at compile time\n"Line 1\nLine 2"\t"Multi-line answer"\n"Line 1\nLine 2"\t"Multi-line answer"');
@@ -198,7 +198,7 @@ test('anki cloze, paste import with duplicate skip, inline session edit, and tsv
 	// Deck overview appears with course link and Anki export dialog.
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
 	await expect(page.getByRole('dialog', { name: /Export cards/i })).toBeVisible();
-	await expect(page.getByRole('radio', { name: /Anki/i })).toBeVisible();
+	await expect(page.getByRole('radio', { name: /Anki · tab/i })).toBeVisible();
 	await page.keyboard.press('Escape');
 	await page.getByRole('link', { name: /^Review all \d+/ }).click();
 
@@ -245,7 +245,7 @@ test('anki import retries only the unsaved cards after a partial failure, even w
 	await page.getByRole('button', { name: 'Done' }).click();
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
 	await expect(page.getByRole('dialog', { name: /Export cards/i })).toBeVisible();
-	await expect(page.getByRole('radio', { name: /Anki/i })).toBeVisible();
+	await expect(page.getByRole('radio', { name: /Anki · tab/i })).toBeVisible();
 	await page.keyboard.press('Escape');
 
 	await page.reload();
@@ -263,7 +263,7 @@ test('saving and cancelling a lesson note returns keyboard focus to the opener',
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
-	await page.getByRole('link', { name: 'Start course' }).press('Enter');
+	await page.getByRole('link', { name: /^Start course / }).press('Enter');
 	await page.getByRole('tab', { name: /^Notes/ }).press('Enter');
 	const draft = page.getByRole('textbox', { name: /Note at/ });
 	await draft.click();

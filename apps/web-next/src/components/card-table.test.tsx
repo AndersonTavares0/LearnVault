@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '@/lib/i18n';
 import { transport, type Catalog, type Flashcard } from '@/lib/transport';
+import { chooseOption } from '@/test/choose-option';
 import { renderApp } from '@/test/render-app';
 
 const lesson = (id: string, title: string) => ({ title, path: `c/${id}`, role: 'lesson' as const, files: [{ name: `${id}.mp4`, path: `c/${id}.mp4`, size: 1, mediaId: id, kind: 'media', availability: 'available' }], looseFiles: [], children: [] });
@@ -29,25 +30,47 @@ describe('all cards table', () => {
 		const table = await screen.findByRole('table', { name: 'All cards' });
 		expect(within(table).getAllByRole('row')).toHaveLength(4);
 		expect(within(table).getByText('Cloze')).toBeTruthy();
-		fireEvent.change(screen.getByLabelText('Deck'), { target: { value: 'go' } });
+		await chooseOption('Deck', 'Go');
 		expect(within(table).getAllByRole('row')).toHaveLength(2);
-		fireEvent.change(screen.getByLabelText('Deck'), { target: { value: '' } });
+		await chooseOption('Deck', 'All decks');
 		fireEvent.change(screen.getByLabelText('Search cards'), { target: { value: 'back b' } });
 		expect(within(table).getAllByRole('row')).toHaveLength(2);
 		fireEvent.change(screen.getByLabelText('Search cards'), { target: { value: '' } });
 		fireEvent.click(within(table).getByRole('button', { name: 'front a' }));
-		const panel = screen.getByRole('complementary', { name: 'Selected card' });
+		const panel = await screen.findByRole('dialog', { name: 'Edit card' });
 		fireEvent.change(within(panel).getByLabelText('Front'), { target: { value: 'front edited' } });
 		fireEvent.click(within(panel).getByRole('button', { name: 'Save' }));
 		await waitFor(() => expect(update).toHaveBeenCalledWith('a', 'front edited', 'back a'));
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 	});
 
 	it('deletes the selected card after confirming', async () => {
 		const remove = vi.spyOn(transport, 'deleteFlashcard').mockResolvedValue(undefined);
 		renderApp('/review', { catalog });
 		await screen.findByRole('table', { name: 'All cards' });
-		fireEvent.click(within(screen.getByRole('complementary', { name: 'Selected card' })).getByRole('button', { name: 'Delete' }));
+		expect(screen.queryByRole('dialog')).toBeNull();
+		fireEvent.click(screen.getByRole('button', { name: 'front a' }));
+		fireEvent.click(within(await screen.findByRole('dialog', { name: 'Edit card' })).getByRole('button', { name: 'Delete' }));
 		fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete card' }));
 		await waitFor(() => expect(remove).toHaveBeenCalledWith('a'));
+	});
+
+	it('lists under Due every card a review would queue, new ones included, and hides empty states', async () => {
+		vi.mocked(transport.listFlashcards).mockResolvedValue([card('a', 'own'), card('b', 'own'), { ...card('c', 'chan'), intervalDays: 25, nextDue: Math.floor(Date.now() / 1000) + 9e5 }, { ...card('d', 'chan'), suspended: true }]);
+		renderApp('/review', { catalog });
+		const table = await screen.findByRole('table', { name: 'All cards' });
+		const group = screen.getByRole('group', { name: 'Card state' });
+		const rows = () => within(table).getAllByRole('row').length - 1;
+		for (const [name, count] of [['Due2', 2], ['New2', 2], ['Scheduled1', 1], ['Mastered1', 1], ['Suspended1', 1], ['All4', 4]] as const) {
+			fireEvent.click(within(group).getByRole('button', { name }));
+			expect(rows()).toBe(count);
+		}
+		expect(within(group).queryByRole('button', { name: /^Learning/ })).toBeNull();
+	});
+
+	it('shows blanks and Markdown as plain text', async () => {
+		vi.mocked(transport.listFlashcards).mockResolvedValue([card('a', 'own', 'The {{c1::stack::hint}} is **fast**')]);
+		renderApp('/review', { catalog });
+		expect(await screen.findByRole('button', { name: 'The stack is fast' })).toBeTruthy();
 	});
 });

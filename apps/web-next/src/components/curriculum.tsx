@@ -1,12 +1,14 @@
-import { ArrowDown, ArrowUp, Bookmark, ChevronRight, Circle, CircleCheck, FileText, Headphones, Star, TriangleAlert, Video } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bookmark, ChevronRight, Circle, CircleCheck, FileText, Headphones, MoreHorizontal, Star, TriangleAlert, Video } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { courseProgress, formatCount, formatTotalDuration, isLessonMissing, lessonDurationSeconds, lessonPageCount, nodeDurationSeconds } from '@/lib/catalog';
 import { lessonPdfId } from '@/lib/pdf';
 import { tr } from '@/lib/i18n';
 import { formatDuration, studySyncSupported } from '@/lib/player';
 import { href } from '@/lib/router';
+import { normalizeForSearch } from '@/lib/search';
 import type { CatalogNode } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { useSetLessonCompleted, useToggleLessonFavorite } from '@/app/data';
@@ -22,6 +24,8 @@ type Props = {
 	activePath?: string | null;
 	/** Opens the starting lesson’s module without marking the lesson as active. */
 	initialOpenPath?: string | null;
+	/** The whole course, when `nodes` holds only what a search or a filter matched: numbers stay the same and every module starts open. */
+	filteredFrom?: CatalogNode[];
 	/** Bumping `n` opens or closes every module at once (the Expand all / Collapse all buttons). */
 	signal?: { open: boolean; n: number };
 	/** Tighter rows for the player sidebar: shorter lessons and modules. */
@@ -76,6 +80,8 @@ function swapSiblings(paths: string[], index: number, delta: -1 | 1): string[] {
 // Walks the children rather than trusting path prefixes: on a course picked inside an SMB or
 // WebDAV source a module's path is relative to the course while its lessons keep the full path.
 const contains = (node: CatalogNode, path: string | null | undefined): boolean => Boolean(path) && (node.path === path || path!.startsWith(`${node.path}/`) || node.children.some((child) => contains(child, path)));
+/** "Module 1", "Semana 3 - Intro": the title carries its own number, so the list adds none. */
+const numberedTitle = /^(module|modulo|unit|unidade|week|semana|chapter|capitulo|part|parte|section|secao)\s*\d/;
 /** Course-wide lesson numbers, so a module's lessons continue the count from the previous module. */
 const lessonNumbers = (nodes: CatalogNode[], numbers = new Map<string, number>()): Map<string, number> => {
 	for (const node of nodes) {
@@ -105,16 +111,17 @@ const sheetChevron = 'size-4 shrink-0 text-muted-foreground transition-transform
  * the course page and the player sidebar.
  */
 export function Curriculum(props: Props) {
-	const numbers = lessonNumbers(props.nodes);
-	const labels = lessonLabels(props.nodes);
+	const all = props.filteredFrom ?? props.nodes;
+	const numbers = lessonNumbers(all);
+	const labels = lessonLabels(all);
 	const rootSiblings = props.nodes.map((node) => node.path);
 	return (
-		<ul className={cn(props.compact ? 'space-y-px' : 'overflow-hidden rounded-xl border border-border bg-card')}>
+		<ul className={cn(props.compact ? 'space-y-px' : 'border-y border-[var(--study-rule)]')}>
 			{props.nodes.map((node, index) => (
 				<CurriculumNode
 					key={node.path}
 					node={node}
-					index={index + 1}
+					index={props.filteredFrom ? all.findIndex(({ path }) => path === node.path) + 1 : index + 1}
 					numbers={numbers}
 					labels={labels}
 					parentPath=""
@@ -134,22 +141,20 @@ function ReorderControls({ title, siblingIndex, siblingPaths, parentPath, disabl
 			<Button
 				type="button"
 				variant="ghost"
-				size="icon"
-				className="size-9"
+				size="icon-sm"
 				disabled={disabled || siblingIndex === 0}
 				aria-label={tr(`Move “${title}” up`, `Mover “${title}” para cima`)}
-				onClick={(event) => { event.preventDefault(); event.stopPropagation(); onMove(parentPath, swapSiblings(siblingPaths, siblingIndex, -1)); }}
+				onClick={() => onMove(parentPath, swapSiblings(siblingPaths, siblingIndex, -1))}
 			>
 				<ArrowUp className="size-3.5" aria-hidden="true" />
 			</Button>
 			<Button
 				type="button"
 				variant="ghost"
-				size="icon"
-				className="size-9"
+				size="icon-sm"
 				disabled={disabled || siblingIndex === siblingPaths.length - 1}
 				aria-label={tr(`Move “${title}” down`, `Mover “${title}” para baixo`)}
-				onClick={(event) => { event.preventDefault(); event.stopPropagation(); onMove(parentPath, swapSiblings(siblingPaths, siblingIndex, 1)); }}
+				onClick={() => onMove(parentPath, swapSiblings(siblingPaths, siblingIndex, 1))}
 			>
 				<ArrowDown className="size-3.5" aria-hidden="true" />
 			</Button>
@@ -158,7 +163,7 @@ function ReorderControls({ title, siblingIndex, siblingPaths, parentPath, disabl
 }
 
 function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { node: CatalogNode; index?: number; moduleTitle?: string }) {
-	const [open, setOpen] = useState(() => contains(node, props.activePath ?? props.initialOpenPath));
+	const [open, setOpen] = useState(() => props.filteredFrom !== undefined || contains(node, props.activePath ?? props.initialOpenPath));
 	const [seen, setSeen] = useState(props.signal?.n ?? 0);
 	if (props.signal && props.signal.n !== seen) {
 		setSeen(props.signal.n);
@@ -177,56 +182,43 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 	const childSiblings = node.children.map((child) => child.path);
 	const mediaIds = !props.compact && props.onBatchComplete ? moduleMediaIds(node) : [];
 	const allModuleDone = mediaIds.length > 0 && mediaIds.every((id) => props.completed.has(id));
-	const lessonsInside = node.children.length;
 	const missingInside = props.compact ? 0 : countMissing(node);
 	const moduleCount = countLessons(node);
 	const moduleDuration = props.compact ? 0 : nodeDurationSeconds(node);
+	const reordering = Boolean(props.reorderMode && props.onMove);
+	const hasMenu = !reordering && studySyncSupported && mediaIds.length > 0;
 	return (
-		<li className={cn(!props.compact && 'border-t border-[var(--study-rule)] first:border-t-0')}>
+		<li className={cn(!props.compact && 'relative border-t border-[var(--study-rule)] first:border-t-0')}>
 			<details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="group">
 				{props.compact ? (
-				<summary className={cn('flex h-9 cursor-pointer list-none items-center gap-2 border-t border-[var(--study-rule)] px-2 text-[13px] text-secondary-foreground transition-colors duration-150 group-open:border-t-0 group-open:pt-1 group-open:pb-2.5 group-open:h-auto group-open:font-semibold group-open:text-foreground hover:text-foreground [&::-webkit-details-marker]:hidden', current && 'text-foreground')}>
+				<summary className={cn('flex h-9 cursor-pointer list-none items-center gap-2 border-t border-[var(--study-rule)] px-2 text-xs text-secondary-foreground transition-colors duration-150 touch:min-h-11 group-open:border-t-0 group-open:pt-1 group-open:pb-2.5 group-open:h-auto group-open:font-semibold group-open:text-foreground hover:text-foreground [&::-webkit-details-marker]:hidden', current && 'text-foreground')}>
 					<ChevronRight className="size-4 shrink-0 text-muted-foreground group-open:hidden" aria-hidden="true" />
-					<span className="min-w-0 flex-1 truncate">{index !== undefined && `${tr('Module', 'Módulo')} ${index} · `}{node.title}{current && <span className="sr-only">{tr(' (current module)', ' (módulo atual)')}</span>}</span>
-					{total > 0 && <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground" aria-hidden="true">{done}/{total}</span>}
+					<span className="min-w-0 flex-1 truncate">{index !== undefined && !numberedTitle.test(normalizeForSearch(node.title)) && `${tr('Module', 'Módulo')} ${index} · `}{node.title}{current && <span className="sr-only">{tr(' (current module)', ' (módulo atual)')}</span>}</span>
+					{total > 0 && <span className="shrink-0 font-normal text-muted-foreground" aria-hidden="true">{done}/{total}</span>}
 					{total > 0 && <span className="sr-only">{tr(`${done} of ${total} done`, `${done} de ${total} concluídas`)}</span>}
 				</summary>
 				) : (
-				<summary className="flex min-h-[52px] cursor-pointer list-none items-center gap-3 py-0 pr-3 pl-4 transition-colors duration-150 group-open:bg-[var(--sheet-soft)] hover:text-foreground [&::-webkit-details-marker]:hidden">
+				<summary className={cn('flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-sm py-2 transition-colors duration-150 hover:bg-[var(--sheet-soft)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden', reordering ? 'pr-24' : hasMenu ? 'pr-12' : 'pr-2')}>
 					<ChevronRight className={sheetChevron} aria-hidden="true" />
-					{index !== undefined && <span className="w-[18px] shrink-0 font-mono text-sm tabular-nums text-muted-foreground" aria-hidden="true">{index}</span>}
-					<span className="min-w-0 flex-1 truncate font-semibold">{node.title}</span>
-					<span className="hidden shrink-0 text-[13px] text-muted-foreground sm:inline">
-						{lessonsInside > 0 && moduleCount > 0 ? formatCount(moduleCount, tr('lesson', 'aula'), tr('lessons', 'aulas')) : ''}
-						{moduleDuration > 0 && ` · ${formatTotalDuration(moduleDuration)}`}
-						{missingInside > 0 && ` · ${tr(`${missingInside} without media`, `${missingInside} sem mídia`)}`}
+					{index !== undefined && <span className="w-5 shrink-0 text-sm text-muted-foreground" aria-hidden="true">{index}</span>}
+					<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+						<span className="line-clamp-2 text-sm font-semibold wrap-anywhere">{node.title}</span>
+						<span className="text-xs text-muted-foreground">
+							{moduleCount > 0 && formatCount(moduleCount, tr('lesson', 'aula'), tr('lessons', 'aulas'))}
+							{moduleDuration > 0 && ` · ${formatTotalDuration(moduleDuration)}`}
+							{missingInside > 0 && <span className="text-due-text">{` · ${tr(`${missingInside} without media`, `${missingInside} sem mídia`)}`}</span>}
+						</span>
 					</span>
 					{total > 0 && (
-						<span className="flex w-[92px] shrink-0 items-center gap-2">
-							<span aria-hidden="true" className="h-[3px] flex-1 overflow-hidden rounded-full bg-[var(--study-rule)]"><span className="block h-full bg-primary" style={{ width: `${(done / total) * 100}%` }} /></span>
-							<span className="font-mono text-xs tabular-nums text-muted-foreground"><span className="sr-only">{tr(`${done} of ${total} done`, `${done} de ${total} concluídas`)}</span><span aria-hidden="true">{done}/{total}</span></span>
+						<span className="flex shrink-0 items-center gap-2.5">
+							<span aria-hidden="true" className="h-1 w-16 overflow-hidden rounded-full bg-[var(--segment)] max-sm:hidden"><span className="block h-full rounded-full bg-ink-blue" style={{ width: `${(done / total) * 100}%` }} /></span>
+							<span className="min-w-9 text-right text-xs text-muted-foreground"><span className="sr-only">{tr(`${done} of ${total} done`, `${done} de ${total} concluídas`)}</span><span aria-hidden="true">{done}/{total}</span></span>
 						</span>
-					)}
-					{props.reorderMode && props.onMove && (
-						<ReorderControls title={node.title} siblingIndex={props.siblingIndex} siblingPaths={props.siblingPaths} parentPath={props.parentPath} disabled={props.reordering} onMove={props.onMove} />
 					)}
 				</summary>
 				)}
-				{!props.compact && studySyncSupported && props.onBatchComplete && mediaIds.length > 0 && (
-					<div className="flex justify-end border-t border-[var(--study-rule)] px-3 py-1">
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							disabled={props.batchPending}
-							onClick={() => props.onBatchComplete!(mediaIds, !allModuleDone)}
-						>
-							{allModuleDone ? tr('Mark module incomplete', 'Desmarcar módulo') : tr('Mark module complete', 'Marcar módulo como concluído')}
-						</Button>
-					</div>
-				)}
 				{node.children.length > 0 && (
-					<ul className={cn(!props.compact && 'pt-1 pb-2')}>
+					<ul className={cn(!props.compact && 'pb-3')}>
 						{node.children.map((child, childIndex) => (
 							<CurriculumNode
 								key={child.path}
@@ -241,10 +233,26 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 					</ul>
 				)}
 			</details>
+			{/* Beside the summary, not inside it: a control within a control has no keyboard or screen-reader meaning. */}
+			{!props.compact && (reordering || hasMenu) && (
+				<span className="absolute top-0 right-0 flex h-14 items-center">
+					{reordering ? (
+						<ReorderControls title={node.title} siblingIndex={props.siblingIndex} siblingPaths={props.siblingPaths} parentPath={props.parentPath} disabled={props.reordering} onMove={props.onMove!} />
+					) : (
+						<DropdownMenu>
+							<DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={tr(`Actions for “${node.title}”`, `Ações de “${node.title}”`)} />}><MoreHorizontal aria-hidden="true" /></DropdownMenuTrigger>
+							<DropdownMenuContent align="end" className="min-w-56">
+								<DropdownMenuItem disabled={props.batchPending} onClick={() => props.onBatchComplete!(mediaIds, !allModuleDone)}>
+									{allModuleDone ? tr('Mark module incomplete', 'Desmarcar módulo') : tr('Mark module complete', 'Marcar módulo como concluído')}
+								</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
+					)}
+				</span>
+			)}
 		</li>
 	);
 }
-
 
 function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, activePath, compact, resumeSeconds, labels, reorderMode, reordering, onMove, parentPath, siblingPaths, siblingIndex }: NodeProps & { node: CatalogNode; moduleTitle?: string }) {
 	const setCompleted = useSetLessonCompleted();
@@ -254,7 +262,7 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 	const isDone = Boolean(mediaId && completed.has(mediaId));
 	const isFavorite = Boolean(mediaId && favorites.has(mediaId));
 	const active = activePath === node.path;
-	// Only a lesson still to study carries the amber marker; a finished one never does.
+	// Only a lesson still to study carries the bookmark; a finished one never does.
 	const current = active && !isDone;
 	const label = /^(lesson|aula)(\s+\d+)?$/i.test(node.title.trim()) && moduleTitle ? moduleTitle : node.title;
 	const singleInModule = !compact && moduleTitle === label;
@@ -267,54 +275,58 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 		box.scrollTop += element.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2 + element.clientHeight / 2;
 	}, [active, compact]);
 
+	const markIcon = missing ? <TriangleAlert className="size-4 text-due" aria-hidden="true" />
+		: isDone ? <CircleCheck className="size-4 text-ink-blue" aria-hidden="true" />
+		: (compact ? active : current) ? <Bookmark className="size-4 fill-ink-blue text-ink-blue" aria-hidden="true" />
+		: <Circle className="size-4 text-input" aria-hidden="true" />;
+	const toggle = studySyncSupported && mediaId && !missing ? (
+		<Button variant="ghost" size="icon-xs" className="relative z-10" aria-pressed={isDone} disabled={setCompleted.isPending} onClick={() => setCompleted.mutate({ mediaId, completed: !isDone })}
+			aria-label={isDone ? tr(`Mark “${node.title}” as not completed`, `Marcar “${node.title}” como não concluída`) : tr(`Mark “${node.title}” as completed`, `Marcar “${node.title}” como concluída`)}>
+			{markIcon}
+		</Button>
+	) : (
+		<span className="grid size-8 shrink-0 place-items-center touch:size-11" aria-hidden="true">{markIcon}</span>
+	);
+	const failed = (setCompleted.isError || toggleFavorite.isError) && <span role="alert" className="text-xs font-normal text-destructive">{tr('Not saved. Try again.', 'Não foi salvo. Tente de novo.')}</span>;
+
 	if (!compact) {
 		const noteCount = mediaId ? noted?.get(mediaId) ?? 0 : 0;
-		const sub = missing ? tr('Missing media: the file is no longer in the folder', 'Mídia ausente: o arquivo não está mais na pasta') : current ? (resumeSeconds ? tr(`You stopped at ${formatDuration(resumeSeconds)}`, `Você parou em ${formatDuration(resumeSeconds)}`) : tr('Up next', 'A seguir')) : null;
+		const sub = missing ? tr('Missing media: the file is no longer in the folder', 'Mídia ausente: o arquivo não está mais na pasta') : current ? (resumeSeconds ? (lessonPdfId(node) ? tr(`You stopped on page ${resumeSeconds}`, `Você parou na página ${resumeSeconds}`) : tr(`You stopped at ${formatDuration(resumeSeconds)}`, `Você parou em ${formatDuration(resumeSeconds)}`)) : tr('Up next', 'A seguir')) : null;
 		const duration = missing ? null : lessonDurationSeconds(node);
 		const pages = missing || duration !== null ? null : lessonPageCount(node);
 		const KindGlyph = lessonKind(node) === 'audio' ? Headphones : lessonKind(node) === 'video' ? Video : FileText;
-		const markIcon = missing ? <TriangleAlert className="size-4 text-due" aria-hidden="true" />
-			: isDone ? <CircleCheck className="size-4 text-foreground" aria-hidden="true" />
-			: current ? <Bookmark className="size-4 fill-ink-blue text-ink-blue" aria-hidden="true" />
-			: <Circle className="size-4 text-border-strong" aria-hidden="true" />;
 		return (
-			<li ref={row} className={cn('relative flex min-h-[58px] items-center gap-3 py-1.5 pr-4 pl-10 max-sm:pl-4 transition-colors duration-150', current && 'bg-ink-blue-soft/60', missing && 'opacity-75')}>
-				{studySyncSupported && mediaId && !missing ? (
-					<Button variant="ghost" size="icon" className="size-8 shrink-0" aria-pressed={isDone} disabled={setCompleted.isPending} onClick={() => setCompleted.mutate({ mediaId, completed: !isDone })}
-						aria-label={isDone ? tr(`Mark “${node.title}” as not completed`, `Marcar “${node.title}” como não concluída`) : tr(`Mark “${node.title}” as completed`, `Marcar “${node.title}” como concluída`)}>
-						{markIcon}
-					</Button>
-				) : (
-					<span className="grid size-8 shrink-0 place-items-center" aria-hidden="true">{markIcon}</span>
-				)}
-				<span className="w-[30px] shrink-0 font-mono text-[13px] tabular-nums text-muted-foreground" aria-hidden="true">{labels.get(node.path)}</span>
+			<li ref={row} className={cn('group/row relative flex min-h-12 items-center gap-2 rounded-lg py-1.5 pr-2 transition-colors duration-150 sm:pl-6', current ? 'bg-ink-blue-soft' : !missing && 'hover:bg-[var(--sheet-soft)]')}>
+				{toggle}
+				<span className="w-8 shrink-0 text-xs text-muted-foreground" aria-hidden="true">{labels.get(node.path)}</span>
 				{missing ? (
-					<span className="flex min-w-0 flex-col">
+					<span className="flex min-w-0 flex-1 flex-col text-sm text-muted-foreground">
 						<span className="line-clamp-2 wrap-anywhere">{label}</span>
 						<span className="text-xs text-due-text">{sub}</span>
 					</span>
 				) : (
-					<Link to={href('course', courseId, node.path).replace(/^#/, '')} className={cn('flex min-h-9 min-w-0 flex-col justify-center rounded-md hover:underline', current && 'font-semibold')}>
+					// The link covers the row; the two toggles sit above it.
+					<Link to={href('course', courseId, node.path).replace(/^#/, '')} className={cn('flex min-w-0 flex-1 flex-col justify-center text-sm outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-ring/50', current ? 'font-semibold' : 'font-medium', isDone && 'text-muted-foreground')}>
 						{singleInModule && <span className="sr-only">{tr('Open lesson ', 'Abrir aula ')}</span>}
 						<span className="line-clamp-2 wrap-anywhere">{label}</span>
 						{sub && <span className="text-xs font-normal text-ink-blue-text">{sub}</span>}
 					</Link>
 				)}
-				<span aria-hidden="true" className="dot-leader hidden !self-center sm:block" />
-				<span className="ml-auto flex shrink-0 items-center gap-3 text-xs text-muted-foreground sm:ml-0">
-					{noteCount > 0 && <span>{noteCount === 1 ? tr('1 note', '1 nota') : tr(`${noteCount} notes`, `${noteCount} notas`)}</span>}
-					{duration !== null && <span className="font-mono tabular-nums">{formatDuration(duration)}</span>}
-					{pages !== null && <span className="font-mono tabular-nums">{pages} p.</span>}
-					{studySyncSupported && mediaId && !missing && (
-						<Button variant="ghost" size="icon" className="size-7" aria-pressed={isFavorite} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ mediaId, favorite: !isFavorite })}
+				{failed}
+				<span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+					{noteCount > 0 && <span className="max-sm:hidden">{noteCount === 1 ? tr('1 note', '1 nota') : tr(`${noteCount} notes`, `${noteCount} notas`)}</span>}
+					{studySyncSupported && mediaId && !missing && !(reorderMode && onMove) && (
+						<Button variant="ghost" size="icon-xs" className={cn('relative transition-opacity', !isFavorite && 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 touch:opacity-100')} aria-pressed={isFavorite} disabled={toggleFavorite.isPending} onClick={() => toggleFavorite.mutate({ mediaId, favorite: !isFavorite })}
 							aria-label={isFavorite ? tr(`Remove “${node.title}” from favorites`, `Remover “${node.title}” dos favoritos`) : tr(`Add “${node.title}” to favorites`, `Adicionar “${node.title}” aos favoritos`)}>
-							<Star className={cn('size-4', isFavorite ? 'fill-due text-due' : 'text-muted-foreground')} />
+							<Star className={cn('size-4', isFavorite ? 'fill-due text-due' : 'text-muted-foreground')} aria-hidden="true" />
 						</Button>
 					)}
-					<KindGlyph className="size-4" aria-hidden="true" />
+					{duration !== null && <span className="min-w-10 text-right">{formatDuration(duration)}</span>}
+					{pages !== null && <span className="min-w-10 text-right">{pages} p.</span>}
+					<KindGlyph className="size-4 max-sm:hidden" aria-hidden="true" />
 				</span>
 				{reorderMode && onMove && (
-					<ReorderControls title={label} siblingIndex={siblingIndex} siblingPaths={siblingPaths} parentPath={parentPath} disabled={reordering} onMove={onMove} />
+					<span className="relative"><ReorderControls title={label} siblingIndex={siblingIndex} siblingPaths={siblingPaths} parentPath={parentPath} disabled={reordering} onMove={onMove} /></span>
 				)}
 			</li>
 		);
@@ -322,32 +334,22 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 	// Player column: one flat 36px row per lesson, the open one on the blue wash.
 	const compactDuration = missing ? null : lessonDurationSeconds(node);
 	const compactPages = missing || compactDuration !== null ? null : lessonPageCount(node);
-	const compactIcon = missing ? <TriangleAlert className="size-4 text-due" aria-hidden="true" />
-		: isDone ? <CircleCheck className="size-4 text-foreground" aria-hidden="true" />
-		: active ? <Bookmark className="size-4 fill-ink-blue text-ink-blue" aria-hidden="true" />
-		: <Circle className="size-4 text-border-strong" aria-hidden="true" />;
 	return (
-		<li ref={row} className={cn('relative flex h-9 items-center gap-1 rounded-[7px] pr-2 pl-1 text-[13px] transition-colors duration-150', active && 'bg-ink-blue-soft font-semibold')}>
-			{studySyncSupported && mediaId && !missing ? (
-				<Button variant="ghost" size="icon" className="size-7 shrink-0" aria-pressed={isDone} disabled={setCompleted.isPending} onClick={() => setCompleted.mutate({ mediaId, completed: !isDone })}
-					aria-label={isDone ? tr(`Mark “${node.title}” as not completed`, `Marcar “${node.title}” como não concluída`) : tr(`Mark “${node.title}” as completed`, `Marcar “${node.title}” como concluída`)}>
-					{compactIcon}
-				</Button>
-			) : (
-				<span className="grid size-7 shrink-0 place-items-center" aria-hidden="true">{compactIcon}</span>
-			)}
+		<li ref={row} className={cn('relative flex min-h-9 items-center gap-1 rounded-lg pr-2 pl-0.5 text-xs transition-colors duration-150 touch:min-h-11', active && 'bg-ink-blue-soft font-semibold')}>
+			{toggle}
 			{missing ? (
 				<div className="flex min-w-0 flex-1 items-center gap-2 text-muted-foreground">
 					<span className="min-w-0 flex-1 truncate">{labels.get(node.path)} {label}</span>
-					<span className="shrink-0 text-[11px]">{tr('Missing media', 'Mídia ausente')}</span>
+					<span className="shrink-0 text-2xs">{tr('Missing media', 'Mídia ausente')}</span>
 				</div>
 			) : (
-				<Link to={href('course', courseId, node.path).replace(/^#/, '')} aria-current={active ? 'page' : undefined} className="flex min-w-0 flex-1 items-center gap-2 rounded-md hover:underline">
+				<Link to={href('course', courseId, node.path).replace(/^#/, '')} aria-current={active ? 'page' : undefined} className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-md touch:min-h-11 hover:underline">
 					<span className="min-w-0 flex-1 truncate"><span className="sr-only">{tr('Open lesson ', 'Abrir aula ')}</span>{labels.get(node.path)} {label}</span>
-					{compactDuration !== null && <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground tabular-nums">{formatDuration(compactDuration)}</span>}
-					{compactPages !== null && <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground tabular-nums">{compactPages} p.</span>}
+					{compactDuration !== null && <span className="shrink-0 font-normal text-muted-foreground">{formatDuration(compactDuration)}</span>}
+					{compactPages !== null && <span className="shrink-0 font-normal text-muted-foreground">{compactPages} p.</span>}
 				</Link>
 			)}
+			{failed}
 			{reorderMode && onMove && (
 				<ReorderControls title={label} siblingIndex={siblingIndex} siblingPaths={siblingPaths} parentPath={parentPath} disabled={reordering} onMove={onMove} />
 			)}
