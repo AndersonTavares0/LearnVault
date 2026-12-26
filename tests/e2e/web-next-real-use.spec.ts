@@ -114,7 +114,6 @@ test('signing out in one tab sends the other tab to the sign-in page', async ({ 
 	await other.goto(`${origin}/#/you`);
 	await other.getByRole('button', { name: 'Sign out' }).last().click();
 	await expect(other.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-	await page.goto(`${origin}/#/history`);
 	await expect(page.getByText('Your session expired. Sign in again to continue.')).toBeVisible();
 });
 

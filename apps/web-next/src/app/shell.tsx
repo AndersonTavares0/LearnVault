@@ -28,7 +28,7 @@ import { SESSION_EXPIRED_EVENT } from '@/lib/session-guard';
 import { studySyncSupported } from '@/lib/player';
 import { transport, transportKind } from '@/lib/transport';
 import { cn } from '@/lib/utils';
-import { keys, useCatalog, useRecent, useSession } from './data';
+import { keys, useCatalog, useRecent, useSession, SIGNED_OUT_KEY } from './data';
 import { safeStorage } from './preferences';
 import { useSignOutFlow } from './sign-out';
 
@@ -198,8 +198,13 @@ export function AppShell() {
 			setSessionExpired(true);
 			void client.invalidateQueries({ queryKey: keys.session });
 		};
+		const onStorage = (event: StorageEvent) => { if (event.key === SIGNED_OUT_KEY) onExpired(); };
 		window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
-		return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+		window.addEventListener('storage', onStorage);
+		return () => {
+			window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+			window.removeEventListener('storage', onStorage);
+		};
 	}, [client, userId]);
 
 	if (session.isPending) return <p role="status" className="p-8 text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>;

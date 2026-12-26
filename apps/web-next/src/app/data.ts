@@ -136,6 +136,9 @@ export function useSignIn() {
 	});
 }
 
+/** Written at sign-out, so the `storage` event reaches the other tabs. */
+export const SIGNED_OUT_KEY = 'learnvault:signed-out-at';
+
 /** Signs out and drops every cached query so the next user starts clean (docs/design/security.md). */
 export function useSignOut() {
 	const client = useQueryClient();
@@ -146,6 +149,8 @@ export function useSignOut() {
 		onSuccess: () => {
 			client.clear();
 			client.setQueryData(keys.session, { user: null, error: '' });
+			// Other tabs hold the same account in memory; this makes them ask for the session again.
+			try { localStorage.setItem(SIGNED_OUT_KEY, String(Date.now())); } catch { /* storage blocked: their next request finds out */ }
 		}
 	});
 }
