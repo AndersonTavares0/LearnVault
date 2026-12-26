@@ -260,7 +260,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 			const key = `${place.courseId}\0${place.lesson.path}`;
 			if (seen.has(key)) continue;
 			seen.add(key);
-			list.push({ courseId: place.courseId, courseTitle: place.courseTitle, mediaId: entry.mediaId, path: place.lesson.path, title: place.lesson.title, position: entry.positionSeconds, pdf: Boolean(findLessonPdf(place.lesson)) });
+			list.push({ courseId: place.courseId, courseTitle: place.courseTitle, mediaId: entry.mediaId, path: place.lesson.path, title: place.lesson.title, position: entry.completed ? 0 : entry.positionSeconds, pdf: Boolean(findLessonPdf(place.lesson)) });
 			if (list.length >= 4) break;
 		}
 		return list;
@@ -386,7 +386,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		const go: Record<string, string> = { review: '/review', library: '/library', notes: '/notes', progress: '/progress', history: '/history', playback: '/settings#playback', settings: '/settings' };
 		if (id === 'import') navigate('/library', { state: { openImport: true } });
 		else if (go[id]) navigate(go[id]);
-		else if (id === 'resume' && resume) navigate(href('course', resume.courseId, resume.path, resume.position).replace(/^#/, ''));
+		else if (id === 'resume' && resume) navigate(href('course', resume.courseId, resume.path).replace(/^#/, ''));
 		else if (id === 'theme') updateAppearance({ theme: resolveTheme(appearanceStore.get().theme) === 'dark' ? 'light' : 'dark' }, safeStorage());
 		else if (id === 'focus') startTimer();
 	};
@@ -400,7 +400,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		if (item.kind === 'cue') return route(item.hit.courseId, item.hit.lessonPath, item.hit.start);
 		if (item.kind === 'lesson') return route(item.lesson.courseId, item.lesson.path);
 		if (item.kind === 'course') return route(item.course.courseId);
-		if (item.kind === 'recent_lesson') return route(item.lesson.courseId, item.lesson.path, item.lesson.position > 0 ? item.lesson.position : null);
+		if (item.kind === 'recent_lesson') return route(item.lesson.courseId, item.lesson.path);
 		if (item.kind === 'goto') return item.route;
 		return null;
 	};

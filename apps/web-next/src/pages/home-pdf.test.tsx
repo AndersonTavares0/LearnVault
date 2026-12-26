@@ -61,6 +61,6 @@ describe('Library PDF resume', () => {
 
 		const link = await screen.findByRole('link', { name: 'Resume Course: Reading' });
 		expect(link.getAttribute('href')).toContain('c%2FReading');
-		expect(link.getAttribute('href')).toContain('t=3');
+		expect(link.getAttribute('href')).not.toContain('?t=');
 	});
 });

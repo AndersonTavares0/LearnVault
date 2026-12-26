@@ -39,6 +39,10 @@ const fetch = async (...call: [url: string, init?: RequestInit]): Promise<Respon
 	return response;
 };
 
+/** Ends a read that hangs, where the browser can. */
+const timeoutSignal = (ms: number): RequestInit | undefined =>
+	typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? { signal: AbortSignal.timeout(ms) } : undefined;
+
 /** Stable code the server answers with (403) until the temporary credentials are replaced. */
 export const CREDENTIALS_CHANGE_CODE = 'credentials_change_required';
 
@@ -1394,8 +1398,7 @@ export class HttpTransport implements Transport {
 	async me() {
 		if (this.meRequest) return this.meRequest;
 		this.meRequest = (async () => {
-			const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(10_000) : undefined;
-			const response = await request('/api/me', signal ? { signal } : undefined);
+			const response = await request('/api/me', timeoutSignal(10_000));
 			if (response.status === 401) return null;
 			// Any other failure says nothing about the session, so it must not look like a sign-out.
 			if (!response.ok) throw new Error(tr('Could not check your session.', 'Não foi possível verificar sua sessão.'));
@@ -1675,7 +1678,7 @@ export class HttpTransport implements Transport {
 		if (!response.ok) throw new Error(await rootsErrorMessage(response, tr('Could not read the source.', 'Não foi possível ler a fonte.')));
 		return normalizeSourceScan(await response.json());
 	}
-	async studyProgress(mediaId: string) { const response = await fetch(`/api/study/progress?media_id=${encodeURIComponent(mediaId)}`); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 404 ? tr('Media not found.', 'Mídia não encontrada.') : tr('Could not read progress.', 'Não foi possível ler o progresso.')); return normalizeStudyProgress(await response.json()); }
+	async studyProgress(mediaId: string) { const response = await fetch(`/api/study/progress?media_id=${encodeURIComponent(mediaId)}`, timeoutSignal(5000)); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 404 ? tr('Media not found.', 'Mídia não encontrada.') : tr('Could not read progress.', 'Não foi possível ler o progresso.')); return normalizeStudyProgress(await response.json()); }
 	async getPlaybackPreferences() {
 		const response = await fetch('/api/player/preferences');
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load playback preferences.', 'Não foi possível carregar as preferências de reprodução.'));

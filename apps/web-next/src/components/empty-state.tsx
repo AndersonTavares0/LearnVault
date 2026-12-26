@@ -31,7 +31,7 @@ export function ResumeOrBrowse({ variant = 'default' }: { variant?: 'default' | 
 	for (const item of recent.data ?? []) {
 		if (item.completed || item.positionSeconds === 0) continue;
 		const location = findLessonLocation(catalog.data ?? null, item.mediaId);
-		if (location) return <Link to={routerPath(href('course', location.courseId, location.lesson.path, item.positionSeconds))} className={buttonVariants({ variant })}><span className="max-w-[20rem] truncate">{tr(`Resume ${location.courseTitle}`, `Retomar ${location.courseTitle}`)}</span></Link>;
+		if (location) return <Link to={routerPath(href('course', location.courseId, location.lesson.path))} className={buttonVariants({ variant })}><span className="max-w-[20rem] truncate">{tr(`Resume ${location.courseTitle}`, `Retomar ${location.courseTitle}`)}</span></Link>;
 	}
 	return <Link to="/library" className={buttonVariants({ variant })}>{tr('Browse your library', 'Explorar a biblioteca')}</Link>;
 }

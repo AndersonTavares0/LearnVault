@@ -89,6 +89,32 @@ describe('PDF lesson', () => {
 		expect(record).not.toHaveBeenCalled();
 	});
 
+	it('reopens on a newer page read by another device and stays mounted on later refetches', async () => {
+		const { client, router } = renderApp('/course/c/c%2FReading', { catalog });
+		expect((await screen.findByLabelText('Page') as HTMLInputElement).value).toBe('3');
+		await act(() => router.navigate('/settings'));
+
+		vi.spyOn(transport, 'studyProgress').mockResolvedValue(progress('reading', 5));
+		client.setQueryDefaults(['progress'], { staleTime: 0 });
+		await act(() => router.navigate('/course/c/c%2FReading'));
+		const pageField = await screen.findByLabelText('Page') as HTMLInputElement;
+		expect(pageField.value).toBe('5');
+
+		vi.spyOn(transport, 'studyProgress').mockReturnValue(new Promise(() => {}));
+		await act(async () => { void client.refetchQueries({ queryKey: ['progress', 'reading'] }); await new Promise((r) => setTimeout(r, 20)); });
+		expect(client.isFetching({ queryKey: ['progress', 'reading'] })).toBe(1);
+		expect(screen.getByLabelText('Page')).toBe(pageField);
+	});
+
+	it('reopens on the cached page when the refetch fails', async () => {
+		const { router } = renderApp('/course/c/c%2FReading', { catalog });
+		await screen.findByLabelText('Page');
+		await act(() => router.navigate('/settings'));
+		vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('offline'));
+		await act(() => router.navigate('/course/c/c%2FReading'));
+		expect((await screen.findByLabelText('Page') as HTMLInputElement).value).toBe('3');
+	});
+
 	it('B3: keeps the PDF reader open when opened from an outbox entry during a failed progress load and moved to page 1', async () => {
 		localStorage.setItem(progressOutboxKey('http-user:u1'), JSON.stringify([{ mediaId: 'reading', positionSeconds: 3, at: 5 }]));
 		vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('offline'));

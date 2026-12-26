@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearProgressOutbox } from '@/lib/progress-outbox';
 import { transport, type Catalog, type CatalogNode, type FileEntry } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
 
@@ -16,6 +17,7 @@ const catalog: Catalog = {
 };
 
 beforeEach(() => {
+	clearProgressOutbox();
 	localStorage.clear();
 	vi.spyOn(transport, 'mediaCapabilities').mockResolvedValue({ transcoding: false });
 	vi.spyOn(transport, 'studyProgress').mockImplementation(async (id) => ({ mediaId: id, positionSeconds: 0, completed: false, updatedAt: 1, recorded: false }));
@@ -303,5 +305,31 @@ describe('MediaPlayer preferences', () => {
 
 		await act(() => router.navigate('/settings'));
 		expect(mediaSessionMock.playbackState).toBe('none');
+	});
+
+	it('resumes a transcoded stream once when the saved position arrives after it started', async () => {
+		vi.spyOn(transport, 'mediaCapabilities').mockResolvedValue({ transcoding: true });
+		const saved = (positionSeconds: number) => ({ mediaId: 'one.mp4', positionSeconds, completed: false, updatedAt: 1, recorded: true });
+		let answer!: (value: ReturnType<typeof saved>) => void;
+		const studyProgress = vi.spyOn(transport, 'studyProgress').mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (_id, positionSeconds) => saved(positionSeconds));
+		const { client } = renderApp('/course/c/c%2FOne', { catalog });
+		const src = () => screen.getByLabelText('Lesson player: One').getAttribute('src');
+		await screen.findByLabelText('Lesson player: One');
+		await vi.waitFor(() => expect(client.getQueryState(['media-capabilities'])?.status).toBe('success'));
+		fireEvent.click(screen.getByRole('button', { name: 'Player settings' }));
+		fireEvent.click(await screen.findByRole('menuitem', { name: 'Play with transcoding' }));
+		await vi.waitFor(() => expect(src()).toContain('/transcode?'));
+		(screen.getByLabelText('Lesson player: One') as HTMLVideoElement).currentTime = 1;
+
+		await act(async () => { answer(saved(120)); await new Promise((r) => setTimeout(r, 20)); });
+		expect(src()).toContain('start=120');
+		// Resuming is not progress: nothing is written back.
+		expect(record).not.toHaveBeenCalled();
+
+		// A later, further answer finds the stream under way and does not restart it.
+		studyProgress.mockResolvedValue(saved(150));
+		await act(() => client.refetchQueries({ queryKey: ['progress', 'one.mp4'] }));
+		expect(src()).toContain('start=120');
 	});
 });

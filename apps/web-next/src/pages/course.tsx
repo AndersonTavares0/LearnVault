@@ -374,7 +374,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 										)}
 									</>
 								) : continuePath ? (
-									<Link to={path(href('course', courseId, continuePath, resumeLesson ? resumeAt : null))} className={cn(buttonVariants({ size: 'lg' }), 'h-auto min-h-12 py-2 whitespace-normal wrap-anywhere max-sm:w-full')}>
+									<Link to={path(href('course', courseId, continuePath))} className={cn(buttonVariants({ size: 'lg' }), 'h-auto min-h-12 py-2 whitespace-normal wrap-anywhere max-sm:w-full')}>
 										<Play className="fill-current" aria-hidden="true" />{progressUnknown ? tr(`Open${at}`, `Abrir${at}`) : primaryLabel}{nextLesson && <span className="sr-only"> {displayLessonTitle(nextLesson.title, nextLessonLocation?.moduleTitle)}</span>}
 									</Link>
 								) : firstReadable ? (

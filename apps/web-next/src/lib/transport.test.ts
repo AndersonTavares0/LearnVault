@@ -661,9 +661,25 @@ describe('transport contract', () => {
 		const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ media_id: 'm1', position_seconds: 42, completed: false, recorded: true }), { status: 200 }));
 		vi.stubGlobal('fetch', fetchMock);
 		const progress = await new HttpTransport().studyProgress('m1');
-		expect(fetchMock).toHaveBeenCalledWith('/api/study/progress?media_id=m1');
+		expect(fetchMock).toHaveBeenCalledWith('/api/study/progress?media_id=m1', expect.anything());
 		expect(progress).toMatchObject({ mediaId: 'm1', positionSeconds: 42, completed: false, recorded: true });
 		vi.unstubAllGlobals();
+	});
+	it('gives up on a study progress read that hangs for five seconds', async () => {
+		const timer = new AbortController();
+		const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timer.signal);
+		vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+			init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+		})));
+		try {
+			const read = new HttpTransport().studyProgress('m1');
+			expect(timeout).toHaveBeenCalledWith(5000);
+			timer.abort(new DOMException('timed out', 'TimeoutError'));
+			await expect(read).rejects.toThrow('timed out');
+		} finally {
+			timeout.mockRestore();
+			vi.unstubAllGlobals();
+		}
 	});
 	it('records position and completion through the HTTP endpoints', async () => {
 		const fetchMock = vi.fn().mockImplementation(() => new Response(JSON.stringify({ media_id: 'm1', position_seconds: 90, completed: true, recorded: true }), { status: 200 }));

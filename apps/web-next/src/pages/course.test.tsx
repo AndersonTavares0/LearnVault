@@ -47,7 +47,7 @@ describe('course page', () => {
 		const bar = screen.getByRole('progressbar', { name: '1 of 2 lessons done' });
 		expect(bar.getAttribute('aria-valuenow')).toBe('1');
 		// Ownership is done, so the resume point is Borrowing, the lesson with a saved position.
-		expect(screen.getByRole('link', { name: /^Resume 1\.2 at 1:10/ }).getAttribute('href')).toBe('/course/rust/rust%2FBorrowing?t=70');
+		expect(screen.getByRole('link', { name: /^Resume 1\.2 at 1:10/ }).getAttribute('href')).toBe('/course/rust/rust%2FBorrowing');
 		expect(screen.getByText('You stopped at 1:10')).toBeTruthy();
 		expect(screen.getByText('1 of 2 done')).toBeTruthy();
 		expect(screen.getByRole('group', { name: 'Course at a glance' }).textContent).toContain('2 lessons');
