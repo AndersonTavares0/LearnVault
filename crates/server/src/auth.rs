@@ -18,6 +18,7 @@ use std::{
     sync::OnceLock,
 };
 use thiserror::Error;
+use tokio::time::Instant;
 
 const ARGON_MEMORY_KIB: u32 = 64 * 1024;
 const ARGON_ITERATIONS: u32 = 2;
@@ -295,7 +296,8 @@ pub(crate) async fn login(
         return csrf_failed();
     }
     let source = login_source(peer_addr, &headers, trusted_proxy_ips());
-    if !state.allow_login_attempt(&source).await {
+    let reserved_at = Instant::now();
+    if !state.allow_login_attempt_at(&source, reserved_at).await {
         return no_store(
             (
                 StatusCode::TOO_MANY_REQUESTS,
@@ -350,7 +352,7 @@ pub(crate) async fn login(
         )
         .await
     {
-        Ok(true) => {}
+        Ok(true) => state.refund_login_attempt(&source, reserved_at).await,
         Ok(false) => return no_store(invalid_credentials()),
         Err(StateError::Capacity) => return no_store(service_unavailable()),
         Err(_) => return no_store(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
