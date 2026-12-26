@@ -15,6 +15,7 @@ import { Bookmarks } from '@/components/player/bookmarks';
 import { SHORTCUTS_EVENT, ShortcutsDialog } from '@/components/player/shortcuts-dialog';
 import { Flashcards, useCardDraft } from '@/components/player/flashcards';
 import { PdfReader } from '@/components/player/pdf-reader';
+import { TextReader } from '@/components/player/text-reader';
 import { UpNextPanel } from '@/components/player/up-next-panel';
 import { MediaPlayer, type PlayerHandle } from '@/components/player/media-player';
 import { hasDraft } from '@/components/player/study-drafts';
@@ -32,7 +33,7 @@ import { courseProgress, displayLessonTitle, playableLessons, lessonStudyMediaId
 import { getLocale, tr } from '@/lib/i18n';
 import { neighboringLessons } from '@/lib/navigation';
 import { findLessonPdf, formatFileSize } from '@/lib/pdf';
-import { findLessonText, loadText } from '@/lib/text-lesson';
+import { findLessonText } from '@/lib/text-lesson';
 import { formatDuration, mediaAvailability, mediaPlaybackKind, selectPlayableMedia, selectPlayableSubtitle, shouldAutoAdvance, studySyncSupported, subtitleFormat, subtitleLanguage } from '@/lib/player';
 import { lessonPreferenceKey } from '@/lib/player-preferences';
 import { normalizeForSearch } from '@/lib/search';
@@ -40,7 +41,7 @@ import { pomodoro, resetTimer, skipTimer, startTimer } from '@/lib/pomodoro-stor
 import { findLesson, findLessonLocation, href } from '@/lib/router';
 import { clearPosition, nextAttemptAt, progressOutbox, queuePosition } from '@/lib/progress-outbox';
 import { createPositionSaver } from '@/lib/study';
-import { transport, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
+import { transport, type CatalogNode, type StudyProgress } from '@/lib/transport';
 import { pendingDeletes } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 import { keys, useCatalog, useFavorites, useRecent, useSession, useSetLessonCompleted, useToggleLessonFavorite, useBookmarks } from '@/app/data';
@@ -111,10 +112,10 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const pdf = lesson ? findLessonPdf(lesson) : null;
 	const text = lesson ? findLessonText(lesson, Boolean(pdf)) : null;
 	const location = useMemo(() => {
-		const media = lesson?.media.find((file) => file.mediaId) ?? pdf;
+		const media = lesson?.media.find((file) => file.mediaId) ?? pdf ?? text;
 		return media?.mediaId ? findLessonLocation(catalog.data ?? null, media.mediaId) : null;
 	// eslint-disable-next-line react-hooks/preserve-manual-memoization -- the compiler cannot prove catalog.data stays untouched once the header reads lesson labels
-	}, [catalog.data, lesson, pdf]);
+	}, [catalog.data, lesson, pdf, text]);
 	const { next } = neighboringLessons([course], lessonPath);
 	const playableMedia = lesson ? mediaAvailability(lesson.media) === 'playable' : false;
 	const preferredMediaId = linkedMediaId ?? preferences.lessons[lessonPreferenceKey(courseId, lessonPath)]?.mediaId;
@@ -122,7 +123,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const audioLesson = Boolean(selectedMedia && mediaPlaybackKind(selectedMedia) === 'audio' && lesson && mediaAvailability(lesson.media) === 'playable');
 	const cinemaActive = cinema && Boolean(selectedMedia && mediaPlaybackKind(selectedMedia) === 'video');
 	const sidebarVisible = !cinemaActive && contentOpen;
-	const mediaId = pdf?.mediaId ?? (lesson ? lessonStudyMediaId(lesson.media, preferredMediaId) : null);
+	const mediaId = pdf?.mediaId ?? text?.mediaId ?? (lesson ? lessonStudyMediaId(lesson.media, preferredMediaId) : null);
 	const hasNotes = studySyncSupported && Boolean(mediaId);
 	const completed = useMemo(() => new Set((recent.data ?? []).filter((item) => item.completed).map((item) => item.mediaId)), [recent.data]);
 	const favoritesUnknown = favorites.isError && !favorites.data;
@@ -503,7 +504,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						{/* While the break screen is up, the player under it takes no focus or keys. */}
 						<div inert={Boolean(breakPhase)}>
 						{text ? (
-							<TextLesson file={text} courseId={courseId} />
+							<ErrorBoundary key={text.mediaId ?? text.path}>
+								<TextReader file={text} courseId={courseId} mediaId={text.mediaId} />
+							</ErrorBoundary>
 						) : (
 						<ErrorBoundary key={`${courseId}/${lessonPath}`}>
 						<MediaPlayer
@@ -699,26 +702,6 @@ function useStoredFlag(key: string, fallback: boolean) {
 		}
 	}, [key]);
 	return [value, set] as const;
-}
-
-/** A lesson that is a text file: shown as plain text, never as HTML, and the original is never changed. */
-function TextLesson({ file, courseId }: { file: FileEntry; courseId: string }) {
-	const url = transport.mediaUrl(file, courseId);
-	const content = useQuery({ queryKey: ['lesson-text', courseId, file.mediaId ?? file.path], enabled: Boolean(url), staleTime: Infinity, queryFn: () => loadText(file, courseId) });
-	return (
-		<div>
-			{content.isPending ? <p role="status" className="text-muted-foreground">{tr('Loading…', 'Carregando…')}</p> : content.isError ? (
-				<QueryFailure message={tr('Could not load this text.', 'Não foi possível carregar este texto.')} retry={() => void content.refetch()} />
-			) : (
-				// Beside the study tabs the text scrolls in its own box, so notes stay in reach; on phones they are in the sheet.
-				// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a box that scrolls needs the keyboard
-				<article tabIndex={0} aria-label={file.name} className="rounded-lg border bg-card p-5 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:max-h-[70vh] sm:overflow-auto sm:p-8">
-					<pre className="mx-auto max-w-[72ch] font-sans text-base leading-relaxed break-words whitespace-pre-wrap">{content.data.text}</pre>
-					{content.data.truncated && <p className="mt-4 text-sm text-muted-foreground">{tr('This file is long; only the beginning is shown. Open it from Materials to read all of it.', 'Este arquivo é longo; só o começo é mostrado. Abra-o em Materiais para ler tudo.')}</p>}
-				</article>
-			)}
-		</div>
-	);
 }
 
 function BackLink({ course, courseId }: { course: CatalogNode; courseId: string }) {

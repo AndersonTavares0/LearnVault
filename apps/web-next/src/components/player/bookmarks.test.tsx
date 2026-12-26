@@ -13,7 +13,7 @@ const catalog: Catalog = {
 		children: [{ title: 'One', path: 'c/One', role: 'lesson', files: [media('one.mp4')], looseFiles: [], children: [] }]
 	}]
 };
-const bookmark: MediaBookmark = { bookmarkId: 'b1', mediaId: 'one.mp4', positionSeconds: 42, label: 'Key moment', createdAt: 1, updatedAt: 1 };
+const bookmark: MediaBookmark = { bookmarkId: 'b1', mediaId: 'one.mp4', positionSeconds: 42, label: 'Key moment', createdAt: 1 };
 
 beforeEach(() => {
 	localStorage.clear();

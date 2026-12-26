@@ -780,4 +780,18 @@ describe('lesson page', () => {
 		expect(open.getAttribute('href')).toBe('/course/c');
 	});
 
+	it('wires TextReader with completion, favorite, untimed notes and cards for text lessons', async () => {
+		const md: FileEntry = { name: 'notes.md', path: 'c/Read/notes.md', size: 120, mediaId: 'text-1', kind: 'material', availability: 'available' };
+		const textCatalog: Catalog = { ...catalog, nodes: [{ ...catalog.nodes[0], children: [lesson('Read', [md])] }] };
+		vi.spyOn(transport, 'readMediaSlice').mockResolvedValue({ bytes: new TextEncoder().encode('# Hello\nWorld'), total: 13 });
+		renderApp('/course/c/c%2FRead', { catalog: textCatalog });
+		expect(await screen.findByRole('article', { name: 'notes.md' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Mark as completed' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Favorite lesson' })).toBeTruthy();
+		expect(screen.getByRole('tab', { name: /^Notes/ })).toBeTruthy();
+		expect(screen.getByRole('tab', { name: /^Cards/ })).toBeTruthy();
+		expect(await screen.findByLabelText('Note text')).toBeTruthy();
+		expect(screen.queryByRole('tab', { name: /^Timestamps/ })).toBeNull();
+	});
+
 });
