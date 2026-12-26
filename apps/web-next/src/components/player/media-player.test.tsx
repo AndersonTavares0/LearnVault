@@ -179,4 +179,104 @@ describe('MediaPlayer preferences', () => {
 
 		vi.unstubAllGlobals();
 	});
+
+	it('keeps controls visible after a tap from hidden in fullscreen including landscape touch wider than 640px', async () => {
+		const origMatchMedia = window.matchMedia;
+		window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+			matches: false,
+			media: query,
+			onchange: null,
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
+			addListener: vi.fn(),
+			removeListener: vi.fn(),
+			dispatchEvent: vi.fn()
+		}));
+		try {
+			renderApp('/course/c/c%2FOne', { catalog });
+			const player = await screen.findByRole('group', { name: 'Media player' });
+			const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+			const pause = vi.spyOn(video, 'pause').mockImplementation(() => undefined);
+			Object.defineProperty(document, 'fullscreenElement', { value: player, configurable: true });
+			act(() => { document.dispatchEvent(new Event('fullscreenchange')); });
+
+			vi.useFakeTimers();
+			fireEvent.play(video);
+			act(() => { vi.advanceTimersByTime(3000); });
+			expect(player.hasAttribute('data-controls-hidden')).toBe(true);
+
+			// Hidden -> tap (pointerDown then pointerUp): controls wake and stay visible past the 250ms timer, without pausing.
+			fireEvent.pointerDown(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			fireEvent.pointerUp(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			act(() => { vi.advanceTimersByTime(300); });
+			expect(player.hasAttribute('data-controls-hidden')).toBe(false);
+			expect(pause).not.toHaveBeenCalled();
+
+			// Visible -> tap (pointerDown then pointerUp): controls hide after the 250ms timer, still without pausing.
+			fireEvent.pointerDown(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			fireEvent.pointerUp(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			act(() => { vi.advanceTimersByTime(300); });
+			expect(player.hasAttribute('data-controls-hidden')).toBe(true);
+			expect(pause).not.toHaveBeenCalled();
+		} finally {
+			delete (document as { fullscreenElement?: unknown }).fullscreenElement;
+			window.matchMedia = origMatchMedia;
+		}
+	});
+
+	it('keeps controls up only for keyboard focus-visible, not mouse click focus', async () => {
+		renderApp('/course/c/c%2FOne', { catalog });
+		const player = await screen.findByRole('group', { name: 'Media player' });
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		const mute = screen.getByRole('button', { name: 'Mute' });
+		const origMatches = Element.prototype.matches;
+		let visibleFocus = false;
+		vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+			if (selector === ':focus-visible') return visibleFocus;
+			return origMatches.call(this, selector);
+		});
+
+		vi.useFakeTimers();
+		fireEvent.play(video);
+		// Mouse focus inside bar: controls still hide after 3s.
+		visibleFocus = false;
+		fireEvent.focus(mute);
+		act(() => { vi.advanceTimersByTime(3000); });
+		expect(player.hasAttribute('data-controls-hidden')).toBe(true);
+
+		// Keyboard focus-visible inside bar: controls stay up.
+		visibleFocus = true;
+		fireEvent.focus(mute);
+		act(() => { vi.advanceTimersByTime(3000); });
+		expect(player.hasAttribute('data-controls-hidden')).toBe(false);
+	});
+
+	it('applies ?t= once in transcoding mode and resets mediaSession.playbackState to none on unmount', async () => {
+		vi.spyOn(transport, 'mediaCapabilities').mockResolvedValue({ transcoding: true });
+		const mediaSessionMock = {
+			metadata: null as unknown,
+			playbackState: 'none',
+			setActionHandler: vi.fn()
+		};
+		Object.defineProperty(navigator, 'mediaSession', { value: mediaSessionMock, configurable: true });
+		const { client, router } = renderApp('/course/c/c%2FOne?t=50', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		Object.defineProperty(video, 'readyState', { value: 2, configurable: true });
+		Object.defineProperty(video, 'duration', { value: 200, configurable: true });
+		fireEvent.loadedMetadata(video);
+		fireEvent.play(video);
+		expect(mediaSessionMock.playbackState).toBe('playing');
+
+		await vi.waitFor(() => expect(client.getQueryState(['media-capabilities'])?.status).toBe('success'));
+		fireEvent.click(screen.getByRole('button', { name: 'Player settings' }));
+		fireEvent.click(await screen.findByRole('menuitem', { name: 'Play with transcoding' }));
+		await vi.waitFor(() => expect(screen.getByLabelText('Lesson player: One').getAttribute('src')).toContain('start=50'));
+
+		// Seek to 80 in transcoding mode; the ?t=50 effect must not snap playback back to 50.
+		fireEvent.change(screen.getByRole('slider', { name: 'Seek' }), { target: { value: '80' } });
+		await vi.waitFor(() => expect(screen.getByLabelText('Lesson player: One').getAttribute('src')).toContain('start=80'));
+
+		await act(() => router.navigate('/settings'));
+		expect(mediaSessionMock.playbackState).toBe('none');
+	});
 });

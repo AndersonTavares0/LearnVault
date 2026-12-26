@@ -206,6 +206,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const [barHovered, setBarHovered] = useState(false);
 	const [barFocused, setBarFocused] = useState(false);
 	const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const wasVisibleOnDown = useRef(true);
 	const lastPointer = useRef<{ x: number; y: number } | null>(null);
 	const [feedback, setFeedback] = useState<{ text: string; key: number } | null>(null);
 	const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -298,8 +299,11 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		const element = media.current;
 		if (!element) return;
 		const target = Math.max(0, element.duration ? Math.min(seconds, (transcode?.offset ?? 0) + element.duration) : seconds);
-		if (transcode) setTranscode({ ...transcode, offset: target });
-		else element.currentTime = target;
+		if (transcode) {
+			if (transcode.offset !== target) setTranscode({ ...transcode, offset: target });
+		} else {
+			element.currentTime = target;
+		}
 		onActivity?.();
 		const id = playable?.mediaId;
 		if (id && target > 0) {
@@ -348,6 +352,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			setHandler('seekforward', null);
 			setHandler('seekto', null);
 			if ('metadata' in session) session.metadata = null;
+			session.playbackState = 'none';
 		};
 	}, [activeSource, lesson.title, mediaSession?.title, mediaSession?.artist, mediaSession?.album, mediaSession?.artworkUrl, hasPrevious, hasNext]);
 	useEffect(() => {
@@ -370,8 +375,15 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		const element = media.current;
 		if (!element || initialPosition === null || element.readyState < 1) return;
 		if (exactPosition) {
-			if (transcode) seek(initialPosition);
-			else applyStart(initialPosition);
+			if (transcode) {
+				const key = `${source}@${initialPosition}`;
+				if (appliedStart.current !== key) {
+					appliedStart.current = key;
+					seek(initialPosition);
+				}
+			} else {
+				applyStart(initialPosition);
+			}
 			return;
 		}
 		if (!initialPosition || transcode || element.currentTime > 2) return;
@@ -862,7 +874,13 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		<div
 			onPointerEnter={() => { setBarHovered(true); wakeControls(); }}
 			onPointerLeave={() => setBarHovered(false)}
-			onFocus={() => setBarFocused(true)}
+			onFocus={(event) => {
+				try {
+					setBarFocused(event.target.matches(':focus-visible'));
+				} catch {
+					setBarFocused(false);
+				}
+			}}
 			onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setBarFocused(false); }}
 			className={cn(
 				'space-y-1',
@@ -937,9 +955,13 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		singleTapTimer.current = setTimeout(() => {
 			singleTapTimer.current = null;
 			lastTap.current = null;
-			if (phone && fullscreen) {
-				if (controlsVisible) setIdle(true);
-				else wakeControls();
+			if (fullscreen) {
+				if (wasVisibleOnDown.current) {
+					if (idleTimer.current) clearTimeout(idleTimer.current);
+					setIdle(true);
+				} else {
+					wakeControls();
+				}
 			} else {
 				togglePlay();
 			}
@@ -955,7 +977,11 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			tabIndex={0}
 			onKeyDown={onKeyDown}
 			onPointerMove={onPlayerPointerMove}
-			onPointerDown={() => { if (onVideo) wakeControls(); }}
+			onPointerDown={() => {
+				if (!onVideo) return;
+				wasVisibleOnDown.current = controlsVisible;
+				wakeControls();
+			}}
 			data-player
 			data-caption-size={captionSize}
 			data-controls-hidden={onVideo && !controlsVisible ? '' : undefined}
