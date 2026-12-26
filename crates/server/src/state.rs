@@ -24,14 +24,20 @@ use crate::{
 };
 
 const SESSION_LIFETIME_SECONDS: i64 = 12 * 60 * 60;
-const MAX_BLOCKING_TASKS: usize = 4;
+/// Requests fail with `503` instead of queueing, so this must cover the bursts of several browsers:
+/// each opens six connections and every file open, cover read and database query takes a slot.
+const MAX_BLOCKING_TASKS: usize = 32;
+/// Argon2id takes 64 MiB per hash, so it keeps its own, much lower ceiling.
+const MAX_PASSWORD_HASHES: usize = 4;
 const LOGIN_ATTEMPT_WINDOW: Duration = Duration::from_secs(60);
 const MAX_LOGIN_ATTEMPTS_PER_WINDOW: u32 = 5;
 const MAX_LOGIN_ATTEMPT_BUCKETS: usize = 1024;
 const MAX_SPA_SHELL_SIZE: u64 = 16 * 1024 * 1024;
-const MAX_SPA_ASSET_STREAMS: usize = 3;
-const MAX_SPA_SHELL_STREAMS: usize = 1;
-const MAX_MEDIA_STREAMS: usize = 4;
+const MAX_SPA_ASSET_STREAMS: usize = 64;
+const MAX_SPA_SHELL_STREAMS: usize = 16;
+const MAX_MEDIA_STREAMS: usize = 32;
+/// Each transcode is an FFmpeg process, so it is limited apart from plain streams.
+const MAX_TRANSCODES: usize = 4;
 
 /// Minimal shared state of the HTTP application.
 #[derive(Clone, Debug)]
@@ -68,11 +74,15 @@ pub struct AppState {
     pub(crate) update: UpdateChecker,
     spa_shell: Option<Arc<SpaShell>>,
     spa_shell_too_large: bool,
+    /// Compressed `_app/immutable` files, filled on first use. Their names carry a content hash.
+    pub(crate) spa_gzip: Arc<RwLock<HashMap<PathBuf, axum::body::Bytes>>>,
     blocking_tasks: Arc<Semaphore>,
+    password_hashes: Arc<Semaphore>,
     backup_ops: Arc<Semaphore>,
     spa_asset_streams: Arc<Semaphore>,
     spa_shell_streams: Arc<Semaphore>,
     media_streams: Arc<Semaphore>,
+    transcodes: Arc<Semaphore>,
 }
 
 /// Initialization error that is safe for the server's logs.
@@ -128,11 +138,14 @@ impl AppState {
             manual_rescan_jobs: Arc::new(Mutex::new(crate::catalog::ManualRescanJobs::default())),
             restore_lock: Arc::new(tokio::sync::RwLock::new(())),
             indexer: Indexer::default(),
+            spa_gzip: Arc::default(),
             blocking_tasks: Arc::new(Semaphore::new(MAX_BLOCKING_TASKS)),
+            password_hashes: Arc::new(Semaphore::new(MAX_PASSWORD_HASHES)),
             backup_ops: Arc::new(Semaphore::new(1)),
             spa_asset_streams: Arc::new(Semaphore::new(MAX_SPA_ASSET_STREAMS)),
             spa_shell_streams: Arc::new(Semaphore::new(MAX_SPA_SHELL_STREAMS)),
             media_streams: Arc::new(Semaphore::new(MAX_MEDIA_STREAMS)),
+            transcodes: Arc::new(Semaphore::new(MAX_TRANSCODES)),
         }
     }
 
@@ -270,11 +283,14 @@ impl AppState {
             inline_style_hashes: inline_style_hashes.into(),
             spa_shell,
             spa_shell_too_large,
+            spa_gzip: Arc::default(),
             blocking_tasks: Arc::new(Semaphore::new(MAX_BLOCKING_TASKS)),
+            password_hashes: Arc::new(Semaphore::new(MAX_PASSWORD_HASHES)),
             backup_ops: Arc::new(Semaphore::new(1)),
             spa_asset_streams: Arc::new(Semaphore::new(MAX_SPA_ASSET_STREAMS)),
             spa_shell_streams: Arc::new(Semaphore::new(MAX_SPA_SHELL_STREAMS)),
             media_streams: Arc::new(Semaphore::new(MAX_MEDIA_STREAMS)),
+            transcodes: Arc::new(Semaphore::new(MAX_TRANSCODES)),
         })
     }
 
@@ -317,6 +333,11 @@ impl AppState {
     /// accounted for until the work actually finishes.
     pub fn try_acquire_blocking_task(&self) -> Option<OwnedSemaphorePermit> {
         self.blocking_tasks.clone().try_acquire_owned().ok()
+    }
+
+    /// Reserves one of the few Argon2id slots; move it into the `spawn_blocking` closure.
+    pub(crate) fn try_acquire_password_hash(&self) -> Option<OwnedSemaphorePermit> {
+        self.password_hashes.clone().try_acquire_owned().ok()
     }
 
     /// Reserves the single backup/encrypt/restore permit so heavy snapshots are serialized.
@@ -389,6 +410,11 @@ impl AppState {
     /// Reserves an authenticated media stream until the body is consumed or dropped.
     pub(crate) fn try_acquire_media_stream(&self) -> Option<OwnedSemaphorePermit> {
         self.media_streams.clone().try_acquire_owned().ok()
+    }
+
+    /// Reserves one FFmpeg process until its body is consumed or dropped.
+    pub(crate) fn try_acquire_transcode(&self) -> Option<OwnedSemaphorePermit> {
+        self.transcodes.clone().try_acquire_owned().ok()
     }
 
     /// Returns the immutable shell loaded at startup only if the configured file still
@@ -914,6 +940,17 @@ mod tests {
             cookie_secure: false,
             update_check: true,
         }
+    }
+
+    #[tokio::test]
+    async fn password_hashes_and_transcodes_keep_their_own_low_ceiling() {
+        let state = AppState::new(config());
+        let hashes: Vec<_> = std::iter::from_fn(|| state.try_acquire_password_hash()).collect();
+        let transcodes: Vec<_> = std::iter::from_fn(|| state.try_acquire_transcode()).collect();
+
+        assert_eq!((hashes.len(), transcodes.len()), (4, 4));
+        assert!(state.has_blocking_capacity());
+        assert!(state.try_acquire_media_stream().is_some());
     }
 
     #[tokio::test]

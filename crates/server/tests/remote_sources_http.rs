@@ -517,7 +517,7 @@ async fn idle_remote_media_streams_release_capacity_without_reading_the_body() {
     assert_eq!(scanned.status(), StatusCode::OK);
 
     let mut idle_responses = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..32 {
         let resp = app
             .clone()
             .oneshot(

@@ -243,18 +243,21 @@ pub(crate) async fn catalog(State(state): State<AppState>, headers: HeaderMap) -
             .into_iter()
             .filter(|course| is_allowed(&course.id))
             .collect();
-        build_course_catalog(
+        let catalog = build_course_catalog(
             &database,
             &filtered_courses,
             &sources,
             &is_allowed,
             &orders,
             &covers,
-        )
+        )?;
+        // Serializing and hashing megabytes needs neither the database nor a Tokio thread.
+        drop(database);
+        Ok::<_, learnvault_core::Error>(catalog_response(&headers, catalog))
     })
     .await
     {
-        Ok(Ok(catalog)) => catalog_response(&headers, catalog),
+        Ok(Ok(response)) => response,
         Ok(Err(_)) | Err(_) => internal_error("catalog unavailable"),
     }
 }
@@ -263,13 +266,14 @@ pub(crate) async fn catalog(State(state): State<AppState>, headers: HeaderMap) -
 ///
 /// The response is still always revalidated (`private, no-cache`), so a `304`
 /// never serves stale data: it only avoids retransmitting the whole tree when nothing changed.
-/// The hash covers the serialized body, which includes the ordering and the covers applied.
+/// The hash covers the serialized body, which includes the ordering and the covers applied. The
+/// tag is weak because the same content goes out both plain and compressed.
 fn catalog_response(request: &HeaderMap, catalog: CatalogResponse) -> Response {
     let Ok(body) = serde_json::to_string(&catalog) else {
         return internal_error("catalog unavailable");
     };
-    let etag = HeaderValue::from_str(&format!("\"{}\"", crate::auth::hash_session_token(&body)))
-        .unwrap_or_else(|_| HeaderValue::from_static("\"0\""));
+    let etag = HeaderValue::from_str(&format!("W/\"{}\"", crate::auth::hash_session_token(&body)))
+        .unwrap_or_else(|_| HeaderValue::from_static("W/\"0\""));
     let matches = request
         .get(header::IF_NONE_MATCH)
         .and_then(|value| value.to_str().ok())
@@ -293,6 +297,9 @@ fn catalog_response(request: &HeaderMap, catalog: CatalogResponse) -> Response {
             .into_response()
     };
     response.headers_mut().insert(header::ETAG, etag);
+    response
+        .headers_mut()
+        .insert(header::VARY, HeaderValue::from_static("accept-encoding"));
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, no-cache"),

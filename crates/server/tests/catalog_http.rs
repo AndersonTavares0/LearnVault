@@ -1066,3 +1066,55 @@ async fn rescan_discovers_new_library_folders_and_imports_by_relative_name() {
         .unwrap();
     assert_eq!(escape.status(), StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn the_catalog_is_gzipped_on_request_and_media_never_is() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = temp.path().join("library");
+    let module = library.join("Course").join("01 Intro");
+    fs::create_dir_all(&module).unwrap();
+    for lesson in 0..20 {
+        fs::write(module.join(format!("{lesson:02} Lesson.mp4")), [b'x'; 4096]).unwrap();
+    }
+    let mut cfg = config(&temp);
+    cfg.library_root = Some(library);
+    let app = build_router(AppState::initialize(cfg).await.unwrap());
+    let cookie = login(&app).await;
+    course_rescan(&app, &cookie).await;
+    let get = async |path: &str, name: &str, value: &str| {
+        app.clone()
+            .oneshot(
+                Request::get(path)
+                    .header("cookie", &cookie)
+                    .header("accept-encoding", "gzip")
+                    .header(name, value)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    };
+
+    let response = get("/api/catalog", "x-test", "1").await;
+    assert_eq!(response.headers()["content-encoding"], "gzip");
+    assert_eq!(response.headers()["vary"], "accept-encoding");
+    assert!(!response.headers().contains_key("content-length"));
+    let etag = response.headers()["etag"].to_str().unwrap().to_owned();
+    assert!(etag.starts_with("W/"), "one tag covers both encodings");
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let catalog: serde_json::Value =
+        serde_json::from_reader(flate2::read::GzDecoder::new(&body[..])).unwrap();
+    let course = catalog["nodes"][0]["course_id"].as_str().unwrap();
+
+    let revalidated = get("/api/catalog", "if-none-match", &etag).await;
+    assert_eq!(revalidated.status(), StatusCode::NOT_MODIFIED);
+    assert!(!revalidated.headers().contains_key("content-encoding"));
+
+    let media = format!("/api/media?course={course}&path=01%20Intro/00%20Lesson.mp4");
+    for (range, status) in [("x-test", 200), ("range", 206)] {
+        let response = get(&media, range, "bytes=0-2047").await;
+        assert_eq!(response.status(), status);
+        assert!(!response.headers().contains_key("content-encoding"));
+        assert!(response.headers().contains_key("content-length"));
+    }
+}

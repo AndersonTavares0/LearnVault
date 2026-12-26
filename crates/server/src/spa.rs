@@ -1,16 +1,21 @@
 use std::{
+    collections::HashMap,
     fs::File,
+    io::{Cursor, Read},
     path::{Component, Path, PathBuf},
+    pin::Pin,
+    sync::RwLock,
     time::Duration,
 };
 
 use axum::{
     body::{Body, Bytes},
     extract::State,
-    http::{HeaderValue, StatusCode, Uri, header},
+    http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
-use tokio::io::AsyncReadExt;
+use flate2::{Compression, write::GzEncoder};
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio_util::io::StreamReader;
 
 use crate::{AppState, stream::idle_timeout_stream};
@@ -21,7 +26,7 @@ const MAX_SPA_FILE_SIZE: u64 = 16 * 1024 * 1024;
 const SPA_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Delivers SPA files without letting the request leave the configured root.
-pub(crate) async fn serve(State(state): State<AppState>, uri: Uri) -> Response {
+pub(crate) async fn serve(State(state): State<AppState>, uri: Uri, headers: HeaderMap) -> Response {
     let Some(root) = state.config.web_root.as_deref() else {
         return error_no_store(StatusCode::NOT_FOUND);
     };
@@ -53,7 +58,7 @@ pub(crate) async fn serve(State(state): State<AppState>, uri: Uri) -> Response {
         return error_no_store(StatusCode::PAYLOAD_TOO_LARGE);
     }
 
-    match open_file(&state, root, &target, false).await {
+    match open_file(&state, root, &target, accepts_gzip(&headers)).await {
         Ok(response) => return response,
         Err(FileError::TooLarge) => return error_no_store(StatusCode::PAYLOAD_TOO_LARGE),
         Err(FileError::Busy) => return error_no_store(StatusCode::SERVICE_UNAVAILABLE),
@@ -154,7 +159,7 @@ async fn open_file(
     state: &AppState,
     root: &Path,
     target: &Path,
-    shell: bool,
+    accepts_gzip: bool,
 ) -> Result<Response, FileError> {
     let Some(blocking_task) = state.try_acquire_blocking_task() else {
         return Err(FileError::Busy);
@@ -162,31 +167,99 @@ async fn open_file(
     let root = root.to_owned();
     let open_root = root.clone();
     let target = target.to_owned();
-    let opened = tokio::task::spawn_blocking(move || {
+    let cache = state.spa_gzip.clone();
+    let (opened, compressible, gzip) = tokio::task::spawn_blocking(move || {
         let _blocking_task = blocking_task;
-        open_checked_file(&open_root, &target)
+        let mut opened = open_checked_file(&open_root, &target)?;
+        let compressible = is_immutable_asset(&open_root, &opened.path)
+            && matches!(
+                opened
+                    .path
+                    .extension()
+                    .and_then(|extension| extension.to_str()),
+                Some("js" | "mjs" | "css" | "svg" | "json")
+            );
+        let gzip = if compressible && accepts_gzip {
+            Some(gzip_once(&cache, &mut opened)?)
+        } else {
+            None
+        };
+        Ok((opened, compressible, gzip))
     })
     .await
     .map_err(|_| FileError::Busy)??;
     // Only reserve a stream after confirming that the file exists. Extensionless SPA routes
     // first check for a possible asset and then fall back to the shell; consuming the
     // asset reservation in that check would make slow assets block the fallback.
-    let Some(stream_permit) = state.try_acquire_spa_stream(shell) else {
+    let Some(stream_permit) = state.try_acquire_spa_stream(false) else {
         return Err(FileError::Busy);
     };
 
-    let stream = idle_timeout_stream(
-        tokio::fs::File::from_std(opened.file).take(opened.size),
-        stream_permit,
-        SPA_STREAM_IDLE_TIMEOUT,
-    );
-    Ok(file_response(
-        Body::from_stream(stream),
-        &root,
-        &opened.path,
-        shell,
-        opened.size,
-    ))
+    let compressed = gzip.is_some();
+    let (reader, size): (Pin<Box<dyn AsyncRead + Send>>, u64) = match gzip {
+        Some(bytes) => {
+            let size = bytes.len() as u64;
+            (Box::pin(Cursor::new(bytes)), size)
+        }
+        None => (
+            Box::pin(tokio::fs::File::from_std(opened.file).take(opened.size)),
+            opened.size,
+        ),
+    };
+    let stream = idle_timeout_stream(reader, stream_permit, SPA_STREAM_IDLE_TIMEOUT);
+    let mut response = file_response(Body::from_stream(stream), &root, &opened.path, false, size);
+    if compressible {
+        response
+            .headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+    }
+    if compressed {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    }
+    Ok(response)
+}
+
+/// Compressed bytes of an immutable asset. The name carries the content hash, so one compression
+/// per process serves every client and the entry never goes stale.
+fn gzip_once(
+    cache: &RwLock<HashMap<PathBuf, Bytes>>,
+    opened: &mut OpenedFile,
+) -> Result<Bytes, FileError> {
+    if let Some(bytes) = cache
+        .read()
+        .ok()
+        .and_then(|cache| cache.get(&opened.path).cloned())
+    {
+        return Ok(bytes);
+    }
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
+    std::io::copy(&mut (&mut opened.file).take(opened.size), &mut encoder)
+        .map_err(|_| FileError::Missing)?;
+    let bytes = Bytes::from(encoder.finish().map_err(|_| FileError::Missing)?);
+    if let Ok(mut cache) = cache.write() {
+        cache.insert(opened.path.clone(), bytes.clone());
+    }
+    Ok(bytes)
+}
+
+/// True when `Accept-Encoding` lists `gzip` without refusing it (`q=0`).
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|coding| {
+            let (name, weight) = coding.split_once(';').unwrap_or((coding, "q=1"));
+            name.trim().eq_ignore_ascii_case("gzip")
+                && weight
+                    .trim()
+                    .strip_prefix("q=")
+                    .and_then(|weight| weight.parse::<f32>().ok())
+                    .is_some_and(|weight| weight > 0.0)
+        })
 }
 
 struct OpenedFile {
