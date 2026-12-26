@@ -222,7 +222,7 @@ export function CardTable({ cards, now, lessonLocations: externalLocations }: { 
 				: tr('Could not delete some cards. They are back in the list.', 'Não foi possível excluir alguns cartões. Eles voltaram para a lista.'),
 			commit: async (options) => {
 				const removeOne = async ({ cardId, mediaId }: { cardId: string; mediaId: string }) => {
-					await transport.deleteFlashcard(cardId, options?.unloading ? { keepalive: true } : undefined);
+					await (options?.unloading ? transport.deleteFlashcard(cardId, { keepalive: true }) : transport.deleteFlashcard(cardId));
 					client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
 					client.setQueryData<Flashcard[]>(['flashcards', mediaId], (list) => list?.filter((item) => item.cardId !== cardId));
 				};
@@ -425,7 +425,7 @@ function CardEditor({ card, location, now, onClose }: { card: Flashcard; locatio
 			text: tr('Card deleted', 'Cartão excluído'),
 			failureText: tr('Could not delete the card. It is back in the list.', 'Não foi possível excluir o cartão. Ele voltou para a lista.'),
 			commit: async (options) => {
-				await transport.deleteFlashcard(cardId, options?.unloading ? { keepalive: true } : undefined);
+				await (options?.unloading ? transport.deleteFlashcard(cardId, { keepalive: true }) : transport.deleteFlashcard(cardId));
 				client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
 				client.setQueryData<Flashcard[]>(['flashcards', mediaId], (list) => list?.filter((item) => item.cardId !== cardId));
 				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });

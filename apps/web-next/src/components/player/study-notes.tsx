@@ -96,12 +96,13 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 			ids: [noteId],
 			text: tr('Note deleted', 'Nota excluída'),
 			failureText: tr('Could not delete the note. It is back in the list.', 'Não foi possível excluir a nota. Ela voltou para a lista.'),
-			commit: async () => {
-				await transport.deleteNote(noteId);
+			commit: async (options) => {
+				await (options?.unloading ? transport.deleteNote(noteId, { keepalive: true }) : transport.deleteNote(noteId));
 				client.setQueryData<StudyNote[]>(lessonNotesKey(mediaId), (list = []) => list.filter((item) => item.noteId !== noteId));
 				client.setQueryData<StudyNote[]>(['notes'], (list) => list?.filter((item) => item.noteId !== noteId));
 				void client.invalidateQueries({ queryKey: lessonNotesKey(mediaId) });
 				void client.invalidateQueries({ queryKey: ['notes'], exact: true });
+				void client.invalidateQueries({ queryKey: ['search'] });
 			}
 		});
 		requestAnimationFrame(() => document.getElementById('note-draft')?.focus());

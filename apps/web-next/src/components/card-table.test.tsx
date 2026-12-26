@@ -64,7 +64,7 @@ describe('all cards table', () => {
 		fireEvent.click(screen.getByRole('button', { name: 'front a' }));
 		fireEvent.click(within(await screen.findByRole('dialog', { name: 'Edit card' })).getByRole('button', { name: 'Delete' }));
 		await flushDeletes();
-		await waitFor(() => expect(remove).toHaveBeenCalledWith('a', undefined));
+		await waitFor(() => expect(remove).toHaveBeenCalledWith('a'));
 	});
 
 	it('lists under Due every card a review would queue, new ones included, and hides empty states', async () => {
