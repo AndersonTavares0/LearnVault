@@ -233,7 +233,9 @@ test('deploy scripts and configs exist and have proper security settings', () =>
     const caddyContent = readFileSync(caddyfilePath, 'utf8');
     assert.match(caddyContent, /Strict-Transport-Security/, 'must contain the HSTS header');
     assert.match(caddyContent, /X-Content-Type-Options/, 'must contain the X-Content-Type-Options header');
-    assert.match(caddyContent, /reverse_proxy\s+learnvault:8090/, 'must proxy to the learnvault container');
+    assert.match(caddyContent, /reverse_proxy\s+learnvault:\{\$PORT:8090\}/, 'must proxy to the port the learnvault container uses');
+    const proxyCompose = readFileSync(resolve(root, 'deploy/compose/compose.proxy.yaml'), 'utf8');
+    assert.match(proxyCompose, /^\s+PORT: \$\{PORT:-8090\}$/m, 'Caddy must receive the same PORT as the server');
 
     const updateScript = resolve(root, 'deploy/scripts/update.sh');
     assert.ok(existsSync(updateScript), 'update.sh deve existir');
