@@ -23,6 +23,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 /// How many times the rules start again. Real libraries settle in a few rounds; the limit only
@@ -30,7 +31,7 @@ use unicode_normalization::UnicodeNormalization;
 const MAX_ROUNDS: usize = 32;
 
 /// What the matcher needs to know about a media file, local or remote.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct SyncMedia {
     /// Opaque media identifier, unique within its side.
     pub media_id: String,

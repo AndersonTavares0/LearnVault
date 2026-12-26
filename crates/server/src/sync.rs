@@ -16,8 +16,11 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use learnvault_core::{Database, SyncOperationInput, SyncPayload};
-use serde::Deserialize;
+use learnvault_core::{
+    Database, PushOperationResult, PushOperationStatus, SYNC_PROTOCOL_VERSION, SyncMedia,
+    SyncOperationInput, SyncPayload,
+};
+use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::study::{
@@ -32,6 +35,14 @@ const DEFAULT_PULL_LIMIT: usize = 100;
 pub(crate) struct PushRequest {
     device_id: String,
     operations: Vec<SyncOperationInput>,
+    #[serde(default)]
+    protocol: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+struct SyncMediaResponse {
+    protocol: u32,
+    items: Vec<SyncMedia>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -60,6 +71,43 @@ pub(crate) async fn push(
     if request.operations.len() > learnvault_core::MAX_SYNC_BATCH {
         return error_response(StatusCode::UNPROCESSABLE_ENTITY, "invalid_sync_operation");
     }
+    let protocol = request.protocol.unwrap_or(1);
+    if protocol >= SYNC_PROTOCOL_VERSION {
+        // Protocol 2 reports each operation's outcome individually, including malformed non-UUID
+        // op_ids and operations targeting courses the user cannot access, without failing the
+        // rest of the batch.
+        let mut results_for_malformed = Vec::new();
+        let mut valid_uuid_ops = Vec::with_capacity(request.operations.len());
+        for operation in request.operations {
+            if uuid::Uuid::parse_str(&operation.op_id).is_ok() {
+                valid_uuid_ops.push(operation);
+            } else {
+                results_for_malformed.push(PushOperationResult {
+                    op_id: operation.op_id,
+                    status: PushOperationStatus::Rejected,
+                });
+            }
+        }
+        return match run_study(&state, move |db| {
+            let mut outcome = learnvault_core::push_operations_for_user(
+                db,
+                &owner,
+                admin,
+                &device_id,
+                &valid_uuid_ops,
+            )?;
+            outcome.rejected += results_for_malformed.len();
+            outcome.results.extend(results_for_malformed);
+            prune_once_a_day(db);
+            Ok(outcome)
+        })
+        .await
+        {
+            Ok(outcome) => private_no_store(Json(outcome).into_response()),
+            Err(failure) => study_failure_response(failure),
+        };
+    }
+
     // Devices mint UUID op ids; anything else is rejected without being journaled.
     let (operations, malformed): (Vec<_>, Vec<_>) = request
         .operations
@@ -76,6 +124,30 @@ pub(crate) async fn push(
     .await
     {
         Ok(outcome) => private_no_store(Json(outcome).into_response()),
+        Err(failure) => study_failure_response(failure),
+    }
+}
+
+/// Lists the available media the session user may open, for client-side sync matching.
+pub(crate) async fn media(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let user = match user_or_response(&state, &headers).await {
+        Ok(user) => user,
+        Err(failure) => return failure.into_response(),
+    };
+    let owner = user.user_id;
+    let admin = user.is_admin;
+    match run_study(&state, move |db| {
+        learnvault_core::list_sync_media_for_user(db, &owner, admin)
+    })
+    .await
+    {
+        Ok(items) => private_no_store(
+            Json(SyncMediaResponse {
+                protocol: SYNC_PROTOCOL_VERSION,
+                items,
+            })
+            .into_response(),
+        ),
         Err(failure) => study_failure_response(failure),
     }
 }

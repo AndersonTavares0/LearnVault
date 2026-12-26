@@ -956,3 +956,152 @@ async fn push_rejects_oversized_batch_even_when_malformed_ops_would_shrink_it() 
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(json_body(response).await["error"], "invalid_sync_operation");
 }
+
+#[tokio::test]
+async fn sync_media_requires_session_and_respects_course_grants() {
+    let temp = tempfile::tempdir().unwrap();
+    seed(&temp);
+    seed_user(&temp, "u-reader", READER, READER_PASSWORD);
+    let path2 = "private/m2.mp4";
+    let key2 = learnvault_core::paths::relative_path_key(path2, KeyMode::for_host()).unwrap();
+    Database::open(temp.path().join("sync.sqlite"))
+        .unwrap()
+        .connection()
+        .execute_batch(&format!(
+            "INSERT INTO library (library_id, available) VALUES ('library-2', 1);
+             INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability, content_hash)
+             VALUES ('m2', 'library-2', '{path2}', '{key2}', 2048, 1760000000, 'available', 'hash-m2');
+             INSERT INTO user_course_access (user_id, course_id) VALUES ('u-reader', 'library-1');"
+        ))
+        .unwrap();
+
+    let app = build_router(AppState::initialize(config(&temp)).await.unwrap());
+    let unauth = app
+        .clone()
+        .oneshot(Request::get("/api/sync/media").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+    let reader_cookie = login(&app, READER, READER_PASSWORD).await;
+    let reader_resp = app
+        .clone()
+        .oneshot(
+            Request::get("/api/sync/media")
+                .header("cookie", &reader_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reader_resp.status(), StatusCode::OK);
+    let reader_body = json_body(reader_resp).await;
+    assert_eq!(reader_body["protocol"], 2);
+    let reader_items = reader_body["items"].as_array().unwrap();
+    assert_eq!(reader_items.len(), 1);
+    assert_eq!(reader_items[0]["media_id"], "m1");
+    assert_eq!(reader_items[0]["course_id"], "library-1");
+    assert_eq!(reader_items[0]["path"], "curso/m1.mp4");
+
+    let admin_cookie = login(&app, ADMIN, ADMIN_PASSWORD).await;
+    let admin_resp = app
+        .oneshot(
+            Request::get("/api/sync/media")
+                .header("cookie", &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(admin_resp.status(), StatusCode::OK);
+    let admin_body = json_body(admin_resp).await;
+    let admin_items = admin_body["items"].as_array().unwrap();
+    assert_eq!(admin_items.len(), 2);
+    assert_eq!(admin_items[1]["hash"], "hash-m2");
+}
+
+#[tokio::test]
+async fn protocol_2_push_reports_per_operation_results_and_pull_reports_server_cursor() {
+    let temp = tempfile::tempdir().unwrap();
+    seed(&temp);
+    seed_user(&temp, "u-reader", READER, READER_PASSWORD);
+    let path2 = "private/m2.mp4";
+    let key2 = learnvault_core::paths::relative_path_key(path2, KeyMode::for_host()).unwrap();
+    Database::open(temp.path().join("sync.sqlite"))
+        .unwrap()
+        .connection()
+        .execute_batch(&format!(
+            "INSERT INTO library (library_id, available) VALUES ('library-2', 1);
+             INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability)
+             VALUES ('m2', 'library-2', '{path2}', '{key2}', 2048, 1760000000, 'available');
+             INSERT INTO user_course_access (user_id, course_id) VALUES ('u-reader', 'library-1');"
+        ))
+        .unwrap();
+
+    let app = build_router(AppState::initialize(config(&temp)).await.unwrap());
+    let reader_cookie = login(&app, READER, READER_PASSWORD).await;
+
+    let allowed = "11111111-1111-4111-8111-111111111111";
+    let forbidden = "22222222-2222-4222-8222-222222222222";
+    let batch = json!({
+        "protocol": 2,
+        "device_id": "dev-r1",
+        "operations": [
+            progress(allowed, 30, false),
+            {
+                "op_id": forbidden,
+                "client_at": 100,
+                "payload": { "kind": "progress", "media_id": "m2", "position_seconds": 10, "completed": false }
+            },
+            progress("not-a-uuid", 5, false)
+        ]
+    });
+    let resp = app
+        .clone()
+        .oneshot(push_request(&reader_cookie, batch.clone()))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let outcome = json_body(resp).await;
+    assert_eq!(outcome["protocol"], 2);
+    assert_eq!(outcome["applied"], 1);
+    assert_eq!(outcome["rejected"], 2);
+    let results = outcome["results"].as_array().unwrap();
+    assert_eq!(results.len(), 3);
+    assert!(results.contains(&json!({ "op_id": allowed, "status": "applied" })));
+    assert!(results.contains(&json!({ "op_id": forbidden, "status": "forbidden" })));
+    assert!(results.contains(&json!({ "op_id": "not-a-uuid", "status": "rejected" })));
+
+    // Replaying the allowed op reports duplicate.
+    let replay = app
+        .clone()
+        .oneshot(push_request(
+            &reader_cookie,
+            json!({
+                "protocol": 2,
+                "device_id": "dev-r1",
+                "operations": [progress(allowed, 30, false)]
+            }),
+        ))
+        .await
+        .unwrap();
+    let replay_body = json_body(replay).await;
+    assert_eq!(replay_body["duplicated"], 1);
+    assert_eq!(
+        replay_body["results"],
+        json!([{ "op_id": allowed, "status": "duplicate" }])
+    );
+
+    // Pull exposes protocol 2 and server_cursor for restore detection.
+    let pull = app
+        .oneshot(pull_request(
+            "/api/sync/pull?device=dev-r2&cursor=0",
+            &reader_cookie,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(pull.status(), StatusCode::OK);
+    let pulled = json_body(pull).await;
+    assert_eq!(pulled["protocol"], 2);
+    assert!(pulled["server_cursor"].as_i64().unwrap() >= 1);
+}

@@ -320,8 +320,34 @@ pub struct SyncOperation {
     pub payload: SyncPayload,
 }
 
-/// Result of a push.
+/// Version of the HTTP synchronization protocol implemented by this build.
+pub const SYNC_PROTOCOL_VERSION: u32 = 2;
+
+/// Per-operation outcome reported by protocol 2 pushes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PushOperationStatus {
+    /// Operation was applied and recorded in the journal.
+    Applied,
+    /// Operation `op_id` was already recorded for this owner.
+    Duplicate,
+    /// Operation referenced existing media outside the owner's course grants.
+    Forbidden,
+    /// Operation failed validation or collided with another owner's `op_id`.
+    Rejected,
+}
+
+/// Result entry for one operation in a protocol 2 push batch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PushOperationResult {
+    /// Operation identifier supplied by the device.
+    pub op_id: String,
+    /// Outcome for this operation.
+    pub status: PushOperationStatus,
+}
+
+/// Result of a push.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PushOutcome {
     /// Operations applied in this call.
     pub applied: usize,
@@ -331,6 +357,12 @@ pub struct PushOutcome {
     pub rejected: usize,
     /// Highest cursor of the owner after the push.
     pub cursor: i64,
+    /// Protocol version spoken by the server.
+    #[serde(default)]
+    pub protocol: u32,
+    /// Per-operation results returned for protocol 2 pushes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub results: Vec<PushOperationResult>,
 }
 
 /// Page of operations ready for local application.
@@ -342,6 +374,13 @@ pub struct SyncBatch {
     pub has_more: bool,
     /// Operations in ascending `seq` order.
     pub items: Vec<SyncOperation>,
+    /// Protocol version spoken by the server.
+    #[serde(default)]
+    pub protocol: u32,
+    /// Highest `seq` currently stored for this owner; a value below the client's saved cursor
+    /// means the server was restored from an older backup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_cursor: Option<i64>,
 }
 
 /// Local sync state of an owner.
@@ -447,7 +486,240 @@ pub fn push_operations(
         duplicated,
         rejected,
         cursor,
+        protocol: SYNC_PROTOCOL_VERSION,
+        results: Vec::new(),
     })
+}
+
+/// Applies a protocol 2 batch with per-operation access checks and outcomes.
+///
+/// Unlike [`push_operations`], an operation referencing media outside the owner's course grants,
+/// an invalid operation, or an `op_id` belonging to another owner is recorded in `results` without
+/// failing the other operations in the batch.
+pub fn push_operations_for_user(
+    db: &Database,
+    owner_id: &str,
+    is_admin: bool,
+    device_id: &str,
+    operations: &[SyncOperationInput],
+) -> Result<PushOutcome> {
+    validate_owner(owner_id)?;
+    validate_id(device_id, "device")?;
+    if operations.len() > MAX_SYNC_BATCH {
+        return Err(Error::InvalidSyncOperation {
+            reason: "batch above the limit",
+        });
+    }
+
+    let conn = db.connection();
+    let transaction =
+        rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    journal::register_device(&transaction, owner_id, device_id)?;
+    let mut applied = 0_usize;
+    let mut duplicated = 0_usize;
+    let mut rejected = 0_usize;
+    let mut results = Vec::with_capacity(operations.len());
+    for operation in operations {
+        if validate_id(&operation.op_id, "op").is_err() || !operation_is_valid(operation) {
+            rejected += 1;
+            results.push(PushOperationResult {
+                op_id: operation.op_id.clone(),
+                status: PushOperationStatus::Rejected,
+            });
+            continue;
+        }
+        if !payload_accessible(db, &transaction, owner_id, is_admin, &operation.payload)? {
+            rejected += 1;
+            results.push(PushOperationResult {
+                op_id: operation.op_id.clone(),
+                status: PushOperationStatus::Forbidden,
+            });
+            continue;
+        }
+        let ceiling = deleted_version_at(&transaction, owner_id, &operation.payload)?
+            .unwrap_or(0)
+            .max(now_unix_seconds());
+        let client_at = operation.client_at.clamp(0, ceiling);
+        let existing_owner: Option<String> = transaction
+            .query_row(
+                "SELECT owner_id FROM sync_operation WHERE op_id = ?1",
+                [&operation.op_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match existing_owner.as_deref() {
+            Some(owner) if owner == owner_id => {
+                duplicated += 1;
+                results.push(PushOperationResult {
+                    op_id: operation.op_id.clone(),
+                    status: PushOperationStatus::Duplicate,
+                });
+                continue;
+            }
+            Some(_) => {
+                rejected += 1;
+                results.push(PushOperationResult {
+                    op_id: operation.op_id.clone(),
+                    status: PushOperationStatus::Rejected,
+                });
+                continue;
+            }
+            None => {}
+        }
+        apply_payload(
+            &transaction,
+            owner_id,
+            &operation.payload,
+            client_at,
+            &operation.op_id,
+        )?;
+        journal::insert_journal(
+            &transaction,
+            owner_id,
+            device_id,
+            &operation.op_id,
+            client_at,
+            &operation.payload,
+        )?;
+        applied += 1;
+        results.push(PushOperationResult {
+            op_id: operation.op_id.clone(),
+            status: PushOperationStatus::Applied,
+        });
+    }
+    let cursor: i64 = transaction.query_row(
+        "SELECT COALESCE(MAX(seq), 0) FROM sync_operation WHERE owner_id = ?1",
+        [owner_id],
+        |row| row.get(0),
+    )?;
+    transaction.commit()?;
+
+    Ok(PushOutcome {
+        applied,
+        duplicated,
+        rejected,
+        cursor,
+        protocol: SYNC_PROTOCOL_VERSION,
+        results,
+    })
+}
+
+/// Lists available media the user may access, for client-side sync matching.
+///
+/// Only course-relative paths are returned; host filesystem paths never leave the server.
+pub fn list_sync_media_for_user(
+    db: &Database,
+    user_id: &str,
+    is_admin: bool,
+) -> Result<Vec<SyncMedia>> {
+    validate_owner(user_id)?;
+    let mut stmt = db.connection().prepare(
+        "SELECT media_id, library_id, relative_path, size, content_hash
+           FROM media
+          WHERE availability = 'available'
+            AND NOT EXISTS (SELECT 1
+                              FROM media_removal r
+                             WHERE r.library_id = media.library_id
+                               AND r.media_id = media.media_id)
+          ORDER BY media_id ASC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(SyncMedia {
+            media_id: row.get(0)?,
+            course_id: row.get(1)?,
+            path: row.get(2)?,
+            size: row.get(3)?,
+            hash: row.get(4)?,
+        })
+    })?;
+    let mut items = Vec::new();
+    let mut access_cache = std::collections::BTreeMap::<String, bool>::new();
+    for row in rows {
+        let item = row?;
+        let allowed = match access_cache.get(&item.course_id) {
+            Some(&allowed) => allowed,
+            None => {
+                let allowed =
+                    crate::can_user_access_course(db, user_id, is_admin, &item.course_id)?;
+                access_cache.insert(item.course_id.clone(), allowed);
+                allowed
+            }
+        };
+        if allowed {
+            items.push(item);
+        }
+    }
+    Ok(items)
+}
+
+fn payload_accessible(
+    db: &Database,
+    conn: &Connection,
+    user_id: &str,
+    is_admin: bool,
+    payload: &SyncPayload,
+) -> Result<bool> {
+    let media_accessible = |media_id: &str| -> Result<bool> {
+        let Some(library_id): Option<String> = conn
+            .query_row(
+                "SELECT library_id FROM media WHERE media_id = ?1",
+                [media_id],
+                |row| row.get(0),
+            )
+            .optional()?
+        else {
+            return Ok(true);
+        };
+        crate::can_user_access_course(db, user_id, is_admin, &library_id)
+    };
+    let record_accessible = |table: &str, id_col: &str, raw_id: &str| -> Result<bool> {
+        let trimmed = raw_id.trim();
+        let sql = format!("SELECT media_id FROM {table} WHERE owner_id = ?1 AND {id_col} = ?2");
+        if let Some(existing_media) = conn
+            .query_row(&sql, params![user_id, trimmed], |row| {
+                row.get::<_, String>(0)
+            })
+            .optional()?
+            && !media_accessible(&existing_media)?
+        {
+            return Ok(false);
+        }
+        if raw_id != trimmed
+            && let Some(existing_media) = conn
+                .query_row(&sql, params![user_id, raw_id], |row| {
+                    row.get::<_, String>(0)
+                })
+                .optional()?
+            && !media_accessible(&existing_media)?
+        {
+            return Ok(false);
+        }
+        Ok(true)
+    };
+    match payload {
+        SyncPayload::Progress { media_id, .. } | SyncPayload::Bookmark { media_id, .. } => {
+            media_accessible(media_id)
+        }
+        SyncPayload::Note {
+            note_id, media_id, ..
+        } => {
+            Ok(media_accessible(media_id)? && record_accessible("study_note", "note_id", note_id)?)
+        }
+        SyncPayload::FlashcardCreated {
+            card_id, media_id, ..
+        } => Ok(media_accessible(media_id)? && record_accessible("flashcard", "card_id", card_id)?),
+        SyncPayload::NoteDeleted { note_id } => record_accessible("study_note", "note_id", note_id),
+        SyncPayload::BookmarkDeleted { bookmark_id } => {
+            record_accessible("media_bookmark", "bookmark_id", bookmark_id)
+        }
+        SyncPayload::FlashcardUpdated { card_id, .. }
+        | SyncPayload::FlashcardDeleted { card_id }
+        | SyncPayload::FlashcardReview { card_id, .. }
+        | SyncPayload::FlashcardReviewUndone { card_id, .. } => {
+            record_accessible("flashcard", "card_id", card_id)
+        }
+        SyncPayload::Preference { .. } => Ok(true),
+    }
 }
 
 /// Reads the owner's operations after `cursor`, except those of the device itself.
@@ -564,11 +836,18 @@ fn pull_in(
     }
 
     drop(statement);
+    let server_cursor: i64 = transaction.query_row(
+        "SELECT COALESCE(MAX(seq), 0) FROM sync_operation WHERE owner_id = ?1",
+        [owner_id],
+        |row| row.get(0),
+    )?;
     transaction.commit()?;
     Ok(SyncBatch {
         cursor: next_cursor,
         has_more,
         items,
+        protocol: SYNC_PROTOCOL_VERSION,
+        server_cursor: Some(server_cursor),
     })
 }
 
