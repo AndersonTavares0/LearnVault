@@ -328,6 +328,38 @@ describe('global search', () => {
 		fireEvent.keyDown(searchbox(), { key: 'Enter' });
 		await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.hash}`).toBe('/settings#playback'));
 	});
+
+	it('does not open a stale search result on Enter before the debounce settles', async () => {
+		const search = vi.spyOn(transport, 'search').mockResolvedValue({
+			notes: [],
+			courses: [{ courseId: 'rust', title: 'Rust' }],
+			lessons: [],
+			flashcards: [],
+			bookmarks: []
+		});
+		const { router } = renderApp('/');
+		fireEvent.change(searchbox(), { target: { value: 'rust' } });
+		expect(await screen.findByRole('option', { name: /Rust/ })).toBeTruthy();
+		// Type a new query: Enter must wait for the debounce instead of opening Rust.
+		fireEvent.change(searchbox(), { target: { value: 'python' } });
+		fireEvent.keyDown(searchbox(), { key: 'Enter' });
+		expect(router.state.location.pathname).toBe('/');
+		search.mockRestore();
+	});
+
+	it('opens the import dialog from the Import course command', async () => {
+		vi.spyOn(transport, 'rescan').mockResolvedValue({ discovered: [] });
+		const catalog = {
+			complete: true,
+			looseFiles: [],
+			nodes: [{ title: 'Rust', path: 'rust', role: 'course' as const, courseId: 'rust', files: [], looseFiles: [], children: [] }]
+		};
+		renderApp('/', { catalog });
+		fireEvent.change(searchbox(), { target: { value: '> import' } });
+		expect(await screen.findByRole('option', { name: /Import course/ })).toBeTruthy();
+		fireEvent.keyDown(searchbox(), { key: 'Enter' });
+		expect(await screen.findByRole('dialog', { name: 'Import a course' })).toBeTruthy();
+	});
 });
 
 describe('lessonModule', () => {
