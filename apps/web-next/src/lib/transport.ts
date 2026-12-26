@@ -1370,7 +1370,7 @@ export class HttpTransport implements Transport {
 		}
 		return normalizeUser(await response.json());
 	}
-	async logout() { await fetch('/api/logout', { method: 'POST' }); }
+	async logout() { this.lastCatalog = null; await fetch('/api/logout', { method: 'POST' }); }
 	importCourse() { return Promise.reject(new Error(tr('The desktop application selects folders on disk; on the server provide the course path.', 'O desktop é quem escolhe pastas no disco; no servidor informe o caminho do curso.'))); }
 	async importCoursePath(path: string, folder?: string) {
 		const payload = folder ? { folder } : { path };
@@ -1399,7 +1399,20 @@ export class HttpTransport implements Transport {
 		const payload = await response.json() as { description?: unknown };
 		return typeof payload?.description === 'string' && payload.description.trim() ? payload.description : null;
 	}
-	async catalog() { const response = await fetch('/api/catalog'); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load catalog.', 'Não foi possível carregar o catálogo.')); return normalizeCatalog(await response.json()); }
+	// An unchanged catalog keeps its object: no second parse of a large body, and every derivation stays memoized.
+	private lastCatalog: { etag: string; catalog: Catalog } | null = null;
+	async catalog() {
+		const response = await fetch('/api/catalog');
+		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load catalog.', 'Não foi possível carregar o catálogo.'));
+		const etag = response.headers.get('etag');
+		if (etag && this.lastCatalog?.etag === etag) {
+			void response.body?.cancel();
+			return this.lastCatalog.catalog;
+		}
+		const catalog = normalizeCatalog(await response.json());
+		this.lastCatalog = etag ? { etag, catalog } : null;
+		return catalog;
+	}
 	async rescan(): Promise<RescanResult> {
 		const response = await fetch('/api/admin/catalog/rescan', { method: 'POST', headers: { Prefer: 'respond-async' } });
 		if (response.status === 202) {

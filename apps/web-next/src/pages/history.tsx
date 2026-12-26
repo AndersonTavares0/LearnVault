@@ -54,6 +54,7 @@ export function HistoryPage() {
 
 	const rows = useMemo(() => {
 		const seen = new Set<string>();
+		const progressByCourse = new Map<string, ReturnType<typeof courseProgress>>();
 		return (recent.data ?? []).flatMap((item) => {
 			if (item.updatedAt && item.updatedAt <= clearedAt) return [];
 			const location = findLessonLocation(catalog.data ?? null, item.mediaId);
@@ -62,7 +63,8 @@ export function HistoryPage() {
 			if (seen.has(key)) return [];
 			seen.add(key);
 			const course = findCourse(catalog.data ?? null, location.courseId);
-			const progress = course ? courseProgress(course, completed) : { done: 0, total: 0 };
+			const progress = progressByCourse.get(location.courseId) ?? (course ? courseProgress(course, completed) : { done: 0, total: 0 });
+			progressByCourse.set(location.courseId, progress);
 			return [{ item, location, progress }];
 		});
 	}, [catalog.data, recent.data, completed, clearedAt]);

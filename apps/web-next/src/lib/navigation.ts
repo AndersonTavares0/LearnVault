@@ -139,19 +139,23 @@ export function firstAvailableLessonPath(nodes: CatalogNode[]): string | null {
  * missing, so that the recent history never picks a lesson without a file.
  */
 export function lessonPathForMedia(nodes: CatalogNode[], mediaId: string | null): string | null {
-	if (!mediaId) return null;
-	function visit(list: CatalogNode[]): string | null {
+	return (mediaId && lessonPathsByMedia(nodes).get(mediaId)) || null;
+}
+
+// First match in tree order wins; one walk serves every media ID of a long history.
+function lessonPathsByMedia(nodes: CatalogNode[]): Map<string, string> {
+	const paths = new Map<string, string>();
+	function visit(list: CatalogNode[]): void {
 		for (const node of list) {
 			if (!node) continue;
-			if (node.role === 'lesson' && [...node.files, ...node.looseFiles].some((file) => playableMedia(file) && file.mediaId === mediaId)) return node.path;
-			const loose = node.looseFiles.find((file) => playableMedia(file) && file.mediaId === mediaId);
-			if (node.role !== 'lesson' && loose) return loose.path;
-			const found = visit(node.children);
-			if (found) return found;
+			for (const file of node.role === 'lesson' ? [...node.files, ...node.looseFiles] : node.looseFiles) {
+				if (file.mediaId && !paths.has(file.mediaId) && playableMedia(file)) paths.set(file.mediaId, node.role === 'lesson' ? node.path : file.path);
+			}
+			visit(node.children);
 		}
-		return null;
 	}
-	return visit(nodes);
+	visit(nodes);
+	return paths;
 }
 
 /**
@@ -162,8 +166,9 @@ export function lessonPathForMedia(nodes: CatalogNode[], mediaId: string | null)
  * course, so media of other courses simply find no path here.
  */
 export function defaultLessonPath(nodes: CatalogNode[], mediaIds: string[]): string | null {
+	const paths = mediaIds.length > 0 ? lessonPathsByMedia(nodes) : null;
 	for (const mediaId of mediaIds) {
-		const path = lessonPathForMedia(nodes, mediaId);
+		const path = paths?.get(mediaId);
 		if (path) return path;
 	}
 	return firstAvailableLessonPath(nodes);
