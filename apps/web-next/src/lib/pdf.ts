@@ -320,8 +320,9 @@ type SavableDocument = {
 /** The PDF with the marks added as standard highlight annotations. The file on disk is untouched: pdf.js appends an incremental update to a copy in memory. */
 export async function exportAnnotatedPdf(doc: SavableDocument, items: PdfAnnotation[]): Promise<Uint8Array> {
 	const storage = doc.annotationStorage;
-	if (storage.remove && storage[Symbol.iterator]) {
-		for (const [key] of Array.from(storage[Symbol.iterator]())) {
+	const iterator = storage[Symbol.iterator];
+	if (storage.remove && iterator) {
+		for (const [key] of Array.from(iterator.call(storage))) {
 			if (key.startsWith(EDITOR_KEY_PREFIX)) storage.remove(key);
 		}
 	}
