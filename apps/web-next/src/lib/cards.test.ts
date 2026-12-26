@@ -192,6 +192,9 @@ describe('card exchange', () => {
 			cards: [{ front: '{{c1::RAII}} ties lifetime to scope.', back: 'C++ and Rust idiom', cloze: true, tags: ['idioms'] }]
 		});
 		expect(cardsToTsv([{ front: '```rs\nlet x = 1;\n```', back: 'ok' }])).toContain('<code class=""language-rs"">');
+		expect(cardsToTsv([{ front: '[Docs](https://example.com) [Sec](#sec) [Bad](javascript:alert(1))', back: '1. a\n\n2. b' }])).toContain(
+			'"<a href=""https://example.com/"">Docs</a> Sec [Bad](javascript:alert(1))"\t"<ol><li>a</li></ol><ol start=""2""><li>b</li></ol>"'
+		);
 	});
 
 	it('exports cards to structured Markdown', () => {

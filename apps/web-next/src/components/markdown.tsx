@@ -16,7 +16,7 @@ const Inlines = ({ items }: { items: Inline[] }) => (
 					</span>
 				);
 			}
-			if (item.href) {
+			if (item.href && !item.href.startsWith('#')) {
 				const external = item.href.startsWith('http://') || item.href.startsWith('https://');
 				const mailto = item.href.toLowerCase().startsWith('mailto:');
 				return (
@@ -44,7 +44,10 @@ function MarkdownList({ block }: { block: DocumentListBlock }) {
 	const List = block.ordered ? 'ol' : 'ul';
 	const hasTasks = block.items.some((item) => item.checked !== undefined);
 	return (
-		<List className={cn('space-y-1', hasTasks ? 'ml-1 list-none' : cn('ml-5', block.ordered ? 'list-decimal' : 'list-disc'))}>
+		<List
+			start={block.ordered && block.start && block.start !== 1 ? block.start : undefined}
+			className={cn('space-y-1', hasTasks ? 'ml-1 list-none' : cn('ml-5', block.ordered ? 'list-decimal' : 'list-disc'))}
+		>
 			{block.items.map((item, i) => (
 				<li key={i} className={cn(item.checked !== undefined && 'flex items-start gap-2')}>
 					{item.checked !== undefined && (
@@ -58,7 +61,7 @@ function MarkdownList({ block }: { block: DocumentListBlock }) {
 					)}
 					<div className="min-w-0 flex-1 space-y-1">
 						<Inlines items={item.inlines} />
-						{item.children && <MarkdownList block={item.children} />}
+						{item.children?.map((child, childIndex) => <MarkdownList key={childIndex} block={child} />)}
 					</div>
 				</li>
 			))}

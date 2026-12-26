@@ -94,7 +94,7 @@ describe('markdown', () => {
 				{
 					inlines: [{ text: 'Todo' }],
 					checked: false,
-					children: { kind: 'list', ordered: false, items: [{ inlines: [{ text: 'Nested child' }] }] }
+					children: [{ kind: 'list', ordered: false, items: [{ inlines: [{ text: 'Nested child' }] }] }]
 				}
 			]
 		});
@@ -109,10 +109,81 @@ describe('markdown', () => {
 				{ text: 'See ' },
 				{ text: 'Docs', href: 'https://example.com/' },
 				{ text: ' and ' },
-				{ text: 'Bad' },
+				{ text: '[Bad](javascript:alert(1))' },
 				{ text: ' and ' },
 				{ text: 'Diagram', image: true }
 			]]
 		});
+	});
+
+	it('parses links with optional titles and keeps blocked schemes as literal source text', () => {
+		const doc = parseDocumentMarkdown('Read [MDN](https://developer.mozilla.org/en-US/docs/Web "MDN docs") and [X](data:text/html,hi) and ![Alt](pic.png "Cap").');
+		expect(doc[0]).toEqual({
+			kind: 'paragraph',
+			lines: [[
+				{ text: 'Read ' },
+				{ text: 'MDN', href: 'https://developer.mozilla.org/en-US/docs/Web' },
+				{ text: ' and ' },
+				{ text: '[X](data:text/html,hi)' },
+				{ text: ' and ' },
+				{ text: 'Alt', image: true },
+				{ text: '.' }
+			]]
+		});
+	});
+
+	it('parses long malformed inline inputs in linear time for every inline construct', () => {
+		const long = 8000;
+		const cases = [
+			`[MDN](https://developer.mozilla.org/en-US/docs/Web/${'a'.repeat(60)} "MDN")`,
+			`[unclosed](https://example.com/${'a'.repeat(long)}`,
+			`[a](https://`.repeat(1500),
+			`![unclosed](https://example.com/${'a'.repeat(long)}`,
+			`![a](https://`.repeat(1500),
+			`${'['.repeat(long)}](${'a'.repeat(long)}`,
+			`\`${'a'.repeat(long)}`,
+			`${'`a'.repeat(2000)}`,
+			`**${'a'.repeat(long)}`,
+			`${'**a*'.repeat(2000)}`,
+			`__${'a'.repeat(long)}`,
+			`${'__a_'.repeat(2000)}`,
+			`*${'a'.repeat(long)}`,
+			`${'* '.repeat(2000)}`
+		];
+		const start = performance.now();
+		for (const input of cases) parseDocumentMarkdown(input);
+		expect(performance.now() - start).toBeLessThan(250);
+	});
+
+	it('keeps ordered list start numbers across blank lines and code blocks', () => {
+		const doc = parseDocumentMarkdown('1. first\n\n2. second\n\n```sh\necho hi\n```\n\n3. third');
+		expect(doc).toEqual([
+			{ kind: 'list', ordered: true, items: [[{ text: 'first' }]].map((inlines) => ({ inlines })) },
+			{ kind: 'list', ordered: true, start: 2, items: [{ inlines: [{ text: 'second' }] }] },
+			{ kind: 'code', language: 'sh', code: 'echo hi' },
+			{ kind: 'list', ordered: true, start: 3, items: [{ inlines: [{ text: 'third' }] }] }
+		]);
+		expect(parseMarkdown('1. first\n\n2. second')).toEqual([
+			{ kind: 'list', ordered: true, items: [[{ text: 'first' }]] },
+			{ kind: 'list', ordered: true, start: 2, items: [[{ text: 'second' }]] }
+		]);
+	});
+
+	it('keeps multiple nested child lists instead of dropping earlier ones', () => {
+		const doc = parseDocumentMarkdown('- a\n    - b\n  1. c\n  1. d');
+		expect(doc).toEqual([
+			{
+				kind: 'list',
+				ordered: false,
+				items: [{
+					inlines: [{ text: 'a' }],
+					children: [
+						{ kind: 'list', ordered: false, items: [{ inlines: [{ text: 'b' }] }] },
+						{ kind: 'list', ordered: true, items: [{ inlines: [{ text: 'c' }] }, { inlines: [{ text: 'd' }] }] }
+					]
+				}]
+			}
+		]);
+		expect(plainTextMarkdown('- a\n    - b\n  1. c')).toBe('a · b · c');
 	});
 });

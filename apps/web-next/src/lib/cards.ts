@@ -119,6 +119,7 @@ function inlineToHtml(inlines: Inline[]): string {
 		.map((item) => {
 			const safe = escapeHtml(item.text);
 			if (item.code) return `<code>${safe}</code>`;
+			if (item.href && !item.href.startsWith('#')) return `<a href="${escapeHtmlAttribute(item.href)}">${safe}</a>`;
 			if (item.bold) return `<b>${safe}</b>`;
 			if (item.italic) return `<i>${safe}</i>`;
 			if (item.underline) return `<u>${safe}</u>`;
@@ -133,8 +134,9 @@ function blockToHtml(block: Block): string {
 	}
 	if (block.kind === 'list') {
 		const tag = block.ordered ? 'ol' : 'ul';
+		const startAttr = block.ordered && block.start && block.start !== 1 ? ` start="${block.start}"` : '';
 		const items = block.items.map((item) => `<li>${inlineToHtml(item)}</li>`).join('');
-		return `<${tag}>${items}</${tag}>`;
+		return `<${tag}${startAttr}>${items}</${tag}>`;
 	}
 	if (block.kind === 'code') {
 		const language = /^[a-z0-9_+-]+$/i.test(block.language ?? '') ? block.language : '';
