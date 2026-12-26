@@ -22,7 +22,7 @@ export function AudioStage({ courseId, title, context, action, chapters = [], no
 		<section className="@container/audio overflow-hidden rounded-xl border border-border bg-card">
 			<div className="grid @min-[56rem]/audio:grid-cols-[minmax(0,1fr)_340px]">
 				<div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:gap-7 lg:p-8">
-					{course && <CourseCover course={course} profile={session.data?.user?.userId ?? ''} total={0} className="book-cover w-[132px] shrink-0 shadow-[inset_5px_0_0_rgba(0,0,0,.22),0_10px_24px_-14px_rgba(0,0,0,.45)] ring-0 sm:w-[200px]" />}
+					{course && <CourseCover course={course} profile={session.data?.user?.userId ?? ''} className="w-[132px] shrink-0 shadow-[inset_5px_0_0_rgba(0,0,0,.22),0_10px_24px_-14px_rgba(0,0,0,.45)] ring-0 sm:w-[200px]" />}
 					<div className="min-w-0 flex-1 space-y-4">
 						<div className="flex items-start gap-3">
 							<div className="min-w-0 flex-1 space-y-1">

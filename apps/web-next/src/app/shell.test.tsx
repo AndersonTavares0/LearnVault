@@ -113,8 +113,8 @@ describe('app shell', () => {
 		const top = document.querySelector<HTMLElement>('[data-app-topbar]')!;
 		const search = within(top).getByRole('combobox', { name: 'Search notes, courses and lessons' });
 		expect(search.getAttribute('placeholder')).toBe('Search everything');
-		expect(document.querySelector<HTMLElement>('[data-app-main-inner]')?.className).toContain('max-w-[84rem]');
-		expect(top.querySelector('.ml-auto.flex.min-w-0.items-center')?.className).toContain('flex-[0_1_15rem]');
+		expect(document.querySelector<HTMLElement>('[data-app-main-inner]')?.className).toContain('max-w-[var(--container-max,72.5rem)]');
+		expect(top.querySelector('.ml-auto.flex.min-w-0.items-center')?.className).toContain('flex-[0_1_22rem]');
 		expect(within(top).getByRole('button', { name: 'Keyboard shortcuts' })).toBeTruthy();
 		expect(within(top).getByRole('button', { name: /theme/ })).toBeTruthy();
 		expect(rail.getByRole('button', { name: 'Account: admin' })).toBeTruthy();

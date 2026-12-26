@@ -23,7 +23,7 @@ const entry = (patch: Partial<CourseEntry> = {}): CourseEntry => ({
 	...patch
 });
 
-function show(variant: 'grid' | 'shelf' | 'list' | 'compact', patch?: Partial<CourseEntry>, canManage = false, active = false) {
+function show(variant: 'grid' | 'list' | 'compact', patch?: Partial<CourseEntry>, canManage = false, active = false) {
 	render(
 		<QueryClientProvider client={new QueryClient()}>
 			<MemoryRouter><ul><CourseCard entry={entry(patch)} profile="" variant={variant} canManage={canManage} active={active} /></ul></MemoryRouter>
@@ -32,7 +32,7 @@ function show(variant: 'grid' | 'shelf' | 'list' | 'compact', patch?: Partial<Co
 }
 
 describe('CourseCard variants', () => {
-	it.each(['grid', 'shelf', 'list', 'compact'] as const)('%s links the title to the course', (variant) => {
+	it.each(['grid', 'list', 'compact'] as const)('%s links the title to the course', (variant) => {
 		show(variant);
 		expect(screen.getByRole('link', { name: 'Rust from Zero' }).getAttribute('href')).toContain('c1');
 	});
@@ -43,21 +43,22 @@ describe('CourseCard variants', () => {
 		expect(progressLabel(entry({ total: 0, done: 0, course: { ...entry().course, scanStatus: 'complete' } }))).toBe('No lessons found');
 	});
 
-	it('shelf shows course progress and the favorite toggle', () => {
-		show('shelf');
-		expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('25');
-		expect(screen.getByRole('button', { name: 'Add Rust from Zero to favorites' }).getAttribute('aria-pressed')).toBe('false');
-	});
-
-	it('grid shows lesson count, done count, segments and the favorite toggle', () => {
+	it('grid shows progress, where it stopped, the favorite toggle and the way back in', () => {
 		show('grid');
-		// The generated cover prints the title and lesson count too, so each shows twice.
-		expect(screen.getAllByText('4 lessons')).toHaveLength(2);
+		expect(screen.getByRole('progressbar', { name: 'Progress in Rust from Zero' }).getAttribute('aria-valuenow')).toBe('25');
+		expect(screen.getByText('4 lessons')).toBeTruthy();
 		expect(screen.getAllByRole('link', { name: 'Rust from Zero' })).toHaveLength(1);
-		// The grid card shows the percentage as text; its segment bar is decorative.
 		expect(screen.getByText('25%')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Add Rust from Zero to favorites' })).toBeTruthy();
-		expect(screen.queryByText('Resume')).toBeNull();
+		expect(screen.getByRole('link', { name: 'Resume Rust from Zero: Ownership' }).getAttribute('href')).toContain('rust%2F02');
+	});
+
+	it('grid offers Start on a new course and no action on a finished one', () => {
+		show('grid', { done: 0, status: 'not_started' });
+		expect(screen.getByRole('link', { name: 'Start Rust from Zero: Ownership' })).toBeTruthy();
+		cleanup();
+		show('grid', { done: 4, status: 'completed' });
+		expect(screen.queryByRole('link', { name: /^(Start|Resume)/ })).toBeNull();
 	});
 
 	it('grid says Started or Not started when no lesson is finished', () => {
@@ -104,7 +105,7 @@ describe('CourseCard variants', () => {
 				{ title: 'Notes', path: 'docs/02', role: 'lesson' as const, files: [{ name: 'notes.pdf', path: 'docs/02/notes.pdf', size: 240 }], looseFiles: [], children: [] }
 			]
 		};
-		for (const variant of ['grid', 'shelf', 'list', 'compact'] as const) {
+		for (const variant of ['grid', 'list', 'compact'] as const) {
 			show(variant, { course: readingCourse, total: 0, done: 0, status: 'not_started' });
 			expect(screen.getAllByText('2 lessons').length).toBeGreaterThan(0);
 			expect(screen.queryByText('No lessons found')).toBeNull();
@@ -169,7 +170,7 @@ describe('CourseCard variants', () => {
 		expect(favorite.compareDocumentPosition(manage)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
 
-	it.each(['grid', 'shelf', 'list', 'compact'] as const)('%s card shows a focus-visible ring when a child link receives keyboard focus', (variant) => {
+	it.each(['grid', 'list', 'compact'] as const)('%s card shows a focus-visible ring when a child link receives keyboard focus', (variant) => {
 		show(variant);
 		// The grid card has no ring on the <li>: the title link draws its own focus ring.
 		const item = variant === 'grid' ? screen.getByRole('link', { name: 'Rust from Zero' }) : screen.getByRole('listitem');

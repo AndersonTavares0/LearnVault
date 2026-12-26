@@ -31,7 +31,7 @@ describe('LessonSegments', () => {
 		expect([...bar.children].every((segment) => segment.className.includes('h-2') && segment.className.includes('--track'))).toBe(true);
 		const css = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
 		const tokens = [...css.matchAll(/--track: (#[0-9A-Fa-f]{6})/g)].map((m) => m[1]);
-		expect(tokens).toHaveLength(4);
-		for (const [track, bg] of [[tokens[0], '#F7F7F5'], [tokens[0], '#FFFFFF'], [tokens[2], '#F7F7F5'], [tokens[1], '#141516'], [tokens[1], '#1C1D1F'], [tokens[3], '#141516'], [tokens[3], '#1C1D1F']]) expect(contrast(track, bg)).toBeGreaterThanOrEqual(3);
+		expect(tokens).toHaveLength(2);
+		for (const [track, bg] of [[tokens[0], '#F7F7F5'], [tokens[0], '#FFFFFF'], [tokens[1], '#141516'], [tokens[1], '#1C1D1F']]) expect(contrast(track, bg)).toBeGreaterThanOrEqual(3);
 	});
 });

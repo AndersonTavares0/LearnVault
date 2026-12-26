@@ -21,12 +21,12 @@ export const Eyebrow = ({ children, className }: { children: ReactNode; classNam
 );
 
 /** A small tinted number card: the label, the value, and optional extra context. */
-export function Stat({ label, value, unit, note, icon, tone, bar, progress, compact = false, children, className }: { label: string; value: ReactNode; unit?: string; note?: string; icon?: ReactNode; tone?: 'amber' | 'violet' | 'green'; bar?: { value: number; max: number }; progress?: number; compact?: boolean; children?: ReactNode; className?: string }) {
+export function Stat({ label, value, unit, note, icon, bar, progress, compact = false, children, className }: { label: string; value: ReactNode; unit?: string; note?: string; icon?: ReactNode; bar?: { value: number; max: number }; progress?: number; compact?: boolean; children?: ReactNode; className?: string }) {
 	const percent = Math.round(Math.min(1, Math.max(0, progress ?? 0)) * 100);
 	return (
-		<div data-panel className={cn('rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card', compact ? 'p-3.5' : 'p-4', tone && `stat-${tone}`, className)}>
+		<div data-panel className={cn('rounded-[var(--radius-lg)] border border-[var(--study-rule)] bg-card', compact ? 'p-3.5' : 'p-4', className)}>
 			<div className="flex items-center justify-between gap-2">
-				<p className={cn('min-w-0 truncate font-semibold text-foreground/85', compact ? 'text-xs' : 'text-[0.875rem]')}>{label}</p>
+				<p className={cn('min-w-0 truncate font-semibold text-foreground/85', compact ? 'text-xs' : 'text-sm')}>{label}</p>
 				{icon && (
 					<span data-stat-icon aria-hidden="true" className={cn('inline-flex shrink-0 items-center justify-center rounded-lg border border-border/80 bg-panel/70 text-muted-foreground', compact ? 'size-6 [&>svg]:size-3' : 'size-7 [&>svg]:size-3.5')}>
 						{icon}
@@ -36,12 +36,12 @@ export function Stat({ label, value, unit, note, icon, tone, bar, progress, comp
 			<p data-stat-value className={cn('font-heading leading-none font-bold tabular-nums', compact ? 'mt-1.5 text-2xl' : 'mt-2 text-3xl')}>{value}{unit && <span className={cn('ml-1 font-sans font-medium text-muted-foreground', compact ? 'text-xs' : 'text-base')}>{unit}</span>}</p>
 			{bar && (
 				<div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={bar.max} aria-valuenow={bar.value} className={cn('flex gap-1', compact ? 'mt-2' : 'mt-3')}>
-					{Array.from({ length: bar.max }, (_, index) => <span key={index} className={cn('h-1.5 flex-1 rounded-full', index < bar.value ? 'bg-primary' : 'bg-border')} />)}
+					{Array.from({ length: bar.max }, (_, index) => <span key={index} className={cn('h-1.5 flex-1 rounded-full', index < bar.value ? 'bg-ink-blue' : 'bg-[var(--segment)]')} />)}
 				</div>
 			)}
 			{progress !== undefined && (
-				<div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className={cn('h-0.5 overflow-hidden rounded-full bg-border', compact ? 'mt-2' : 'mt-3')}>
-					<div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
+				<div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className={cn('h-1 overflow-hidden rounded-full bg-[var(--segment)]', compact ? 'mt-2' : 'mt-3')}>
+					<div className="h-full rounded-full bg-ink-blue" style={{ width: `${percent}%` }} />
 				</div>
 			)}
 			{note && <p className="mt-1.5 truncate text-xs text-muted-foreground">{note}</p>}
@@ -59,7 +59,7 @@ export function Ring({ value, label, caption, center, size = 132 }: { value: num
 		<div role="img" aria-label={label} className="relative shrink-0" style={{ width: size, height: size }}>
 			<svg viewBox="0 0 128 128" className="size-full -rotate-90" aria-hidden="true">
 				<circle cx="64" cy="64" r={radius} fill="none" strokeWidth="11" className="stroke-brand-soft" />
-				<circle cx="64" cy="64" r={radius} fill="none" strokeWidth="11" strokeLinecap="round" className="stroke-primary" strokeDasharray={`${(percent / 100) * circumference} ${circumference}`} />
+				<circle cx="64" cy="64" r={radius} fill="none" strokeWidth="11" strokeLinecap="round" className="stroke-ink-blue" strokeDasharray={`${(percent / 100) * circumference} ${circumference}`} />
 			</svg>
 			<div className="absolute inset-0 grid place-content-center text-center" aria-hidden="true">
 				{center ?? <span className="font-heading text-3xl leading-none font-bold">{percent}<span className="text-base">%</span></span>}

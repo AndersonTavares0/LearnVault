@@ -1,5 +1,5 @@
 import type { CatalogNode, FileEntry } from './transport';
-import { displayLessonTitle } from './catalog';
+import { displayLessonTitle, playableLessons } from './catalog';
 
 export type LessonRef = { title: string; path: string };
 export type LessonSection = { title: string | null; lessons: LessonRef[] };
@@ -159,17 +159,19 @@ function lessonPathsByMedia(nodes: CatalogNode[]): Map<string, string> {
 }
 
 /**
- * Initial path of a course: the most recent media of the history that still exists in the
- * course or, with no usable history, the first available lesson.
- *
- * `mediaIds` arrives from newest to oldest. The history belongs to the user, not to the
- * course, so media of other courses simply find no path here.
+ * Lesson to open for a course: where the newest study stopped. A finished lesson hands over to the next one
+ * not finished, wrapping to the start; without any study it is the first available lesson.
  */
-export function defaultLessonPath(nodes: CatalogNode[], mediaIds: string[]): string | null {
+export function defaultLessonPath(nodes: CatalogNode[], mediaIds: string[], completed: ReadonlySet<string> = new Set()): string | null {
 	const paths = mediaIds.length > 0 ? lessonPathsByMedia(nodes) : null;
 	for (const mediaId of mediaIds) {
 		const path = paths?.get(mediaId);
-		if (path) return path;
+		if (!path) continue;
+		if (!completed.has(mediaId)) return path;
+		const lessons = nodes.flatMap(playableLessons);
+		const at = lessons.findIndex((lesson) => lesson.path === path);
+		const open = (lesson: CatalogNode) => ![...lesson.files, ...lesson.looseFiles].some((file) => file.mediaId && completed.has(file.mediaId));
+		return (lessons.slice(at + 1).find(open) ?? lessons.find(open))?.path ?? path;
 	}
 	return firstAvailableLessonPath(nodes);
 }

@@ -248,14 +248,8 @@ describe('Sign in', () => {
 	it('starts the shelf on other courses when Continue already shows the sole active course', async () => {
 		renderApp('/', { catalog, recent: [{ mediaId: 'r1', positionSeconds: 12, completed: false, updatedAt: 2, recorded: true }] });
 		const shelf = await screen.findByRole('region', { name: 'On the shelf' });
-		const tabs = within(shelf).getByRole('group', { name: 'Shelf' });
-		expect(within(tabs).queryByRole('button', { pressed: true })).toBeNull();
 		expect(within(shelf).queryByRole('link', { name: /Rust from zero/ })).toBeNull();
 		expect(within(shelf).getByRole('link', { name: /Drawing basics/ })).toBeTruthy();
-		fireEvent.click(within(tabs).getByRole('button', { name: 'All' }));
-		expect(within(shelf).getByRole('link', { name: /Rust from zero/ })).toBeTruthy();
-		fireEvent.click(within(tabs).getByRole('button', { name: 'In progress' }));
-		expect(within(shelf).getByRole('link', { name: /Rust from zero/ })).toBeTruthy();
 	});
 
 	it('keeps Library access without an empty message when the only course is already shown in Continue', async () => {
@@ -266,13 +260,12 @@ describe('Sign in', () => {
 		expect(within(shelf).queryByRole('link', { name: /Rust from zero/ })).toBeNull();
 	});
 
-	it('puts Today and the bookmarks above the library and leaves nothing after the grid', async () => {
+	it('keeps Today and the bookmarks together in the side column, after the shelf', async () => {
 		renderApp('/', { catalog, rewards, favorites: { courseIds: [], mediaIds: ['r2'] } });
 		const library = await screen.findByRole('region', { name: 'On the shelf' });
 		const today = screen.getByRole('region', { name: 'Today' });
 		const bookmarks = screen.getByRole('region', { name: 'Your bookmarks' });
-		expect(today.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		expect(bookmarks.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(library.compareDocumentPosition(today) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(screen.queryByRole('complementary', { name: 'Your habit and bookmarks' })).toBeNull();
 		expect(screen.queryByRole('list', { name: 'Your habit' })).toBeNull();
 		expect(library.nextElementSibling).toBeNull();

@@ -263,7 +263,7 @@ test('saving and cancelling a lesson note returns keyboard focus to the opener',
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
-	await page.getByRole('link', { name: 'Start course' }).press('Enter');
+	await page.getByRole('link', { name: /^Start course / }).press('Enter');
 	await page.getByRole('tab', { name: /^Notes/ }).press('Enter');
 	const draft = page.getByRole('textbox', { name: /Note at/ });
 	await draft.click();

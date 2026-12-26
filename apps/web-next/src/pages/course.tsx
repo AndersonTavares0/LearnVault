@@ -231,7 +231,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 			{catalog.isError && <QueryFailure message={tr('Could not refresh the course.', 'Não foi possível atualizar o curso.')} retry={() => void catalog.refetch()} />}
 			{scanUnverified && <CourseScanNotice status={needsIndexing ? 'not_started' : 'incomplete'} />}
 			<header data-course-hero className="flex flex-col gap-6 pt-2 sm:flex-row sm:gap-8">
-				<CourseCover course={course} profile={user?.userId ?? ''} eager ribbon={doneLessons > 0 && doneLessons < lessons.length} total={lessons.length} className="book-cover w-[156px] shrink-0 self-start shadow-[inset_5px_0_0_rgba(0,0,0,.22),0_10px_24px_-14px_rgba(0,0,0,.45)] ring-0" />
+				<CourseCover course={course} profile={user?.userId ?? ''} eager ribbon={doneLessons > 0 && doneLessons < lessons.length} className="w-[156px] shrink-0 self-start shadow-[inset_5px_0_0_rgba(0,0,0,.22),0_10px_24px_-14px_rgba(0,0,0,.45)] ring-0" />
 				<div className="flex min-w-0 flex-1 flex-col gap-2.5">
 					<div className="flex items-start gap-3">
 						<h1 className="font-heading text-[24px] leading-[1.15] font-medium tracking-[-0.015em] wrap-anywhere text-balance min-[400px]:text-[28px] sm:text-4xl">{course.title}</h1>
@@ -337,9 +337,9 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 						{!readingOnly && concerns.length > 0 && <StructureNotice concerns={concerns} />}
 						{showCurriculum && (
 							<div className="flex flex-wrap items-center gap-2">
-								<div role="search" className="relative h-8 min-w-0 basis-full sm:basis-60">
+								<div role="search" className="relative min-w-0 basis-full sm:basis-60">
 									<Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-									<Input type="search" value={lessonQuery} onChange={(event) => { setLessonQuery(event.target.value); if (event.target.value) setReorderMode(false); }} placeholder={tr('Find a lesson', 'Buscar aula')} aria-label={tr('Find a lesson', 'Buscar aula')} className="h-8 rounded-lg pl-8 text-[13px]" />
+									<Input type="search" value={lessonQuery} onChange={(event) => { setLessonQuery(event.target.value); if (event.target.value) setReorderMode(false); }} placeholder={tr('Find a lesson', 'Buscar aula')} aria-label={tr('Find a lesson', 'Buscar aula')} className="pl-8" />
 								</div>
 								{studySyncSupported && lessons.length > 0 && (
 									<div role="group" aria-label={tr('Filter lessons', 'Filtrar aulas')} className="flex flex-wrap gap-2">

@@ -131,7 +131,7 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 						<DialogTitle className="font-heading text-lg font-medium">{tr(`Cover for “${course.title}”`, `Capa de “${course.title}”`)}</DialogTitle>
 					</DialogHeader>
 					<div className="flex flex-col gap-5 sm:flex-row">
-						<CourseCover course={course} profile="preview" total={lessons} className="book-cover mx-auto w-32 shrink-0 self-start sm:mx-0" />
+						<CourseCover course={course} profile="preview" className="mx-auto w-32 shrink-0 self-start sm:mx-0" />
 						<div className="flex min-w-0 flex-1 flex-col gap-3">
 							<div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong bg-[var(--sheet-soft)] px-4 py-5 text-center">
 								<p className="text-xs text-muted-foreground">{tr('Choose an image for this course', 'Escolha uma imagem para este curso')}</p>
