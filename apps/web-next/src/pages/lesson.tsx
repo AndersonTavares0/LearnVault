@@ -262,6 +262,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 				// Another device is ahead of what is on screen: hold, or the next tick would overwrite it.
 				const here = currentPosRef.current.mediaId === mediaId ? currentPosRef.current.value : 0;
 				if (!remote.completed && requestedPosition === null && remote.positionSeconds > minSaved && here > minMoved && here < remote.positionSeconds) {
+					movedBeforeLoadRef.current = mediaId;
 					setHeldResume({ mediaId, savedAt: remote.positionSeconds });
 				}
 				return;
@@ -276,7 +277,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			active = false;
 			document.removeEventListener('visibilitychange', onVisibility);
 		};
-	}, [mediaId, hasProgressData]); // eslint-disable-line react-hooks/exhaustive-deps -- runs once per lesson, when progress first loads, and on tab return; never loops on cache updates
+	}, [mediaId, hasProgressData, requestedPosition]); // eslint-disable-line react-hooks/exhaustive-deps -- runs once per lesson or `?t=` change, when progress first loads, and on tab return; never loops on cache updates
 
 	const lessonNotes = useLessonNotes(mediaId);
 	const lessonCards = useQuery({ queryKey: ['flashcards', mediaId], enabled: Boolean(mediaId) && studySyncSupported, queryFn: () => transport.listFlashcards(mediaId!) });
