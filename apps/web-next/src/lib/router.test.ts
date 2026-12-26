@@ -187,6 +187,8 @@ describe('hash router', () => {
 		expect(cleanMediaTitle('01 - Hierarquia visual.mp4')).toBe('Hierarquia visual');
 		expect(cleanMediaTitle('02_Introdução.mkv')).toBe('Introdução');
 		expect(cleanMediaTitle('aula.mp4')).toBe('aula');
+		expect(cleanMediaTitle('100 Days.pdf')).toBe('100 Days');
+		expect(cleanMediaTitle('2024 - ENEM.pdf')).toBe('2024 - ENEM');
 		// A name that would become empty after cleanup falls back to the name itself, never an empty label.
 		expect(cleanMediaTitle('01 - .mp4')).toBe('01 - .mp4');
 	});
