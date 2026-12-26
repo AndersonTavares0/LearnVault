@@ -93,7 +93,7 @@ export function UserSettings({ courses, creating = false, onCreatingChange }: { 
 		<div className="space-y-6">
 			{error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
 			<p role="status" aria-live="polite" className="text-sm empty:hidden">{message}</p>
-			<div className="overflow-hidden rounded-[14px] border border-[var(--study-rule)] bg-card">
+			<div className="overflow-hidden rounded-xl border border-[var(--study-rule)] bg-card">
 				<div aria-hidden="true" className={cn(ROW_GRID, 'hidden border-b border-[var(--study-rule)] py-3 text-xs text-muted-foreground sm:grid')}>
 					<span>{tr('Person', 'Pessoa')}</span><span>{tr('Role', 'Papel')}</span><span>{tr('Course access', 'Acesso a cursos')}</span><span />
 				</div>
@@ -103,8 +103,8 @@ export function UserSettings({ courses, creating = false, onCreatingChange }: { 
 			</div>
 
 			{creating && (
-			<form onSubmit={submit} aria-label={tr('New account', 'Nova conta')} className="space-y-4 rounded-[14px] border border-[var(--study-rule)] bg-card p-5">
-					<h3 className="text-[15px] font-semibold">{tr('New account', 'Nova conta')}</h3>
+			<form onSubmit={submit} aria-label={tr('New account', 'Nova conta')} className="space-y-4 rounded-xl border border-[var(--study-rule)] bg-card p-5">
+					<h3 className="text-base font-semibold">{tr('New account', 'Nova conta')}</h3>
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 						<div className="space-y-2">
 							<Label htmlFor="new-user-name">{tr('Username', 'Usuário')}</Label>
@@ -163,24 +163,24 @@ function UserRow({ user, isSelf, courses, onSaved, onRemove }: { user: LocalUser
 		<li>
 			<div className={cn(ROW_GRID, 'grid-cols-[minmax(0,1fr)_auto] gap-y-1 py-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.3fr)_4.5rem]')}>
 				<span className="flex min-w-0 items-center gap-3">
-					<span aria-hidden="true" className="grid size-[30px] shrink-0 place-items-center rounded-full bg-[#45505C] text-[11px] font-medium text-white">{(user.displayName?.trim() || user.username).slice(0, 2).toUpperCase()}</span>
+					<span aria-hidden="true" className="grid size-7.5 shrink-0 place-items-center rounded-full bg-[#45505C] text-2xs font-medium text-white">{(user.displayName?.trim() || user.username).slice(0, 2).toUpperCase()}</span>
 					<span className="min-w-0">
 						<span className="flex flex-wrap items-center gap-1.5">
-							<span className="break-words text-[13px] font-medium">{user.displayName?.trim() || user.username}</span>
-							{user.displayName?.trim() && <span className="font-mono text-xs text-muted-foreground">@{user.username}</span>}
+							<span className="break-words text-sm font-medium">{user.displayName?.trim() || user.username}</span>
+							{user.displayName?.trim() && <span className="text-xs text-muted-foreground">@{user.username}</span>}
 							{user.disabled && (
-								<span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive">
+								<span className="rounded bg-destructive/10 px-1.5 py-0.5 text-2xs font-medium text-destructive">
 									{tr('Disabled', 'Desativada')}
 								</span>
 							)}
 						</span>
 						{lastSeenText && (
-							<span className="block text-[11px] text-muted-foreground">{tr('Last seen', 'Último acesso')}: {lastSeenText}</span>
+							<span className="block text-2xs text-muted-foreground">{tr('Last seen', 'Último acesso')}: {lastSeenText}</span>
 						)}
 					</span>
 				</span>
-				<span className="order-last col-span-2 text-[13px] text-muted-foreground sm:order-none sm:col-span-1 sm:text-foreground">{user.isAdmin ? tr('Administrator', 'Administrador') : tr('Student', 'Aluno')}<span className="sm:hidden"> · {summary}</span></span>
-				<span className="hidden text-[13px] sm:block">{summary}</span>
+				<span className="order-last col-span-2 text-xs text-muted-foreground sm:order-none sm:text-sm sm:col-span-1 sm:text-foreground">{user.isAdmin ? tr('Administrator', 'Administrador') : tr('Student', 'Aluno')}<span className="sm:hidden"> · {summary}</span></span>
+				<span className="hidden text-sm sm:block">{summary}</span>
 				{canEdit ? <Button variant="ghost" size="sm" className="justify-self-end" aria-expanded={editing} aria-label={tr(`Edit ${user.username}`, `Editar ${user.username}`)} onClick={() => setEditing((open) => !open)}>{tr('Edit', 'Editar')}</Button> : <span />}
 			</div>
 			{editing && canEdit && (
@@ -200,7 +200,7 @@ function UserRow({ user, isSelf, courses, onSaved, onRemove }: { user: LocalUser
 					)}
 					{!user.isAdmin && (
 						<>
-							<p className="text-[13px] font-medium">{tr(`Access for ${user.username}`, `Acesso de ${user.username}`)}</p>
+							<p className="text-sm font-medium">{tr(`Access for ${user.username}`, `Acesso de ${user.username}`)}</p>
 							<AccessPicker id={`access-${user.userId}`} courses={courses} unrestricted={access.unrestricted} selected={access.selected} onChange={setAccess} />
 						</>
 					)}

@@ -68,49 +68,51 @@ export function LoginPage() {
 				writeRemembered(remember ? username : null);
 				navigate(destination, { replace: true });
 			},
+			// The wrong password is gone, so the next thing to do is type it again.
+			onError: () => document.getElementById('password')?.focus(),
 			onSettled: () => setPassword('')
 		});
 	}
 
 	const error = signIn.error?.message || session.data?.error;
 	const expired = location.state?.sessionExpired === true;
-	const fieldLabel = 'text-[13px] font-medium text-foreground';
-	const fieldLine = 'h-[42px] rounded-lg border border-border-strong bg-card px-3 text-sm shadow-none focus-visible:border-foreground focus-visible:ring-3 focus-visible:ring-ring/25 dark:bg-background';
 	const footerButton = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
 	return (
 		<div className="flex min-h-dvh flex-col gap-6 px-4 py-6 sm:px-6">
 			<div className="flex flex-1 items-center justify-center">
-			<main id="main" className="flex w-full max-w-[25rem] min-w-0 flex-col gap-3.5 rounded-[14px] border border-border bg-card px-6 py-8 sm:px-8">
+			<main id="main" className="flex w-full max-w-[25rem] min-w-0 flex-col gap-3.5 rounded-xl border border-border bg-card px-6 py-8 sm:px-8">
 				<h1 className="sr-only">{tr('Sign in', 'Entrar')}</h1>
 				<p className="text-center font-reading text-xl font-medium">LearnVault</p>
-				<p className="-mt-1 mb-1.5 text-center text-[13px] text-muted-foreground">{tr('Home server', 'Servidor de casa')} · {window.location.host}</p>
+				<p className="-mt-1 mb-1.5 text-center text-sm text-muted-foreground">{tr('Home server', 'Servidor de casa')} · {window.location.host}</p>
 				<form onSubmit={submit} className="flex flex-col gap-3.5">
 					{expired && !error && (
-						<p role="status" className="flex items-start gap-3 rounded-[10px] bg-info-tint px-3.5 py-2.5 text-[13px] text-info">
+						<p role="status" className="flex items-start gap-3 rounded-lg bg-info-tint px-3.5 py-2.5 text-sm text-info">
 							<Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
 							{sessionExpiredNotice()}
 						</p>
 					)}
-					<div aria-live="polite" className="empty:hidden">
-						{error && <p id="login-error" role="alert" className="rounded-[10px] bg-destructive/10 px-3.5 py-2.5 text-[13px] text-destructive">{error}</p>}
-					</div>
 					<div className="space-y-1.5">
-						<Label htmlFor="username" className={fieldLabel}>{tr('Username', 'Usuário')}</Label>
-						<Input id="username" name="username" className={fieldLine} autoComplete="username" autoCapitalize="none" spellCheck={false} required value={username} onChange={(event) => setUsername(event.target.value)} aria-describedby={error ? 'login-error' : undefined} />
+						<Label htmlFor="username">{tr('Username', 'Usuário')}</Label>
+						<Input id="username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={username} onChange={(event) => setUsername(event.target.value)} aria-describedby={error ? 'login-error' : undefined} />
 					</div>
-					<PasswordField id="password" label={tr('Password', 'Senha')} labelClassName={fieldLabel} className={cn(fieldLine, 'pr-12')} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={error ? true : undefined} aria-describedby={error ? 'login-error' : undefined} />
-					<label htmlFor="remember" className="flex min-h-11 cursor-pointer items-center gap-2 text-[13px]">
-						<input id="remember" type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="size-[15px] accent-primary" />
+					<PasswordField id="password" label={tr('Password', 'Senha')} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={error ? true : undefined} aria-describedby={error ? 'login-error' : undefined} />
+					{error && (
+						<div className="space-y-1 text-sm">
+							<p id="login-error" role="alert" className="text-destructive">{error}</p>
+							<p className="text-muted-foreground">{tr('Forgot it? Ask the administrator to reset it.', 'Esqueceu? Peça ao administrador para redefinir.')}</p>
+						</div>
+					)}
+					<label htmlFor="remember" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+						<input id="remember" type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="size-4 accent-primary" />
 						{tr('Remember username on this device', 'Lembrar usuário neste aparelho')}
 					</label>
-					<Button type="submit" className="h-[42px] w-full text-[13px]" disabled={signIn.isPending}>
+					<Button type="submit" className="w-full" disabled={signIn.isPending}>
 						{signIn.isPending ? tr('Signing in…', 'Entrando…') : tr('Sign in', 'Entrar')}
 					</Button>
-					{error && <p className="text-center text-xs text-muted-foreground">{tr('Forgot it? Ask the administrator to reset it.', 'Esqueceu? Peça ao administrador para redefinir.')}</p>}
 				</form>
 			</main>
 			</div>
-			<footer className="mx-auto flex w-full max-w-[25rem] flex-wrap items-center justify-center gap-x-4 text-[13px] text-muted-foreground">
+			<footer className="mx-auto flex w-full max-w-[25rem] flex-wrap items-center justify-center gap-x-4 text-sm text-muted-foreground">
 				<div className="flex flex-wrap items-center">
 					<div role="group" aria-label={tr('Language', 'Idioma')} className="flex items-center">
 						{LOCALES.map((value) => (

@@ -17,7 +17,7 @@ const test = createTest(async (course) => {
 
 for (const [route, dependency, message, recovered] of [
 	['library', '**/api/catalog', 'Could not load your library.', 'Library'],
-	['history', '**/api/study/**', 'Could not load your history.', 'History'],
+	['history', '**/api/study/**', 'Could not load your history.', 'Watch history'],
 	['notes', '**/api/catalog', 'Could not load your notebook.', 'Notes'],
 	['review', '**/api/catalog', 'Could not load your review cards.', 'Review']
 ] as const) {

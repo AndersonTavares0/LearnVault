@@ -1,6 +1,7 @@
 import { createStore } from './store';
 import {
 	DEFAULT_POMODORO_SETTINGS,
+	POMODORO_SETTINGS_KEY,
 	POMODORO_TIMER_KEY,
 	modeSeconds,
 	persistPomodoroSettings,
@@ -23,12 +24,12 @@ type StoredTimer = {
 	cycle: number;
 	startedAt: number | null;
 	endAt: number | null;
-};
-
-export type PomodoroState = StoredTimer & {
-	settings: PomodoroSettings;
+	/** Account that started the timer; null until a session is known. */
+	owner: string | null;
 	lastCompleted: { mode: PomodoroMode; at: number } | null;
 };
+
+export type PomodoroState = StoredTimer & { settings: PomodoroSettings };
 
 export type FocusSyncState = { pending: FocusSessionInput[]; rejected: RejectedFocusSession[]; saving: boolean; error: string | null; savedAt: number | null };
 
@@ -44,16 +45,13 @@ function modeTotal(mode: PomodoroMode, settings: PomodoroSettings): number {
 	return modeSeconds(mode, settings);
 }
 
+function idleTimer(settings: PomodoroSettings, owner: string | null): StoredTimer {
+	const total = modeTotal('focus', settings);
+	return { mode: 'focus', status: 'idle', remainingSeconds: total, totalSeconds: total, cycle: 0, startedAt: null, endAt: null, owner, lastCompleted: null };
+}
+
 function readTimer(settings: PomodoroSettings): StoredTimer {
-	const fallback: StoredTimer = {
-		mode: 'focus',
-		status: 'idle',
-		remainingSeconds: modeTotal('focus', settings),
-		totalSeconds: modeTotal('focus', settings),
-		cycle: 0,
-		startedAt: null,
-		endAt: null
-	};
+	const fallback = idleTimer(settings, null);
 	try {
 		const raw = storage()?.getItem(POMODORO_TIMER_KEY);
 		if (!raw) return fallback;
@@ -71,7 +69,9 @@ function readTimer(settings: PomodoroSettings): StoredTimer {
 			totalSeconds: total,
 			cycle: typeof timer.cycle === 'number' && timer.cycle >= 0 ? Math.floor(timer.cycle) : 0,
 			startedAt: typeof timer.startedAt === 'number' ? timer.startedAt : null,
-			endAt: typeof timer.endAt === 'number' ? timer.endAt : null
+			endAt: typeof timer.endAt === 'number' ? timer.endAt : null,
+			owner: typeof timer.owner === 'string' ? timer.owner : null,
+			lastCompleted: timer.lastCompleted && typeof timer.lastCompleted.at === 'number' ? timer.lastCompleted : null
 		};
 	} catch {
 		return fallback;
@@ -80,6 +80,7 @@ function readTimer(settings: PomodoroSettings): StoredTimer {
 
 const initialSettings = readPomodoroSettings(storage());
 const stored = readTimer(initialSettings);
+const loadedAt = Date.now();
 
 export const pomodoro = createStore<PomodoroState>({
 	...stored,
@@ -99,6 +100,10 @@ export function setFocusOutboxScope(scope: string | null): void {
 	const rejected = scope ? readRejectedFocusSessions(storage(), scope) : [];
 	focusSync.set({ pending, rejected, saving: false, error: null, savedAt: null });
 	if (pending.length > 0) void retryFocusSessions();
+	if (!scope) return;
+	const timer = pomodoro.get();
+	if (timer.owner !== scope) setState(timer.owner === null ? { ...timer, owner: scope } : { ...idleTimer(timer.settings, scope), settings: timer.settings });
+	tick();
 }
 
 /** Called after a session is saved, so screens can refetch focus and reward data. */
@@ -115,7 +120,9 @@ function persist(state: PomodoroState): void {
 			totalSeconds: state.totalSeconds,
 			cycle: state.cycle,
 			startedAt: state.startedAt,
-			endAt: state.endAt
+			endAt: state.endAt,
+			owner: state.owner,
+			lastCompleted: state.lastCompleted
 		};
 		storage()?.setItem(POMODORO_TIMER_KEY, JSON.stringify(timer));
 	} catch {
@@ -142,16 +149,38 @@ function setState(next: PomodoroState, persistState = true): void {
 	stopTickerIfIdle();
 }
 
+/** Follows what another tab did to the shared timer, so a block runs, pauses and ends once for all of them. */
+function adoptStoredTimer(): void {
+	const settings = readPomodoroSettings(storage());
+	const timer = readTimer(settings);
+	const current = pomodoro.get();
+	if (current.owner !== null && timer.owner !== current.owner) {
+		setState({ ...idleTimer(settings, current.owner), settings }, false);
+		return;
+	}
+	// A round that ended before this tab opened is old news and must not raise the break screen.
+	const lastCompleted = timer.lastCompleted && timer.lastCompleted.at >= loadedAt ? timer.lastCompleted : current.lastCompleted;
+	setState({ ...timer, settings, lastCompleted }, false);
+	if (timer.status === 'running') ensureTicker();
+	tick();
+}
+
 function nextMode(state: PomodoroState): { mode: PomodoroMode; cycle: number } {
 	if (state.mode !== 'focus') return { mode: 'focus', cycle: state.cycle };
 	const cycle = state.cycle + 1;
 	return { mode: cycle % state.settings.longEvery === 0 ? 'long' : 'short', cycle };
 }
 
+/** Adds the sessions other tabs still have to send, so saving this tab's list does not drop them. */
+function withStoredOutbox(pending: FocusSessionInput[]): FocusSessionInput[] {
+	const known = new Set(pending.map((entry) => entry.id));
+	return focusOutboxScope ? [...readFocusOutbox(storage(), focusOutboxScope).filter((entry) => !known.has(entry.id)), ...pending] : pending;
+}
+
 function queueFocusSession(session: FocusSessionInput): void {
 	focusSync.update((current) => {
 		if (current.pending.some((entry) => entry.id === session.id)) return current;
-		const pending = [...current.pending, session];
+		const pending = withStoredOutbox([...current.pending, session]);
 		if (focusOutboxScope) persistFocusOutbox(storage(), focusOutboxScope, pending);
 		return { ...current, pending, error: null };
 	});
@@ -171,7 +200,7 @@ export function retryFocusSessions(): Promise<void> {
 				await transport.recordFocusSession(session);
 				if (scope !== focusOutboxScope || revision !== focusScopeRevision) break;
 				focusSync.update((current) => {
-					const pending = current.pending.filter((entry) => entry.id !== session.id);
+					const pending = withStoredOutbox(current.pending).filter((entry) => entry.id !== session.id);
 					persistFocusOutbox(storage(), scope, pending);
 					return { ...current, pending, savedAt: Date.now() };
 				});
@@ -187,7 +216,7 @@ export function retryFocusSessions(): Promise<void> {
 						focusSync.update((state) => ({ ...state, error: `${reason} ${tr('Could not keep the rejection in storage; the session stays pending on this screen.', 'Não foi possível preservar a rejeição no armazenamento; a sessão continua pendente nesta tela.')}` }));
 						break;
 					}
-					const pending = current.pending.filter((entry) => entry.id !== session.id);
+					const pending = withStoredOutbox(current.pending).filter((entry) => entry.id !== session.id);
 					persistFocusOutbox(storage(), scope, pending);
 					focusSync.update((state) => ({ ...state, pending, rejected, error: null }));
 					continue;
@@ -226,17 +255,20 @@ function createFocusSessionId(): string {
 
 function recordSession(state: PomodoroState, completed: boolean): FocusSessionInput | null {
 	if (state.mode !== 'focus' || state.startedAt === null) return null;
-	const endedAt = Math.max(0, Math.floor(Date.now() / 1000));
+	// A finished block ended when its time ran out, even if no tab was open to see it.
+	const endedAt = Math.max(0, Math.floor((completed && state.endAt !== null ? state.endAt : Date.now()) / 1000));
 	const elapsed = Math.max(0, Math.min(state.totalSeconds, state.totalSeconds - state.remainingSeconds));
 	if (!completed && elapsed < 1) return null;
 	const actualSeconds = completed ? state.totalSeconds : elapsed;
 	const session: FocusSessionInput = {
-		id: createFocusSessionId(),
+		// Two tabs that finish the same block together send the same id, and the server keeps one.
+		id: completed ? `block-${state.startedAt}-${state.endAt}` : createFocusSessionId(),
 		kind: 'focus',
 		plannedSeconds: state.totalSeconds,
 		actualSeconds,
 		completed,
-		startedAt: state.startedAt,
+		// The server refuses an interval over two hours, which a long pause can reach.
+		startedAt: Math.max(state.startedAt, endedAt - 7200),
 		endedAt
 	};
 	queueFocusSession(session);
@@ -246,6 +278,11 @@ function recordSession(state: PomodoroState, completed: boolean): FocusSessionIn
 function complete(): void {
 	const state = pomodoro.get();
 	if (state.status !== 'running') return;
+	const shared = readTimer(state.settings);
+	if (shared.owner === state.owner && (shared.status !== 'running' || shared.endAt !== state.endAt)) {
+		adoptStoredTimer();
+		return;
+	}
 	recordSession(state, true);
 
 	// Sound and browser notification (opt-in)
@@ -284,7 +321,8 @@ export function tick(): void {
 	if (state.status !== 'running' || state.endAt === null) return;
 	const remaining = Math.max(0, Math.ceil((state.endAt - Date.now()) / 1000));
 	if (remaining <= 0) {
-		complete();
+		// With nobody signed in there is no account to credit; the owner's next session finishes the block.
+		if (focusOutboxScope) complete();
 		return;
 	}
 	if (remaining !== state.remainingSeconds) {
@@ -359,22 +397,18 @@ export function saveSettings(next: PomodoroSettings): void {
 	persistPomodoroSettings(storage(), next);
 	const state = pomodoro.get();
 	const total = modeTotal(state.mode, next);
-	const running = state.status === 'running' && state.endAt !== null;
-	const remaining = running ? Math.min(state.remainingSeconds, total) : total;
-	setState({
-		...state,
-		settings: next,
-		status: running ? 'running' : 'idle',
-		remainingSeconds: remaining,
-		totalSeconds: total,
-		startedAt: running ? state.startedAt : null,
-		endAt: running ? Date.now() + remaining * 1000 : null
-	});
+	// A block already started keeps its length: the server refuses one longer than the time it took.
+	setState({ ...state, settings: next, ...(state.status === 'idle' ? { remainingSeconds: total, totalSeconds: total } : {}) });
 }
 
 if (stored.status === 'running') {
 	ensureTicker();
 	tick();
+}
+if (typeof window !== 'undefined') {
+	window.addEventListener('storage', (event) => {
+		if (event.key === POMODORO_TIMER_KEY || event.key === POMODORO_SETTINGS_KEY) adoptStoredTimer();
+	});
 }
 
 export { DEFAULT_POMODORO_SETTINGS };

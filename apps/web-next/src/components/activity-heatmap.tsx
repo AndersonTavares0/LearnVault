@@ -17,9 +17,9 @@ export type DayActivity = {
 };
 
 const LEVEL_MIX: Record<1 | 2 | 3, string> = {
-	1: 'color-mix(in oklch, var(--primary) 30%, var(--muted))',
-	2: 'color-mix(in oklch, var(--primary) 54%, var(--muted))',
-	3: 'color-mix(in oklch, var(--primary) 78%, var(--muted))'
+	1: 'color-mix(in oklch, var(--ink-blue) 30%, var(--muted))',
+	2: 'color-mix(in oklch, var(--ink-blue) 54%, var(--muted))',
+	3: 'color-mix(in oklch, var(--ink-blue) 78%, var(--muted))'
 };
 
 function dayLevel(isActive: boolean, info?: DayActivity): 0 | 1 | 2 | 3 | 4 {
@@ -112,16 +112,18 @@ export function ActivityHeatmap({ today, activeDays, activity, aside }: { today:
 		: 0;
 	return (
 		<section aria-labelledby="heatmap-heading" className="space-y-3">
-			<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-				<h2 id="heatmap-heading" className="text-[15px] font-semibold">{tr('Study days', 'Dias de estudo')}</h2>
-				<p className="min-w-0 text-xs text-muted-foreground">{summary}</p>
-				<Button variant="ghost" size="sm" aria-expanded={showDetails} aria-controls="heatmap-table" onClick={() => setShowDetails((value) => !value)} className="ml-auto text-secondary-foreground">
-					{showDetails ? tr('Hide table', 'Ocultar tabela') : tr('View as table', 'Ver como tabela')}
-				</Button>
+			<div>
+				<div className="flex items-center justify-between gap-3">
+					<h2 id="heatmap-heading" className="text-base font-semibold">{tr('Study days', 'Dias de estudo')}</h2>
+					<Button variant="ghost" size="sm" aria-expanded={showDetails} aria-controls="heatmap-table" onClick={() => setShowDetails((value) => !value)} className="-mr-2.5 text-secondary-foreground">
+						{showDetails ? tr('Hide table', 'Ocultar tabela') : tr('View as table', 'Ver como tabela')}
+					</Button>
+				</div>
+				<p className="text-xs text-muted-foreground"><span>{summary}</span>. {tr('A day counts with 1 lesson, 5 min of video or 1 review.', 'Um dia conta com 1 aula, 5 min de vídeo ou 1 revisão.')}</p>
 			</div>
 			<div className="flex flex-col gap-4 xl:flex-row xl:gap-6">
 				<div ref={containerRef} className="relative flex min-w-0 gap-2 xl:flex-1">
-					<div aria-hidden="true" className="grid shrink-0 grid-rows-[16px_repeat(7,10px)] gap-y-[3px] pb-2 text-[11px] leading-[10px] text-muted-foreground">
+					<div aria-hidden="true" className="grid shrink-0 grid-rows-[16px_repeat(7,10px)] gap-y-[3px] pb-2 text-2xs leading-[10px] text-muted-foreground">
 						<span />
 						{weekdays.map((day, index) => <span key={index}>{day}</span>)}
 					</div>
@@ -134,7 +136,7 @@ export function ActivityHeatmap({ today, activeDays, activity, aside }: { today:
 						className="min-w-0 flex-1 overflow-x-auto rounded-lg pb-2 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring"
 					>
 						<div aria-hidden="true" className="w-max">
-							<div className="relative h-4 text-[11px] whitespace-nowrap text-muted-foreground">
+							<div className="relative h-4 text-2xs whitespace-nowrap text-muted-foreground">
 								{months.map((month) => <span key={month.key} className="absolute" style={{ left: month.week * PITCH }}>{month.label}</span>)}
 							</div>
 							<div data-heatmap-grid onMouseLeave={() => setHovered(null)} className="grid auto-cols-[10px] grid-flow-col grid-rows-7 gap-[3px]">
@@ -159,7 +161,7 @@ export function ActivityHeatmap({ today, activeDays, activity, aside }: { today:
 											}}
 											className={cn(
 												'size-[10px] rounded-[2px] transition-[box-shadow] duration-100 hover:ring-2 hover:ring-foreground/60',
-												level > 0 ? 'bg-primary' : 'bg-panel',
+												level > 0 ? 'bg-ink-blue' : 'bg-[var(--segment)]',
 												day === today && 'outline-[1.5px] outline-offset-1 outline-foreground',
 												day > today && 'invisible'
 											)}
@@ -175,13 +177,13 @@ export function ActivityHeatmap({ today, activeDays, activity, aside }: { today:
 						</div>
 					)}
 				</div>
-				<div className="flex flex-wrap gap-x-8 gap-y-3 text-[13px] xl:w-48 xl:shrink-0 xl:flex-col xl:justify-end xl:gap-3">
+				<div className="flex flex-wrap gap-x-8 gap-y-3 text-sm xl:w-48 xl:shrink-0 xl:flex-col xl:justify-end xl:gap-3">
 					{aside}
-					<div aria-hidden="true" className="flex items-center gap-1 text-[11px] text-muted-foreground">
+					<div aria-hidden="true" className="flex items-center gap-1 text-2xs text-muted-foreground">
 						<span>{tr('Less', 'Menos')}</span>
-						<span className="size-[10px] rounded-[2px] bg-panel" />
+						<span className="size-[10px] rounded-[2px] bg-[var(--segment)]" />
 						{([1, 2, 3, 4] as const).map((level) => (
-							<span key={level} data-level={level} style={levelStyle(level)} className="size-[10px] rounded-[2px] bg-primary" />
+							<span key={level} data-level={level} style={levelStyle(level)} className="size-[10px] rounded-[2px] bg-ink-blue" />
 						))}
 						<span>{tr('More', 'Mais')}</span>
 					</div>

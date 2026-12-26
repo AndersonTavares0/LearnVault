@@ -51,7 +51,7 @@ export function UpdateSettings() {
 	return (
 		<div className="space-y-6">
 			<SettingsGroup>
-				<SettingsRow label={tr('Installed version', 'Versão instalada')} help={data ? <><span className="font-mono">{data.current}</span>{outcome === 'error' && <> · {updateMessage(data)}</>}</> : undefined}>
+				<SettingsRow label={tr('Installed version', 'Versão instalada')} help={data ? <>{data.current}{outcome === 'error' && <> · {updateMessage(data)}</>}</> : undefined}>
 					{outcome !== 'disabled' && (
 						<Button variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>{check.isPending ? tr('Checking…', 'Verificando…') : tr('Check for updates', 'Verificar atualização')}</Button>
 					)}

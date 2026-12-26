@@ -125,6 +125,8 @@ export function useImportCourse() {
 export function useSignIn() {
 	const client = useQueryClient();
 	return useMutation({
+		// "always": try even when the browser reports no network, or the form would wait without a word.
+		networkMode: 'always',
 		mutationFn: ({ username, password }: { username: string; password: string }) => transport.login(username, password),
 		onSuccess: (user) => {
 			// An expired session leaves the last user's lists cached, and they count as fresh for a while.
@@ -134,14 +136,21 @@ export function useSignIn() {
 	});
 }
 
+/** Written at sign-out, so the `storage` event reaches the other tabs. */
+export const SIGNED_OUT_KEY = 'learnvault:signed-out-at';
+
 /** Signs out and drops every cached query so the next user starts clean (docs/design/security.md). */
 export function useSignOut() {
 	const client = useQueryClient();
 	return useMutation({
 		mutationFn: () => transport.logout(),
-		onSettled: () => {
+		// Offline, the default would hold the request in silence instead of failing.
+		networkMode: 'always',
+		onSuccess: () => {
 			client.clear();
 			client.setQueryData(keys.session, { user: null, error: '' });
+			// Other tabs hold the same account in memory; this makes them ask for the session again.
+			try { localStorage.setItem(SIGNED_OUT_KEY, String(Date.now())); } catch { /* storage blocked: their next request finds out */ }
 		}
 	});
 }

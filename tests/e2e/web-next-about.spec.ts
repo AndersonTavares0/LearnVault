@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { basicLibrary, collectCspViolations, createTest, expectNoAxeViolations, signIn } from './web-next-support';
+import { chooseSettingsSection, basicLibrary, collectCspViolations, createTest, expectNoAxeViolations, signIn } from './web-next-support';
 
 const test = createTest(basicLibrary);
 
@@ -24,7 +24,7 @@ test('shows the installed version and text-only branding in About', async ({ pag
 		for (const width of [1440, 320]) {
 			await page.setViewportSize({ width, height: 900 });
 			if (width === 1440) await page.getByRole('button', { name: 'About', exact: true }).click();
-			else await page.getByLabel('Settings section', { exact: true }).selectOption('about');
+			else await chooseSettingsSection(page, 'About');
 
 			const about = page.getByRole('region', { name: 'About', exact: true });
 			await expect(about.getByText(`Version ${version}`, { exact: true })).toBeVisible();
@@ -44,10 +44,10 @@ test('shows the installed version and text-only branding in About', async ({ pag
 		}
 	}
 
-	await page.getByLabel('Settings section', { exact: true }).selectOption('appearance');
+	await chooseSettingsSection(page, 'Appearance');
 	await page.getByRole('combobox', { name: 'Language' }).click();
 	await page.getByRole('option', { name: 'Português (Brasil)' }).click();
-	await page.getByLabel('Seção dos ajustes', { exact: true }).selectOption('about');
+	await chooseSettingsSection(page, 'Sobre');
 	const sobre = page.getByRole('region', { name: 'Sobre', exact: true });
 	await expect(sobre.getByText(`Versão ${version}`, { exact: true })).toBeVisible();
 	await expect(sobre.getByText('LearnVault', { exact: true })).toBeVisible();

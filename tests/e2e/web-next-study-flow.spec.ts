@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { TINY_WEBM_BASE64 } from './fixtures/tiny-webm';
-import { createTest, setTheme, signIn } from './web-next-support';
+import { chooseSettingsSection, createTest, setTheme, signIn } from './web-next-support';
 
 const test = createTest(async (course) => {
 	const lesson = join(course, '01 Module');
@@ -69,7 +69,7 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await expect(page.getByText('Synthetic QA note')).toBeVisible();
 		await nav.getByRole('link', { name: pt ? 'Progresso' : 'Progress' }).tap();
 		await page.getByRole('main').getByRole('link', { name: pt ? 'Histórico de aulas' : 'Watch history' }).tap();
-		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Histórico' : 'History' })).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1, name: pt ? 'Histórico de aulas' : 'Watch history' })).toBeVisible();
 		await nav.getByRole('link', { name: pt ? 'Revisão' : 'Review' }).tap();
 		await page.getByRole('link', { name: pt ? /^Revisar (agora|os \d+)/ : /^Review all \d+/ }).tap();
 		await expect(page.getByRole('heading', { level: 1, name: 'Synthetic QA question' })).toBeVisible();
@@ -81,7 +81,7 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 
 		await nav.getByRole('link', { name: pt ? 'Você' : 'You' }).tap();
 		await page.getByRole('main').getByRole('link', { name: pt ? 'Configurações' : 'Settings' }).tap();
-		await page.getByRole('navigation', { name: pt ? 'Seções dos ajustes' : 'Settings sections' }).getByRole('combobox').selectOption('updates');
+		await chooseSettingsSection(page, pt ? 'Atualizações' : 'Updates');
 		await page.getByText(pt ? 'Histórico de atualizações (1)' : 'Update history (1)', { exact: true }).tap();
 		await expect(page.getByText(pt ? 'Revertido' : 'Rolled back', { exact: true })).toBeVisible();
 		await expect(page.getByText('Raw Docker diagnostic')).toHaveCount(0);

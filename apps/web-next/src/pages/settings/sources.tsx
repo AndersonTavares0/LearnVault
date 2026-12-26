@@ -81,7 +81,7 @@ export function SourceSettings({ adding = false, onAddingChange }: { adding?: bo
 
 	return (
 		<div className="space-y-6">
-			<p className="text-[13px] text-muted-foreground">{tr('A source password is stored encrypted and is never shown again.', 'A senha de uma fonte é guardada cifrada e nunca é mostrada de novo.')}</p>
+			<p className="text-xs text-muted-foreground">{tr('A source password is stored encrypted and is never shown again.', 'A senha de uma fonte é guardada cifrada e nunca é mostrada de novo.')}</p>
 			{error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
 			<p role="status" aria-live="polite" className="text-sm empty:hidden">{message}</p>
 
@@ -90,16 +90,16 @@ export function SourceSettings({ adding = false, onAddingChange }: { adding?: bo
 			) : sources.isError ? (
 				<QueryFailure message={tr('Remote sources could not be loaded.', 'Não foi possível carregar as fontes remotas.')} retry={() => void sources.refetch()} />
 			) : (sources.data?.length ?? 0) === 0 ? (
-				<p className="rounded-[14px] border border-[var(--study-rule)] bg-card px-5 py-6 text-sm text-muted-foreground">{tr('No remote sources yet. Use “Add source” above to add a read-only WebDAV or SMB folder; its courses will appear in your library after you choose and read the source.', 'Ainda não há fontes remotas. Use “Adicionar fonte” acima para adicionar uma pasta WebDAV ou SMB somente leitura; os cursos aparecerão na biblioteca depois que você escolher e ler a fonte.')}</p>
+				<p className="rounded-xl border border-[var(--study-rule)] bg-card px-5 py-6 text-sm text-muted-foreground">{tr('No remote sources yet. Use “Add source” above to add a read-only WebDAV or SMB folder; its courses will appear in your library after you choose and read the source.', 'Ainda não há fontes remotas. Use “Adicionar fonte” acima para adicionar uma pasta WebDAV ou SMB somente leitura; os cursos aparecerão na biblioteca depois que você escolher e ler a fonte.')}</p>
 			) : (
-				<ul className="divide-y divide-[var(--study-rule)] overflow-hidden rounded-[14px] border border-[var(--study-rule)] bg-card">
+				<ul className="divide-y divide-[var(--study-rule)] overflow-hidden rounded-xl border border-[var(--study-rule)] bg-card">
 					{sources.data!.map((source) => <SourceRow key={source.id} source={source} onMessage={setMessage} onRemoved={() => { setMessage(tr(`Source “${source.name}” removed.`, `Fonte “${source.name}” removida.`)); void client.invalidateQueries({ queryKey: sourcesKey }); }} />)}
 				</ul>
 			)}
 
 			{adding && (
-			<form onSubmit={submit} aria-label={tr('Add a source', 'Adicionar uma fonte')} className="space-y-4 rounded-[14px] border border-[var(--study-rule)] bg-card p-5">
-					<h3 className="text-[15px] font-semibold">{tr('Add a source', 'Adicionar uma fonte')}</h3>
+			<form onSubmit={submit} aria-label={tr('Add a source', 'Adicionar uma fonte')} className="space-y-4 rounded-xl border border-[var(--study-rule)] bg-card p-5">
+					<h3 className="text-base font-semibold">{tr('Add a source', 'Adicionar uma fonte')}</h3>
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 						<div className="space-y-2">
 							<Label htmlFor="source-name">{tr('Name', 'Nome')}</Label>

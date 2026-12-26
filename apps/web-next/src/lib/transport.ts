@@ -1370,7 +1370,12 @@ export class HttpTransport implements Transport {
 		}
 		return normalizeUser(await response.json());
 	}
-	async logout() { this.lastCatalog = null; await fetch('/api/logout', { method: 'POST' }); }
+	async logout() {
+		// The session cookie is HttpOnly: only the server can end it, so anything but its answer means still signed in.
+		const response = await fetch('/api/logout', { method: 'POST' });
+		if (!response.ok) throw new Error(tr('Could not sign out.', 'Não foi possível sair.'));
+		this.lastCatalog = null;
+	}
 	importCourse() { return Promise.reject(new Error(tr('The desktop application selects folders on disk; on the server provide the course path.', 'O desktop é quem escolhe pastas no disco; no servidor informe o caminho do curso.'))); }
 	async importCoursePath(path: string, folder?: string) {
 		const payload = folder ? { folder } : { path };

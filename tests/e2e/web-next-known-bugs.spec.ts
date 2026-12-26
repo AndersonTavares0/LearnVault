@@ -94,8 +94,8 @@ const almostDoneTimer = (page: Page) => page.evaluate(() => localStorage.setItem
 })));
 const focusSessions = async (page: Page, origin: string) => (await (await page.request.get(`${origin}/api/focus/sessions`)).json()).items;
 
-// pomodoro-store.ts gives each open tab its own timer from the same storage, and each records the block.
-test.fail('one focus block counts once with two tabs open', async ({ page, origin, context }) => {
+// Every open tab follows the same stored timer; the block has one id, so the server keeps it once.
+test('one focus block counts once with two tabs open', async ({ page, origin, context }) => {
 	await signInWithLessons(page, origin, 2);
 	const other = await context.newPage();
 	await almostDoneTimer(page);
@@ -105,8 +105,8 @@ test.fail('one focus block counts once with two tabs open', async ({ page, origi
 	expect(await focusSessions(page, origin)).toHaveLength(1);
 });
 
-// The running timer is stored without an account, so the next person who signs in receives it.
-test.fail('a running focus block is not credited to the next account', async ({ page, origin }) => {
+// The stored timer carries its account, and signing out pauses it.
+test('a running focus block is not credited to the next account', async ({ page, origin }) => {
 	await signInWithLessons(page, origin, 2);
 	await expect(await page.request.post(`${origin}/api/admin/users`, { headers: { Origin: origin }, data: { username: 'ana', password: 'a long student passphrase', allowed_course_ids: null } })).toBeOK();
 	await almostDoneTimer(page);
@@ -118,8 +118,8 @@ test.fail('a running focus block is not credited to the next account', async ({ 
 	expect(await focusSessions(page, origin)).toHaveLength(0);
 });
 
-// data.ts useSignOut clears the page even when /api/logout failed, so the cookie still opens the account.
-test.fail('a sign-out the server never received is not shown as done', async ({ page, origin }) => {
+// The cookie is HttpOnly, so only the server can end a session; a failed sign-out keeps the page open and offers a retry.
+test('a sign-out the server never received is not shown as done', async ({ page, origin }) => {
 	await signIn(page, origin);
 	await page.route('**/api/logout', (route) => route.abort('connectionrefused'));
 	await page.goto(`${origin}/#/you`);
@@ -127,10 +127,24 @@ test.fail('a sign-out the server never received is not shown as done', async ({ 
 	await page.waitForTimeout(500);
 	const signInPage = page.getByRole('heading', { level: 1, name: 'Sign in' });
 	const shownAsSignedOut = await signInPage.isVisible();
+	await expect(page.getByRole('alertdialog', { name: 'You are still signed in' })).toBeVisible();
 	await page.unroute('**/api/logout');
 	await page.reload();
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 	expect(await signInPage.isVisible()).toBe(shownAsSignedOut);
+});
+
+// The lesson writes its new card straight into the cache; the shell's count has to follow.
+test('the Review badge counts a card made in a lesson at once', async ({ page, origin }) => {
+	const [lesson] = await signInWithLessons(page, origin, 2);
+	await openLesson(page, lesson);
+	await page.getByRole('tab', { name: /^Cards/ }).click();
+	await page.locator('#card-front').fill('What is a badge?');
+	await page.locator('#card-back').fill('A count');
+	await page.getByRole('button', { name: /Save card|Create card|Add card/ }).click();
+	await expect(page.getByText(/Card saved/)).toBeVisible();
+	await page.goto(`${origin}/#/library`);
+	await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Review 1' })).toBeVisible();
 });
 
 test('a completion the server refused is reported', async ({ page, origin }) => {

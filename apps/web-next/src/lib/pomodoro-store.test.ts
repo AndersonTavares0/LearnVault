@@ -20,11 +20,13 @@ import {
 	pauseTimer,
 	resetTimer,
 	retryFocusSessions,
+	saveSettings,
 	setFocusOutboxScope,
 	setMode,
 	skipTimer,
 	startTimer
 } from './pomodoro-store';
+import { POMODORO_TIMER_KEY } from './pomodoro';
 import { FocusSessionConflict } from './transport';
 
 const sessionA = { id: 'a', kind: 'focus' as const, plannedSeconds: 1500, actualSeconds: 1500, completed: true, startedAt: 100, endedAt: 1600 };
@@ -105,6 +107,80 @@ describe('Pomodoro sync scope changes', () => {
 
 		expect(mocks.recordFocusSession).toHaveBeenCalledTimes(1);
 		expect(focusSync.get()).toMatchObject({ pending: [sessionA], error: 'offline', saving: false });
+	});
+});
+
+describe('Pomodoro timer shared by tabs and accounts', () => {
+	let storage: MemoryStorage;
+	const otherTab = (change: object) => {
+		storage.setItem(POMODORO_TIMER_KEY, JSON.stringify({ ...JSON.parse(storage.getItem(POMODORO_TIMER_KEY)!), ...change }));
+	};
+
+	beforeEach(() => {
+		vi.resetAllMocks();
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date('2026-10-28T12:00:00.000Z'));
+		storage = new MemoryStorage();
+		vi.stubGlobal('window', { localStorage: storage });
+		mocks.recordFocusSession.mockResolvedValue({});
+		setFocusOutboxScope('http-user:a');
+		setMode('focus');
+		startTimer();
+	});
+	afterEach(() => {
+		setFocusOutboxScope(null);
+		resetTimer();
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	it('records a block with an id every tab derives the same way', () => {
+		const { startedAt, endAt } = pomodoro.get();
+		vi.advanceTimersByTime(1500_000);
+		expect(mocks.recordFocusSession).toHaveBeenCalledTimes(1);
+		expect(mocks.recordFocusSession).toHaveBeenCalledWith(expect.objectContaining({ id: `block-${startedAt}-${endAt}`, completed: true, endedAt: endAt! / 1000 }));
+	});
+
+	it('follows the tab that finished the block first instead of recording it again', () => {
+		otherTab({ mode: 'short', status: 'idle', remainingSeconds: 300, totalSeconds: 300, cycle: 1, startedAt: null, endAt: null, lastCompleted: { mode: 'focus', at: Date.now() + 1500_000 } });
+		vi.advanceTimersByTime(1500_000);
+		expect(mocks.recordFocusSession).not.toHaveBeenCalled();
+		expect(pomodoro.get()).toMatchObject({ mode: 'short', status: 'idle', lastCompleted: { mode: 'focus' } });
+	});
+
+	it('keeps the unsent sessions of another tab', async () => {
+		mocks.recordFocusSession.mockRejectedValue(new Error('offline'));
+		persistFocusOutbox(storage, 'http-user:a', [sessionA]);
+		vi.advanceTimersByTime(1500_000);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(readFocusOutbox(storage, 'http-user:a').map((entry) => entry.id)).toEqual(['a', expect.stringMatching(/^block-/)]);
+	});
+
+	it('waits for its owner when the session ends, and never credits another account', () => {
+		setFocusOutboxScope(null);
+		vi.advanceTimersByTime(1600_000);
+		expect(pomodoro.get().status).toBe('running');
+		setFocusOutboxScope('http-user:a');
+		expect(mocks.recordFocusSession).toHaveBeenCalledTimes(1);
+
+		setMode('focus');
+		startTimer();
+		setFocusOutboxScope(null);
+		setFocusOutboxScope('http-user:b');
+		vi.advanceTimersByTime(1600_000);
+		expect(pomodoro.get()).toMatchObject({ status: 'idle', cycle: 0, owner: 'http-user:b' });
+		expect(mocks.recordFocusSession).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps a paused block when a setting changes', () => {
+		vi.advanceTimersByTime(60_000);
+		pauseTimer();
+		saveSettings({ ...pomodoro.get().settings, alarmEnabled: false });
+		expect(pomodoro.get()).toMatchObject({ status: 'paused', remainingSeconds: 1440, settings: { alarmEnabled: false } });
+		resetTimer();
+		saveSettings({ ...pomodoro.get().settings, alarmEnabled: true, focusMinutes: 50 });
+		expect(pomodoro.get()).toMatchObject({ status: 'idle', remainingSeconds: 3000 });
+		saveSettings({ ...pomodoro.get().settings, focusMinutes: 25 });
 	});
 });
 

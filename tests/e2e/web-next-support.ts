@@ -57,6 +57,12 @@ export async function setTheme(page: Page, theme: 'light' | 'dark') {
 	await expect(html).toHaveAttribute('data-theme', theme);
 }
 
+/** Picks a section of Settings from the phone's list. */
+export async function chooseSettingsSection(page: Page, section: string) {
+	await page.getByRole('combobox', { name: /^(Settings section|Seção dos ajustes)$/ }).click();
+	await page.getByRole('option', { name: section, exact: true }).click();
+}
+
 /** Fails on any WCAG 2.2 AA issue axe can detect on the current page. */
 export async function expectNoAxeViolations(page: Page, context: string, disableRules: string[] = []) {
 	const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).disableRules(disableRules).analyze();

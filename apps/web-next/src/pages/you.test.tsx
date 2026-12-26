@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { transport } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
 
 afterEach(cleanup);
@@ -28,5 +29,16 @@ describe('phone tab bar and "Você"', () => {
 		expect(main.getByRole('button', { name: 'Sign out' })).toBeTruthy();
 		fireEvent.click(main.getByRole('button', { name: /theme/ }));
 		expect(document.documentElement.dataset.theme).toBe('dark');
+	});
+
+	it('stays signed in and offers a retry until the server confirms the sign-out', async () => {
+		const logout = vi.spyOn(transport, 'logout').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+		const { router } = renderApp('/you');
+		fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Sign out' }));
+		const dialog = await screen.findByRole('alertdialog', { name: 'You are still signed in' });
+		expect(router.state.location.pathname).toBe('/you');
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+		await vi.waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+		expect(logout).toHaveBeenCalledTimes(2);
 	});
 });
