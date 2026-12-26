@@ -549,6 +549,23 @@ describe('lesson page', () => {
 			await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 55));
 		});
 
+		it('does not write a resumed position back when the tab hides or closes', async () => {
+			vi.spyOn(transport, 'studyProgress').mockResolvedValue(saved(42));
+			const record = vi.spyOn(transport, 'recordPosition').mockImplementation(async (id, positionSeconds) => ({ ...saved(positionSeconds), mediaId: id }));
+			vi.spyOn(performance, 'now').mockReturnValue(10_000);
+			renderApp('/course/c/c%2FOne', { catalog });
+			const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+			await screen.findByRole('button', { name: 'Resume from 0:42' });
+			Object.defineProperty(video, 'duration', { configurable: true, value: 120 });
+			fireEvent.loadedMetadata(video);
+			fireEvent.timeUpdate(video);
+			vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+			act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+			cleanup();
+			await Promise.resolve();
+			expect(record).not.toHaveBeenCalled();
+		});
+
 		const outboxKey = progressOutboxKey('http-user:u1');
 		const queued = (positionSeconds: number) => localStorage.setItem(outboxKey, JSON.stringify([{ mediaId: 'one.mp4', positionSeconds, at: 5 }]));
 		const notice = 'Progress is not saved yet. It will retry when the connection is back.';

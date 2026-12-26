@@ -117,6 +117,9 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const setContainer = useCallback((element: HTMLDivElement | null) => { container.current = element; setStage(element); }, []);
 	const lastSave = useRef(0);
 	const lastKnown = useRef(0);
+	// The position playback or seeking in this tab reached and nobody saved yet. A resumed position is not one:
+	// writing it back from a tab left open would undo what another device did since.
+	const unsaved = useRef<number | null>(null);
 	const appliedStart = useRef<string | null>(null);
 	// The unmount/visibility flush must see the latest media id and callback without
 	// re-registering its listeners on every render.
@@ -193,6 +196,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	useEffect(() => {
 		lastKnown.current = 0;
 		lastSave.current = 0;
+		unsaved.current = null;
 	}, [source]);
 
 	const seek = (seconds: number) => {
@@ -205,6 +209,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		if (id && target > 0) {
 			lastKnown.current = target;
 			lastSave.current = performance.now();
+			unsaved.current = null;
 			onPosition(id, Math.floor(target));
 		}
 	};
@@ -230,14 +235,22 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		applyStart(initialPosition);
 	}, [initialPosition, activeSource, transcode]); // eslint-disable-line react-hooks/exhaustive-deps -- applyStart reads only refs
 
-	// A hidden tab or a lesson change stops playback without a pause event; flush the last
-	// known position once, so leaving the player never loses more than the current tick.
+	/** Notes where the media is; only a change made here is worth saving. */
+	const reached = (at: number) => {
+		if (at !== lastKnown.current) unsaved.current = at;
+		lastKnown.current = at;
+	};
+	const flush = useCallback(() => {
+		const { mediaId: id, save } = positionSink.current;
+		const at = unsaved.current;
+		if (!id || !at) return;
+		unsaved.current = null;
+		lastSave.current = performance.now();
+		save(id, Math.floor(at));
+	}, []);
+	// A hidden tab or a lesson change stops playback without a pause event; flush what is
+	// not saved, so leaving the player never loses more than the current tick.
 	useEffect(() => {
-		const flush = () => {
-			const { mediaId: id, save } = positionSink.current;
-			const at = lastKnown.current;
-			if (id && at > 0) save(id, Math.floor(at));
-		};
 		const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
 		document.addEventListener('visibilitychange', onVisibility);
 		window.addEventListener('pagehide', flush);
@@ -246,7 +259,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			window.removeEventListener('pagehide', flush);
 			flush();
 		};
-	}, []);
+	}, [flush]);
 
 	useEffect(() => {
 		if (media.current) media.current.playbackRate = speed;
@@ -367,12 +380,9 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			// A source swap can leave the length event unseen; the element still knows it.
 			const length = media.current?.duration;
 			if (length && Number.isFinite(length)) setTotal((transcode?.offset ?? 0) + length);
-			lastKnown.current = at;
+			reached(at);
 			onTime(at);
-			if (mediaId && at >= 1 && shouldSavePosition(lastSave.current, performance.now(), SAVE_INTERVAL_MS)) {
-				lastSave.current = performance.now();
-				onPosition(mediaId, Math.floor(at));
-			}
+			if (at >= 1 && shouldSavePosition(lastSave.current, performance.now(), SAVE_INTERVAL_MS)) flush();
 		},
 		onLoadStart: () => setLoading(true),
 		onWaiting: () => setLoading(true),
@@ -385,9 +395,8 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		onPlay: () => setPlaying(true),
 		onPause: () => {
 			setPlaying(false);
-			const at = absoluteTime();
-			lastKnown.current = at;
-			if (mediaId && at > 0) onPosition(mediaId, Math.floor(at));
+			reached(absoluteTime());
+			flush();
 		},
 		onEnded: () => { setLoading(false); setPlaying(false); if (mediaId) onEnded(mediaId); },
 		onError: () => {

@@ -69,8 +69,7 @@ test('text typed while a note is being saved is kept', async ({ page, origin }) 
 	await expect(editor).toHaveValue(/and the second/);
 });
 
-// media-player.tsx flushes the last known position on hide and unmount even if it was already saved.
-test.fail('leaving an idle tab does not overwrite a newer position from another device', async ({ page, origin }) => {
+test('leaving an idle tab does not overwrite a newer position from another device', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
 	await page.locator('video').evaluate(async (element: HTMLVideoElement) => {
