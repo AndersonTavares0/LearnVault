@@ -761,14 +761,19 @@ pub(crate) fn delete_study_note_on(
     owner_id: &str,
     note_id: &str,
 ) -> Result<Option<i64>> {
-    let deleted_at = now_unix_seconds();
-    let changes = conn.execute(
-        "DELETE FROM study_note WHERE owner_id = ?1 AND note_id = ?2",
-        rusqlite::params![owner_id, note_id],
-    )?;
-    if changes == 0 {
+    let Some(updated_at) = conn
+        .query_row(
+            "DELETE FROM study_note WHERE owner_id = ?1 AND note_id = ?2 RETURNING updated_at",
+            rusqlite::params![owner_id, note_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+    else {
         return Ok(None);
-    }
+    };
+    // The deleted version may come from a device whose clock is ahead: a delete dated before it
+    // would lose to that same version when the journal is replayed.
+    let deleted_at = now_unix_seconds().max(updated_at);
     crate::sync::record_tombstone_on(
         conn,
         owner_id,
@@ -1087,14 +1092,18 @@ pub(crate) fn delete_flashcard_on(
     owner_id: &str,
     card_id: &str,
 ) -> Result<Option<i64>> {
-    let deleted_at = now_unix_seconds();
-    let changes = conn.execute(
-        "DELETE FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
-        rusqlite::params![owner_id, card_id],
-    )?;
-    if changes == 0 {
+    let Some(text_updated_at) = conn
+        .query_row(
+            "DELETE FROM flashcard WHERE owner_id = ?1 AND card_id = ?2 RETURNING text_updated_at",
+            rusqlite::params![owner_id, card_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+    else {
         return Ok(None);
-    }
+    };
+    // Never dated before the version it deletes, as in [`delete_study_note_on`].
+    let deleted_at = now_unix_seconds().max(text_updated_at);
     crate::sync::record_tombstone_on(
         conn,
         owner_id,
@@ -1113,7 +1122,7 @@ pub(crate) fn delete_flashcard_on(
 ///   (`interval_days = min(interval_days * 2, 365)`), and schedules for `now + interval_days * 86400`.
 ///
 /// The schedule and the review log change in the same transaction: either the whole review exists, or
-/// no part of it does. The log is append-only and keeps the previous interval.
+/// no part of it does. The log keeps the schedule from before each review, so one can be undone.
 pub fn review_flashcard(
     db: &Database,
     owner_id: &str,
@@ -1127,15 +1136,8 @@ pub fn review_flashcard(
     Ok(card)
 }
 
-/// Next scheduling state of a review: `(interval_days, next_due)`.
-///
-/// Shared by the local review and by the review that arrives through the sync journal,
-/// so the two never diverge.
-pub(crate) fn schedule_review(
-    prev_interval: i64,
-    rating: ReviewRating,
-    reviewed_at: i64,
-) -> (i64, i64) {
+/// Next scheduling state of a review of a due card: `(interval_days, next_due)`.
+fn schedule_review(prev_interval: i64, rating: ReviewRating, reviewed_at: i64) -> (i64, i64) {
     match rating {
         ReviewRating::Again => (0_i64, reviewed_at + 600),
         ReviewRating::Hard => {
@@ -1186,6 +1188,255 @@ pub(crate) fn review_flashcard_on(
     review_flashcard_timed_on(conn, owner_id, card_id, rating).map(|(card, _)| card)
 }
 
+/// Scheduler state of a card, saved in the log before each review.
+#[derive(Debug, Clone, Copy)]
+struct Schedule {
+    interval_days: i64,
+    next_due: i64,
+    lapses: i64,
+}
+
+impl Schedule {
+    /// State after a review. A card that is not due yet keeps its schedule; only "again" may
+    /// reset it.
+    fn after(self, rating: ReviewRating, reviewed_at: i64) -> Self {
+        let (interval_days, next_due) =
+            if self.next_due > reviewed_at && rating != ReviewRating::Again {
+                (self.interval_days, self.next_due)
+            } else {
+                schedule_review(self.interval_days, rating, reviewed_at)
+            };
+        Self {
+            interval_days,
+            next_due,
+            lapses: self.lapses + i64::from(rating == ReviewRating::Again),
+        }
+    }
+}
+
+/// A logged review with the scheduler state saved before it.
+struct LoggedReview {
+    review_id: i64,
+    rating: ReviewRating,
+    reviewed_at: i64,
+    next_due: i64,
+    before: Schedule,
+}
+
+/// Reviews of a card at or after `(reviewed_at, review_id)`, in chronological order.
+///
+/// Rows written before version 25 did not save the due date and the lapses: they are derived
+/// from the reviews that precede the row.
+fn reviews_from(
+    conn: &Connection,
+    owner_id: &str,
+    card_id: &str,
+    reviewed_at: i64,
+    review_id: i64,
+) -> Result<Vec<LoggedReview>> {
+    let mut statement = conn.prepare(
+        "SELECT r.review_id, r.rating, r.reviewed_at, r.next_due, r.previous_interval_days,
+                COALESCE(r.previous_next_due,
+                    (SELECT p.next_due FROM flashcard_review p
+                      WHERE p.owner_id = r.owner_id AND p.card_id = r.card_id
+                        AND (p.reviewed_at, p.review_id) < (r.reviewed_at, r.review_id)
+                      ORDER BY p.reviewed_at DESC, p.review_id DESC LIMIT 1),
+                    r.reviewed_at),
+                COALESCE(r.previous_lapses,
+                    (SELECT COUNT(*) FROM flashcard_review p
+                      WHERE p.owner_id = r.owner_id AND p.card_id = r.card_id
+                        AND p.rating = 'again'
+                        AND (p.reviewed_at, p.review_id) < (r.reviewed_at, r.review_id)))
+           FROM flashcard_review r
+          WHERE r.owner_id = ?1 AND r.card_id = ?2
+            AND (r.reviewed_at, r.review_id) >= (?3, ?4)
+          ORDER BY r.reviewed_at ASC, r.review_id ASC",
+    )?;
+    let mut rows = statement.query(params![owner_id, card_id, reviewed_at, review_id])?;
+    let mut reviews = Vec::new();
+    while let Some(row) = rows.next()? {
+        reviews.push(LoggedReview {
+            review_id: row.get(0)?,
+            rating: ReviewRating::parse(&row.get::<_, String>(1)?)
+                .ok_or(Error::InvalidFlashcardRating)?,
+            reviewed_at: row.get(2)?,
+            next_due: row.get(3)?,
+            before: Schedule {
+                interval_days: row.get(4)?,
+                next_due: row.get(5)?,
+                lapses: row.get(6)?,
+            },
+        });
+    }
+    Ok(reviews)
+}
+
+/// Runs `later` again on top of `state`, and leaves the card with the result.
+///
+/// `replaced_due` is the due date they were computed from. A review (or the card itself) that
+/// starts from another due date follows a manual reset, which no earlier review can affect, so
+/// the run stops there.
+fn rerun_reviews(
+    conn: &Connection,
+    owner_id: &str,
+    card_id: &str,
+    mut replaced_due: i64,
+    mut state: Schedule,
+    later: &[LoggedReview],
+) -> Result<()> {
+    for review in later {
+        if review.before.next_due != replaced_due {
+            return Ok(());
+        }
+        let next = state.after(review.rating, review.reviewed_at);
+        conn.execute(
+            "UPDATE flashcard_review
+                SET previous_interval_days = ?1, previous_next_due = ?2, previous_lapses = ?3,
+                    next_due = ?4
+              WHERE review_id = ?5",
+            params![
+                state.interval_days,
+                state.next_due,
+                state.lapses,
+                next.next_due,
+                review.review_id
+            ],
+        )?;
+        replaced_due = review.next_due;
+        state = next;
+    }
+    conn.execute(
+        "UPDATE flashcard SET interval_days = ?1, next_due = ?2, lapses = ?3
+          WHERE owner_id = ?4 AND card_id = ?5 AND next_due = ?6",
+        params![
+            state.interval_days,
+            state.next_due,
+            state.lapses,
+            owner_id,
+            card_id,
+            replaced_due
+        ],
+    )?;
+    Ok(())
+}
+
+/// Logs a review at its place in time and reschedules the card; `false` when the card is absent.
+///
+/// Reviews already logged after `reviewed_at` run again on top of it, so the schedule does not
+/// depend on the order in which the reviews of several devices arrive.
+pub(crate) fn record_review_on(
+    conn: &Connection,
+    owner_id: &str,
+    card_id: &str,
+    rating: ReviewRating,
+    reviewed_at: i64,
+) -> Result<bool> {
+    let current = conn
+        .query_row(
+            "SELECT interval_days, next_due, lapses FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
+            params![owner_id, card_id],
+            |row| {
+                Ok(Schedule {
+                    interval_days: row.get(0)?,
+                    next_due: row.get(1)?,
+                    lapses: row.get(2)?,
+                })
+            },
+        )
+        .optional()?;
+    let Some(current) = current else {
+        return Ok(false);
+    };
+    let later = reviews_from(conn, owner_id, card_id, reviewed_at, i64::MAX)?;
+    let before = later.first().map_or(current, |review| review.before);
+    let after = before.after(rating, reviewed_at);
+    conn.execute(
+        "INSERT INTO flashcard_review
+             (owner_id, card_id, rating, previous_interval_days, next_due, reviewed_at,
+              previous_next_due, previous_lapses)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            owner_id,
+            card_id,
+            rating.as_str(),
+            before.interval_days,
+            after.next_due,
+            reviewed_at,
+            before.next_due,
+            before.lapses
+        ],
+    )?;
+    rerun_reviews(conn, owner_id, card_id, before.next_due, after, &later)?;
+    touch_card(conn, owner_id, card_id, reviewed_at)?;
+    Ok(true)
+}
+
+/// Removes a review from the log as if it had never been made, and records its tombstone.
+///
+/// The tombstone is recorded even when the review is not here yet, so it stays undone when it
+/// arrives later or when the journal is replayed.
+pub(crate) fn undo_review_on(
+    conn: &Connection,
+    owner_id: &str,
+    card_id: &str,
+    rating: ReviewRating,
+    reviewed_at: i64,
+    undone_at: i64,
+) -> Result<()> {
+    // A loop, because logs written before reviews were deduplicated may hold the same one twice.
+    loop {
+        let reviews = reviews_from(conn, owner_id, card_id, reviewed_at, 0)?;
+        let Some(index) = reviews
+            .iter()
+            .position(|review| review.reviewed_at == reviewed_at && review.rating == rating)
+        else {
+            break;
+        };
+        let undone = &reviews[index];
+        conn.execute(
+            "DELETE FROM flashcard_review WHERE review_id = ?1",
+            [undone.review_id],
+        )?;
+        rerun_reviews(
+            conn,
+            owner_id,
+            card_id,
+            undone.next_due,
+            undone.before,
+            &reviews[index + 1..],
+        )?;
+        touch_card(conn, owner_id, card_id, undone_at)?;
+    }
+    crate::sync::record_tombstone_on(
+        conn,
+        owner_id,
+        crate::sync::TOMBSTONE_REVIEW,
+        &crate::sync::review_key(card_id, rating, reviewed_at),
+        undone_at,
+    )
+}
+
+fn touch_card(conn: &Connection, owner_id: &str, card_id: &str, at: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE flashcard SET updated_at = MAX(updated_at, ?1) WHERE owner_id = ?2 AND card_id = ?3",
+        params![at, owner_id, card_id],
+    )?;
+    Ok(())
+}
+
+fn card_on(conn: &Connection, owner_id: &str, card_id: &str) -> Result<Flashcard> {
+    conn.query_row(
+        "SELECT card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at, suspended, lapses
+           FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
+        params![owner_id, card_id],
+        card_from_row,
+    )
+    .optional()?
+    .ok_or_else(|| Error::FlashcardNotFound {
+        card_id: card_id.to_owned(),
+    })
+}
+
 /// Reviews a card inside an active connection and returns `(card, reviewed_at)`.
 pub(crate) fn review_flashcard_timed_on(
     conn: &Connection,
@@ -1194,65 +1445,23 @@ pub(crate) fn review_flashcard_timed_on(
     rating: ReviewRating,
 ) -> Result<(Flashcard, i64)> {
     validate_owner(owner_id)?;
-    let now = now_unix_seconds();
-
-    // Looks up the current card to get the previous interval_days
-    let current: Option<(i64, i64, i64)> = conn
-        .query_row(
-            "SELECT interval_days, next_due, lapses FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
-            rusqlite::params![owner_id, card_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
-
-    let Some((prev_interval, prev_due, prev_lapses)) = current else {
-        return Err(Error::FlashcardNotFound {
-            card_id: card_id.to_owned(),
-        });
-    };
-
-    // A card that is not due yet keeps its schedule; only "again" may reset it.
-    let (new_interval, next_due) = if prev_due > now && rating != ReviewRating::Again {
-        (prev_interval, prev_due)
-    } else {
-        schedule_review(prev_interval, rating, now)
-    };
-
-    let updated = conn.query_row(
-        "UPDATE flashcard
-         SET interval_days = ?1, next_due = ?2, updated_at = MAX(updated_at, ?3),
-             lapses = lapses + ?6
-         WHERE owner_id = ?4 AND card_id = ?5
-         RETURNING card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at, suspended, lapses",
-        rusqlite::params![
-            new_interval,
-            next_due,
-            now,
-            owner_id,
-            card_id,
-            i64::from(rating == ReviewRating::Again)
-        ],
-        card_from_row,
-    )?;
-
-    conn.execute(
-        "INSERT INTO flashcard_review
-             (owner_id, card_id, rating, previous_interval_days, next_due, reviewed_at,
-              previous_next_due, previous_lapses)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        rusqlite::params![
-            owner_id,
-            card_id,
-            rating.as_str(),
-            prev_interval,
-            next_due,
-            now,
-            prev_due,
-            prev_lapses
-        ],
-    )?;
-
-    Ok((updated, now))
+    // Card, instant and rating identify a review everywhere, so a review made in a second that
+    // is already taken (or was undone) moves to the next free one instead of being mistaken for
+    // a repetition of the first.
+    let mut reviewed_at = now_unix_seconds();
+    while crate::sync::review_undone(conn, owner_id, card_id, rating, reviewed_at)?
+        || conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM flashcard_review
+                            WHERE owner_id = ?1 AND card_id = ?2 AND reviewed_at = ?3)",
+            params![owner_id, card_id, reviewed_at],
+            |row| row.get(0),
+        )?
+    {
+        reviewed_at += 1;
+    }
+    record_review_on(conn, owner_id, card_id, rating, reviewed_at)?;
+    // Fails with the typed error when the card does not exist and nothing was recorded.
+    Ok((card_on(conn, owner_id, card_id)?, reviewed_at))
 }
 
 /// A review recorded in a card's history.
@@ -1418,101 +1627,35 @@ pub fn reset_flashcard(db: &Database, owner_id: &str, card_id: &str) -> Result<F
 
 /// Undoes the latest recorded review for an owner's flashcard, restoring its previous SRS state.
 ///
-/// Restores `previous_interval_days`, `previous_next_due` (falling back to `now` when NULL on
-/// pre-V25 rows), and `previous_lapses` (decrementing `lapses` if the undone review was `again`
-/// when NULL on pre-V25 rows).
+/// A card reset after that review keeps the reset. The undo leaves a tombstone, so replaying the
+/// sync journal does not bring the review back, but it is not sent to other devices yet.
 pub fn undo_flashcard_review(db: &Database, owner_id: &str, card_id: &str) -> Result<Flashcard> {
     validate_owner(owner_id)?;
-    let conn = db.connection();
-    let tx = conn.unchecked_transaction()?;
-
-    let current_lapses: Option<i64> = tx
+    let tx = db.connection().unchecked_transaction()?;
+    card_on(&tx, owner_id, card_id)?;
+    let (rating, reviewed_at) = tx
         .query_row(
-            "SELECT lapses FROM flashcard WHERE owner_id = ?1 AND card_id = ?2",
-            rusqlite::params![owner_id, card_id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(current_lapses) = current_lapses else {
-        return Err(Error::FlashcardNotFound {
-            card_id: card_id.to_owned(),
-        });
-    };
-
-    struct LatestReview {
-        review_id: i64,
-        rating: String,
-        previous_interval_days: i64,
-        previous_next_due: Option<i64>,
-        previous_lapses: Option<i64>,
-    }
-
-    let latest: Option<LatestReview> = tx
-        .query_row(
-            "SELECT review_id, rating, previous_interval_days, previous_next_due, previous_lapses
-               FROM flashcard_review
+            "SELECT rating, reviewed_at FROM flashcard_review
               WHERE owner_id = ?1 AND card_id = ?2
               ORDER BY reviewed_at DESC, review_id DESC
               LIMIT 1",
-            rusqlite::params![owner_id, card_id],
-            |row| {
-                Ok(LatestReview {
-                    review_id: row.get(0)?,
-                    rating: row.get(1)?,
-                    previous_interval_days: row.get(2)?,
-                    previous_next_due: row.get(3)?,
-                    previous_lapses: row.get(4)?,
-                })
-            },
+            params![owner_id, card_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
         )
-        .optional()?;
-    let Some(LatestReview {
-        review_id,
+        .optional()?
+        .ok_or(Error::NoReviewToUndo)?;
+    let rating = ReviewRating::parse(&rating).ok_or(Error::InvalidFlashcardRating)?;
+    undo_review_on(
+        &tx,
+        owner_id,
+        card_id,
         rating,
-        previous_interval_days: prev_interval,
-        previous_next_due: prev_due,
-        previous_lapses: prev_lapses,
-    }) = latest
-    else {
-        return Err(Error::NoReviewToUndo);
-    };
-
-    let now = now_unix_seconds();
-    let restored_due = prev_due.unwrap_or(now);
-    let restored_lapses = prev_lapses.unwrap_or_else(|| {
-        if rating == "again" {
-            (current_lapses - 1).max(0)
-        } else {
-            current_lapses
-        }
-    });
-
-    tx.execute(
-        "DELETE FROM flashcard_review WHERE review_id = ?1 AND owner_id = ?2",
-        rusqlite::params![review_id, owner_id],
+        reviewed_at,
+        now_unix_seconds(),
     )?;
-
-    let updated = tx.query_row(
-        "UPDATE flashcard
-            SET interval_days = ?1,
-                next_due = ?2,
-                lapses = ?3,
-                updated_at = MAX(updated_at, ?4)
-          WHERE owner_id = ?5 AND card_id = ?6
-         RETURNING card_id, owner_id, media_id, position_seconds, front, back, interval_days, next_due, created_at, updated_at, suspended, lapses",
-        rusqlite::params![
-            prev_interval,
-            restored_due,
-            restored_lapses,
-            now,
-            owner_id,
-            card_id
-        ],
-        card_from_row,
-    )?;
-
+    let card = card_on(&tx, owner_id, card_id)?;
     tx.commit()?;
-    Ok(updated)
+    Ok(card)
 }
 
 /// Aggregated review counts for an owner across standard time periods.

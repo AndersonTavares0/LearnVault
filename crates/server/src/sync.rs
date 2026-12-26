@@ -235,7 +235,8 @@ fn require_sync_access(
             }
             SyncPayload::FlashcardUpdated { card_id, .. }
             | SyncPayload::FlashcardDeleted { card_id }
-            | SyncPayload::FlashcardReview { card_id, .. } => {
+            | SyncPayload::FlashcardReview { card_id, .. }
+            | SyncPayload::FlashcardReviewUndone { card_id, .. } => {
                 check_existing_record_media(
                     db,
                     user_id,
