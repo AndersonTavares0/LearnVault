@@ -49,9 +49,9 @@ describe('progress', () => {
 
 	it('shows a message instead of an empty chart, and no focus time as "0 min"', async () => {
 		vi.spyOn(transport, 'focusSummary').mockResolvedValue({ todayMinutes: 0, weekMinutes: 0, weekSessions: 0, totalMinutes: 0, totalSessions: 0, completionRate: 0, bestDay: null, days: [] });
-		renderApp('/progress', { catalog, rewards });
+		renderApp('/progress', { catalog, rewards, recent: [{ ...done('a'), completed: false, positionSeconds: 90 }] });
 		expect(await screen.findByText('No focus time yet')).toBeTruthy();
-		expect(screen.getByRole('link', { name: 'Start a focus session' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Start a focus session' }).getAttribute('href')).toBe('/course/rust/c%2Fa');
 		expect(screen.queryByRole('table', { name: 'Focus minutes by day', hidden: true })).toBeNull();
 		expect(screen.getByText('0 min')).toBeTruthy();
 	});

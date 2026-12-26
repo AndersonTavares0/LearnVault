@@ -43,7 +43,7 @@ describe('Watch history', () => {
 			expect.stringContaining('Ownership')
 		]);
 		expect(rows[0].textContent).toContain('Stopped at 1:35');
-		expect(within(rows[0]).getByRole('link', { name: 'Borrowing' }).getAttribute('href')).toBe('/course/rust/m%2Fr2?t=95');
+		expect(within(rows[0]).getByRole('link', { name: 'Borrowing' }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
 		expect(rows[1].textContent).toContain('Completed');
 		expect(rows[1].textContent).not.toContain('Resume');
 		expect(within(rows[1]).getByRole('link').getAttribute('href')).toBe('/course/rust/m%2Fr1');

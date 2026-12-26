@@ -159,7 +159,7 @@ export function ProgressPage() {
 	const dailyGoal = rewards.data.dailyFocusMinutes ?? rewards.data.missions.find((mission) => mission.id === 'focus-fifty')?.target ?? DAILY_GOAL_MINUTES;
 	const resume = library.resume[0];
 	const focusHref = resume
-		? routerPath(href('course', resume.location.courseId, resume.location.lesson.path, resume.progress.positionSeconds))
+		? routerPath(href('course', resume.location.courseId, resume.location.lesson.path))
 		: routerPath(href('home'));
 	const sessionsCapped = focus.data?.yearDays === undefined && (sessions.data?.length ?? 0) >= 100;
 

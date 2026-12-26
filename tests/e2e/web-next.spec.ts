@@ -96,7 +96,7 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 	await page.goto(`${origin}/#/`);
 	await page.reload();
 	const resume = page.getByRole('region', { name: 'Continue learning' });
-	await expect(resume.getByRole('link', { name: 'Resume' })).toHaveAttribute('href', /#\/course\/.+\?t=5$/);
+	await expect(resume.getByRole('link', { name: 'Resume' })).toHaveAttribute('href', /#\/course\/[^?]+$/);
 	await expectNoAxeViolations(page, 'home with resume');
 
 	await resume.getByRole('link', { name: 'Resume' }).click();
