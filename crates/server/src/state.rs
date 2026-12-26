@@ -39,6 +39,9 @@ const MAX_SPA_SHELL_SIZE: u64 = 16 * 1024 * 1024;
 const MAX_SPA_ASSET_STREAMS: usize = 64;
 const MAX_SPA_SHELL_STREAMS: usize = 16;
 const MAX_MEDIA_STREAMS: usize = 32;
+/// Half of the total, so one account cannot take every slot. A browser opens at most six
+/// connections over HTTP/1.1, which leaves room for several tabs and devices.
+const MAX_MEDIA_STREAMS_PER_USER: usize = 16;
 /// Each transcode is an FFmpeg process, so it is limited apart from plain streams.
 const MAX_TRANSCODES: usize = 4;
 
@@ -85,6 +88,8 @@ pub struct AppState {
     spa_asset_streams: Arc<Semaphore>,
     spa_shell_streams: Arc<Semaphore>,
     media_streams: Arc<Semaphore>,
+    /// One entry per account that has played something.
+    user_media_streams: Arc<std::sync::Mutex<HashMap<String, Arc<Semaphore>>>>,
     transcodes: Arc<Semaphore>,
 }
 
@@ -148,6 +153,7 @@ impl AppState {
             spa_asset_streams: Arc::new(Semaphore::new(MAX_SPA_ASSET_STREAMS)),
             spa_shell_streams: Arc::new(Semaphore::new(MAX_SPA_SHELL_STREAMS)),
             media_streams: Arc::new(Semaphore::new(MAX_MEDIA_STREAMS)),
+            user_media_streams: Arc::default(),
             transcodes: Arc::new(Semaphore::new(MAX_TRANSCODES)),
         }
     }
@@ -293,6 +299,7 @@ impl AppState {
             spa_asset_streams: Arc::new(Semaphore::new(MAX_SPA_ASSET_STREAMS)),
             spa_shell_streams: Arc::new(Semaphore::new(MAX_SPA_SHELL_STREAMS)),
             media_streams: Arc::new(Semaphore::new(MAX_MEDIA_STREAMS)),
+            user_media_streams: Arc::default(),
             transcodes: Arc::new(Semaphore::new(MAX_TRANSCODES)),
         })
     }
@@ -410,9 +417,23 @@ impl AppState {
             .expect("o semáforo de streams de asset da SPA nunca é fechado")
     }
 
-    /// Reserves an authenticated media stream until the body is consumed or dropped.
-    pub(crate) fn try_acquire_media_stream(&self) -> Option<OwnedSemaphorePermit> {
-        self.media_streams.clone().try_acquire_owned().ok()
+    /// Reserves an authenticated media stream, from the user's share and from the total, until
+    /// the body is consumed or dropped.
+    pub(crate) fn try_acquire_media_stream(
+        &self,
+        user_id: &str,
+    ) -> Option<(OwnedSemaphorePermit, OwnedSemaphorePermit)> {
+        let user_streams = self
+            .user_media_streams
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .entry(user_id.to_owned())
+            .or_insert_with(|| Arc::new(Semaphore::new(MAX_MEDIA_STREAMS_PER_USER)))
+            .clone();
+        Some((
+            user_streams.try_acquire_owned().ok()?,
+            self.media_streams.clone().try_acquire_owned().ok()?,
+        ))
     }
 
     /// Reserves one FFmpeg process until its body is consumed or dropped.
@@ -974,7 +995,23 @@ mod tests {
 
         assert_eq!((hashes.len(), transcodes.len()), (4, 4));
         assert!(state.has_blocking_capacity());
-        assert!(state.try_acquire_media_stream().is_some());
+        assert!(state.try_acquire_media_stream("user").is_some());
+    }
+
+    #[tokio::test]
+    async fn one_user_cannot_take_every_media_stream() {
+        let state = AppState::new(config());
+        let all = |user: &str| -> Vec<_> {
+            std::iter::from_fn(|| state.try_acquire_media_stream(user)).collect()
+        };
+        let first = all("first");
+        let second = all("second");
+
+        assert_eq!((first.len(), second.len()), (16, 16));
+        assert!(state.try_acquire_media_stream("third").is_none());
+        drop(first);
+        assert!(state.try_acquire_media_stream("second").is_none());
+        assert_eq!(all("third").len(), 16);
     }
 
     #[tokio::test]

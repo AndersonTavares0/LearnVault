@@ -16,7 +16,7 @@ Clients that send `Accept-Encoding: gzip` get gzip for the text assets under `_a
 
 ### Capacity
 
-The server answers `503` instead of queueing without limit. It runs up to 32 blocking tasks (database, files), 64 asset, 16 shell and 32 media streams at once. Password hashing (64 MiB each) and FFmpeg transcodes are limited to 4 each.
+The server answers `503` instead of queueing without limit. It runs up to 32 blocking tasks (database, files), 64 asset, 16 shell and 32 media streams (16 per account) at once. A stalled SMB stream holds about 1.5 MiB. Password hashing (64 MiB each) and FFmpeg transcodes are limited to 4 each.
 
 ## Health & Authentication Endpoints
 

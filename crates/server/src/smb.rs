@@ -30,6 +30,9 @@ const OPERATION_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_DIRECTORY_ENTRIES: usize = 100_000;
 /// Bytes per SMB read request; the protocol limits each response.
 const READ_CHUNK: usize = 1024 * 1024;
+/// Bytes per read of a media stream. A stalled stream holds up to three of these (one in the
+/// body, one queued, one waiting to be queued), so 1.5 MiB.
+const STREAM_CHUNK: u64 = 512 * 1024;
 /// `FILETIME` counts 100 ns intervals.
 const FILETIME_TICKS_PER_SECOND: u64 = 10_000_000;
 /// Seconds between 1601-01-01 (the `FILETIME` epoch) and 1970-01-01.
@@ -383,12 +386,12 @@ impl SmbSource {
         length: u64,
     ) -> SourceResult<impl Stream<Item = Result<Vec<u8>, io::Error>> + Send + 'static> {
         let file = self.open_file(path).await?;
-        let (sender, receiver) = tokio::sync::mpsc::channel(4);
+        let (sender, receiver) = tokio::sync::mpsc::channel(1);
         tokio::spawn(async move {
             let mut position = start;
             let mut remaining = length;
             while remaining > 0 {
-                let chunk = remaining.min(READ_CHUNK as u64) as usize;
+                let chunk = remaining.min(STREAM_CHUNK) as usize;
                 let mut buffer = vec![0_u8; chunk];
                 let read = match tokio::time::timeout(
                     OPERATION_TIMEOUT,

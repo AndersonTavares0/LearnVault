@@ -1556,7 +1556,7 @@ mod tests {
         let cookie = media_cookie(&app).await;
         let mut slow_responses = Vec::new();
 
-        for _ in 0..32 {
+        for _ in 0..16 {
             let response = app
                 .clone()
                 .oneshot(
@@ -1602,7 +1602,7 @@ mod tests {
         let cookie = media_cookie(&app).await;
         let mut idle_responses = Vec::new();
 
-        for _ in 0..32 {
+        for _ in 0..16 {
             let response = app
                 .clone()
                 .oneshot(
