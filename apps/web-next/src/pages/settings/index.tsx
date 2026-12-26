@@ -186,7 +186,7 @@ function WeeklyGoal() {
 			: tr('High consistency — builds a daily study habit.', 'Alta consistência — cria hábito diário.');
 		return (
 		<SettingsGroup>
-			<Segmented label={tr('Weekly goal, in study days', 'Meta semanal, em dias de estudo')} help={pace} options={GOAL_DAYS} value={String(goal)} text={(value) => value} disabled={setGoal.isPending} onChange={(value) => setGoal.mutate(Number(value))} />
+			<Segmented label={tr('Weekly goal, in study days', 'Meta semanal, em dias de estudo')} help={pace} options={GOAL_DAYS} value={String(goal)} text={(value) => value} disabled={setGoal.isPending} equalRow onChange={(value) => setGoal.mutate(Number(value))} />
 			<SettingsRow label={tr('This week', 'Nesta semana')} help={<span className="inline-flex items-center gap-1.5"><Flame className="size-3.5" aria-hidden="true" />{study.currentStreak === 1 ? tr('1 day in a row', '1 dia seguido') : tr(`${study.currentStreak} days in a row`, `${study.currentStreak} dias seguidos`)}</span>}>
 				<p className="text-2xl font-semibold tabular-nums">{activeThisWeek}/{goal} <span className="text-sm font-medium text-muted-foreground">{tr('days', 'dias')}</span></p>
 				<div aria-hidden="true" className="flex w-24 gap-1">

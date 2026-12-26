@@ -97,6 +97,14 @@ describe('progress', () => {
 		expect(screen.getByRole('table', { name: 'Focus minutes by month', hidden: true })).toBeTruthy();
 	});
 
+	it('uses singular card count when there is one card', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([
+			{ cardId: 'c1', courseId: 'rust', mediaId: 'a', front: 'Q', back: 'A', intervalDays: 1, ease: 2.5, nextDue: Math.floor(Date.now() / 1000) + 86400, reps: 1, lapses: 0, suspended: false, createdAt: 1, updatedAt: 1 }
+		]);
+		renderApp('/progress', { catalog, rewards });
+		expect(await screen.findByText('1 card, 0 due')).toBeTruthy();
+	});
+
 	it('reports a focus summary failure instead of showing zero activity and can retry', async () => {
 		const focus = vi.spyOn(transport, 'focusSummary')
 			.mockRejectedValueOnce(new Error('focus unavailable'))
