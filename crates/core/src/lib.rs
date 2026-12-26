@@ -92,9 +92,10 @@ pub use pomodoro::{
 };
 pub use removal::{MediaRemovalImpact, MediaRemovalOutcome, media_removal_impact, remove_media};
 pub use rescan::{
-    MediaMetadataUpdate, RescanSummary, UnprobedMedia, apply_incremental_scan, apply_rescan_result,
-    apply_scan, apply_source_scan, is_pdf_path, is_probable_av_extension, list_unprobed_media,
-    probe_pdf_page_count, rescan, update_media_metadata,
+    MediaMetadataUpdate, PROBE_BATCH_LIMIT, RescanSummary, UnprobedBatch, UnprobedMedia,
+    apply_incremental_scan, apply_rescan_result, apply_scan, apply_source_scan, is_pdf_path,
+    is_probable_av_extension, list_unprobed_media, probe_pdf_page_count, rescan,
+    update_media_metadata,
 };
 pub use roots::{
     Partition, RootError, SourceRoot, demote_root, list_roots, partition_scan, promote_root,
