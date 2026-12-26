@@ -652,6 +652,72 @@ pub fn list_sync_media_for_user(
     Ok(items)
 }
 
+/// Lists all local media rows (including temporarily missing files, excluding removed ones)
+/// for client-side sync matching.
+pub fn list_local_sync_media(db: &Database) -> Result<Vec<SyncMedia>> {
+    let mut stmt = db.connection().prepare(
+        "SELECT media_id, library_id, relative_path, size, content_hash
+           FROM media
+          WHERE NOT EXISTS (SELECT 1
+                              FROM media_removal r
+                             WHERE r.library_id = media.library_id
+                               AND r.media_id = media.media_id)
+          ORDER BY media_id ASC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(SyncMedia {
+            media_id: row.get(0)?,
+            course_id: row.get(1)?,
+            path: row.get(2)?,
+            size: row.get(3)?,
+            hash: row.get(4)?,
+        })
+    })?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(Into::into)
+}
+
+fn ensure_media_map_table(db: &Database) -> Result<()> {
+    db.connection().execute_batch(
+        "CREATE TABLE IF NOT EXISTS sync_media_map (
+            local_media_id TEXT PRIMARY KEY,
+            remote_media_id TEXT NOT NULL UNIQUE
+        );",
+    )?;
+    Ok(())
+}
+
+/// Loads the stored local-to-remote media pairs used during sync translation.
+pub fn load_sync_media_pairs(db: &Database) -> Result<Vec<MediaPair>> {
+    ensure_media_map_table(db)?;
+    let mut stmt = db.connection().prepare(
+        "SELECT local_media_id, remote_media_id FROM sync_media_map ORDER BY local_media_id ASC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(MediaPair {
+            local_media_id: row.get(0)?,
+            remote_media_id: row.get(1)?,
+        })
+    })?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(Into::into)
+}
+
+/// Replaces the stored local-to-remote media pairs atomically.
+pub fn store_sync_media_pairs(db: &Database, pairs: &[MediaPair]) -> Result<()> {
+    ensure_media_map_table(db)?;
+    let tx = db.connection().unchecked_transaction()?;
+    tx.execute("DELETE FROM sync_media_map", [])?;
+    for pair in pairs {
+        tx.execute(
+            "INSERT INTO sync_media_map (local_media_id, remote_media_id) VALUES (?1, ?2)",
+            params![pair.local_media_id, pair.remote_media_id],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 fn payload_accessible(
     db: &Database,
     conn: &Connection,

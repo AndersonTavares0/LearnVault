@@ -292,3 +292,217 @@ fn applying_a_legacy_operation_without_a_cursor_does_not_regress() -> TestResult
     assert_eq!(ok(sync::state(&db))?.pull_cursor, 9);
     Ok(())
 }
+
+fn spawn_test_server(
+    server_db: std::sync::Arc<std::sync::Mutex<Database>>,
+    outdated: bool,
+) -> (String, std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let addr = listener.local_addr().expect("local addr");
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let stop_thread = stop.clone();
+
+    std::thread::spawn(move || {
+        while !stop_thread.load(Ordering::SeqCst) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                continue;
+            };
+            let _ = stream.set_nonblocking(false);
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request_line = String::new();
+            if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
+                continue;
+            }
+            let mut parts = request_line.split_whitespace();
+            let method = parts.next().unwrap_or("");
+            let target = parts.next().unwrap_or("");
+            let mut content_length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" || line == "\n" {
+                    break;
+                }
+                if let Some(value) = line
+                    .to_ascii_lowercase()
+                    .strip_prefix("content-length:")
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                {
+                    content_length = value;
+                }
+            }
+            let mut body_bytes = vec![0u8; content_length];
+            if content_length > 0 {
+                let _ = reader.read_exact(&mut body_bytes);
+            }
+
+            let (status, resp_body) = if outdated {
+                ("404 Not Found", r#"{"error":"not_found"}"#.to_owned())
+            } else if method == "GET" && target == "/api/sync/media" {
+                let db = server_db.lock().unwrap();
+                let items = learnvault_core::list_sync_media_for_user(&db, "usr-1", true).unwrap();
+                (
+                    "200 OK",
+                    serde_json::json!({
+                        "protocol": learnvault_core::SYNC_PROTOCOL_VERSION,
+                        "items": items
+                    })
+                    .to_string(),
+                )
+            } else if method == "POST" && target == "/api/sync/push" {
+                let req: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
+                let device_id = req["device_id"].as_str().unwrap();
+                let ops: Vec<SyncOperationInput> =
+                    serde_json::from_value(req["operations"].clone()).unwrap();
+                let db = server_db.lock().unwrap();
+                let outcome =
+                    learnvault_core::push_operations_for_user(&db, "usr-1", true, device_id, &ops)
+                        .unwrap();
+                ("200 OK", serde_json::to_string(&outcome).unwrap())
+            } else if method == "GET" && target.starts_with("/api/sync/pull") {
+                let query = target.split_once('?').map_or("", |(_, q)| q);
+                let mut device = String::new();
+                let mut cursor = 0i64;
+                for pair in query.split('&') {
+                    if let Some((k, v)) = pair.split_once('=') {
+                        match k {
+                            "device" => device = v.to_owned(),
+                            "cursor" => cursor = v.parse().unwrap_or(0),
+                            _ => {}
+                        }
+                    }
+                }
+                let db = server_db.lock().unwrap();
+                let batch = learnvault_core::pull_operations_for_user(
+                    &db, "usr-1", true, &device, cursor, 200,
+                )
+                .unwrap();
+                ("200 OK", serde_json::to_string(&batch).unwrap())
+            } else {
+                ("404 Not Found", r#"{"error":"not_found"}"#.to_owned())
+            };
+            let reply = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
+                resp_body.len()
+            );
+            let _ = stream.write_all(reply.as_bytes());
+        }
+    });
+
+    (format!("http://{addr}"), stop)
+}
+
+#[test]
+fn protocol_2_syncs_two_databases_with_different_media_ids_end_to_end() -> TestResult {
+    let desktop_dir = tempfile::tempdir()?;
+    let desktop_db = database(&desktop_dir.path().join("desktop.sqlite"));
+    let key1 =
+        learnvault_core::paths::relative_path_key("curso/aula1.mp4", KeyMode::for_host()).unwrap();
+    let key2 =
+        learnvault_core::paths::relative_path_key("curso/local-only.mp4", KeyMode::for_host())
+            .unwrap();
+    desktop_db.connection().execute_batch(&format!(
+        "INSERT INTO library (library_id, available) VALUES ('local-lib', 1);
+         INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability, content_hash)
+         VALUES ('local-m1', 'local-lib', 'curso/aula1.mp4', '{key1}', 4096, 1760000000, 'available', 'hash-shared');
+         INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability, content_hash)
+         VALUES ('local-only', 'local-lib', 'curso/local-only.mp4', '{key2}', 1024, 1760000000, 'available', 'hash-only');"
+    ))?;
+
+    let server_dir = tempfile::tempdir()?;
+    let server_db = database(&server_dir.path().join("server.sqlite"));
+    server_db.connection().execute_batch(&format!(
+        "INSERT INTO library (library_id, available) VALUES ('server-lib', 1);
+         INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability, content_hash)
+         VALUES ('server-m1', 'server-lib', 'curso/aula1.mp4', '{key1}', 4096, 1760000000, 'available', 'hash-shared');"
+    ))?;
+
+    // Queue a progress write for the shared lesson and one for an unmapped lesson.
+    ok(study::record_position(&desktop_db, "local-m1", 120))?;
+    ok(study::create_note(
+        &desktop_db,
+        "local-m1",
+        120,
+        "from desktop",
+    ))?;
+    ok(study::record_position(&desktop_db, "local-only", 15))?;
+
+    // Also create a note on the server under its own media ID before syncing.
+    learnvault_core::push_operations_for_user(
+        &server_db,
+        "usr-1",
+        true,
+        "browser-device",
+        &[SyncOperationInput {
+            op_id: "33333333-3333-4333-8333-333333333333".to_owned(),
+            client_at: 200,
+            payload: SyncPayload::Note {
+                note_id: "srv-note-1".to_owned(),
+                media_id: "server-m1".to_owned(),
+                position_seconds: 60,
+                content: "from server".to_owned(),
+                created_at: 200,
+                updated_at: 200,
+            },
+        }],
+    )?;
+
+    let server_arc = std::sync::Arc::new(std::sync::Mutex::new(server_db));
+    let (url, stop) = spawn_test_server(server_arc.clone(), false);
+    let desktop_mutex = std::sync::Mutex::new(desktop_db);
+
+    let summary = sync::run(&desktop_mutex, &url, "learnvault_session=test")
+        .map_err(|err| format!("sync failed: {err:?}"))?;
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+
+    assert_eq!(summary.pushed, 2);
+    assert_eq!(summary.pulled, 1);
+    assert_eq!(
+        summary.pending, 1,
+        "unmapped local-only op must stay queued"
+    );
+
+    let srv = server_arc.lock().unwrap();
+    let srv_pos: i64 = srv.connection().query_row(
+        "SELECT position_seconds FROM study_state WHERE owner_id = 'usr-1' AND media_id = 'server-m1'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(srv_pos, 120);
+
+    let dsk = desktop_mutex.lock().unwrap();
+    let local_note_media: String = dsk.connection().query_row(
+        "SELECT media_id FROM study_note WHERE note_id = 'srv-note-1'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(local_note_media, "local-m1");
+    Ok(())
+}
+
+#[test]
+fn outdated_server_keeps_outbox_intact() -> TestResult {
+    let desktop_dir = tempfile::tempdir()?;
+    let desktop_db = database(&desktop_dir.path().join("desktop.sqlite"));
+    seed(&desktop_db);
+    ok(study::record_position(&desktop_db, "m1", 55))?;
+
+    let server_dir = tempfile::tempdir()?;
+    let server_arc = std::sync::Arc::new(std::sync::Mutex::new(database(
+        &server_dir.path().join("server.sqlite"),
+    )));
+    let (url, stop) = spawn_test_server(server_arc, true);
+    let desktop_mutex = std::sync::Mutex::new(desktop_db);
+
+    let err = sync::run(&desktop_mutex, &url, "learnvault_session=test")
+        .expect_err("must fail against v1 server");
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(err, sync::SyncFailure::ServerOutdated);
+    assert_eq!(ok(sync::pending_count(&desktop_mutex.lock().unwrap()))?, 1);
+    Ok(())
+}

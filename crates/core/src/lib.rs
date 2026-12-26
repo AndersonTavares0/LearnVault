@@ -130,12 +130,13 @@ pub use sync::{
     MAX_SYNC_POSITION_SECONDS, MediaPair, PruneOutcome, PushOperationResult, PushOperationStatus,
     PushOutcome, SERVER_DEVICE_ID, SYNC_PROTOCOL_VERSION, SyncBatch, SyncMedia, SyncOperation,
     SyncOperationInput, SyncPayload, SyncState, acknowledge_operations, apply_operations,
-    browser_write, enqueue_operation, journal_enabled, list_sync_media_for_user, match_media,
-    pending_count, pending_operations, prune_sync, pull_operations, pull_operations_for_user,
-    push_operations, push_operations_for_user, queue_bookmark_create, queue_bookmark_delete,
-    queue_completed, queue_flashcard_create, queue_flashcard_delete, queue_flashcard_update,
-    queue_note_create, queue_note_delete, queue_note_update, queue_position, queue_preference,
-    queue_review, sync_state,
+    browser_write, enqueue_operation, journal_enabled, list_local_sync_media,
+    list_sync_media_for_user, load_sync_media_pairs, match_media, pending_count,
+    pending_operations, prune_sync, pull_operations, pull_operations_for_user, push_operations,
+    push_operations_for_user, queue_bookmark_create, queue_bookmark_delete, queue_completed,
+    queue_flashcard_create, queue_flashcard_delete, queue_flashcard_update, queue_note_create,
+    queue_note_delete, queue_note_update, queue_position, queue_preference, queue_review,
+    store_sync_media_pairs, sync_state,
 };
 
 /// Exposes the raw SQLite migration steps for integration tests.
