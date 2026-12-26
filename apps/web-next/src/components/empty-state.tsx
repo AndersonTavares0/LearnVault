@@ -8,12 +8,12 @@ import { tr } from '@/lib/i18n';
 import { findLessonLocation, href } from '@/lib/router';
 import { cn } from '@/lib/utils';
 
-/** First use of a page: a small centred block with one icon, a short title, one sentence and one primary action. */
+/** Nothing here yet, or nothing matches: one icon, a serif title, one sentence that says what fills the page, one action. */
 export function EmptyState({ icon: Icon, title, children, actions, className }: { icon: LucideIcon; title: string; children: ReactNode; actions?: ReactNode; className?: string }) {
 	return (
 		<section className={cn('mx-auto flex w-full max-w-[28rem] flex-col items-center gap-3 py-12 text-center sm:py-16', className)}>
 			<Icon className="size-8 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
-			<h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+			<h2 className="font-heading text-[1.375rem] leading-tight font-medium text-balance">{title}</h2>
 			<p className="text-sm leading-relaxed text-muted-foreground">{children}</p>
 			{actions && <div className="flex flex-wrap items-center justify-center gap-2 pt-2">{actions}</div>}
 		</section>

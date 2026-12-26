@@ -24,7 +24,7 @@ export function Banner({ tone = 'plain', icon: Icon, label, children, actions, c
 	const t = TONES[tone];
 	return (
 		<section id={id} tabIndex={tabIndex} aria-label={label} className="mx-auto w-full max-w-[var(--container-max,72.5rem)] px-5 pt-3 sm:px-10 print:hidden">
-			<div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] px-3.5 py-2.5 text-[13px]', t.box, className)}>
+			<div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3.5 py-2 text-sm', t.box, className)}>
 				<Icon aria-hidden="true" strokeWidth={1.75} className={cn('size-[18px] shrink-0', t.icon)} />
 				<div role={tone === 'danger' ? 'alert' : 'status'} {...aria} className="min-w-0 flex-1">{children}</div>
 				{actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
@@ -33,5 +33,5 @@ export function Banner({ tone = 'plain', icon: Icon, label, children, actions, c
 	);
 }
 
-/** Banner button: 30px with a mouse, the full 44px touch target on touch screens. */
-export const bannerButton = 'h-[30px] px-3 text-[13px] pointer-coarse:h-11';
+/** Banner button: compact with a mouse, the full 44px target on touch screens. */
+export const bannerButton = 'h-8 px-3 text-sm';
