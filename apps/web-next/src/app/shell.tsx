@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronsUpDown, createLucideIcon, History, Keyboard, KeyRound, LogOut, Moon, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { routerPath } from '@/components/course-card';
@@ -28,13 +28,12 @@ import { reviewSessionActive } from '@/lib/review-session';
 import { setProgressOutboxScope } from '@/lib/progress-outbox';
 import type { SessionBootstrap } from '@/lib/session';
 import { SESSION_EXPIRED_EVENT } from '@/lib/session-guard';
-import { studySyncSupported } from '@/lib/player';
-import { pageAccount, transport, transportKind, type User } from '@/lib/transport';
+import { pageAccount, transportKind, type User } from '@/lib/transport';
 import { setDeleteOwner } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 import { QueryFailure } from '@/components/query-failure';
 import { AccountChanged } from './account-changed';
-import { keys, useCatalog, useRecent, useSession, SESSION_CHANGED_KEY } from './data';
+import { keys, useCatalog, useDueFlashcardCount, useRecent, useSession, SESSION_CHANGED_KEY } from './data';
 import { safeStorage } from './preferences';
 import { useSignOutFlow } from './sign-out';
 
@@ -61,7 +60,7 @@ const navItems = () => [
 /** Cards due now, for the Review badge; the same query the Review page uses. */
 function useDueCount(enabled: boolean): number {
 	const client = useQueryClient();
-	const due = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported && enabled, queryFn: () => transport.dueFlashcardCount() });
+	const due = useDueFlashcardCount(enabled);
 	// Every card a screen creates, grades or deletes is written into a cached list; the count follows all of them.
 	useEffect(() => client.getQueryCache().subscribe((event) => {
 		const [scope, list] = event.query.queryKey;
@@ -177,9 +176,9 @@ export function AppShell() {
 	// A 401, a refused account or a change in another tab re-reads the session; the lines below act on the answer.
 	useEffect(() => {
 		const onExpired = () => {
-			if (!userId) return;
+			if (!userId || !client.getQueryData<SessionBootstrap>(keys.session)?.user) return;
 			setSessionExpired(true);
-			void client.invalidateQueries({ queryKey: keys.session }).then(() => {
+			void client.invalidateQueries({ queryKey: keys.session }, { cancelRefetch: false }).then(() => {
 				if (client.getQueryData<SessionBootstrap>(keys.session)?.user) setSessionExpired(false);
 			});
 		};

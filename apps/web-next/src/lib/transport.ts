@@ -251,7 +251,10 @@ export type SyncState = {
 	lastResult: SyncResult | null;
 };
 
+export type DeleteOptions = { keepalive?: boolean };
+
 export type MediaCapabilities = {
+
 	transcoding: boolean;
 	systemPlayer?: boolean;
 	supportedCodecs?: string[];
@@ -347,17 +350,17 @@ export interface Transport {
 	updateNote(noteId: string, content: string): Promise<StudyNote>;
 	listBookmarks(mediaId?: string): Promise<MediaBookmark[]>;
 	createBookmark(mediaId: string, positionSeconds: number, label: string): Promise<MediaBookmark>;
-	deleteBookmark(bookmarkId: string): Promise<void>;
+	deleteBookmark(bookmarkId: string, options?: DeleteOptions): Promise<void>;
 	listPdfAnnotations(mediaId?: string): Promise<PdfAnnotation[]>;
 	createPdfAnnotation(mediaId: string, input: NewPdfAnnotation): Promise<PdfAnnotation>;
 	updatePdfAnnotation(annotationId: string, change: { color?: PdfAnnotationColor; content?: string }): Promise<PdfAnnotation>;
-	deletePdfAnnotation(annotationId: string): Promise<void>;
-	deleteNote(noteId: string): Promise<void>;
+	deletePdfAnnotation(annotationId: string, options?: DeleteOptions): Promise<void>;
+	deleteNote(noteId: string, options?: DeleteOptions): Promise<void>;
 	/** Without a media id: every card of the user, soonest due first (the review hub). */
 	listFlashcards(mediaId?: string): Promise<Flashcard[]>;
 	createFlashcard(mediaId: string, front: string, back: string, positionSeconds?: number | null): Promise<Flashcard>;
 	updateFlashcard(cardId: string, front: string, back: string): Promise<Flashcard>;
-	deleteFlashcard(cardId: string): Promise<void>;
+	deleteFlashcard(cardId: string, options?: DeleteOptions): Promise<void>;
 	reviewFlashcard(cardId: string, rating: ReviewRating): Promise<Flashcard>;
 	suspendFlashcard?(cardId: string, suspended: boolean): Promise<Flashcard>;
 	resetFlashcard?(cardId: string): Promise<Flashcard>;
@@ -1381,14 +1384,19 @@ function orderErrorMessage(status: number): string {
 }
 
 export class HttpTransport implements Transport {
+	private meRequest: Promise<User | null> | null = null;
 	async me() {
-		const response = await request('/api/me');
-		if (response.status === 401) return null;
-		// Any other failure says nothing about the session, so it must not look like a sign-out.
-		if (!response.ok) throw new Error(tr('Could not check your session.', 'Não foi possível verificar sua sessão.'));
-		const user = normalizeUser(await response.json());
-		account ??= user.userId;
-		return user;
+		if (this.meRequest) return this.meRequest;
+		this.meRequest = (async () => {
+			const response = await request('/api/me');
+			if (response.status === 401) return null;
+			// Any other failure says nothing about the session, so it must not look like a sign-out.
+			if (!response.ok) throw new Error(tr('Could not check your session.', 'Não foi possível verificar sua sessão.'));
+			const user = normalizeUser(await response.json());
+			account ??= user.userId;
+			return user;
+		})().finally(() => { this.meRequest = null; });
+		return this.meRequest;
 	}
 	async login(username: string, password: string) {
 		const response = await request('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
@@ -1723,9 +1731,10 @@ export class HttpTransport implements Transport {
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not update note.', 'Não foi possível atualizar a anotação.'));
 		return normalizeStudyNote(await response.json());
 	}
-	async deleteNote(noteId: string) {
+	async deleteNote(noteId: string, options?: DeleteOptions) {
 		const response = await fetch(`/api/study/notes/${encodeURIComponent(noteId)}`, {
-			method: 'DELETE'
+			method: 'DELETE',
+			...(options?.keepalive ? { keepalive: true } : {})
 		});
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not delete note.', 'Não foi possível excluir a anotação.'));
 	}
@@ -1745,8 +1754,8 @@ export class HttpTransport implements Transport {
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Invalid timestamp label.', 'Rótulo do marcador inválido.') : response.status === 413 ? tooLargeMessage() : tr('Could not save timestamp.', 'Não foi possível salvar o marcador.'));
 		return normalizeBookmark(await response.json());
 	}
-	async deleteBookmark(bookmarkId: string): Promise<void> {
-		const response = await fetch(`/api/study/bookmarks/${encodeURIComponent(bookmarkId)}`, { method: 'DELETE' });
+	async deleteBookmark(bookmarkId: string, options?: DeleteOptions): Promise<void> {
+		const response = await fetch(`/api/study/bookmarks/${encodeURIComponent(bookmarkId)}`, { method: 'DELETE', ...(options?.keepalive ? { keepalive: true } : {}) });
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not delete timestamp.', 'Não foi possível excluir o marcador.'));
 	}
 	async listPdfAnnotations(mediaId?: string): Promise<PdfAnnotation[]> {
@@ -1774,8 +1783,8 @@ export class HttpTransport implements Transport {
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 404 ? tr('Annotation not found.', 'Anotação não encontrada.') : response.status === 422 ? tr('Invalid annotation.', 'Anotação inválida.') : tr('Could not update annotation.', 'Não foi possível atualizar a anotação.'));
 		return normalizePdfAnnotation(await response.json());
 	}
-	async deletePdfAnnotation(annotationId: string): Promise<void> {
-		const response = await fetch(`/api/study/pdf-annotations/${encodeURIComponent(annotationId)}`, { method: 'DELETE' });
+	async deletePdfAnnotation(annotationId: string, options?: DeleteOptions): Promise<void> {
+		const response = await fetch(`/api/study/pdf-annotations/${encodeURIComponent(annotationId)}`, { method: 'DELETE', ...(options?.keepalive ? { keepalive: true } : {}) });
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not delete annotation.', 'Não foi possível excluir a anotação.'));
 	}
 	async listFlashcards(mediaId?: string): Promise<Flashcard[]> {
@@ -1802,9 +1811,10 @@ export class HttpTransport implements Transport {
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Invalid flashcard content.', 'Conteúdo do cartão inválido.') : tr('Could not update flashcard.', 'Não foi possível atualizar o cartão.'));
 		return normalizeFlashcard(await response.json());
 	}
-	async deleteFlashcard(cardId: string): Promise<void> {
+	async deleteFlashcard(cardId: string, options?: DeleteOptions): Promise<void> {
 		const response = await fetch(`/api/study/flashcards/${encodeURIComponent(cardId)}`, {
-			method: 'DELETE'
+			method: 'DELETE',
+			...(options?.keepalive ? { keepalive: true } : {})
 		});
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not delete flashcard.', 'Não foi possível excluir o cartão.'));
 	}

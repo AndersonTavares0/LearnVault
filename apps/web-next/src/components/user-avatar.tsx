@@ -24,7 +24,7 @@ export function writeAvatarVersion(userId: string, version: number) {
 	} catch {
 		// Without storage the avatar still shows until the next reload.
 	}
-	if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(AVATAR_EVENT, { detail: { userId, version } }));
+	if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(AVATAR_EVENT, { detail: { userId, version, removed: !version } }));
 }
 
 export function userDisplayLabel(user: Pick<User, 'username' | 'displayName'> | null | undefined): string {
@@ -61,18 +61,19 @@ export function UserAvatar({
 }) {
 	const userId = user?.userId ?? '';
 	const [avatarState, setAvatarState] = useState(() => ({ userId, version: readAvatarVersion(userId) }));
+	const [failed, setFailed] = useState<{ userId: string; version: number } | null>(null);
 	if (avatarState.userId !== userId) {
 		setAvatarState({ userId, version: readAvatarVersion(userId) });
+		setFailed(null);
 	}
 	const storedVersion = avatarState.version;
-	const [failedVersion, setFailedVersion] = useState<number | null>(null);
 
 	useEffect(() => {
 		const onChange = (event: Event) => {
-			const detail = (event as CustomEvent<{ userId: string; version: number }>).detail;
+			const detail = (event as CustomEvent<{ userId: string; version: number; removed?: boolean }>).detail;
 			if (!detail || detail.userId === userId) {
 				setAvatarState({ userId, version: readAvatarVersion(userId) });
-				setFailedVersion(null);
+				setFailed(detail?.removed ? { userId, version: 0 } : null);
 			}
 		};
 		window.addEventListener(AVATAR_EVENT, onChange);
@@ -82,8 +83,10 @@ export function UserAvatar({
 	const version = versionOverride !== undefined ? versionOverride : storedVersion;
 	const label = userDisplayLabel(user);
 	const initials = initialsOf(label);
-	const showImg = version > 0 && failedVersion !== version && typeof transport.userAvatarUrl === 'function';
-	const src = showImg ? transport.userAvatarUrl(version) : '';
+	const hasFailed = failed !== null && failed.userId === userId && failed.version === version;
+	// Try the unversioned avatar URL even without a stored version (new device or after sign-out).
+	const showImg = versionOverride !== 0 && !hasFailed && typeof transport.userAvatarUrl === 'function';
+	const src = showImg ? transport.userAvatarUrl(version || undefined) : '';
 
 	if (src) {
 		return (
@@ -91,7 +94,7 @@ export function UserAvatar({
 				src={src}
 				alt=""
 				aria-hidden="true"
-				onError={() => { setFailedVersion(version); onFailed?.(); }}
+				onError={() => { setFailed({ userId, version }); onFailed?.(); }}
 				className={cn('shrink-0 rounded-full object-cover', SIZE_CLASSES[size], className)}
 			/>
 		);

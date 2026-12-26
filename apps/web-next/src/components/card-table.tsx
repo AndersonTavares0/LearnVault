@@ -220,18 +220,28 @@ export function CardTable({ cards, now, lessonLocations: externalLocations }: { 
 			failureText: ids.length === 1
 				? tr('Could not delete the card. It is back in the list.', 'Não foi possível excluir o cartão. Ele voltou para a lista.')
 				: tr('Could not delete some cards. They are back in the list.', 'Não foi possível excluir alguns cartões. Eles voltaram para a lista.'),
-			commit: async () => {
+			commit: async (options) => {
+				const removeOne = async ({ cardId, mediaId }: { cardId: string; mediaId: string }) => {
+					await (options?.unloading ? transport.deleteFlashcard(cardId, { keepalive: true }) : transport.deleteFlashcard(cardId));
+					client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
+					client.setQueryData<Flashcard[]>(['flashcards', mediaId], (list) => list?.filter((item) => item.cardId !== cardId));
+				};
 				let failed = 0;
-				for (const { cardId, mediaId } of targets) {
-					try {
-						await transport.deleteFlashcard(cardId);
-						client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
-						client.setQueryData<Flashcard[]>(['flashcards', mediaId], (list) => list?.filter((item) => item.cardId !== cardId));
-					} catch {
-						failed += 1;
+				if (options?.unloading) {
+					// shortcut: browsers cap concurrent keepalive requests; very large bulk deletes on unload may send only part of the batch.
+					const settled = await Promise.allSettled(targets.map(removeOne));
+					failed = settled.filter((result) => result.status === 'rejected').length;
+				} else {
+					for (const target of targets) {
+						try {
+							await removeOne(target);
+						} catch {
+							failed += 1;
+						}
 					}
 				}
 				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+				void client.invalidateQueries({ queryKey: ['search'] });
 				if (failed > 0) throw new Error('bulk delete failed');
 			}
 		});
@@ -414,11 +424,12 @@ function CardEditor({ card, location, now, onClose }: { card: Flashcard; locatio
 			ids: [cardId],
 			text: tr('Card deleted', 'Cartão excluído'),
 			failureText: tr('Could not delete the card. It is back in the list.', 'Não foi possível excluir o cartão. Ele voltou para a lista.'),
-			commit: async () => {
-				await transport.deleteFlashcard(cardId);
+			commit: async (options) => {
+				await (options?.unloading ? transport.deleteFlashcard(cardId, { keepalive: true }) : transport.deleteFlashcard(cardId));
 				client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
 				client.setQueryData<Flashcard[]>(['flashcards', mediaId], (list) => list?.filter((item) => item.cardId !== cardId));
 				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+				void client.invalidateQueries({ queryKey: ['search'] });
 			}
 		});
 	};

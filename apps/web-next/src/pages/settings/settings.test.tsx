@@ -56,6 +56,19 @@ describe('settings', () => {
 		expect((await within(document.getElementById('study')!).findByRole('alert')).textContent).toContain('Could not save weekly goal.');
 	});
 
+	it('saves the daily focus goal on blur or Enter without firing on intermediate keystrokes', async () => {
+		const daily = vi.spyOn(transport, 'setDailyFocusGoal').mockResolvedValue(120);
+		renderApp('/settings#study', { catalog, rewards: { xp: 0, completedLessons: 0, weeklyGoal: 3, dailyFocusMinutes: 50, missions: [], study: { currentStreak: 0, longestStreak: 0, today: '2026-11-09', todayActive: false, atRisk: false, weekActiveDays: 0, completedLessons: 0, activeDaysYear: [], days: [] } } });
+		const input = (await screen.findByLabelText('Daily focus goal in minutes')) as HTMLInputElement;
+		fireEvent.change(input, { target: { value: '12' } });
+		expect(daily).not.toHaveBeenCalled();
+		fireEvent.change(input, { target: { value: '120' } });
+		expect(daily).not.toHaveBeenCalled();
+		fireEvent.blur(input);
+		await waitFor(() => expect(daily).toHaveBeenCalledTimes(1));
+		expect(daily).toHaveBeenCalledWith(120);
+	});
+
 
 	it('shows admin sections only to administrators', async () => {
 		renderApp('/settings#profile', { catalog, user: student });
@@ -116,11 +129,25 @@ describe('settings', () => {
 		await waitFor(() => expect(create).toHaveBeenCalledWith('bia', 'a long passphrase', ['go']));
 	});
 
-	it('saves Pomodoro durations at once', async () => {
+	it('saves Pomodoro durations on blur and reports when storage refuses the write', async () => {
 		renderApp('/settings#focus', { catalog, user: student });
-		fireEvent.change(await screen.findByLabelText('Focus (minutes)'), { target: { value: '45' } });
+		const input = await screen.findByLabelText('Focus (minutes)');
+		fireEvent.change(input, { target: { value: '5' } });
+		expect(pomodoro.get().settings.focusMinutes).not.toBe(5);
+		fireEvent.change(input, { target: { value: '45' } });
+		fireEvent.blur(input);
 		expect(pomodoro.get().settings.focusMinutes).toBe(45);
 		expect(await screen.findByText('Saved')).toBeTruthy();
+
+		const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+		try {
+			fireEvent.change(input, { target: { value: '50' } });
+			fireEvent.blur(input);
+			expect((await within(document.getElementById('focus')!).findByRole('alert')).textContent).toContain('Could not save.');
+			expect(within(document.getElementById('focus')!).queryByText('Saved')).toBeNull();
+		} finally {
+			setItem.mockRestore();
+		}
 	});
 
 	it('lets a cleared Pomodoro field be retyped without a leading zero', async () => {
@@ -130,6 +157,7 @@ describe('settings', () => {
 		expect(input.value).toBe('');
 		expect(input.getAttribute('aria-invalid')).toBe('true');
 		fireEvent.change(input, { target: { value: '30' } });
+		fireEvent.blur(input);
 		expect(input.value).toBe('30');
 		expect(pomodoro.get().settings.focusMinutes).toBe(30);
 	});

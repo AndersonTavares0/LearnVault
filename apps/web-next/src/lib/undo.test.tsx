@@ -112,7 +112,7 @@ describe('deleteWithUndo', () => {
 	it('sends the deletion when the page goes away', async () => {
 		const commit = remove('a');
 		await act(async () => { window.dispatchEvent(new Event('pagehide')); });
-		expect(commit).toHaveBeenCalledOnce();
+		expect(commit).toHaveBeenCalledWith({ unloading: true });
 		await settle();
 		expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
 	});

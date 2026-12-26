@@ -5,12 +5,12 @@ import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useCatalog, useRecent, useSearch, useSession } from '@/app/data';
+import { useCatalog, useDueFlashcardCount, useRecent, useSearch, useSession } from '@/app/data';
 import { recentSearchesKey, safeStorage } from '@/app/preferences';
 import { appearanceStore, resolveTheme, updateAppearance } from '@/lib/appearance';
 import { highlightParts, matchActions, parseCues, searchCues, type Cue, type PaletteAction } from '@/lib/palette';
 import { startTimer } from '@/lib/pomodoro-store';
-import { formatDuration, studySyncSupported, subtitleFormat } from '@/lib/player';
+import { formatDuration, subtitleFormat } from '@/lib/player';
 import { decodeText, isTextFile } from '@/lib/text-lesson';
 import { tr } from '@/lib/i18n';
 import { formatNotePosition } from '@/lib/notes-export';
@@ -212,7 +212,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	const search = useSearch(searchQuery, open);
 	const results = actionsOnly ? EMPTY : search.data ?? EMPTY;
 	const { data: catalog } = useCatalog(open);
-	const dueQuery = useQuery({ queryKey: ['flashcards', 'due'], enabled: open && !ready && studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
+	const dueQuery = useDueFlashcardCount(open && !ready);
 	const transcriptInfo = useMemo(() => {
 		if (!catalog) return { fingerprint: '', total: 0 };
 		const { targets, total } = collectTranscriptTargets(catalog);
@@ -254,6 +254,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		const list: RecentLesson[] = [];
 		const seen = new Set<string>(resume ? [`${resume.courseId}\0${resume.path}`] : []);
 		for (const entry of recent.data) {
+			if (!entry.completed && entry.positionSeconds === 0) continue;
 			const place = findLessonLocation(catalog, entry.mediaId);
 			if (!place) continue;
 			const key = `${place.courseId}\0${place.lesson.path}`;
@@ -382,8 +383,9 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	};
 
 	const runAction = (id: string) => {
-		const go: Record<string, string> = { review: '/review', library: '/library', import: '/library', notes: '/notes', progress: '/progress', history: '/history', playback: '/settings#playback', settings: '/settings' };
-		if (go[id]) navigate(go[id]);
+		const go: Record<string, string> = { review: '/review', library: '/library', notes: '/notes', progress: '/progress', history: '/history', playback: '/settings#playback', settings: '/settings' };
+		if (id === 'import') navigate('/library', { state: { openImport: true } });
+		else if (go[id]) navigate(go[id]);
 		else if (id === 'resume' && resume) navigate(href('course', resume.courseId, resume.path, resume.position).replace(/^#/, ''));
 		else if (id === 'theme') updateAppearance({ theme: resolveTheme(appearanceStore.get().theme) === 'dark' ? 'light' : 'dark' }, safeStorage());
 		else if (id === 'focus') startTimer();
@@ -443,7 +445,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	};
 
 	const overlay = mobile;
-	const settled = !ready || actionsOnly || (!search.isPending && !search.isError);
+	const settled = !ready || actionsOnly || (debouncedQuery === query && !search.isPending && !search.isError);
 	const showPanel = open && (ready || overlay);
 	const total = items.length;
 	// Nothing chosen yet means the first row is the one Enter opens, so it is drawn as the active one.
@@ -653,7 +655,7 @@ function ItemRow({ item, pdfNoteIds, query, resume }: { item: Item; pdfNoteIds: 
 /** The most recent unfinished lesson that is still in the catalog. */
 function findResume(recent: readonly { mediaId: string; completed: boolean; positionSeconds: number }[] | undefined, catalog: Catalog | undefined): RecentLesson | null {
 	for (const entry of recent ?? []) {
-		if (entry.completed) continue;
+		if (entry.completed || entry.positionSeconds === 0) continue;
 		const place = findLessonLocation(catalog ?? null, entry.mediaId);
 		if (place) return { courseId: place.courseId, courseTitle: place.courseTitle, mediaId: entry.mediaId, path: place.lesson.path, title: place.lesson.title, position: entry.positionSeconds, pdf: Boolean(findLessonPdf(place.lesson)) };
 	}

@@ -17,7 +17,7 @@ import { buildLibrary } from '@/lib/library';
 import { studySyncSupported } from '@/lib/player';
 import { href, findLessonLocations } from '@/lib/router';
 import { cn } from '@/lib/utils';
-import { useCatalog, useClaimMission, useFavorites, useFocusSessions, useFocusSummary, useRecent, useRewards } from '@/app/data';
+import { useCatalog, useClaimMission, useFavorites, useFlashcards, useFocusSessions, useFocusSummary, useRecent, useRewards } from '@/app/data';
 import { PageHeader } from '@/app/shell';
 import { transport, type FocusSessionRecord } from '@/lib/transport';
 
@@ -80,7 +80,7 @@ export function ProgressPage() {
 	const recent = useRecent();
 	const favorites = useFavorites();
 	const claim = useClaimMission();
-	const cards = useQuery({ queryKey: ['flashcards', 'all'], enabled: studySyncSupported, queryFn: () => transport.listFlashcards() });
+	const cards = useFlashcards('all');
 	const cardStats = useQuery({
 		queryKey: ['flashcards', 'stats'],
 		enabled: studySyncSupported && typeof transport.flashcardStats === 'function',

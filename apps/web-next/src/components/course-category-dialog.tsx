@@ -77,7 +77,7 @@ function CategoryForm({
 
 	const save = async (event: FormEvent) => {
 		event.preventDefault();
-		setCourseCategory(courseId, draft.trim() || null, safeStorage());
+		setCourseCategory(courseId, draft.trim() || null, safeStorage(), course.path);
 		if (canEditDescription && description.trim() !== originalDescription.trim()) {
 			try {
 				await saveDescription.mutateAsync({ courseId, description: description.trim() || null });
@@ -90,7 +90,7 @@ function CategoryForm({
 	};
 
 	const clear = () => {
-		setCourseCategory(courseId, null, safeStorage());
+		setCourseCategory(courseId, null, safeStorage(), course.path);
 		onClose();
 	};
 
@@ -135,7 +135,7 @@ function CategoryForm({
 				</div>
 			)}
 			<DialogFooter>
-				{Boolean(customCategories[courseId]) && (
+				{Boolean(customCategories[courseId] || (course.path && customCategories[course.path])) && (
 					<Button type="button" variant="ghost" onClick={clear} className="sm:mr-auto">
 						{tr('Reset category', 'Limpar categoria')}
 					</Button>

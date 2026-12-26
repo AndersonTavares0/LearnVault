@@ -1,6 +1,6 @@
 import { BookOpen, FileText, Folder, FolderPlus, LayoutGrid, List, MoreHorizontal, Play, Plus, RefreshCw, Rows3, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { flushSync } from 'react-dom';
 import { useWide } from '@/hooks/use-wide';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router';
@@ -38,7 +38,7 @@ import { findCourse, findLessonLocation, findLessonLocations, href, type LessonL
 import { courseIdOf, isCredentialsChange, transport, transportKind, type Catalog, type CatalogNode, type DiscoveredCourse, type RewardSummary, type StudyProgress } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { refreshMessage } from '@/lib/library-refresh';
-import { keys, useCatalog, useFavorites, useImportCourse, useNotes, useRecent, useRescan, useRewards, useSession } from '@/app/data';
+import { keys, useBookmarks, useCatalog, useDueFlashcardCount, useFavorites, useImportCourse, useNotes, usePdfAnnotations, useRecent, useRescan, useRewards, useSession } from '@/app/data';
 import { safeStorage } from '@/app/preferences';
 
 // Four views share one filter and sort state (docs/design/parity.md).
@@ -113,7 +113,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 		if (!catalog.data || items.length === 0) return map;
 		const locations = findLessonLocations(catalog.data, items.map((item) => item.mediaId));
 		for (const item of items) {
-			if (item.completed) continue;
+			if (item.completed || item.positionSeconds === 0) continue;
 			const location = locations.get(item.mediaId);
 			if (!location || map.has(location.courseId)) continue;
 			map.set(location.courseId, { path: location.lesson.path, title: location.lesson.title, started: item.positionSeconds > 0, position: item.positionSeconds > 0 ? item.positionSeconds : null });
@@ -378,8 +378,8 @@ function UpNextQueue({ entries, catalog, profile, loading, error, retry }: { ent
  */
 function Marks({ mediaIds, catalog, favoritesPending, favoritesError, retryFavorites }: { mediaIds: string[]; catalog: Catalog | undefined; favoritesPending: boolean; favoritesError: boolean; retryFavorites: () => void }) {
 	const notes = useNotes();
-	const bookmarks = useQuery({ queryKey: ['bookmarks', 'all'], enabled: studySyncSupported, queryFn: () => transport.listBookmarks() });
-	const annotations = useQuery({ queryKey: ['pdf-annotations', 'all'], enabled: studySyncSupported, queryFn: () => transport.listPdfAnnotations() });
+	const bookmarks = useBookmarks('all');
+	const annotations = usePdfAnnotations('all');
 	type MarkItem = { key: string; kind: 'note' | 'bookmark' | 'highlight'; location: LessonLocation; text: string; position: number | null; positionLabel: string; at: number };
 	const unified: MarkItem[] = [
 		...(notes.data ?? []).flatMap((note): MarkItem[] => {
@@ -519,6 +519,7 @@ function upNext(catalog: Catalog | undefined, recent: StudyProgress[]): UpNext |
 	const completed = new Set(recent.filter((item) => item.completed).map((item) => item.mediaId));
 	const isDone = (node: CatalogNode) => completed.has(lessonMediaId(node) ?? '');
 	for (const item of recent) {
+		if (!item.completed && item.positionSeconds === 0) continue;
 		const location = findLessonLocation(catalog, item.mediaId);
 		const course = catalog.nodes.find((node) => courseIdOf(node) === location?.courseId);
 		if (!location || !course) continue;
@@ -622,7 +623,7 @@ function StartHereHero({ entry, catalog, profile }: { entry: CourseEntry; catalo
 
 /** First step when every course in the library is finished. */
 function AllDoneHero({ course, profile, isAdmin }: { course: CatalogNode; profile: string; isAdmin: boolean }) {
-	const dueQuery = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
+	const dueQuery = useDueFlashcardCount();
 	const due = dueQuery.data ?? 0;
 	return (
 		<ClothCard course={course} profile={profile} label={tr('Course complete', 'Curso concluído')}>
@@ -655,7 +656,7 @@ function AllDoneHero({ course, profile, isAdmin }: { course: CatalogNode; profil
  */
 function Today({ rewards, rewardsPending, completedCourses, wide }: { rewards: RewardSummary | undefined; rewardsPending: boolean; completedCourses: number; wide: boolean }) {
 	const look = useStore(appearanceStore);
-	const dueQuery = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
+	const dueQuery = useDueFlashcardCount();
 	if (!studySyncSupported) return null;
 	const study = rewards?.study;
 	const showHabits = Boolean(rewards && study && (look.showStreak || look.showXp || look.showGoal || look.showBadges));
@@ -940,11 +941,13 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 	const [importCategory, setImportCategory] = useState('');
 	const [importError, setImportError] = useState('');
 	const [scanning, setScanning] = useState(false);
+	const [scanError, setScanError] = useState('');
 	const [found, setFound] = useState<DiscoveredCourse[]>([]);
 	const [selected, setSelected] = useState<Set<string>>(() => new Set());
 	const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
 	const [showPath, setShowPath] = useState(false);
 	const [importingBatch, setImportingBatch] = useState(false);
+	const scanId = useRef(0);
 	const derivedFolderName = importPath.trim().replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() ?? '';
 	const importLabel = transportKind === 'desktop' ? tr('Choose course folder', 'Escolher pasta do curso') : tr('Import course', 'Importar curso');
 	const failure = (error: unknown) => {
@@ -954,7 +957,9 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 	};
 
 	const resetDialog = () => {
+		scanId.current += 1;
 		setImportError('');
+		setScanError('');
 		setRowErrors({});
 		setSelected(new Set());
 		setShowPath(false);
@@ -1037,26 +1042,44 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 
 	const openWebImport = () => {
 		resetDialog();
+		const id = scanId.current;
 		setImportOpen(true);
 		setScanning(true);
-		rescan.mutate(undefined, {
-			onSuccess: (outcome) => {
+		// Discovery runs only the catalog rescan, never every remote source one by one.
+		void transport.rescan().then(
+			(outcome) => {
+				if (scanId.current !== id) return;
 				setScanning(false);
-				const list = outcome.discovered ?? [];
+				const list = outcome && 'discovered' in outcome ? outcome.discovered ?? [] : [];
 				setFound(list);
 				onDiscovered?.(list);
-				setSelected(new Set(list.map((item) => item.id)));
-				if (list.length === 0) setShowPath(true);
+				// Never preselect discovered folders, so one click cannot silently import everything.
+				setSelected(new Set());
+				void client.invalidateQueries({ queryKey: keys.catalog });
 			},
-			onError: () => {
+			(error) => {
+				if (scanId.current !== id) return;
 				setScanning(false);
 				setFound([]);
-				setShowPath(true);
+				setScanError(failure(error));
 			}
-		});
+		);
 	};
 
 	const startImport = () => (transportKind === 'desktop' ? runImport() : openWebImport());
+	const wantsOpenImport = admin && typeof location.state === 'object' && location.state !== null && (location.state as { openImport?: unknown }).openImport === true;
+	const handledOpenImport = useRef(false);
+	useEffect(() => {
+		if (!wantsOpenImport) {
+			handledOpenImport.current = false;
+			return;
+		}
+		if (handledOpenImport.current) return;
+		handledOpenImport.current = true;
+		navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+		queueMicrotask(startImport);
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [wantsOpenImport]);
 	const toggleFolder = (id: string) => {
 		setSelected((current) => {
 			const next = new Set(current);
@@ -1067,14 +1090,13 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 	};
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		if (found.length > 0 && selected.size > 0 && !showPath) {
-			void runBatchImport();
+		if (importPath.trim()) {
+			runImport(importPath);
 			return;
 		}
-		if (importPath.trim()) runImport(importPath);
-		else if (selected.size > 0) void runBatchImport();
+		if (selected.size > 0) void runBatchImport();
 	};
-	const pathVisible = showPath || (!scanning && found.length === 0);
+	const pathVisible = showPath || found.length === 0 || Boolean(importPath.trim()) || Boolean(importError) || Boolean(scanError);
 	const submitLabel = importingBatch || importCourse.isPending
 		? tr('Reading folder…', 'Lendo pasta…')
 		: selected.size > 0 && !importPath.trim()
@@ -1110,6 +1132,12 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 						{scanning && (
 							<p role="status" className="text-sm text-muted-foreground">{tr('Looking for folders…', 'Procurando pastas…')}</p>
 						)}
+						{!scanning && scanError && (
+							<div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-card px-3.5 py-2.5 text-sm text-destructive">
+								<p className="min-w-0 flex-1">{scanError}</p>
+								<Button type="button" variant="outline" size="sm" onClick={openWebImport}>{tr('Try again', 'Tentar novamente')}</Button>
+							</div>
+						)}
 						{!scanning && found.length > 0 && (
 							<fieldset className="space-y-2">
 								<legend className="text-sm font-medium">{tr('Found in your library folder', 'Encontradas na pasta da biblioteca')}</legend>
@@ -1143,7 +1171,7 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 								)}
 							</fieldset>
 						)}
-						{!scanning && found.length === 0 && (
+						{!scanning && !scanError && found.length === 0 && (
 							<p role="status" className="text-sm text-muted-foreground">
 								{tr('No new folders. Copy a course folder into the library, or type its path.', 'Nenhuma pasta nova. Copie a pasta de um curso para a biblioteca ou digite o caminho.')}
 							</p>
@@ -1151,9 +1179,9 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 						{pathVisible && (
 							<div className="space-y-2">
 								<Label htmlFor="import-path">{tr('Course folder on the server', 'Pasta do curso no servidor')}</Label>
-								<Input id="import-path" value={importPath} onChange={(event) => { setImportPath(event.target.value); setImportError(''); }} placeholder="/courses/rust-from-zero" required={found.length === 0 || selected.size === 0} autoComplete="off" spellCheck={false} aria-describedby="import-help import-error" aria-invalid={importError ? true : undefined} />
+								<Input id="import-path" value={importPath} onChange={(event) => { setImportPath(event.target.value); setImportError(''); }} placeholder="/courses/rust-from-zero" required={found.length === 0 || selected.size === 0} autoComplete="off" spellCheck={false} aria-describedby={importError ? 'import-help import-error' : 'import-help'} aria-invalid={importError ? true : undefined} />
 								<p id="import-help" className="text-sm text-muted-foreground">{tr('Type a path the server can read. The course name is taken from the folder name.', 'Digite um caminho que o servidor consiga ler. O nome do curso vem do nome da pasta.')}</p>
-								<p id="import-error" role="alert" className="text-sm font-medium text-destructive empty:hidden">{importError}</p>
+								{importError && <p id="import-error" role="alert" className="text-sm font-medium text-destructive">{importError}</p>}
 							</div>
 						)}
 						{pathVisible && derivedFolderName && (
@@ -1168,7 +1196,7 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 						</div>
 						<DialogFooter>
 							<DialogClose render={<Button type="button" variant="outline" />}>{tr('Cancel', 'Cancelar')}</DialogClose>
-							<Button type="submit" disabled={importingBatch || importCourse.isPending || (scanning && !importPath.trim()) || (found.length > 0 && selected.size === 0 && !importPath.trim())}>{submitLabel}</Button>
+							<Button type="submit" disabled={importingBatch || importCourse.isPending || (found.length > 0 && selected.size === 0 && !importPath.trim()) || (found.length === 0 && !importPath.trim())}>{submitLabel}</Button>
 						</DialogFooter>
 					</form>
 				</DialogContent>

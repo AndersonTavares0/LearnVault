@@ -1,10 +1,10 @@
 import { PageSkeleton } from '@/components/skeleton';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Download, MoreHorizontal, NotebookPen, Play, Search } from 'lucide-react';
-import { Fragment, useDeferredValue, useMemo, useRef, useState } from 'react';
+import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { useCatalog, useNotes } from '@/app/data';
+import { useBookmarks, useCatalog, useNotes, usePdfAnnotations } from '@/app/data';
 import { PageHeader } from '@/app/shell';
 import { CardFields } from '@/components/card-fields';
 import { GONE } from '@/components/course-picker';
@@ -21,7 +21,6 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { showToast } from '@/components/ui/toaster';
 import { useLocale } from '@/hooks/use-locale';
-import { useStore } from '@/hooks/use-store';
 import { extractClozeAnswers } from '@/lib/cards';
 import { displayLessonTitle } from '@/lib/catalog';
 import { coverIndex } from '@/lib/cover';
@@ -32,7 +31,7 @@ import { studySyncSupported } from '@/lib/player';
 import { findLessonLocation, href, type LessonLocation } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
 import { transport, type Flashcard, type MediaBookmark, type PdfAnnotation, type PdfAnnotationColor, type StudyNote } from '@/lib/transport';
-import { deleteWithUndo, pendingDeletes } from '@/lib/undo';
+import { deleteWithUndo } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 
 type EntryKind = 'note' | 'highlight' | 'timestamp';
@@ -140,12 +139,14 @@ const CHIP = 'relative inline-flex items-center gap-1 rounded-md px-1.5 py-px te
 export function NotesPage() {
 	useLocale();
 	const notes = useNotes();
-	const annotations = useQuery({ queryKey: ['pdf-annotations', 'all'], enabled: studySyncSupported, queryFn: () => transport.listPdfAnnotations() });
-	const bookmarks = useQuery({ queryKey: ['bookmarks', 'all'], enabled: studySyncSupported, queryFn: () => transport.listBookmarks() });
+	const annotations = usePdfAnnotations('all');
+	const bookmarks = useBookmarks('all');
 	const catalog = useCatalog();
 	if (!studySyncSupported) return <PageHeader icon={NotebookPen} title={tr('Notes', 'Notas')} description={tr('Study tracking is off on this server.', 'O acompanhamento de estudo está desligado neste servidor.')} />;
-	// Wait for the catalog and initial load; once any source settles, show what loaded and report per-source failures inline.
-	if (catalog.isPending || (notes.isPending && annotations.isPending && bookmarks.isPending)) return <PageSkeleton label={tr('Loading notes…', 'Carregando notas…')} />;
+	const anyPending = notes.isPending || annotations.isPending || bookmarks.isPending;
+	const hasAnyData = (notes.data?.length ?? 0) > 0 || (annotations.data?.length ?? 0) > 0 || (bookmarks.data?.length ?? 0) > 0;
+	// Wait for the catalog and until either some items arrive or every source has settled, so "No notes yet" never flashes.
+	if (catalog.isPending || (anyPending && !hasAnyData)) return <PageSkeleton label={tr('Loading notes…', 'Carregando notas…')} />;
 	if (catalog.isError && !catalog.data) {
 		return <QueryFailure page message={tr('Could not load your notebook.', 'Não foi possível carregar seu caderno.')} retry={() => void catalog.refetch()} />;
 	}
@@ -171,17 +172,24 @@ function Notebook({
 	bookmarksQuery
 }: {
 	notesQuery: ReturnType<typeof useNotes>;
-	annotationsQuery: { data?: PdfAnnotation[]; isError: boolean; refetch: () => Promise<unknown> };
-	bookmarksQuery: { data?: MediaBookmark[]; isError: boolean; refetch: () => Promise<unknown> };
+	annotationsQuery: { data?: PdfAnnotation[]; isPending: boolean; isError: boolean; refetch: () => Promise<unknown> };
+	bookmarksQuery: { data?: MediaBookmark[]; isPending: boolean; isError: boolean; refetch: () => Promise<unknown> };
 }) {
 	const [params, setParams] = useSearchParams();
 	const navigate = useNavigate();
 	const catalog = useCatalog();
 	const client = useQueryClient();
-	const hidden = useStore(pendingDeletes);
 
 	const courseId = params.get('course');
 	const query = params.get('q') ?? '';
+	const [queryText, setQueryText] = useState(query);
+	const sentQuery = useRef(query);
+	useEffect(() => {
+		if (query !== sentQuery.current) {
+			sentQuery.current = query;
+			setQueryText(query);
+		}
+	}, [query]);
 	const rawType = params.get('type');
 	const typeFilter: TypeFilter = rawType === 'note' || rawType === 'highlight' || rawType === 'timestamp' ? rawType : 'all';
 	const view: NoteView = params.get('view') === 'date' ? 'date' : 'lesson';
@@ -232,11 +240,12 @@ function Notebook({
 				ids: [id],
 				text: tr('Note deleted', 'Nota excluída'),
 				failureText: tr('Could not delete the note. It is back in the list.', 'Não foi possível excluir a nota. Ela voltou para a lista.'),
-				commit: async () => {
-					await transport.deleteNote(id);
+				commit: async (options) => {
+					await (options?.unloading ? transport.deleteNote(id, { keepalive: true }) : transport.deleteNote(id));
 					client.setQueryData<StudyNote[]>(['notes'], (list = []) => list.filter((item) => item.noteId !== id));
 					client.setQueryData<StudyNote[]>(['notes', mediaId], (list) => list?.filter((item) => item.noteId !== id));
 					void client.invalidateQueries({ queryKey: ['notes'] });
+					void client.invalidateQueries({ queryKey: ['search'] });
 				}
 			});
 		} else if (kind === 'highlight') {
@@ -244,11 +253,12 @@ function Notebook({
 				ids: [id],
 				text: tr('Highlight deleted', 'Destaque excluído'),
 				failureText: tr('Could not delete the highlight. It is back in the list.', 'Não foi possível excluir o destaque. Ele voltou para a lista.'),
-				commit: async () => {
-					await transport.deletePdfAnnotation(id);
+				commit: async (options) => {
+					await (options?.unloading ? transport.deletePdfAnnotation(id, { keepalive: true }) : transport.deletePdfAnnotation(id));
 					client.setQueryData<PdfAnnotation[]>(['pdf-annotations', 'all'], (list = []) => list.filter((item) => item.annotationId !== id));
 					client.setQueryData<PdfAnnotation[]>(['pdf-annotations', mediaId], (list) => list?.filter((item) => item.annotationId !== id));
 					void client.invalidateQueries({ queryKey: ['pdf-annotations'] });
+					void client.invalidateQueries({ queryKey: ['search'] });
 				}
 			});
 		} else {
@@ -256,11 +266,12 @@ function Notebook({
 				ids: [id],
 				text: tr('Timestamp deleted', 'Marcador excluído'),
 				failureText: tr('Could not delete the timestamp. It is back in the list.', 'Não foi possível excluir o marcador. Ele voltou para a lista.'),
-				commit: async () => {
-					await transport.deleteBookmark(id);
+				commit: async (options) => {
+					await (options?.unloading ? transport.deleteBookmark(id, { keepalive: true }) : transport.deleteBookmark(id));
 					client.setQueryData<MediaBookmark[]>(['bookmarks', 'all'], (list = []) => list.filter((item) => item.bookmarkId !== id));
 					client.setQueryData<MediaBookmark[]>(['bookmarks', mediaId], (list) => list?.filter((item) => item.bookmarkId !== id));
 					void client.invalidateQueries({ queryKey: ['bookmarks'] });
+					void client.invalidateQueries({ queryKey: ['search'] });
 				}
 			});
 		}
@@ -271,13 +282,12 @@ function Notebook({
 		showToast({ text: tr('Copied', 'Copiado') });
 	};
 
-	const needle = normalizeForSearch(query.trim());
+	const needle = normalizeForSearch(queryText.trim());
 
-	// eslint-disable-next-line react-hooks/preserve-manual-memoization -- the compiler cannot prove catalog.data stays untouched inside the memoized lookup
 	const { groups, matches, courseTitle, courses, inScope, totalAll, typeCounts } = useMemo(() => {
 		const loc = (mediaId: string) => findLessonLocation(catalog.data ?? null, mediaId);
 		const allEntries: Entry[] = [
-			...(notesQuery.data ?? []).filter((n) => !hidden.has(n.noteId)).map((note): Entry => ({
+			...(notesQuery.data ?? []).map((note): Entry => ({
 				id: note.noteId,
 				kind: 'note',
 				mediaId: note.mediaId,
@@ -287,7 +297,7 @@ function Notebook({
 				relativePath: note.relativePath,
 				location: loc(note.mediaId)
 			})),
-			...(annotationsQuery.data ?? []).filter((a) => !hidden.has(a.annotationId)).map((ann): Entry => ({
+			...(annotationsQuery.data ?? []).map((ann): Entry => ({
 				id: ann.annotationId,
 				kind: 'highlight',
 				mediaId: ann.mediaId,
@@ -299,7 +309,7 @@ function Notebook({
 				color: ann.color,
 				location: loc(ann.mediaId)
 			})),
-			...(bookmarksQuery.data ?? []).filter((b) => !hidden.has(b.bookmarkId)).map((bm): Entry => ({
+			...(bookmarksQuery.data ?? []).map((bm): Entry => ({
 				id: bm.bookmarkId,
 				kind: 'timestamp',
 				mediaId: bm.mediaId,
@@ -338,8 +348,7 @@ function Notebook({
 		const groups = [...byLesson.values()].sort((a, b) => sort === 'title' ? a.lesson.localeCompare(b.lesson, getLocale(), { numeric: true }) : sort === 'oldest' ? a.updatedAt - b.updatedAt : b.updatedAt - a.updatedAt);
 		for (const group of groups) group.items.sort((a, b) => a.positionSeconds - b.positionSeconds);
 		return { groups, matches, courseTitle, courses, inScope: scoped.length, totalAll: allEntries.length, typeCounts };
-	// eslint-disable-next-line react-hooks/preserve-manual-memoization -- the compiler cannot prove catalog.data stays untouched inside the memoized lookup
-	}, [notesQuery.data, annotationsQuery.data, bookmarksQuery.data, hidden, catalog.data, needle, courseId, typeFilter, sort]);
+	}, [notesQuery.data, annotationsQuery.data, bookmarksQuery.data, catalog.data, needle, courseId, typeFilter, sort]);
 
 	const courseSections = useMemo(() => {
 		const sections = new Map<string, { id: string; title: string; count: number; groups: typeof groups }>();
@@ -414,7 +423,7 @@ function Notebook({
 		typeCounts.timestamp > 0 ? countTimestamp(typeCounts.timestamp) : ''
 	].filter(Boolean);
 	const breakdown = joinList(breakdownParts) || countNote(0);
-	const summary = query.trim() || typeFilter !== 'all'
+	const summary = queryText.trim() || typeFilter !== 'all'
 		? tr(`${total} of ${countItems(inScope)}`, `${total} de ${countItems(inScope)}`)
 		: courseId === null && courseCount > 0
 			? tr(`${breakdown} in ${courseCount} ${courseCount === 1 ? 'course' : 'courses'}`, `${breakdown} em ${courseCount} ${courseCount === 1 ? 'curso' : 'cursos'}`)
@@ -594,7 +603,7 @@ function Notebook({
 					<div className="flex flex-wrap items-center gap-2">
 						<div role="search" aria-label={tr('Notes', 'Notas')} className="relative min-w-0 flex-1 basis-60 max-lg:basis-full">
 							<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-							<Input type="search" value={query} onChange={(event) => updateParams({ q: event.target.value || null })} placeholder={tr('Search notes or lessons', 'Buscar notas ou aulas')} aria-label={tr('Search notes', 'Buscar notas')} className="pl-9" />
+							<Input type="search" value={queryText} onChange={(event) => { const text = event.target.value; setQueryText(text); sentQuery.current = text; updateParams({ q: text || null }); }} placeholder={tr('Search notes or lessons', 'Buscar notas ou aulas')} aria-label={tr('Search notes', 'Buscar notas')} className="pl-9" />
 						</div>
 						{(courses.length > 1 || courseId !== null) && (
 							<Select items={courseItems} value={courseId ?? 'all'} onValueChange={(value) => updateParams({ course: value && value !== 'all' ? value : null })}>
@@ -638,14 +647,18 @@ function Notebook({
 				</div>
 			)}
 			{inScope === 0 ? (
-				<EmptyState icon={NotebookPen} title={courseId !== null ? tr('No notes in this course yet', 'Ainda não há notas neste curso') : tr('No notes yet', 'Ainda não há notas')} actions={courseId !== null
-					? <Link to="/notes" className={buttonVariants({ variant: 'default' })}>{tr('Show notes from all courses', 'Mostrar notas de todos os cursos')}</Link>
-					: <ResumeOrBrowse />}>
-					{tr('Open any lesson and use Notes to save an idea with a link back to the source.', 'Abra uma aula e use Notas para guardar uma ideia com um link de volta ao trecho.')}
-				</EmptyState>
+				(notesQuery.isPending || annotationsQuery.isPending || bookmarksQuery.isPending) ? (
+					<p role="status" className="text-sm text-muted-foreground">{tr('Loading notes…', 'Carregando notas…')}</p>
+				) : (notesQuery.isError || annotationsQuery.isError || bookmarksQuery.isError) ? null : (
+					<EmptyState icon={NotebookPen} title={courseId !== null ? tr('No notes in this course yet', 'Ainda não há notas neste curso') : tr('No notes yet', 'Ainda não há notas')} actions={courseId !== null
+						? <Link to="/notes" className={buttonVariants({ variant: 'default' })}>{tr('Show notes from all courses', 'Mostrar notas de todos os cursos')}</Link>
+						: <ResumeOrBrowse />}>
+						{tr('Open any lesson and use Notes to save an idea with a link back to the source.', 'Abra uma aula e use Notas para guardar uma ideia com um link de volta ao trecho.')}
+					</EmptyState>
+				)
 			) : total === 0 ? (
 				<EmptyState icon={Search} title={tr('No notes match your search', 'Nenhuma nota corresponde à busca')} actions={<>
-					{query && <Button onClick={() => updateParams({ q: null })}>{tr('Clear search', 'Limpar busca')}</Button>}
+					{queryText && <Button onClick={() => { setQueryText(''); sentQuery.current = ''; updateParams({ q: null }); }}>{tr('Clear search', 'Limpar busca')}</Button>}
 					{typeFilter !== 'all' && <Button variant={query ? 'outline' : 'default'} onClick={() => updateParams({ type: null })}>{tr('Show all types', 'Mostrar todos os tipos')}</Button>}
 					{courseId !== null && <Link to="/notes" className={buttonVariants({ variant: 'outline' })}>{tr('Show notes from all courses', 'Mostrar notas de todos os cursos')}</Link>}
 				</>}>
@@ -678,13 +691,13 @@ function Notebook({
 								<ul className="divide-y divide-[var(--study-rule)]">{group.items.map((entry) => renderItem(entry))}</ul>
 							</section>
 						));
-						const open = query.trim() !== '' || !folded.has(section.id);
+						const open = queryText.trim() !== '' || !folded.has(section.id);
 						return courseId === null ? (
 							<section key={section.id} aria-label={section.title} className={cn(open && '[contain-intrinsic-size:auto_32rem] [content-visibility:auto]')}>
 								<div className="flex items-center gap-2.5 border-b border-[var(--study-rule)] pb-1.5">
 									<h2 className="flex min-w-0 items-center gap-2.5 text-base font-semibold"><CourseName id={section.id} title={section.title} /></h2>
 									<span className="shrink-0 text-xs text-muted-foreground">{countItems(section.count)}</span>
-									{query.trim() === '' && <Button type="button" variant="ghost" size="xs" className="ml-auto text-muted-foreground aria-expanded:bg-transparent" aria-expanded={open} onClick={() => setFolded((current) => { const next = new Set(current); if (!next.delete(section.id)) next.add(section.id); return next; })}>
+									{queryText.trim() === '' && <Button type="button" variant="ghost" size="xs" className="ml-auto text-muted-foreground aria-expanded:bg-transparent" aria-expanded={open} onClick={() => setFolded((current) => { const next = new Set(current); if (!next.delete(section.id)) next.add(section.id); return next; })}>
 										{open ? tr('Hide', 'Ocultar') : tr('Show', 'Mostrar')}<span className="sr-only"> {section.title}</span><ChevronDown aria-hidden="true" className={cn('transition-transform', open && 'rotate-180')} />
 									</Button>}
 								</div>

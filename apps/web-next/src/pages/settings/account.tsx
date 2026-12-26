@@ -51,7 +51,7 @@ export function AvatarSettings({ user }: { user: User }) {
 	});
 	const remove = useMutation({
 		mutationFn: () => transport.deleteUserAvatar(),
-		onSuccess: () => { writeAvatarVersion(user.userId, 0); setVersion(0); setMessage(tr('Photo removed.', 'Foto removida.')); },
+		onSuccess: () => { writeAvatarVersion(user.userId, 0); setVersion(0); setFailed(true); setMessage(tr('Photo removed.', 'Foto removida.')); },
 		onError: (error) => setMessage(error.message)
 	});
 
@@ -65,14 +65,13 @@ export function AvatarSettings({ user }: { user: User }) {
 		setPreview(file);
 	};
 
-	const src = version && !failed ? transport.userAvatarUrl(version) : '';
 	return (
 		<div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4">
 			{preview
 				? <PreviewCanvas file={preview} label={tr('Preview of the new photo', 'Prévia da nova foto')} />
-				: src
-					? <UserAvatar user={user} size="lg" versionOverride={version} onFailed={() => setFailed(true)} />
-					: <UserAvatar user={user} size="lg" versionOverride={0} className="bg-[#45505C] font-medium dark:bg-[#45505C] dark:text-white" />}
+				: failed
+					? <UserAvatar user={user} size="lg" versionOverride={0} className="bg-[#45505C] font-medium dark:bg-[#45505C] dark:text-white" />
+					: <UserAvatar user={user} size="lg" versionOverride={version || undefined} onFailed={() => setFailed(true)} />}
 			<div className="min-w-0 flex-1 basis-48">
 				<p className="text-sm font-medium">{tr('Photo', 'Foto')}</p>
 				<p className="text-sm text-muted-foreground">{tr('PNG, JPEG or WebP up to 2 MB. Without a photo, your initials show.', 'PNG, JPG ou WebP até 2 MB. Sem foto, usamos suas iniciais.')}</p>

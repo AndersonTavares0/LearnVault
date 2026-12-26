@@ -1,10 +1,12 @@
+import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useStore } from '@/hooks/use-store';
 import { refreshLibrary } from '@/lib/library-refresh';
 import { tr } from '@/lib/i18n';
 import { resolveSession, type SessionBootstrap } from '@/lib/session';
 import { studySyncSupported } from '@/lib/player';
-import { flushDeletes } from '@/lib/undo';
-import { STUDY_NOT_AVAILABLE, transport, transportKind, type MediaBookmark, type MissionId, type NewPdfAnnotation, type PdfAnnotationColor, type RewardSummary, type StudyProgress } from '@/lib/transport';
+import { flushDeletes, pendingDeletes } from '@/lib/undo';
+import { STUDY_NOT_AVAILABLE, transport, transportKind, type Flashcard, type MediaBookmark, type MissionId, type NewPdfAnnotation, type PdfAnnotationColor, type RewardSummary, type SearchResults, type StudyProgress } from '@/lib/transport';
 
 /** Query keys shared by every screen; invalidating one refreshes all its readers. */
 export const keys = {
@@ -30,15 +32,26 @@ export function useCatalog(enabled = true) {
 const STATE_PAGE = 500;
 const MAX_STATE_PAGES = 100;
 
+const truncatedStudyStates = new WeakSet<StudyProgress[]>();
+
+/** True when `loadStudyState` stopped at `MAX_STATE_PAGES` while the server still had more rows. */
+export const isStudyStateTruncated = (items: StudyProgress[] | undefined): boolean => Boolean(items && truncatedStudyStates.has(items));
+
 async function loadStudyState(): Promise<StudyProgress[]> {
 	const items: StudyProgress[] = [];
 	let cursor: string | null = null;
+	let truncated = false;
 	for (let page = 0; page < MAX_STATE_PAGES; page++) {
 		const result = await transport.studyState(cursor, STATE_PAGE);
 		items.push(...result.items);
-		if (!result.nextCursor) break;
+		if (!result.nextCursor) {
+			truncated = false;
+			break;
+		}
 		cursor = result.nextCursor;
+		truncated = true;
 	}
+	if (truncated) truncatedStudyStates.add(items);
 	return items;
 }
 
@@ -155,7 +168,13 @@ export function useSetLessonCompleted() {
 	return useMutation({
 		mutationFn: ({ mediaId, completed }: { mediaId: string; completed: boolean }) => transport.setCompleted(mediaId, completed),
 		onSuccess: (updated) => {
-			client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [updated, ...items.filter((item) => item.mediaId !== updated.mediaId)]);
+			client.setQueryData<StudyProgress[]>(keys.recent, (items) => {
+				if (!items) return items;
+				const next = [updated, ...items.filter((item) => item.mediaId !== updated.mediaId)];
+				if (truncatedStudyStates.has(items)) truncatedStudyStates.add(next);
+				return next;
+			});
+			if (!client.getQueryData(keys.recent)) void client.invalidateQueries({ queryKey: keys.recent });
 			client.setQueryData(['progress', updated.mediaId], updated);
 			void client.invalidateQueries({ queryKey: keys.rewards });
 		}
@@ -171,8 +190,14 @@ export function useSetLessonsCompleted() {
 			try {
 				for (const mediaId of mediaIds) updated.set(mediaId, await transport.setCompleted(mediaId, completed));
 			} finally {
-				// When the batch stops halfway, the lessons already saved still show it.
-				client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [...updated.values(), ...items.filter((item) => !updated.has(item.mediaId))]);
+				// Never seed an unloaded history cache with a partial batch; only patch a loaded one.
+				client.setQueryData<StudyProgress[]>(keys.recent, (items) => {
+					if (!items) return items;
+					const next = [...updated.values(), ...items.filter((item) => !updated.has(item.mediaId))];
+					if (truncatedStudyStates.has(items)) truncatedStudyStates.add(next);
+					return next;
+				});
+				if (!client.getQueryData(keys.recent)) void client.invalidateQueries({ queryKey: keys.recent });
 				for (const [mediaId, item] of updated) client.setQueryData(['progress', mediaId], item);
 				void client.invalidateQueries({ queryKey: keys.rewards });
 			}
@@ -224,19 +249,73 @@ export function useResetCourseOrder() {
 }
 
 export function useNotes(enabled = true) {
-	return useQuery({ queryKey: ['notes'], enabled: enabled && studySyncSupported, queryFn: () => transport.listNotes() });
+	const hidden = useStore(pendingDeletes);
+	const query = useQuery({ queryKey: ['notes'], enabled: enabled && studySyncSupported, queryFn: () => transport.listNotes() });
+	const data = useMemo(
+		() => (query.data && hidden.size > 0 ? query.data.filter((note) => !hidden.has(note.noteId)) : query.data),
+		[query.data, hidden]
+	);
+	return { ...query, data };
+}
+
+export function useFlashcards(mediaId: string | null = 'all', enabled = true) {
+	const hidden = useStore(pendingDeletes);
+	const all = mediaId === 'all';
+	const query = useQuery({
+		queryKey: ['flashcards', mediaId ?? ''],
+		enabled: Boolean(mediaId) && enabled && studySyncSupported,
+		queryFn: () => (all ? transport.listFlashcards() : transport.listFlashcards(mediaId!))
+	});
+	const data = useMemo(
+		() => (query.data && hidden.size > 0 ? query.data.filter((card) => !hidden.has(card.cardId)) : query.data),
+		[query.data, hidden]
+	);
+	return { ...query, data };
+}
+
+export function useDueFlashcardCount(enabled = true, now?: number) {
+	const client = useQueryClient();
+	const hidden = useStore(pendingDeletes);
+	const query = useQuery({ queryKey: ['flashcards', 'due'], enabled: enabled && studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
+	const data = useMemo(() => {
+		if (query.data === undefined || hidden.size === 0) return query.data;
+		const at = now ?? Math.floor(query.dataUpdatedAt / 1000);
+		const seen = new Set<string>();
+		let hiddenDue = 0;
+		for (const [, list] of client.getQueriesData<Flashcard[]>({ queryKey: ['flashcards'] })) {
+			if (!Array.isArray(list)) continue;
+			for (const card of list) {
+				if (!hidden.has(card.cardId) || seen.has(card.cardId)) continue;
+				seen.add(card.cardId);
+				if (!card.suspended && card.nextDue <= (now ?? Math.max(at, card.createdAt))) hiddenDue += 1;
+			}
+		}
+		return Math.max(0, query.data - hiddenDue);
+	}, [client, hidden, now, query.data, query.dataUpdatedAt]);
+	return { ...query, data };
 }
 
 /** Global search; disabled until the query has at least two characters. */
 export function useSearch(query: string, enabled = true) {
+	const hidden = useStore(pendingDeletes);
 	const ready = query.trim().length >= 2;
-	return useQuery({
+	const result = useQuery({
 		queryKey: ['search', query],
 		enabled: enabled && ready,
 		retry: false,
 		staleTime: 30_000,
 		queryFn: () => transport.search(query)
 	});
+	const data = useMemo<SearchResults | undefined>(() => {
+		if (!result.data || hidden.size === 0) return result.data;
+		return {
+			...result.data,
+			notes: result.data.notes.filter((note) => !hidden.has(note.noteId)),
+			...(result.data.flashcards ? { flashcards: result.data.flashcards.filter((card) => !hidden.has(card.cardId)) } : {}),
+			...(result.data.bookmarks ? { bookmarks: result.data.bookmarks.filter((mark) => !hidden.has(mark.bookmarkId)) } : {})
+		};
+	}, [result.data, hidden]);
+	return { ...result, data };
 }
 
 export function useFocusSummary(enabled = true) {
@@ -288,14 +367,36 @@ export function useCourseCover() {
 	};
 }
 
-/** The reader's marks on one PDF; they are per owner, so the key includes the media. */
-export function usePdfAnnotations(mediaId: string | null) {
-	return useQuery({ queryKey: ['pdf-annotations', mediaId], enabled: Boolean(mediaId) && studySyncSupported, queryFn: () => transport.listPdfAnnotations(mediaId!) });
+/** The reader's marks on one PDF, or every PDF when `mediaId` is `'all'`. */
+export function usePdfAnnotations(mediaId: string | null, enabled = true) {
+	const hidden = useStore(pendingDeletes);
+	const all = mediaId === 'all';
+	const query = useQuery({
+		queryKey: ['pdf-annotations', mediaId],
+		enabled: Boolean(mediaId) && enabled && studySyncSupported,
+		queryFn: () => (all ? transport.listPdfAnnotations() : transport.listPdfAnnotations(mediaId!))
+	});
+	const data = useMemo(
+		() => (query.data && hidden.size > 0 ? query.data.filter((item) => !hidden.has(item.annotationId)) : query.data),
+		[query.data, hidden]
+	);
+	return { ...query, data };
 }
 
-/** The owner's timestamp bookmarks for one lesson. */
-export function useBookmarks(mediaId: string | null) {
-	return useQuery({ queryKey: ['bookmarks', mediaId], enabled: Boolean(mediaId) && studySyncSupported, queryFn: () => transport.listBookmarks(mediaId!) });
+/** The owner's timestamp bookmarks for one lesson, or every lesson when `mediaId` is `'all'`. */
+export function useBookmarks(mediaId: string | null, enabled = true) {
+	const hidden = useStore(pendingDeletes);
+	const all = mediaId === 'all';
+	const query = useQuery({
+		queryKey: ['bookmarks', mediaId],
+		enabled: Boolean(mediaId) && enabled && studySyncSupported,
+		queryFn: () => (all ? transport.listBookmarks() : transport.listBookmarks(mediaId!))
+	});
+	const data = useMemo(
+		() => (query.data && hidden.size > 0 ? query.data.filter((item) => !hidden.has(item.bookmarkId)) : query.data),
+		[query.data, hidden]
+	);
+	return { ...query, data };
 }
 
 export function useBookmarkMutations(mediaId: string | null) {

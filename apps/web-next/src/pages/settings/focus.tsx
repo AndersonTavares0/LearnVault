@@ -64,11 +64,11 @@ export function FocusSettings() {
 	};
 
 	const commit = (row: string, next: PomodoroSettings) => {
-		try {
-			saveSettings({ ...next });
+		if (saveSettings({ ...next })) {
 			setSaveError(null);
 			flashSaved(row);
-		} catch {
+		} else {
+			setSavedRow((current) => (current === row ? null : current));
 			setSaveError({ row, next });
 		}
 	};
@@ -94,11 +94,14 @@ export function FocusSettings() {
 	};
 	const setNumber = (key: NumberKey, text: string) => {
 		setTexts((current) => ({ ...current, [key]: text }));
-		const value = parseNumber(text, key);
-		if (value !== null && value !== settings[key]) commit(key, { ...settings, [key]: value });
 	};
-	const restoreNumber = (key: NumberKey) => {
-		if (parseNumber(texts[key], key) === null) setTexts((current) => ({ ...current, [key]: String(settings[key]) }));
+	const commitNumber = (key: NumberKey) => {
+		const value = parseNumber(texts[key], key);
+		if (value === null) {
+			setTexts((current) => ({ ...current, [key]: String(settings[key]) }));
+			return;
+		}
+		if (value !== settings[key]) commit(key, { ...settings, [key]: value });
 	};
 	const numberInput = (key: NumberKey, className: string) => {
 		const valid = parseNumber(texts[key], key) !== null;
@@ -115,7 +118,13 @@ export function FocusSettings() {
 					aria-invalid={!valid}
 					value={texts[key]}
 					onChange={(event) => setNumber(key, event.target.value)}
-					onBlur={() => restoreNumber(key)}
+					onKeyDown={(event) => {
+						if (event.key === 'Enter') {
+							event.preventDefault();
+							commitNumber(key);
+						}
+					}}
+					onBlur={() => commitNumber(key)}
 					className={className}
 				/>
 			</div>

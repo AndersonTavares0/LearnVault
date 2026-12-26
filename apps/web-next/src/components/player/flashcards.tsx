@@ -163,12 +163,13 @@ export function Flashcards({
 			ids: [cardId],
 			text: tr('Card deleted', 'Cartão excluído'),
 			failureText: tr('Could not delete the card. It is back in the list.', 'Não foi possível excluir o cartão. Ele voltou para a lista.'),
-			commit: async () => {
-				await transport.deleteFlashcard(cardId);
+			commit: async (options) => {
+				await (options?.unloading ? transport.deleteFlashcard(cardId, { keepalive: true }) : transport.deleteFlashcard(cardId));
 				client.setQueryData<Flashcard[]>(key, (list = []) => list.filter((item) => item.cardId !== cardId));
 				client.setQueryData<Flashcard[]>(['flashcards', 'all'], (list) => list?.filter((item) => item.cardId !== cardId));
 				void client.invalidateQueries({ queryKey: ['flashcards', 'all'] });
 				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+				void client.invalidateQueries({ queryKey: ['search'] });
 			}
 		});
 		requestAnimationFrame(() => frontRef.current?.focus());

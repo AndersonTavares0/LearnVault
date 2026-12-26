@@ -188,4 +188,21 @@ describe('all cards table', () => {
 		await flushDeletes();
 		await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
 	});
+
+	it('sends bulk deletes in parallel with keepalive on pagehide', async () => {
+		const resolves: (() => void)[] = [];
+		const del = vi.spyOn(transport, 'deleteFlashcard').mockImplementation(() => new Promise<void>((resolve) => { resolves.push(resolve); }));
+		renderApp('/review', { catalog });
+		const table = await screen.findByRole('table', { name: 'All cards' });
+		fireEvent.click(within(table).getByLabelText('Select front a'));
+		fireEvent.click(within(table).getByLabelText('Select Closure here'));
+		fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		expect(await screen.findByText('2 cards deleted')).toBeTruthy();
+		window.dispatchEvent(new Event('pagehide'));
+		await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
+		expect(del).toHaveBeenCalledWith('a', { keepalive: true });
+		expect(del).toHaveBeenCalledWith('b', { keepalive: true });
+		resolves.forEach((resolve) => resolve());
+		await flushDeletes();
+	});
 });
