@@ -4,8 +4,9 @@
 use learnvault_core::{
     Database, ReviewRating, SyncOperation, SyncOperationInput, SyncPayload, apply_operations,
     create_flashcard, delete_study_note, list_flashcard_reviews, list_study_notes, pending_count,
-    pending_operations, pull_operations, push_operations, queue_note_delete, queue_note_update,
-    queue_review, reset_flashcard, undo_flashcard_review,
+    pending_operations, pull_operations, push_operations, queue_flashcard_create,
+    queue_note_delete, queue_note_update, queue_review, queue_review_undo, reset_flashcard,
+    undo_flashcard_review,
 };
 use serde_json::{Value, json};
 
@@ -693,6 +694,27 @@ fn a_pushed_undo_is_validated_and_no_existing_path_writes_one() -> TestResult {
     assert_eq!(pending_count(&browser, OWNER)?, 1);
     let pulled = pull_operations(&browser, OWNER, "desktop", 0, 10)?;
     assert!(!serde_json::to_string(&pulled)?.contains("flashcard_review_undone"));
+    Ok(())
+}
+
+#[test]
+fn queue_review_undo_sends_the_undo_and_removes_the_review_on_the_peer() -> TestResult {
+    let device = database();
+    let server = database();
+    let card = queue_flashcard_create(&device, OWNER, "desktop", "m1", "Q", "A", None)?;
+    queue_review(&device, OWNER, "desktop", &card.card_id, ReviewRating::Good)?;
+    queue_review_undo(&device, OWNER, "desktop", &card.card_id)?;
+
+    let ops = pending_operations(&device, OWNER, 10)?;
+    assert_eq!(ops.len(), 3);
+    assert!(matches!(
+        ops[2].payload,
+        SyncPayload::FlashcardReviewUndone { .. }
+    ));
+
+    let outcome = push_operations(&server, OWNER, "desktop", &ops)?;
+    assert_eq!((outcome.applied, outcome.rejected), (3, 0));
+    assert!(schedule(&server, OWNER, &card.card_id).1.is_empty());
     Ok(())
 }
 
