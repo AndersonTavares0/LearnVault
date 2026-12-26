@@ -54,12 +54,14 @@ export const courseCategoriesStore = {
 export function setCourseCategory(
 	courseId: string,
 	category: string | null,
-	storage: Pick<Storage, 'setItem' | 'removeItem'> | null = browserStorage()
+	storage: Pick<Storage, 'setItem' | 'removeItem'> | null = browserStorage(),
+	legacyKey?: string
 ): CourseCategoryMap {
 	const current = { ...store.get() };
 	const clean = category?.trim() ?? '';
 	if (clean) current[courseId] = clean;
 	else delete current[courseId];
+	if (legacyKey && legacyKey !== courseId) delete current[legacyKey];
 	store.set(current);
 	persistCourseCategories(storage, current);
 	return current;

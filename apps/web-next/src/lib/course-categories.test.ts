@@ -30,9 +30,20 @@ describe('course categories', () => {
 		expect(resolveCourseCategory(course, cleared)).toBe('Imported');
 	});
 
-	it('falls back to a category keyed by folder path when courseId differs', () => {
+	it('falls back to a category keyed by folder path when courseId differs and clears both keys', () => {
+		const saved = new Map<string, string>();
+		const storage = {
+			getItem: (k: string) => saved.get(k) ?? null,
+			setItem: (k: string, v: string) => void saved.set(k, v),
+			removeItem: (k: string) => void saved.delete(k)
+		} as unknown as Storage;
 		const course = { courseId: 'cid-99', path: 'rust-from-zero', sourceFolder: 'library' };
 		expect(resolveCourseCategory(course, { 'rust-from-zero': 'Systems' })).toBe('Systems');
 		expect(resolveCourseCategory(course, { 'cid-99': 'Languages', 'rust-from-zero': 'Systems' })).toBe('Languages');
+
+		expect(setCourseCategory('cid-99', 'Languages', storage, 'rust-from-zero')).toEqual({ 'cid-99': 'Languages' });
+		const cleared = setCourseCategory('cid-99', null, storage, 'rust-from-zero');
+		expect(cleared).toEqual({});
+		expect(resolveCourseCategory(course, cleared)).toBe('library');
 	});
 });
