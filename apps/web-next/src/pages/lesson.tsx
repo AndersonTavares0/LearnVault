@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, ChevronLeft, CircleCheck, PanelLeft, PanelRight, Search, Star, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { safeStorage } from '@/app/preferences';
 import { ErrorBoundary } from '@/components/error-boundary';
@@ -71,7 +71,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const playerArea = useRef<HTMLDivElement>(null);
 	const tabStrip = useRef<HTMLDivElement>(null);
 	// From lg the lesson uses the full content width (app.css, html[data-lesson]).
-	useEffect(() => {
+	useLayoutEffect(() => {
 		document.documentElement.dataset.lesson = '';
 		return () => { delete document.documentElement.dataset.lesson; };
 	}, []);
