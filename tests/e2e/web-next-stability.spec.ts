@@ -290,6 +290,8 @@ test('saving and cancelling a lesson note returns keyboard focus to the opener',
 	await expect(draft).toBeFocused();
 	await page.getByRole('button', { name: 'Undo' }).click();
 	await expect(page.getByText('Synthetic QA note edited')).toBeVisible();
+	// A pointer resting where the next toast opens would pause its timer.
+	await page.mouse.move(0, 0);
 
 	await page.goto(`${origin}/#/notes`);
 	const notebookEdit = page.getByRole('button', { name: 'Edit note', exact: true });
