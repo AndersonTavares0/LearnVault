@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AudioStage } from '@/components/player/audio-stage';
 import { PanelButton, PlayerPanel, panelText, panelTitle } from '@/components/player/player-panel';
 import { useBookmarkMutations, useRescan, useSession } from '@/app/data';
@@ -448,10 +449,11 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		onPreferencesChange({ ...next, subtitleLanguage: chosen ? subtitleLanguage(chosen.name) ?? preferences.subtitleLanguage : preferences.subtitleLanguage });
 	};
 	// On the picture the bar is white on a dark fade; under audio it is an ordinary card.
-	const look = cn('size-11 rounded-full lg:size-9 lg:rounded-lg', onVideo && 'text-white hover:bg-white/20 hover:text-white aria-pressed:bg-white/25');
+	const look = cn(onVideo && 'text-white hover:bg-white/20 hover:text-white aria-pressed:bg-white/25');
 	const loopText = !loop ? null : loop.b === null ? tr(`Loop from ${formatDuration(loop.a)}: set end`, `Laço de ${formatDuration(loop.a)}: marcar fim`) : tr(`Looping ${formatDuration(loop.a)}–${formatDuration(loop.b)}: clear`, `Repetindo ${formatDuration(loop.a)}–${formatDuration(loop.b)}: limpar`);
 	const cycleLoop = () => setLoop(!loop ? { a: absoluteTime(), b: null } : loop.b === null ? (absoluteTime() > loop.a + 1 ? { a: loop.a, b: absoluteTime() } : loop) : null);
 	const togglePlay = () => { const element = media.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()); };
+	const toggleMute = () => { if (media.current) media.current.muted = !media.current.muted; };
 	const toggleCaptions = () => {
 		setCaptionsOn(!captionsOn);
 	};
@@ -496,18 +498,18 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const subtitleDisplay = subtitle ? (subtitleLanguage(subtitle.name)?.toUpperCase() ?? subtitle.name) : tr('Off', 'Desligadas');
 	const settingsMenu = (
 		<DropdownMenu>
-			<DropdownMenuTrigger render={<Button variant="ghost" size="icon" className={look} aria-label={tr('Player settings', 'Configurações do player')} />}><Settings /></DropdownMenuTrigger>
+			<DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className={look} aria-label={tr('Player settings', 'Configurações do player')} />}><Settings /></DropdownMenuTrigger>
 			<DropdownMenuContent align="end" side="top" container={stage} className="w-72 border-white/10 bg-[#16171A] text-[#E9EAEB]">
 				<DropdownMenuSub>
 					<DropdownMenuSubTrigger className="focus:bg-white/10 focus:text-white">
 						<Gauge className="size-4" aria-hidden="true" />
 						<span>{tr('Speed', 'Velocidade')}</span>
-						<span aria-hidden="true" className="ml-auto font-mono text-xs text-[#A8AAAD]">{speed}×</span>
+						<span aria-hidden="true" className="ml-auto text-xs text-[#A8AAAD]">{speed}×</span>
 					</DropdownMenuSubTrigger>
 					<DropdownMenuSubContent container={stage} className="w-36 border-white/10 bg-[#16171A] text-[#E9EAEB]">
 						<DropdownMenuRadioGroup value={String(speed)} onValueChange={(value) => changeSpeed(Number(value) as PlaybackSpeed)}>
 							{PLAYBACK_SPEEDS.map((value) => (
-								<DropdownMenuRadioItem key={value} value={String(value)} className="font-mono focus:bg-white/10 focus:text-white">{value}×</DropdownMenuRadioItem>
+								<DropdownMenuRadioItem key={value} value={String(value)} className="focus:bg-white/10 focus:text-white">{value}×</DropdownMenuRadioItem>
 							))}
 						</DropdownMenuRadioGroup>
 					</DropdownMenuSubContent>
@@ -526,6 +528,12 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 							</DropdownMenuRadioGroup>
 						</DropdownMenuSubContent>
 					</DropdownMenuSub>
+				)}
+				{onVideo && (
+					<DropdownMenuItem onClick={toggleMute} className="focus:bg-white/10 focus:text-white sm:hidden">
+						{muted ? <VolumeX className="size-4" aria-hidden="true" /> : <Volume2 className="size-4" aria-hidden="true" />}
+						<span>{muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')}</span>
+					</DropdownMenuItem>
 				)}
 				<DropdownMenuItem onClick={cycleLoop} className="focus:bg-white/10 focus:text-white">
 					<Repeat className="size-4" aria-hidden="true" />
@@ -578,33 +586,32 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		</DropdownMenu>
 	);
 	const remaining = Math.max(0, total - now);
-	const audioButton = 'size-9 rounded-lg text-secondary-foreground';
+	const audioButton = 'text-secondary-foreground';
 	const audioBar = (
 		<div className="space-y-2">
 			{seekControl}
-			<div className="flex items-center font-mono text-xs tabular-nums text-muted-foreground">
+			<div className="flex items-center text-xs text-muted-foreground">
 				<span><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}</span>
 				{loopText && <span className="mx-auto font-sans text-ink-blue-text">{loopText}</span>}
 				<span className="ml-auto">-{formatDuration(remaining)}</span>
 			</div>
 			<div role="toolbar" aria-label={tr('Player controls', 'Controles do player')} className="flex flex-wrap items-center gap-x-2 gap-y-2 pt-1">
-				<Button variant="ghost" size="icon" className={audioButton} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><RotateCcw /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
+				<Button variant="ghost" size="icon-sm" className={audioButton} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><RotateCcw /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
 				<Button size="icon" className="size-12 rounded-full" onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} aria-keyshortcuts="k Space">{playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}</Button>
-				<Button variant="ghost" size="icon" className={audioButton} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><RotateCw /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
-				<div className="ml-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-					<div role="radiogroup" aria-label={tr('Speed', 'Velocidade')} className="flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
+				<Button variant="ghost" size="icon-sm" className={audioButton} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><RotateCw /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
+				<div className="flex flex-wrap items-center gap-x-2 gap-y-1 max-sm:w-full sm:ml-2">
+					<div role="radiogroup" aria-label={tr('Speed', 'Velocidade')} title={tr('Remembered for this course', 'Lembrada para este curso')} className="flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5 max-sm:w-full">
 						{PLAYBACK_SPEEDS.map((value) => (
-							<button key={value} type="button" role="radio" aria-checked={speed === value} onClick={() => changeSpeed(value)} className={cn('h-7 rounded-md px-2 font-mono text-xs focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', speed === value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{String(value).replace('.', getLocale().startsWith('pt') ? ',' : '.')}×</button>
+							<button key={value} type="button" role="radio" aria-checked={speed === value} onClick={() => changeSpeed(value)} className={cn('h-8 rounded-md px-2 text-xs max-sm:flex-1 max-sm:px-0 touch:h-11 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', speed === value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{String(value).replace('.', getLocale().startsWith('pt') ? ',' : '.')}×</button>
 						))}
 					</div>
-					<span className="text-xs whitespace-nowrap text-muted-foreground">{tr('remembered for this course', 'lembrada para este curso')}</span>
 				</div>
-				<div className="ml-auto flex flex-wrap items-center gap-1">
+				<div className="flex flex-wrap items-center gap-1 sm:ml-auto">
 					<Button variant="outline" size="sm" aria-pressed={Boolean(loop)} onClick={cycleLoop}>{loop ? tr('Clear A–B', 'Limpar A–B') : tr('Loop A–B', 'Repetir A–B')}</Button>
-					{mediaId && <Button variant="ghost" size="icon" className={audioButton} disabled={addBookmark.isPending} onClick={() => addBookmark.mutate({ positionSeconds: Math.floor(now), label: tr(`Marker at ${formatDuration(now)}`, `Marcador em ${formatDuration(now)}`) })} aria-label={tr('Add timestamp here', 'Marcar este ponto')}><Bookmark /></Button>}
-					<Button variant="ghost" size="icon" className={audioButton} aria-pressed={muted} onClick={() => { if (media.current) media.current.muted = !media.current.muted; }} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
-					{captions.src && <Button variant="ghost" size="icon" className={audioButton} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
-					{onTranscript && <Button variant="ghost" size="icon" className={audioButton} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
+					{mediaId && <Button variant="ghost" size="icon-sm" className={audioButton} disabled={addBookmark.isPending} onClick={() => addBookmark.mutate({ positionSeconds: Math.floor(now), label: tr(`Marker at ${formatDuration(now)}`, `Marcador em ${formatDuration(now)}`) })} aria-label={tr('Add timestamp here', 'Marcar este ponto')}><Bookmark /></Button>}
+					<Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={muted} onClick={toggleMute} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
+					{captions.src && <Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
+					{onTranscript && <Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
 					{settingsMenu}
 				</div>
 			</div>
@@ -613,26 +620,26 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	const bar = (
 		<div className={cn('space-y-1', onVideo ? 'relative bg-black px-3 pt-1 pb-2 text-white sm:absolute sm:inset-x-0 sm:bottom-0 sm:z-10 sm:bg-transparent sm:bg-linear-to-t sm:from-black/85 sm:via-black/55 sm:to-transparent sm:pt-12 sm:transition-opacity' : 'rounded-[1.5rem] border bg-card p-3', onVideo && (playing ? 'sm:opacity-0 sm:group-hover/player:opacity-100 sm:group-focus-within/player:opacity-100 sm:[@media(hover:none)]:opacity-100' : ''))}>
 			{seekControl}
-			<div role="toolbar" aria-label={tr('Player controls', 'Controles do player')} className="flex flex-wrap items-center gap-x-0.5">
-				<Button variant="ghost" size="icon" className={look} onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} aria-keyshortcuts="k Space">{playing ? <Pause /> : <Play />}</Button>
-				<Button variant="ghost" size="icon" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><Rewind /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
-				<Button variant="ghost" size="icon" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><FastForward /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
-				<Button variant="ghost" size="icon" className={look} aria-pressed={muted} onClick={() => { if (media.current) media.current.muted = !media.current.muted; }} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
-				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => { const element = media.current; if (!element) return; element.volume = Number(event.target.value); element.muted = false; }} className="hidden h-11 min-h-11 w-20 cursor-pointer accent-[var(--reward-fill)] sm:block" />
-				<span className="mx-0.5 font-mono text-xs tabular-nums max-[374px]:hidden sm:mx-2"><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}{total > 0 && <span className={onVideo ? 'text-white/70' : 'text-muted-foreground'}> / {formatDuration(total)}</span>}</span>
+			<div role="toolbar" aria-label={tr('Player controls', 'Controles do player')} className="flex flex-wrap items-center gap-x-0.5 max-sm:-mx-2">
+				<Button variant="ghost" size="icon-sm" className={look} onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} aria-keyshortcuts="k Space">{playing ? <Pause /> : <Play />}</Button>
+				<Button variant="ghost" size="icon-sm" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><Rewind /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
+				<Button variant="ghost" size="icon-sm" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><FastForward /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
+				<Button variant="ghost" size="icon-sm" className={cn(look, 'max-sm:hidden')} aria-pressed={muted} onClick={toggleMute} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
+				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => { const element = media.current; if (!element) return; element.volume = Number(event.target.value); element.muted = false; }} style={{ '--p': `${muted ? 0 : volume * 100}%` } as React.CSSProperties} className={cn('player-seek hidden h-9 w-20 cursor-pointer touch:h-11 sm:block', onVideo && 'player-seek-video')} />
+				<span className="mx-0.5 text-xs max-[359px]:hidden sm:mx-2"><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}{total > 0 && <span className={onVideo ? 'text-white/70' : 'text-muted-foreground'}> / {formatDuration(total)}</span>}</span>
 				<div className="ml-auto flex flex-wrap items-center justify-end">
-					{captions.src && <Button variant="ghost" size="icon" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
-					{onTranscript && <Button variant="ghost" size="icon" className={look} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
+					{captions.src && <Button variant="ghost" size="icon-sm" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
+					{onTranscript && <Button variant="ghost" size="icon-sm" className={cn(look, 'max-sm:hidden')} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
 					{loopText && (
-						<Button variant="ghost" size="sm" className={cn(look, 'h-11 w-auto px-3 text-xs lg:h-9 lg:w-auto')} aria-pressed onClick={cycleLoop}><Repeat />{loopText}</Button>
+						<Button variant="ghost" size="sm" className={look} aria-pressed onClick={cycleLoop}><Repeat />{loopText}</Button>
 					)}
 					<Label htmlFor="player-speed" className="sr-only">{tr('Speed', 'Velocidade')}</Label>
-					<select id="player-speed" value={speed} onChange={(event) => changeSpeed(Number(event.target.value) as PlaybackSpeed)} className={cn('h-11 w-14 cursor-pointer appearance-none rounded-full bg-transparent px-1 text-center text-sm font-medium sm:w-16 sm:px-2', onVideo ? 'text-white hover:bg-white/20 [&>option]:bg-card [&>option]:text-foreground' : 'hover:bg-muted')} aria-keyshortcuts="[ ]">
+					<select id="player-speed" value={speed} onChange={(event) => changeSpeed(Number(event.target.value) as PlaybackSpeed)} className={cn('h-9 w-12 cursor-pointer appearance-none rounded-lg bg-transparent px-1 text-center text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:h-11 sm:w-14', onVideo ? 'text-white hover:bg-white/20 [&>option]:bg-card [&>option]:text-foreground' : 'hover:bg-muted')} aria-keyshortcuts="[ ]">
 						{PLAYBACK_SPEEDS.map((value) => <option key={value} value={value}>{value}×</option>)}
 					</select>
 					{settingsMenu}
-					{onVideo && onCinema && <Button variant="ghost" size="icon" className={cn(look, 'hidden lg:inline-flex')} aria-pressed={cinema} onClick={onCinema} aria-label={tr('Cinema mode', 'Modo cinema')} aria-keyshortcuts="t"><Clapperboard /></Button>}
-					{onVideo && <Button variant="ghost" size="icon" className={look} onClick={toggleFullscreen} aria-label={fullscreen ? tr('Exit fullscreen', 'Sair da tela cheia') : tr('Fullscreen', 'Tela cheia')} aria-keyshortcuts="f">{fullscreen ? <Minimize /> : <Maximize />}</Button>}
+					{onVideo && onCinema && <Button variant="ghost" size="icon-sm" className={cn(look, 'hidden lg:inline-flex')} aria-pressed={cinema} onClick={onCinema} aria-label={tr('Cinema mode', 'Modo cinema')} aria-keyshortcuts="t"><Clapperboard /></Button>}
+					{onVideo && <Button variant="ghost" size="icon-sm" className={look} onClick={toggleFullscreen} aria-label={fullscreen ? tr('Exit fullscreen', 'Sair da tela cheia') : tr('Fullscreen', 'Tela cheia')} aria-keyshortcuts="f">{fullscreen ? <Minimize /> : <Maximize />}</Button>}
 				</div>
 			</div>
 		</div>
@@ -671,7 +678,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 						{!(errorCode === 4 && delivered) && <PanelButton primary={!(delivered && capabilities.data?.transcoding)} onClick={retry}>{tr('Try again', 'Tentar de novo')}</PanelButton>}
 						{delivered && capabilities.data?.transcoding && showReencode && <PanelButton onClick={() => startTranscode(true)}>{tr('Re-encode video (H.264)', 'Tentar em outro formato')}</PanelButton>}
 						{capabilities.data?.systemPlayer && <PanelButton onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</PanelButton>}
-						<Link to="/" className={cn(buttonVariants({ variant: 'outline' }), 'border-white/[0.18] bg-white/[0.08] text-[13px] text-[#F4F4F5] hover:bg-white/15 hover:text-white')}>{tr('Go to My learning', 'Ir para o Início')}</Link>
+						<Link to="/" className={cn(buttonVariants({ variant: 'outline' }), 'border-white/[0.18] bg-white/[0.08] text-xs text-[#F4F4F5] hover:bg-white/15 hover:text-white')}>{tr('Go to My learning', 'Ir para o Início')}</Link>
 					</div>
 				</PlayerPanel>
 			) : (
@@ -679,16 +686,20 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 			)}
 
 			{hasChoices && (
-				<div className="flex flex-wrap items-center gap-2">
+				<div className={cn('flex flex-wrap items-center gap-2', onVideo && 'max-sm:px-5')}>
 					{available(lesson.media).length > 1 && (
 					<>
-						<Label htmlFor="player-media" className="ml-2">{tr('Video', 'Vídeo')}</Label>
-						<select id="player-media" value={mediaId ?? ''} onChange={(event) => {
-							onPreferencesChange(updateLessonPreference(preferences, courseId, lesson.path, { mediaId: event.target.value }));
+						<Label htmlFor="player-media">{tr('Version', 'Versão')}</Label>
+						<Select items={available(lesson.media).map((file) => ({ value: file.mediaId, label: file.name }))} value={mediaId ?? ''} onValueChange={(value) => {
+							if (!value) return;
+							onPreferencesChange(updateLessonPreference(preferences, courseId, lesson.path, { mediaId: value }));
 							onSelectMedia?.();
-						}} className="h-11 max-w-48 rounded-lg border border-input bg-background px-2 text-sm">
-							{available(lesson.media).map((file) => <option key={file.mediaId} value={file.mediaId}>{file.name}</option>)}
-						</select>
+						}}>
+							<SelectTrigger id="player-media" className="max-w-full"><SelectValue /></SelectTrigger>
+							<SelectContent align="start" aria-label={tr('Version', 'Versão')}>
+								{available(lesson.media).map((file) => <SelectItem key={file.mediaId} value={file.mediaId!}>{file.name}</SelectItem>)}
+							</SelectContent>
+						</Select>
 					</>
 				)}
 				</div>

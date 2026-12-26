@@ -11,10 +11,12 @@ export function PlayerPanel({ children, className, ...props }: { children: React
 	);
 }
 
-export const panelTitle = 'text-[17px] leading-snug font-semibold text-balance';
-export const panelText = 'text-[13px] leading-relaxed text-[#A8AAAD]';
+/** A moment in the lesson: blue, because it is the learner's place in it. */
+export const timeChip = 'inline-flex h-6 shrink-0 items-center justify-center rounded-md bg-ink-blue-soft px-1.5 text-2xs font-medium text-ink-blue-text';
+export const panelTitle = 'text-base leading-snug font-semibold text-balance';
+export const panelText = 'text-xs leading-relaxed text-[#A8AAAD]';
 
 /** Quiet button on the dark stage; `primary` is the board's graphite fill. */
 export function PanelButton({ primary, className, ...props }: { primary?: boolean } & ComponentProps<typeof Button>) {
-	return <Button variant="outline" {...props} className={cn('text-[13px]', primary ? 'border-[#2A2B2E] bg-[#2A2B2E] text-white hover:bg-[#3A3B3F] hover:text-white' : 'border-white/[0.18] bg-white/[0.08] text-[#F4F4F5] hover:bg-white/15 hover:text-white', className)} />;
+	return <Button variant="outline" {...props} className={cn('text-xs', primary ? 'border-[#2A2B2E] bg-[#2A2B2E] text-white hover:bg-[#3A3B3F] hover:text-white' : 'border-white/[0.18] bg-white/[0.08] text-[#F4F4F5] hover:bg-white/15 hover:text-white', className)} />;
 }

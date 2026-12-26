@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Link } from 'react-router';
 import { CardFace } from '@/components/card-face';
 import { ConfirmDelete } from '@/components/confirm-delete';
+import { timeChip } from '@/components/player/player-panel';
 import { useDraft } from '@/components/player/study-drafts';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -185,8 +186,8 @@ export function Flashcards({
 		else if (revealed && event.key === '3') { event.preventDefault(); review.mutate({ cardId: current.cardId, rating: 'good' }); }
 		else if (revealed && event.key === '4') { event.preventDefault(); review.mutate({ cardId: current.cardId, rating: 'easy' }); }
 	};
-	const field = 'w-full resize-none rounded-lg border border-[var(--border-strong)] bg-card px-2.5 py-2 font-reading text-sm leading-normal text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
-	const caption = 'text-[11px] font-semibold text-muted-foreground';
+	const field = 'w-full resize-none rounded-lg border border-input bg-card px-2.5 py-2 text-base leading-normal md:text-sm text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+	const caption = 'text-xs font-medium text-muted-foreground';
 
 	return (
 		// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- keyboard shortcuts for the review controls inside
@@ -199,7 +200,7 @@ export function Flashcards({
 				<section aria-label={tr('Review this lesson', 'Revisar esta aula')} className="space-y-3">
 					<div className="flex min-h-11 items-center justify-between gap-3">
 						<h2 className="text-sm font-semibold">{tr('Review', 'Revisar')}</h2>
-						<p className="text-xs text-muted-foreground tabular-nums">{tr(`${due.length} due · ${all.length} total`, `${due.length} para revisar · ${all.length} no total`)}</p>
+						<p className="text-xs text-muted-foreground">{tr(`${due.length} due · ${all.length} total`, `${due.length} para revisar · ${all.length} no total`)}</p>
 					</div>
 					{current && (
 						<div ref={reviewBox} tabIndex={-1} className="space-y-4 py-2 outline-none" aria-live="polite">
@@ -242,7 +243,7 @@ export function Flashcards({
 					)}
 					<div role="radiogroup" aria-label={tr('Card type', 'Tipo de cartão')} className="flex w-fit gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
 						{([[false, tr('Front and back', 'Frente e verso')], [true, tr('Cloze', 'Lacuna')]] as const).map(([cloze, label]) => (
-							<button key={label} type="button" role="radio" aria-checked={form.cloze === cloze} onClick={() => setForm({ ...form, cloze })} className={cn('min-h-11 rounded-md px-3 text-xs font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:h-7 lg:min-h-0', form.cloze === cloze ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
+							<button key={label} type="button" role="radio" aria-checked={form.cloze === cloze} onClick={() => setForm({ ...form, cloze })} className={cn('h-8 rounded-md px-3 text-xs font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:h-11', form.cloze === cloze ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
 						))}
 					</div>
 					<div className="space-y-1">
@@ -259,17 +260,17 @@ export function Flashcards({
 					<div className="flex flex-wrap items-center gap-2">
 						{form.cloze && (
 							<Button type="button" variant="outline" onClick={applyCloze} aria-keyshortcuts="Control+Shift+C" title={tr('Wrap selected text as a blank (Ctrl+Shift+C)', 'Transformar a seleção em lacuna (Ctrl+Shift+C)')}>
-								{tr('Cloze', 'Lacuna')} <span className="font-mono text-[10px] text-muted-foreground">Ctrl ⇧ C</span>
+								{tr('Cloze', 'Lacuna')} <span className="font-mono text-2xs text-muted-foreground">Ctrl ⇧ C</span>
 							</Button>
 						)}
-						{position !== null && <span className="text-xs text-muted-foreground">{tr('linked to', 'ligado a')} <span className="rounded-[5px] bg-ink-blue-soft px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-ink-blue-text">{formatDuration(position)}</span></span>}
+						{position !== null && <span className="text-xs text-muted-foreground">{tr('linked to', 'ligado a')} <span className={timeChip}>{formatDuration(position)}</span></span>}
 					</div>
 					{form.front.trim() && (
 						<div className="space-y-1.5">
 							<p className={caption}>{tr('Preview · question and answer', 'Prévia · pergunta e resposta')}</p>
 							<div className="grid grid-cols-2 gap-2">
-								<div className="rounded-lg border border-[var(--study-rule)] bg-card p-2.5 font-reading text-[13px] leading-normal"><CardFace text={form.front} revealed={false} /></div>
-								<div className="space-y-1.5 rounded-lg border border-[var(--study-rule)] bg-card p-2.5 font-reading text-[13px] leading-normal">
+								<div className="rounded-lg border border-[var(--study-rule)] bg-card p-2.5 text-xs leading-normal"><CardFace text={form.front} revealed={false} /></div>
+								<div className="space-y-1.5 rounded-lg border border-[var(--study-rule)] bg-card p-2.5 text-xs leading-normal">
 									<CardFace text={form.front} revealed />
 									{shouldShowBack(form.front, resolvedBack) && <CardFace text={resolvedBack} revealed className="border-t border-[var(--study-rule)] pt-1.5 text-muted-foreground" />}
 								</div>
@@ -291,11 +292,11 @@ export function Flashcards({
 			) : (
 				<section aria-label={tr('In this lesson', 'Nesta aula')} className="space-y-2 border-t border-[var(--study-rule)] pt-3">
 					<div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
-						<h2 className={caption}>{tr('In this lesson', 'Nesta aula')} <span className="font-mono tabular-nums">{all.length}</span></h2>
+						<h2 className={caption}>{tr('In this lesson', 'Nesta aula')} <span className="tabular-nums">{all.length}</span></h2>
 						<div className="ml-auto flex flex-wrap items-center gap-x-3">
 							{due.length > 0 && !inReview && <Button variant="ghost" size="sm" className="px-2 text-xs" onClick={() => setReviewing(true)}>{tr(`Review ${due.length} due`, `Revisar ${due.length} devido${due.length === 1 ? '' : 's'}`)}</Button>}
 							{courseId && all.length > 0 && (
-								<Link to={`/review?course=${encodeURIComponent(courseId)}`} className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+								<Link to={`/review?course=${encodeURIComponent(courseId)}`} className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-muted-foreground underline decoration-[var(--border-strong)] underline-offset-4 hover:text-foreground">
 									{tr('Open deck in Review', 'Abrir baralho em Revisão')}<ArrowUpRight className="size-3.5" aria-hidden="true" />
 								</Link>
 							)}
@@ -309,13 +310,13 @@ export function Flashcards({
 								const tag = statusTag(card.nextDue, now);
 								return (
 									<li key={card.cardId} className="flex items-start gap-1 py-1.5">
-										<span className={cn('mt-3 shrink-0 rounded-[5px] px-1.5 py-px text-[11px] font-medium', tag.due ? 'bg-due-soft text-due-text' : 'bg-[var(--panel)] text-secondary-foreground')}>{tag.text}</span>
+										<span className={cn('mt-3 shrink-0 rounded-[5px] px-1.5 py-px text-2xs font-medium', tag.due ? 'bg-due-soft text-due-text' : 'bg-[var(--panel)] text-secondary-foreground')}>{tag.text}</span>
 										<div className="min-w-0 flex-1 space-y-0.5 px-1.5 py-2.5">
-											<CardFace text={card.front} revealed className="font-reading text-[13px]" />
+											<CardFace text={card.front} revealed className="text-xs" />
 											{card.positionSeconds !== null && (
 												onSeek ? (
-													<button type="button" onClick={() => onSeek(card.positionSeconds!)} className="inline-flex min-h-7 items-center rounded-md text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" aria-label={tr(`Play from ${formatDuration(card.positionSeconds)}`, `Reproduzir de ${formatDuration(card.positionSeconds)}`)}>
-														{`${tr('At', 'Em')} ${formatDuration(card.positionSeconds)}`}
+													<button type="button" onClick={() => onSeek(card.positionSeconds!)} className="inline-flex min-h-8 items-center rounded-md hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:min-h-11" aria-label={tr(`Play from ${formatDuration(card.positionSeconds)}`, `Reproduzir de ${formatDuration(card.positionSeconds)}`)}>
+														<span className={timeChip}>{formatDuration(card.positionSeconds)}</span>
 													</button>
 												) : <span className="block text-xs text-muted-foreground">{`${tr('At', 'Em')} ${formatDuration(card.positionSeconds)}`}</span>
 											)}
