@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/app/shell';
 import { AboutSettings } from './about';
-import { Segmented, SettingsGroup, SettingsRow } from './rows';
+import { Segmented, SettingsGroup, SettingsRow, SettingsSelect } from './rows';
 import { AppearanceSettings } from './appearance';
 import { BackupSettings } from './backup';
 import { AvatarSettings, CredentialsForm, ProfileNameForm, SessionsList } from './account';
@@ -86,10 +86,8 @@ export function SettingsPage() {
 			{/* Buttons, not `#id` links: the hash belongs to the router. */}
 			<nav aria-label={tr('Settings sections', 'Seções dos ajustes')} className="mb-6 lg:sticky lg:top-6 lg:mb-0 lg:self-start">
 				<div className="space-y-2 lg:hidden">
-					<label htmlFor="settings-section" className="block text-sm font-medium">{tr('Settings section', 'Seção dos ajustes')}</label>
-					<select id="settings-section" value={active} onChange={(event) => goTo(event.target.value)} className="h-11 w-full rounded-lg border border-[var(--study-rule)] bg-card px-3 pr-8 text-sm hover:border-[var(--border-strong)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-						{sections.map((section) => <option key={section.id} value={section.id}>{section.label}</option>)}
-					</select>
+					<p aria-hidden="true" className="text-sm font-medium">{tr('Settings section', 'Seção dos ajustes')}</p>
+					<SettingsSelect label={tr('Settings section', 'Seção dos ajustes')} options={sections.map((section) => ({ value: section.id, label: section.label }))} value={active} onChange={goTo} className="w-full" />
 				</div>
 				<div className="hidden lg:block">
 					{[{ title: tr('You', 'Você'), items: sections.filter((section) => !serverIds.includes(section.id)) }, { title: tr('Server · administrator', 'Servidor · administrador'), items: sections.filter((section) => serverIds.includes(section.id)) }].map((group, index) => group.items.length > 0 && (
@@ -97,7 +95,7 @@ export function SettingsPage() {
 							<li aria-hidden="true" className="px-3 pb-1 text-xs text-muted-foreground">{group.title}</li>
 							{group.items.map((section) => (
 								<li key={section.id}>
-									<button type="button" aria-current={active === section.id ? 'page' : undefined} onClick={() => goTo(section.id)} className={cn('flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[13px] whitespace-nowrap transition-colors hover:bg-muted', active === section.id ? 'bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]' : 'text-secondary-foreground hover:text-foreground')}>
+									<button type="button" aria-current={active === section.id ? 'page' : undefined} onClick={() => goTo(section.id)} className={cn('flex min-h-9 w-full items-center rounded-lg px-3 text-left text-sm whitespace-nowrap transition-colors hover:bg-muted', active === section.id ? 'bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]' : 'text-secondary-foreground hover:text-foreground')}>
 										{section.label}
 									</button>
 								</li>
@@ -142,7 +140,7 @@ export function SettingsPage() {
 			)}
 			{server && admin && (
 				<>
-					<Section id="users" title={tr('Accounts and course access', 'Contas e acesso a cursos')} actions={<Button aria-expanded={newUser} onClick={() => setNewUser(true)}>{tr('Invite person', 'Convidar pessoa')}</Button>} description={tr('Each account has its own progress, notes, flashcards and favourites.', 'Cada conta tem seu próprio progresso, notas, flashcards e favoritos.')}>
+					<Section id="users" title={tr('Accounts and course access', 'Contas e acesso a cursos')} actions={<Button variant="outline" aria-expanded={newUser} onClick={() => setNewUser(true)}>{tr('Invite person', 'Convidar pessoa')}</Button>} description={tr('Each account has its own progress, notes, flashcards and favourites.', 'Cada conta tem seu próprio progresso, notas, flashcards e favoritos.')}>
 						<UserSettings courses={catalog.data?.nodes ?? []} creating={newUser} onCreatingChange={setNewUser} />
 					</Section>
 					<Section id="sources" title={tr('Remote sources', 'Fontes remotas')} actions={<Button variant="outline" aria-expanded={newSource} onClick={() => setNewSource(true)}>{tr('Add source', 'Adicionar fonte')}</Button>} description={tr('Read-only WebDAV or SMB folders outside this machine.', 'Pastas WebDAV ou SMB somente leitura fora desta máquina.')}>
@@ -193,7 +191,7 @@ function WeeklyGoal() {
 				<p className="text-2xl font-semibold tabular-nums">{activeThisWeek}/{goal} <span className="text-sm font-medium text-muted-foreground">{tr('days', 'dias')}</span></p>
 				<div aria-hidden="true" className="flex w-24 gap-1">
 					{Array.from({ length: goal }, (_, index) => (
-						<span key={index} className={cn('h-1.5 flex-1 rounded-full', index < activeThisWeek ? 'bg-primary' : 'bg-border')} />
+						<span key={index} className={cn('h-1.5 flex-1 rounded-full', index < activeThisWeek ? 'bg-ink-blue' : 'bg-[var(--segment)]')} />
 					))}
 				</div>
 				{setGoal.isError && <p role="alert" className="basis-full text-sm text-destructive">{setGoal.error instanceof Error ? setGoal.error.message : tr('Could not save weekly goal.', 'Não foi possível salvar a meta semanal.')}</p>}
@@ -216,10 +214,10 @@ function WeeklyGoal() {
 						value={dailyValue}
 						aria-label={tr('Daily focus goal in minutes', 'Meta diária de foco em minutos')}
 						onChange={(event) => setDailyDraft(event.target.value)}
-						className="h-9 w-24 font-mono tabular-nums"
+						className="w-24"
 					/>
 					<span className="text-xs text-muted-foreground">min</span>
-					<Button type="submit" size="sm" variant="outline" disabled={!dailyValid || parsedDaily === dailyGoal || setDailyGoal.isPending}>
+					<Button type="submit" variant="outline" disabled={!dailyValid || parsedDaily === dailyGoal || setDailyGoal.isPending}>
 						{setDailyGoal.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}
 					</Button>
 				</form>
@@ -235,10 +233,10 @@ function Section({ id, title, description, actions, children }: { id: string; ti
 		<section id={id} aria-labelledby={`${id}-heading`} className="scroll-mt-6 space-y-3">
 			<div className="space-y-1">
 				<div className="flex items-center justify-between gap-3">
-					<h2 id={`${id}-heading`} className="text-[15px] font-semibold">{title}</h2>
+					<h2 id={`${id}-heading`} className="text-base font-semibold">{title}</h2>
 					{actions}
 				</div>
-				{description && <p className="max-w-[65ch] text-[13px] text-muted-foreground">{description}</p>}
+				{description && <p className="max-w-[65ch] text-sm text-muted-foreground">{description}</p>}
 			</div>
 			{children}
 		</section>

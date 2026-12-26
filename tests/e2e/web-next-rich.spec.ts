@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TINY_VP9_WEBM_BASE64, TINY_WEBM_BASE64 } from './fixtures/tiny-webm';
 import { makeHostilePdfs, makePdf } from './fixtures/make-pdf';
-import { collectCspViolations, createTest, expectNoAxeViolations, setTheme, signIn } from './web-next-support';
+import { chooseSettingsSection, collectCspViolations, createTest, expectNoAxeViolations, setTheme, signIn } from './web-next-support';
 
 // The parts of the React app that need real media: the player's control bar, notes with formatting,
 // the PDF editor and the dark theme. The library has one playable video lesson and one PDF lesson.
@@ -221,7 +221,7 @@ test('main pages keep their content inside narrow and desktop viewports', async 
 			// The content region scrolls now, so a control wider than its card widens it without widening the document.
 			expect(await page.locator('#main').evaluate((element) => element.scrollWidth - element.clientWidth), `${width}px ${route}: content region scrolls sideways`).toBeLessThanOrEqual(1);
 			if (route === '/settings' && width < 1024) {
-				await page.getByLabel('Settings section', { exact: true }).selectOption('users');
+				await chooseSettingsSection(page, 'Users');
 				await expect(page.getByRole('heading', { name: 'Accounts and course access' })).toBeVisible();
 			}
 			expect(await page.locator('main section, main form').evaluateAll((elements) =>
@@ -269,7 +269,7 @@ test('mobile settings stay usable in Portuguese and the dark theme', async ({ pa
 	await page.getByRole('option', { name: 'Português (Brasil)' }).click();
 	for (const width of [320, 390]) {
 		await page.setViewportSize({ width, height: 900 });
-		await page.getByLabel('Seção dos ajustes', { exact: true }).selectOption('users');
+		await chooseSettingsSection(page, 'Usuários');
 		await expect(page.getByRole('heading', { name: 'Contas e acesso a cursos' })).toBeVisible();
 		await expect(page.getByRole('navigation', { name: 'Seções', exact: true }).getByRole('link', { name: 'Início' })).toContainText('Início');
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
