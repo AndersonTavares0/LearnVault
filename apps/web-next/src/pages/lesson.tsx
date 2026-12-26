@@ -155,33 +155,33 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	// The transcript is the lesson's own subtitle file (.vtt or .srt), chosen the way the player chooses its track.
 	const transcriptFile = lesson ? selectPlayableSubtitle(lesson.subtitles.filter((file) => ['vtt', 'srt'].includes(subtitleFormat(file.path))), preferences.lessons[lessonPreferenceKey(courseId, lessonPath)]?.subtitleId ?? undefined, preferences.subtitleLanguage) : null;
 
-	// One saver per lesson keeps writes ordered; a failed or coalesced position stays in the
-	// durable outbox until the server has it, so leaving the lesson never loses progress.
+	// One saver keeps writes ordered per lesson; every successful save updates the cache even
+	// after navigating away, and a failed or coalesced position stays in the durable outbox.
 	const saver = useMemo(() => createPositionSaver(async (id, seconds) => {
 		const at = nextAttemptAt();
 		try {
 			const saved = await transport.recordPosition(id, seconds);
 			clearPosition(id, at);
+			const savedId = saved.mediaId;
+			client.setQueryData(['progress', savedId], saved);
+			client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [saved, ...items.filter((item) => item.mediaId !== savedId)]);
 			return saved;
 		} catch (cause) {
 			queuePosition({ mediaId: id, positionSeconds: seconds, at });
 			throw cause;
 		}
-	}), []);
+	}), [client]);
 	const recordPosition = async (id: string, seconds: number) => {
 		if (!studySyncSupported) return;
-		const result = await saver.request(id, seconds);
-		if (result.kind === 'saved') {
-			const savedId = result.progress.mediaId;
-			client.setQueryData(['progress', savedId], result.progress);
-			client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [result.progress, ...items.filter((item) => item.mediaId !== savedId)]);
-		}
+		const state = client.getQueryState<StudyProgress>(['progress', id]);
+		if (state?.status === 'error' && !state.data) return;
+		await saver.request(id, seconds);
 	};
 
 	// Retry an unsaved position when the lesson opens and when the tab comes back. A newer
 	// server position wins over the queue; an older one leaves the local position as resume point.
 	useEffect(() => {
-		if (!mediaId || progress.isPending) return;
+		if (!mediaId || progress.isPending || (progress.isError && !progress.data)) return;
 		const flush = () => {
 			// A save in flight already carries a newer position; retrying now would only
 			// queue an older one behind it and let it land last.
