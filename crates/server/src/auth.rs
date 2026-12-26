@@ -582,13 +582,13 @@ pub(crate) async fn logout(
     if !same_origin_for_peer(peer_addr, &headers, trusted_proxy_ips()) {
         return csrf_failed();
     }
-    if let Some(token) = request_token(&headers)
-        && matches!(
-            state.delete_session(hash_session_token(&token)).await,
-            Err(StateError::Capacity)
-        )
-    {
-        return no_store(service_unavailable());
+    // Any failure leaves the session valid, so it must never look like a sign-out.
+    if let Some(token) = request_token(&headers) {
+        match state.delete_session(hash_session_token(&token)).await {
+            Ok(()) => {}
+            Err(StateError::Capacity) => return no_store(service_unavailable()),
+            Err(_) => return no_store(internal_error("logout unavailable")),
+        }
     }
     let mut response = StatusCode::NO_CONTENT.into_response();
     let Some(cookie) = session_cookie(&state, "", true) else {

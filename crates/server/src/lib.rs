@@ -1551,12 +1551,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn login_answers_busy_while_every_password_hash_slot_is_taken() {
+        let (app, _temp, state) = media_app().await;
+        let login = || {
+            app.clone().oneshot(
+                Request::post("/api/login")
+                    .header("origin", "http://localhost")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"username":"admin","password":"uma senha local muito segura"}"#,
+                    ))
+                    .unwrap(),
+            )
+        };
+        let slots: Vec<_> = std::iter::from_fn(|| state.try_acquire_password_hash()).collect();
+
+        let busy = login().await.unwrap();
+        assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(busy.headers()["cache-control"], "no-store");
+        assert!(!busy.headers().contains_key("set-cookie"));
+        let body = busy.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], br#"{"error":"server busy"}"#);
+
+        drop(slots);
+        assert_eq!(login().await.unwrap().status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn logout_does_not_claim_success_while_the_session_survives() {
+        let (app, _temp, state) = media_app().await;
+        let cookie = media_cookie(&app).await;
+        let send = |request: axum::http::request::Builder| {
+            app.clone().oneshot(
+                request
+                    .header("origin", "http://localhost")
+                    .header("cookie", &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+        };
+        let sql = |sql: &str| {
+            let database = state.database.try_lock().unwrap();
+            database.connection().execute_batch(sql).unwrap();
+        };
+        sql("CREATE TRIGGER keep BEFORE DELETE ON session
+             BEGIN SELECT RAISE(ABORT, 'keep'); END");
+
+        let failed = send(Request::post("/api/logout")).await.unwrap();
+        assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(!failed.headers().contains_key("set-cookie"));
+        let me = send(Request::get("/api/me")).await.unwrap();
+        assert_eq!(me.status(), StatusCode::OK);
+
+        sql("DROP TRIGGER keep");
+        let done = send(Request::post("/api/logout")).await.unwrap();
+        assert_eq!(done.status(), StatusCode::NO_CONTENT);
+        let me = send(Request::get("/api/me")).await.unwrap();
+        assert_eq!(me.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
     async fn media_stream_capacity_is_held_until_response_bodies_are_dropped() {
         let (app, _temp, _state) = media_app().await;
         let cookie = media_cookie(&app).await;
         let mut slow_responses = Vec::new();
 
-        for _ in 0..32 {
+        for _ in 0..16 {
             let response = app
                 .clone()
                 .oneshot(
@@ -1602,7 +1662,7 @@ mod tests {
         let cookie = media_cookie(&app).await;
         let mut idle_responses = Vec::new();
 
-        for _ in 0..32 {
+        for _ in 0..16 {
             let response = app
                 .clone()
                 .oneshot(

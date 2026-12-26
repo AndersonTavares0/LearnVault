@@ -274,15 +274,18 @@ fn catalog_response(request: &HeaderMap, catalog: CatalogResponse) -> Response {
     };
     let etag = HeaderValue::from_str(&format!("W/\"{}\"", crate::auth::hash_session_token(&body)))
         .unwrap_or_else(|_| HeaderValue::from_static("W/\"0\""));
+    // Weak comparison: a proxy or client may send the tag back without the `W/`.
     let matches = request
-        .get(header::IF_NONE_MATCH)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| {
-            let current = etag.to_str().unwrap_or_default();
-            value
-                .split(',')
-                .map(str::trim)
-                .any(|candidate| candidate == current)
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .any(|candidate| {
+            candidate == "*"
+                || etag.to_str().is_ok_and(|current| {
+                    current.trim_start_matches("W/") == candidate.trim_start_matches("W/")
+                })
         });
     let mut response = if matches {
         StatusCode::NOT_MODIFIED.into_response()
