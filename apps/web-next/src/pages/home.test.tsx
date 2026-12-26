@@ -470,13 +470,14 @@ describe('Sign in', () => {
 
 		it('stores the typed import category under the new courseId and focuses the new course', async () => {
 			const imported = course('cid-42', 'Go Basics', [lesson('g1', 'Packages')]);
-			vi.spyOn(transport, 'importCoursePath').mockResolvedValue();
-			vi.spyOn(transport, 'rescan').mockResolvedValue();
-			vi.spyOn(transport, 'catalog').mockResolvedValue({ ...catalog, nodes: [...catalog.nodes, imported] });
+			let didImport = false;
+			vi.spyOn(transport, 'importCoursePath').mockImplementation(async () => { didImport = true; });
+			vi.spyOn(transport, 'rescan').mockResolvedValue({ discovered: [] });
+			vi.spyOn(transport, 'catalog').mockImplementation(async () => ({ ...catalog, nodes: didImport ? [...catalog.nodes, imported] : catalog.nodes }));
 			renderApp('/library', { catalog });
 			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
 			const dialog = await screen.findByRole('dialog', { name: 'Import a course' });
-			fireEvent.change(within(dialog).getByLabelText('Course folder on the server'), { target: { value: '/courses/go-basics' } });
+			fireEvent.change(await within(dialog).findByLabelText('Course folder on the server'), { target: { value: '/courses/go-basics' } });
 			fireEvent.change(within(dialog).getByLabelText('Category (optional)'), { target: { value: 'Backend' } });
 			fireEvent.click(within(dialog).getByRole('button', { name: 'Import course' }));
 
@@ -484,6 +485,29 @@ describe('Sign in', () => {
 			await waitFor(() => expect(document.activeElement).toBe(link));
 			expect(screen.getByText(/Backend/)).toBeTruthy();
 			localStorage.removeItem('learnvault-course-categories');
+		});
+
+		it('lists discovered folders on open, imports selected ones, and reports per-row errors', async () => {
+			vi.spyOn(transport, 'listSources').mockResolvedValue([]);
+			vi.spyOn(transport, 'rescan').mockResolvedValue({
+				discovered: [
+					{ id: 'd1', folder: 'courses/go', title: 'Go Essentials' },
+					{ id: 'd2', folder: 'courses/bad', title: 'Broken Folder' }
+				]
+			});
+			vi.spyOn(transport, 'importCoursePath').mockImplementation(async (_path, folder) => {
+				if (folder === 'courses/bad') throw new Error('Permission denied.');
+			});
+			renderApp('/library', { catalog });
+			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Import a course' });
+			expect(await within(dialog).findByText('Found in your library folder')).toBeTruthy();
+			expect(within(dialog).getByRole('button', { name: 'Import 2 courses' })).toBeTruthy();
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Import 2 courses' }));
+			expect(await within(dialog).findByText('Permission denied.')).toBeTruthy();
+			expect(within(dialog).queryByText('Go Essentials')).toBeNull();
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Another folder on the server' }));
+			expect(within(dialog).getByLabelText('Course folder on the server')).toBeTruthy();
 		});
 	});
 });

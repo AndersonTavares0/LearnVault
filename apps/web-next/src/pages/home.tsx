@@ -938,12 +938,27 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 	const [importPath, setImportPath] = useState('');
 	const [importCategory, setImportCategory] = useState('');
 	const [importError, setImportError] = useState('');
+	const [scanning, setScanning] = useState(false);
+	const [found, setFound] = useState<DiscoveredCourse[]>([]);
+	const [selected, setSelected] = useState<Set<string>>(() => new Set());
+	const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+	const [showPath, setShowPath] = useState(false);
+	const [importingBatch, setImportingBatch] = useState(false);
 	const derivedFolderName = importPath.trim().replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() ?? '';
 	const importLabel = transportKind === 'desktop' ? tr('Choose course folder', 'Escolher pasta do curso') : tr('Import course', 'Importar curso');
 	const failure = (error: unknown) => {
 		if (isCredentialsChange(error)) return tr('Change your password on the server before managing courses.', 'Troque sua senha no servidor antes de gerenciar cursos.');
 		if (error instanceof Error && error.name !== 'TypeError' && error.message.trim()) return error.message;
 		return tr('The library action failed. Try again.', 'A ação da biblioteca falhou. Tente novamente.');
+	};
+
+	const resetDialog = () => {
+		setImportError('');
+		setRowErrors({});
+		setSelected(new Set());
+		setShowPath(false);
+		setScanning(false);
+		importCourse.reset();
 	};
 
 	const runImport = (folder?: string) => {
@@ -963,21 +978,107 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 				setImportOpen(false);
 				setImportPath('');
 				setImportCategory('');
+				resetDialog();
 				if (addedId) onImported?.(addedId);
 				if (location.pathname !== '/library') navigate('/');
 			},
 			onError: (error) => { if (transportKind === 'http') setImportError(failure(error)); else onMessage(failure(error)); }
 		});
 	};
+
+	const runBatchImport = async () => {
+		const chosen = found.filter((item) => selected.has(item.id));
+		if (chosen.length === 0) return;
+		setImportingBatch(true);
+		setImportError('');
+		const nextErrors: Record<string, string> = {};
+		const succeeded = new Set<string>();
+		let lastAddedId = '';
+		const categoryToSave = importCategory.trim();
+		for (const item of chosen) {
+			const before = new Set((client.getQueryData<Catalog>(keys.catalog)?.nodes ?? []).map(courseIdOf));
+			try {
+				await importCourse.mutateAsync({ folder: item.folder });
+				succeeded.add(item.id);
+				const nodes = client.getQueryData<Catalog>(keys.catalog)?.nodes ?? [];
+				const added = nodes.find((node) => !before.has(courseIdOf(node)));
+				if (added) {
+					lastAddedId = courseIdOf(added);
+					if (categoryToSave) setCourseCategory(lastAddedId, categoryToSave, safeStorage());
+				}
+			} catch (error) {
+				nextErrors[item.id] = failure(error);
+			}
+		}
+		setImportingBatch(false);
+		const remaining = found.filter((item) => !succeeded.has(item.id));
+		setFound(remaining);
+		onDiscovered?.(remaining);
+		setSelected((current) => new Set([...current].filter((id) => !succeeded.has(id))));
+		setRowErrors(nextErrors);
+		if (succeeded.size > 0 && Object.keys(nextErrors).length === 0) {
+			onMessage(succeeded.size === 1
+				? tr('Course imported. Existing files are read in place; unsupported files are skipped without changing your folder.', 'Curso importado. Os arquivos são lidos no lugar; arquivos não suportados são ignorados sem alterar sua pasta.')
+				: tr(`${succeeded.size} courses imported.`, `${succeeded.size} cursos importados.`));
+			setImportOpen(false);
+			setImportPath('');
+			setImportCategory('');
+			resetDialog();
+			if (lastAddedId) onImported?.(lastAddedId);
+			if (location.pathname !== '/library') navigate('/');
+		}
+	};
+
 	const refresh = () => {
 		onMessage(tr('Reading courses…', 'Lendo os cursos…'));
 		rescan.mutate({ onProgress: onMessage }, { onSuccess: (outcome) => { onMessage(refreshMessage(outcome)); onDiscovered?.(outcome.discovered); }, onError: (error) => onMessage(failure(error)) });
 	};
-	const startImport = () => (transportKind === 'desktop' ? runImport() : setImportOpen(true));
+
+	const openWebImport = () => {
+		resetDialog();
+		setImportOpen(true);
+		setScanning(true);
+		rescan.mutate(undefined, {
+			onSuccess: (outcome) => {
+				setScanning(false);
+				const list = outcome.discovered ?? [];
+				setFound(list);
+				onDiscovered?.(list);
+				setSelected(new Set(list.map((item) => item.id)));
+				if (list.length === 0) setShowPath(true);
+			},
+			onError: () => {
+				setScanning(false);
+				setFound([]);
+				setShowPath(true);
+			}
+		});
+	};
+
+	const startImport = () => (transportKind === 'desktop' ? runImport() : openWebImport());
+	const toggleFolder = (id: string) => {
+		setSelected((current) => {
+			const next = new Set(current);
+			if (next.has(id)) next.delete(id);
+			else next.add(id);
+			return next;
+		});
+	};
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
+		if (found.length > 0 && selected.size > 0 && !showPath) {
+			void runBatchImport();
+			return;
+		}
 		if (importPath.trim()) runImport(importPath);
+		else if (selected.size > 0) void runBatchImport();
 	};
+	const pathVisible = showPath || (!scanning && found.length === 0);
+	const submitLabel = importingBatch || importCourse.isPending
+		? tr('Reading folder…', 'Lendo pasta…')
+		: selected.size > 0 && !importPath.trim()
+			? selected.size === 1 ? tr('Import 1 course', 'Importar 1 curso') : tr(`Import ${selected.size} courses`, `Importar ${selected.size} cursos`)
+			: tr('Import course', 'Importar curso');
 
 	return (
 <>
@@ -998,20 +1099,63 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 		<Plus />{importLabel}
 	</Button>
 </div>}
-<Dialog open={importOpen} onOpenChange={(open) => { setImportOpen(open); if (!open) { setImportError(''); importCourse.reset(); } }}>
+<Dialog open={importOpen} onOpenChange={(open) => { setImportOpen(open); if (!open) resetDialog(); }}>
 				<DialogContent className="sm:max-w-lg">
 					<DialogHeader>
 						<DialogTitle>{tr('Import a course', 'Importar um curso')}</DialogTitle>
 						<DialogDescription>{tr('Choose a folder for this course. Your files are never moved, renamed or changed.', 'Escolha a pasta do curso. Seus arquivos não serão movidos, renomeados nem alterados.')}</DialogDescription>
 					</DialogHeader>
 					<form onSubmit={submit} className="space-y-4">
-						<div className="space-y-2">
-							<Label htmlFor="import-path">{tr('Course folder on the server', 'Pasta do curso no servidor')}</Label>
-							<Input id="import-path" value={importPath} onChange={(event) => { setImportPath(event.target.value); setImportError(''); }} placeholder="/courses/rust-from-zero" required autoComplete="off" spellCheck={false} aria-describedby="import-help import-error" aria-invalid={importError ? true : undefined} />
-							<p id="import-help" className="text-sm text-muted-foreground">{tr('Type a path the server can read. The course name is taken from the folder name.', 'Digite um caminho que o servidor consiga ler. O nome do curso vem do nome da pasta.')}</p>
-							<p id="import-error" role="alert" className="text-sm font-medium text-destructive empty:hidden">{importError}</p>
-						</div>
-						{derivedFolderName && (
+						{scanning && (
+							<p role="status" className="text-sm text-muted-foreground">{tr('Looking for folders…', 'Procurando pastas…')}</p>
+						)}
+						{!scanning && found.length > 0 && (
+							<fieldset className="space-y-2">
+								<legend className="text-sm font-medium">{tr('Found in your library folder', 'Encontradas na pasta da biblioteca')}</legend>
+								<ul className="divide-y divide-[var(--study-rule)] overflow-hidden rounded-lg border border-border">
+									{found.map((item) => (
+										<li key={item.id} className="px-3 py-2.5">
+											<label className="flex cursor-pointer items-start gap-3">
+												<input
+													type="checkbox"
+													checked={selected.has(item.id)}
+													onChange={() => toggleFolder(item.id)}
+													className="mt-1 size-4 accent-[var(--primary)]"
+												/>
+												<span className="min-w-0 flex-1">
+													<span className="block truncate text-sm font-medium text-foreground">{item.title || item.folder}</span>
+													{item.title && item.title !== item.folder && (
+														<span className="block truncate font-mono text-xs text-muted-foreground">{item.folder}</span>
+													)}
+												</span>
+											</label>
+											{rowErrors[item.id] && (
+												<p role="alert" className="mt-1 pl-7 text-xs font-medium text-destructive">{rowErrors[item.id]}</p>
+											)}
+										</li>
+									))}
+								</ul>
+								{!showPath && (
+									<button type="button" onClick={() => setShowPath(true)} className={quietLink}>
+										{tr('Another folder on the server', 'Outra pasta no servidor')}
+									</button>
+								)}
+							</fieldset>
+						)}
+						{!scanning && found.length === 0 && (
+							<p role="status" className="text-sm text-muted-foreground">
+								{tr('No new folders. Copy a course folder into the library, or type its path.', 'Nenhuma pasta nova. Copie a pasta de um curso para a biblioteca ou digite o caminho.')}
+							</p>
+						)}
+						{pathVisible && (
+							<div className="space-y-2">
+								<Label htmlFor="import-path">{tr('Course folder on the server', 'Pasta do curso no servidor')}</Label>
+								<Input id="import-path" value={importPath} onChange={(event) => { setImportPath(event.target.value); setImportError(''); }} placeholder="/courses/rust-from-zero" required={found.length === 0 || selected.size === 0} autoComplete="off" spellCheck={false} aria-describedby="import-help import-error" aria-invalid={importError ? true : undefined} />
+								<p id="import-help" className="text-sm text-muted-foreground">{tr('Type a path the server can read. The course name is taken from the folder name.', 'Digite um caminho que o servidor consiga ler. O nome do curso vem do nome da pasta.')}</p>
+								<p id="import-error" role="alert" className="text-sm font-medium text-destructive empty:hidden">{importError}</p>
+							</div>
+						)}
+						{pathVisible && derivedFolderName && (
 							<div className="rounded-lg border border-border bg-[var(--sheet-soft)] px-3.5 py-2.5 text-sm">
 								<p className="font-medium text-foreground">{derivedFolderName}</p>
 								<p className="mt-0.5 text-xs text-muted-foreground">{tr('Read in place; files are never copied or renamed.', 'Lido no lugar; os arquivos nunca são copiados nem renomeados.')}</p>
@@ -1023,7 +1167,7 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 						</div>
 						<DialogFooter>
 							<DialogClose render={<Button type="button" variant="outline" />}>{tr('Cancel', 'Cancelar')}</DialogClose>
-							<Button type="submit" disabled={importCourse.isPending}>{importCourse.isPending ? tr('Reading folder…', 'Lendo pasta…') : tr('Import course', 'Importar curso')}</Button>
+							<Button type="submit" disabled={importingBatch || importCourse.isPending || (scanning && !importPath.trim()) || (found.length > 0 && selected.size === 0 && !importPath.trim())}>{submitLabel}</Button>
 						</DialogFooter>
 					</form>
 				</DialogContent>
