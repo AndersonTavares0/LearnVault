@@ -30,9 +30,10 @@ export function Bookmarks({ mediaId, currentTime, onSeek }: { mediaId: string; c
 			ids: [bookmark.bookmarkId],
 			text: tr('Timestamp deleted', 'Marcador excluído'),
 			failureText: tr('Could not delete the timestamp. It is back in the list.', 'Não foi possível excluir o marcador. Ele voltou para a lista.'),
-			commit: async () => {
-				await transport.deleteBookmark(bookmark.bookmarkId);
+			commit: async (options) => {
+				await (options?.unloading ? transport.deleteBookmark(bookmark.bookmarkId, { keepalive: true }) : transport.deleteBookmark(bookmark.bookmarkId));
 				client.setQueriesData<MediaBookmark[]>({ queryKey: ['bookmarks'] }, (list) => list?.filter((item) => item.bookmarkId !== bookmark.bookmarkId));
+				void client.invalidateQueries({ queryKey: ['search'] });
 			}
 		});
 	};

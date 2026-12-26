@@ -67,12 +67,23 @@ describe('useSetLessonCompleted', () => {
 		vi.spyOn(transport, 'setCompleted').mockResolvedValue(done);
 		const client = new QueryClient();
 		client.setQueryData(['progress', 'm1'], lesson(1));
+		client.setQueryData(keys.recent, [lesson(2), lesson(1)]);
 		const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 		const { result } = renderHook(() => useSetLessonCompleted(), { wrapper });
 
 		await result.current.mutateAsync({ mediaId: 'm1', completed: true });
 		expect(client.getQueryData(['progress', 'm1'])).toEqual(done);
-		expect(client.getQueryData(keys.recent)).toEqual([done]);
+		expect(client.getQueryData(keys.recent)).toEqual([done, lesson(2)]);
+	});
+
+	it('does not pass one lesson off as the whole history while that has not loaded', async () => {
+		vi.spyOn(transport, 'setCompleted').mockResolvedValue({ ...lesson(1), completed: true });
+		const client = new QueryClient();
+		const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+		const { result } = renderHook(() => useSetLessonCompleted(), { wrapper });
+
+		await result.current.mutateAsync({ mediaId: 'm1', completed: true });
+		expect(client.getQueryData(keys.recent)).toBeUndefined();
 	});
 });
 
