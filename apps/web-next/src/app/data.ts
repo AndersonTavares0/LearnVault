@@ -44,6 +44,8 @@ export function useRecent(enabled = true) {
 	return useQuery({
 		queryKey: keys.recent,
 		enabled: enabled && studySyncSupported,
+		// Every write patches this cache, so opening a screen does not walk all the pages again.
+		staleTime: 30_000,
 		queryFn: async (): Promise<StudyProgress[]> => {
 			try {
 				return await loadStudyState();
@@ -124,7 +126,11 @@ export function useSignIn() {
 	const client = useQueryClient();
 	return useMutation({
 		mutationFn: ({ username, password }: { username: string; password: string }) => transport.login(username, password),
-		onSuccess: (user) => client.setQueryData(keys.session, { user, error: '' })
+		onSuccess: (user) => {
+			// An expired session leaves the last user's lists cached, and they count as fresh for a while.
+			client.removeQueries({ predicate: (query) => query.queryKey[0] !== keys.session[0] });
+			client.setQueryData(keys.session, { user, error: '' });
+		}
 	});
 }
 

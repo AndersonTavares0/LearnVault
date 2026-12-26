@@ -51,12 +51,14 @@ function PageBoundary() {
 /** After an upgrade the old chunks are gone: keep the shell and offer a reload. Other errors go to RouteError. */
 function PageLoadFailure() {
 	useLocale();
+	const title = tr('This page did not load', 'Esta página não carregou');
+	usePageTitle(title);
 	const error = useRouteError();
 	if (!(error instanceof PageLoadError)) throw error;
 	return (
 		<ErrorCard
 			heading="h1"
-			title={tr('This page did not load', 'Esta página não carregou')}
+			title={title}
 			message={tr('LearnVault may have been updated, or the connection dropped. Trying again reloads the app.', 'O LearnVault pode ter sido atualizado ou a conexão caiu. Tentar de novo recarrega o aplicativo.')}
 			detail={error.message}
 			retry={() => window.location.reload()}

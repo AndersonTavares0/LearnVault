@@ -72,6 +72,12 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		document.documentElement.dataset.lesson = '';
 		return () => { delete document.documentElement.dataset.lesson; };
 	}, []);
+	// Chromium keeps every loaded text track of the document, and through it the whole detached page:
+	// about 1,300 nodes per visit. Taking the track out of the discarded player releases them.
+	useEffect(() => {
+		const area = playerArea.current;
+		return () => queueMicrotask(() => { if (area && !area.isConnected) area.querySelectorAll('track').forEach((track) => track.remove()); });
+	}, []);
 	const [time, setTime] = useState(0);
 	const [duration, setDuration] = useState(0);
 	// The PDF reader reports where it is, so the top bar can say how far the learner has read.

@@ -40,6 +40,16 @@ afterEach(() => {
 });
 
 describe('lesson page', () => {
+	it('takes the caption track out of the discarded player, so the browser can free the page', async () => {
+		const subtitle: FileEntry = { name: 'one.vtt', path: 'c/one.vtt', size: 1, mediaId: 'one.vtt', kind: 'subtitle', availability: 'available' };
+		const { router } = renderApp('/course/c/c%2FOne', { catalog: { ...catalog, nodes: [{ ...catalog.nodes[0], children: [lesson('One', [media('one.mp4'), subtitle])] }] } });
+		const video = await screen.findByLabelText('Lesson player: One');
+		await waitFor(() => expect(video.querySelector('track')).toBeTruthy());
+		await act(() => router.navigate('/settings'));
+		expect(video.isConnected).toBe(false);
+		expect(video.querySelector('track')).toBeNull();
+	});
+
 	it('plays the lesson media and links to neighbouring lessons', async () => {
 		renderApp('/course/c/c%2FOne', { catalog });
 		expect(await screen.findByRole('heading', { level: 1, name: 'One' })).toBeTruthy();

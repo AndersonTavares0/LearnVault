@@ -52,6 +52,15 @@ describe('production shell contract', () => {
 		expect(http).not.toContain('learnvault-media');
 	}, 60_000);
 
+	it('keeps the screens and the PDF engine out of the opening scripts', () => {
+		buildOutputsIfNeeded('build');
+		const shell = readFileSync(join(HTTP_ROOT, '200.html'), 'utf8');
+		const scripts = [...shell.matchAll(/(?:src|href)="(\/_app\/[^"]+\.js)"/g)].map((match) => readFileSync(join(HTTP_ROOT, match[1])).byteLength);
+		// 825 kB when the screens were split (1,250 kB before). The server sends them uncompressed.
+		expect(scripts.length).toBeGreaterThan(0);
+		expect(scripts.reduce((sum, size) => sum + size, 0)).toBeLessThan(900_000);
+	}, 60_000);
+
 	it('makes no third-party requests from the shell or styles', () => {
 		buildOutputsIfNeeded('build');
 		const shell = readFileSync(join(HTTP_ROOT, '200.html'), 'utf8');
