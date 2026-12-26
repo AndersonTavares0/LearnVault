@@ -46,7 +46,8 @@ function nextLabel(card: Flashcard, stage: Stage, now: number): string {
 	return `${Math.round(seconds / 86400)} d`;
 }
 
-const isHardCard = (card: Flashcard) => !card.suspended && ((card.lapses ?? 0) > 0 || (card.intervalDays > 0 && card.intervalDays <= 1));
+// Hard means forgotten at least once, or still in the 12h hard step (intervalDays === 0 and scheduled ahead).
+const isHardCard = (card: Flashcard, now: number) => !card.suspended && ((card.lapses ?? 0) > 0 || (card.intervalDays === 0 && card.nextDue > now));
 
 const FILTERS: Record<Exclude<Filter, 'all'>, (card: Flashcard, now: number) => boolean> = {
 	// "Due" is what a review would queue, so a new card counts here and in "New".

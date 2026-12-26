@@ -73,4 +73,20 @@ describe('all cards table', () => {
 		renderApp('/review', { catalog });
 		expect(await screen.findByRole('button', { name: 'The stack is fast' })).toBeTruthy();
 	});
+
+	it('does not file a new card graded Good once under Hard', async () => {
+		const future = Math.floor(Date.now() / 1000) + 86_400;
+		vi.mocked(transport.listFlashcards).mockResolvedValue([
+			{ ...card('goodOnce', 'own'), intervalDays: 1, nextDue: future, lapses: 0 },
+			{ ...card('hardOnce', 'own'), intervalDays: 0, nextDue: future, lapses: 0 },
+			{ ...card('lapsed', 'own'), intervalDays: 2, nextDue: future, lapses: 1 }
+		]);
+		renderApp('/review', { catalog });
+		const group = await screen.findByRole('group', { name: 'Card state' });
+		expect(within(group).getByRole('button', { name: 'Hard2' })).toBeTruthy();
+		fireEvent.click(within(group).getByRole('button', { name: 'Hard2' }));
+		expect(screen.queryByRole('button', { name: 'front goodOnce' })).toBeNull();
+		expect(screen.getByRole('button', { name: 'front hardOnce' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'front lapsed' })).toBeTruthy();
+	});
 });
