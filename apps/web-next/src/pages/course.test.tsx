@@ -28,6 +28,17 @@ async function chooseFromMenu(trigger: string, item: string) {
 }
 
 describe('course page', () => {
+	it('says that the favorites did not load instead of showing none', async () => {
+		vi.spyOn(transport, 'listFavorites').mockRejectedValue(new Error('offline'));
+		const { client, router } = renderApp('/course/rust', { catalog });
+		await act(() => client.resetQueries({ queryKey: keys.favorites }));
+		expect(await screen.findByText('Could not load your favorites.')).toBeTruthy();
+		expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Favorite course' }).disabled).toBe(true);
+		await act(() => router.navigate('/library?filter=favorites'));
+		expect(await screen.findByText('Could not load your favorites.')).toBeTruthy();
+		expect(screen.queryByText('No favorite courses yet')).toBeNull();
+	});
+
 	it('shows progress, resumes the last lesson and lists modules with per-lesson state', async () => {
 		renderApp('/course/rust', { catalog, recent: [{ mediaId: 'borrow.mp4', positionSeconds: 70, completed: false, updatedAt: 2, recorded: true }, { mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }] });
 		expect(await screen.findByRole('heading', { level: 1, name: 'Rust from zero' })).toBeTruthy();

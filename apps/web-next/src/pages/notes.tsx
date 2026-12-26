@@ -10,6 +10,7 @@ import { FilterGroup } from '@/components/filter-group';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { Markdown } from '@/components/markdown';
 import { NoteEditor } from '@/components/note-editor';
+import { useDraft } from '@/components/player/study-drafts';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -97,7 +98,7 @@ function Notebook({ courseId }: { courseId: string | null }) {
 	const [view, setView] = useState<'lesson' | 'date'>('lesson');
 	const [sort, setSort] = useState<NoteSort>('recent');
 	const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-	const [editing, setEditing] = useState<{ id: string; content: string } | null>(null);
+	const [editing, setEditing] = useDraft<{ id: string; content: string } | null>('edit:notes', null);
 	const [deleting, setDeleting] = useState<StudyNote | null>(null);
 	const editForm = useRef<HTMLFormElement>(null);
 	const closeEdit = (noteId: string) => {

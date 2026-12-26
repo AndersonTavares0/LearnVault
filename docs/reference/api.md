@@ -6,6 +6,8 @@ The course registry is stored in `courses.json` next to the database. Catalog re
 
 The session cookie has the `Secure` flag by default and travels only over HTTPS. For local development without TLS, pass `--insecure-http`; never use it in production. Guarded writes accept an HTTP(S) `Origin` matching `Host`. If `Origin` is missing or unreadable as header text, the server checks the HTTP(S) `Referer` origin instead. `Host` defaults to `localhost` when absent. A failed check returns `403 csrf_failed`.
 
+`X-LearnVault-User: <user_id>` is an optional request header with the account the client believes is signed in. When the session cookie opens another account, the server returns `409 {"error":"account_changed"}` before the endpoint runs and changes nothing; read `GET /api/me` without the header to learn who is signed in. The header grants nothing: without a valid cookie the answer is still `401`. Requests without it are handled as usual.
+
 ## SPA Delivery in Rust Server
 
 Static serving is off by default. Pass `--web-root` with the web build directory (`crates/server/web/build`), which contains the `200.html` shell. Existing files are served directly, extensionless paths fall back to `200.html`, missing files with an extension return 404, and `/api/*` never falls back to HTML. A missing shell returns 503, and a file or shell larger than 16 MiB returns 413. The shell is served with `Cache-Control: no-cache`, assets under `_app/immutable/` are cached as immutable, and SPA error responses use `no-store`. Errors never reveal local filesystem paths.
@@ -25,14 +27,14 @@ The server answers `503` instead of queueing without limit. It runs up to 32 blo
 | `GET` | `/api/healthz` | Public | Database readiness and running version: `{"status":"ok","version":"..."}` (`dev` on source builds) |
 | `POST` | `/api/login` | Public (same origin) | Authenticates `{ "username": "...", "password": "..." }`; returns `{ user_id, username, is_admin, must_change_credentials }` and sets the session cookie. Throttled attempts return `429` |
 | `POST` | `/api/logout` | Public (same origin) | Clears the cookie and returns an empty `204`, revoking the session if present. Returns `503` when the server is busy and `500` when the session could not be deleted; in both cases the session is still valid and the cookie is kept |
-| `GET` | `/api/me` | Session | Returns `{ user_id, username, is_admin, must_change_credentials }`; `401` without a valid session |
+| `GET` | `/api/me` | Session | Returns `{ user_id, username, is_admin, must_change_credentials }`; `401` without a valid session, `503` when the session could not be read, which does not end it |
 | `POST` | `/api/account/credentials` | Session (same origin) | Accepts `{ "current_password": "...", "username": "...", "password": "..." }`, updates credentials, revokes older sessions, and returns the account with a new session cookie; `422 invalid_credentials_format` for a rejected value |
 
 Readiness uses a separate read-only SQLite connection that waits at most 500 ms on a lock, so it does not queue behind the shared database connection that scans and writes hold. A missing, unreadable or incompatible database returns `503 {"status":"unavailable"}`, and so does a server with no spare capacity for blocking work. Responses carry `Cache-Control: no-store`.
 
 When the database has no administrator, first start may create temporary credentials (`admin/admin`), and only when the server listens on a loopback address. The account then has `must_change_credentials: true`, and every protected endpoint except `GET /api/me` and `POST /api/account/credentials` returns `403 credentials_change_required` until the password changes. Creating the first administrator on a non-loopback listener requires explicit bootstrap credentials; an existing eligible administrator starts without them, but one still marked for a credential change blocks network startup.
 
-Failed login attempts are limited to 5 per 60 seconds per client address; up to 30 successful sign-ins in that window do not count. The address is the socket peer or, when that peer is listed in `TRUSTED_PROXY_IPS`, the first untrusted address in `X-Forwarded-For` read right to left. `X-Real-IP` is ignored. Proxy setup is in [Distribution & Operations](../operations/distribution.md#reverse-proxy-and-login-rate-limiting).
+Failed login attempts are limited to 5 per 60 seconds per client address; up to 30 sign-ins in that window that succeed, or that the server refuses with `503` before a decision, do not count. The address is the socket peer or, when that peer is listed in `TRUSTED_PROXY_IPS`, the first untrusted address in `X-Forwarded-For` read right to left. `X-Real-IP` is ignored. Proxy setup is in [Distribution & Operations](../operations/distribution.md#reverse-proxy-and-login-rate-limiting).
 
 ## Database Compatibility & Migration
 

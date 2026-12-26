@@ -51,7 +51,7 @@ use axum::{
         StatusCode,
         header::{CACHE_CONTROL, HeaderName, HeaderValue},
     },
-    middleware::{Next, from_fn, map_response},
+    middleware::{Next, from_fn, from_fn_with_state, map_response},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -322,6 +322,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/update/history", get(update::update_history))
         .fallback(spa::serve)
         .layer(DefaultBodyLimit::max(8 * 1024))
+        .layer(from_fn_with_state(
+            state.clone(),
+            auth::refuse_other_account,
+        ))
         .layer(map_response(move |response| {
             security_headers(
                 response,

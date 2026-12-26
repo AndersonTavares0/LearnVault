@@ -35,18 +35,18 @@ export const desktopLocalUser: User = {
  *
  * The desktop is always local: with no credentials and no network ports, it uses the
  * synthetic identity and goes straight to the application, even with no course imported (the home
- * screen invites you to import). HTTP reads the session from the server and, on a network
- * failure, keeps the sign-in form with an appropriate message instead of declaring the
- * session ended.
+ * screen invites you to import). HTTP reads the session from the server and, on a failure,
+ * keeps the `current` user with a message instead of declaring the session ended.
  */
 export async function resolveSession(
 	readSession: () => Promise<User | null>,
-	kind: TransportKind = 'http'
+	kind: TransportKind = 'http',
+	current: User | null = null
 ): Promise<SessionBootstrap> {
 	if (kind === 'desktop') return { user: desktopLocalUser, error: '' };
 	try {
 		return { user: await readSession(), error: '' };
 	} catch {
-		return { user: null, error: tr('Could not connect to the service.', 'Não foi possível conectar ao serviço.') };
+		return { user: current, error: tr('Could not connect to the service.', 'Não foi possível conectar ao serviço.') };
 	}
 }

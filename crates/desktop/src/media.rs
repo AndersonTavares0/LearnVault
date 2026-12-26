@@ -32,8 +32,10 @@
 
 use std::borrow::Cow;
 use std::io::{Read, Seek, SeekFrom};
+use std::sync::Arc;
 
 use learnvault_core::{CourseRoot, Error, MediaKind, OpenMedia};
+use tauri::async_runtime::{Receiver, Sender, channel, spawn, spawn_blocking};
 use tauri::http::{Request, Response, StatusCode, header};
 use tauri::{Manager, Runtime, Url};
 
@@ -386,6 +388,33 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     })
 }
 
+/// Reads one protocol runs at a time. A browser opens as many connections to a host, and each
+/// response is held in memory, so this bounds them to 48 MiB.
+const MAX_CONCURRENT_READS: usize = 6;
+
+/// Slots of the reads under way. Tauri does not re-export a semaphore, but the reservations of a
+/// bounded channel that never carries a message are one; the receiver only keeps it open.
+struct ReadSlots(Sender<()>, #[allow(dead_code)] Receiver<()>);
+
+impl ReadSlots {
+    fn new() -> Arc<Self> {
+        let (sender, receiver) = channel(MAX_CONCURRENT_READS);
+        Arc::new(Self(sender, receiver))
+    }
+
+    /// Runs `read` off the main thread, once a slot is free. Waiting holds no thread.
+    fn run(self: &Arc<Self>, read: impl FnOnce() + Send + 'static) {
+        let slots = Arc::clone(self);
+        spawn(async move {
+            let slot = slots.0.clone().reserve_owned().await;
+            spawn_blocking(move || {
+                let _slot = slot;
+                read();
+            });
+        });
+    }
+}
+
 /// Registers a read-only protocol whose responses are assembled outside the main thread.
 ///
 /// The webview calls the handler on the main thread: waiting there for the database or for a
@@ -395,6 +424,7 @@ pub(crate) fn register_protocol<R: Runtime>(
     scheme: &str,
     serve: fn(&DesktopState, &str, &Request<Vec<u8>>) -> MediaResponse,
 ) -> tauri::Builder<R> {
+    let reads = ReadSlots::new();
     builder.register_asynchronous_uri_scheme_protocol(scheme, move |context, request, responder| {
         let app = context.app_handle().clone();
         let webview_label = context.webview_label().to_owned();
@@ -402,7 +432,7 @@ pub(crate) fn register_protocol<R: Runtime>(
             .get_webview_window(&webview_label)
             .and_then(|window| window.url().ok())
             .and_then(|url| window_url_origin(&url));
-        tauri::async_runtime::spawn_blocking(move || {
+        reads.run(move || {
             let response = serve(&app.state::<DesktopState>(), &webview_label, &request);
             let request_origin = request
                 .headers()
@@ -639,4 +669,33 @@ fn content_type(name: &str) -> Option<&'static str> {
         .iter()
         .find(|(candidate, _)| *candidate == extension.as_str())
         .map(|(_, mime)| *mime)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    use super::{MAX_CONCURRENT_READS, ReadSlots};
+
+    #[test]
+    fn reads_beyond_the_limit_wait_and_all_of_them_run() {
+        let reads = ReadSlots::new();
+        let running = Arc::new(AtomicUsize::new(0));
+        let (done, finished) = mpsc::channel();
+        for _ in 0..4 * MAX_CONCURRENT_READS {
+            let (running, done) = (Arc::clone(&running), done.clone());
+            reads.run(move || {
+                let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                std::thread::sleep(Duration::from_millis(20));
+                running.fetch_sub(1, Ordering::SeqCst);
+                done.send(now).unwrap();
+            });
+        }
+        drop(done);
+        let seen: Vec<usize> = finished.iter().collect();
+        assert_eq!(seen.len(), 4 * MAX_CONCURRENT_READS);
+        assert_eq!(seen.into_iter().max(), Some(MAX_CONCURRENT_READS));
+    }
 }

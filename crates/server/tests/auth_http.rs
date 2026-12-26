@@ -1028,3 +1028,43 @@ async fn untrusted_x_forwarded_host_is_ignored_for_csrf() {
     assert_eq!(spoofed_pref.status(), StatusCode::FORBIDDEN);
     assert_eq!(body(spoofed_pref).await["error"], "csrf_failed");
 }
+
+#[tokio::test]
+async fn a_request_naming_another_account_is_refused_before_it_changes_anything() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = build_router(AppState::initialize(config(&temp, true)).await.unwrap());
+    let (_, cookie) = login(&app, "admin", "uma senha local muito segura").await;
+    let send = async |method: &str, goal: Option<u8>, cookie: &str, account: Option<&str>| {
+        let mut request = Request::builder()
+            .method(method)
+            .uri("/api/rewards/weekly-goal")
+            .header("content-type", "application/json")
+            .header("origin", "http://localhost")
+            .header("cookie", cookie);
+        if let Some(account) = account {
+            request = request.header("x-learnvault-user", account);
+        }
+        let payload = goal.map_or_else(Body::empty, |goal| {
+            Body::from(serde_json::json!({ "weekly_goal": goal }).to_string())
+        });
+        app.clone()
+            .oneshot(request.body(payload).unwrap())
+            .await
+            .unwrap()
+    };
+
+    let matching = send("PUT", Some(3), &cookie, Some("usr-admin")).await;
+    assert_eq!(matching.status(), StatusCode::OK);
+    let refused = send("PUT", Some(6), &cookie, Some("usr-other")).await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    assert_eq!(refused.headers()["cache-control"], "private, no-store");
+    assert_eq!(refused.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(body(refused).await["error"], "account_changed");
+    // Older clients, sync and media elements send no header.
+    let goal = send("GET", None, &cookie, None).await;
+    assert_eq!(goal.status(), StatusCode::OK);
+    assert_eq!(body(goal).await["weekly_goal"], 3);
+    // The header is not a credential: without the cookie it opens nothing.
+    let nobody = send("GET", None, "", Some("usr-admin")).await;
+    assert_eq!(nobody.status(), StatusCode::UNAUTHORIZED);
+}
