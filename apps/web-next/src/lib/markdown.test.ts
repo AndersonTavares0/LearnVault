@@ -117,14 +117,22 @@ describe('markdown', () => {
 	});
 
 	it('parses links with optional titles and keeps blocked schemes as literal source text', () => {
-		const doc = parseDocumentMarkdown('Read [MDN](https://developer.mozilla.org/en-US/docs/Web "MDN docs") and [X](data:text/html,hi) and ![Alt](pic.png "Cap").');
+		const doc = parseDocumentMarkdown('Read [MDN](https://developer.mozilla.org/en-US/docs/Web "MDN docs"), [Next](02-setup.md), [Introdução](#introdução), [J](javascript:alert(1)), [D](data:text/html,hi), [F](file:///etc/passwd) and ![Alt](pic.png "Cap").');
 		expect(doc[0]).toEqual({
 			kind: 'paragraph',
 			lines: [[
 				{ text: 'Read ' },
 				{ text: 'MDN', href: 'https://developer.mozilla.org/en-US/docs/Web' },
-				{ text: ' and ' },
-				{ text: '[X](data:text/html,hi)' },
+				{ text: ', ' },
+				{ text: 'Next' },
+				{ text: ', ' },
+				{ text: 'Introdução' },
+				{ text: ', ' },
+				{ text: '[J](javascript:alert(1))' },
+				{ text: ', ' },
+				{ text: '[D](data:text/html,hi)' },
+				{ text: ', ' },
+				{ text: '[F](file:///etc/passwd)' },
 				{ text: ' and ' },
 				{ text: 'Alt', image: true },
 				{ text: '.' }
@@ -138,6 +146,8 @@ describe('markdown', () => {
 			`[MDN](https://developer.mozilla.org/en-US/docs/Web/${'a'.repeat(60)} "MDN")`,
 			`[unclosed](https://example.com/${'a'.repeat(long)}`,
 			`[a](https://`.repeat(1500),
+			`${'[a]('.repeat(2500)})`,
+			`a | b\n${' '.repeat(long)}---`,
 			`![unclosed](https://example.com/${'a'.repeat(long)}`,
 			`![a](https://`.repeat(1500),
 			`${'['.repeat(long)}](${'a'.repeat(long)}`,

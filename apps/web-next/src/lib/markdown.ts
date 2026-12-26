@@ -39,6 +39,7 @@ export function safeHref(raw: string): string | null {
 
 // Linear-time inline scanner so untrusted or malformed text can never backtrack catastrophically.
 const WORD_CHAR = /[\p{L}\p{N}_]/u;
+const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 /** Parses `(url)` or `(url "title")` with at most one level of balanced parentheses, in linear time. */
 function parseLinkTarget(text: string, openParen: number): { url: string; end: number } | null {
@@ -87,7 +88,7 @@ export function parseInline(text: string): Inline[] {
 	let noDoubleUnder = false;
 	let noStar = false;
 	let noBracket = false;
-	let noCloseParen = false;
+	const lastCloseParen = text.lastIndexOf(')');
 	let bracketFailUntil = -1;
 
 	let i = 0;
@@ -106,14 +107,14 @@ export function parseInline(text: string): Inline[] {
 		}
 
 		const isImage = ch === '!' && text[i + 1] === '[';
-		if ((isImage || ch === '[') && !noBracket && !noCloseParen && i >= bracketFailUntil) {
+		if ((isImage || ch === '[') && !noBracket && i >= bracketFailUntil) {
 			const labelStart = isImage ? i + 2 : i + 1;
 			const closeBracket = text.indexOf(']', labelStart);
 			if (closeBracket === -1) {
 				noBracket = true;
 			} else if ((isImage || closeBracket > labelStart) && !text.slice(labelStart, closeBracket).includes('\n') && text[closeBracket + 1] === '(') {
-				if (text.indexOf(')', closeBracket + 2) === -1) {
-					noCloseParen = true;
+				if (lastCloseParen < closeBracket + 2) {
+					noBracket = true;
 				} else {
 					const target = parseLinkTarget(text, closeBracket + 1);
 					if (target) {
@@ -122,8 +123,10 @@ export function parseInline(text: string): Inline[] {
 							out.push({ text: text.slice(labelStart, closeBracket).trim(), image: true });
 						} else {
 							const href = safeHref(target.url);
-							if (href) out.push({ text: text.slice(labelStart, closeBracket), href });
-							else out.push({ text: text.slice(i, target.end) });
+							const label = text.slice(labelStart, closeBracket);
+							if (href) out.push({ text: label, href });
+							else if (URL_SCHEME.test(target.url.trim())) out.push({ text: text.slice(i, target.end) });
+							else out.push({ text: label });
 						}
 						i = target.end;
 						continue;
@@ -219,10 +222,16 @@ export function parseMarkdown(source: string): Block[] {
 	return blocks.filter((block) => block.kind !== 'paragraph' || block.lines.length > 0);
 }
 
-const TABLE_SEP = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/;
 const RULE_LINE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
 const LIST_LINE = /^([ \t]*)(?:([-*+])|(\d+)\.) (.+)$/;
 const TASK_PREFIX = /^\[([ xX])\] (.*)$/;
+const TABLE_CELL_SEP = /^:?-{3,}:?$/;
+
+function isTableSeparator(line: string): boolean {
+	if (!line.includes('|') || !line.includes('---')) return false;
+	const cells = splitTableRow(line);
+	return cells.length >= 2 && cells.every((cell) => TABLE_CELL_SEP.test(cell));
+}
 
 function splitTableRow(line: string): string[] {
 	const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
@@ -281,7 +290,7 @@ export function parseDocumentMarkdown(source: string): DocumentBlock[] {
 			continue;
 		}
 		// Table: a pipe header line followed by a separator line.
-		if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
+		if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
 			closeLists();
 			const headers = splitTableRow(line).map(parseInline);
 			const rows: Inline[][][] = [];

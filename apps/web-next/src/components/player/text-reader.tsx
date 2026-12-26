@@ -85,6 +85,7 @@ export function TextReader({ file, courseId, mediaId }: Props) {
 	const [shortText, setShortText] = useState(false);
 	const [returnedAt, setReturnedAt] = useState<number | null>(() => (savedPercent > 0 ? clampPercent(savedPercent) : null));
 	const boxRef = useRef<HTMLElement>(null);
+	const percentRef = useRef(clampPercent(savedPercent));
 	const restoredRef = useRef(false);
 	const restoringRef = useRef<{ top: number; until: number } | null>(null);
 	const frameRef = useRef(0);
@@ -143,6 +144,7 @@ export function TextReader({ file, courseId, mediaId }: Props) {
 			const { pos, max } = scrollMetrics(article, scroller);
 			if (max <= 0) return;
 			const next = clampPercent((pos / max) * 100);
+			percentRef.current = next;
 			setShortText(false);
 			setPercent(next);
 			setReturnedAt(null);
@@ -186,33 +188,57 @@ export function TextReader({ file, courseId, mediaId }: Props) {
 	useEffect(() => {
 		if (!content.isSuccess) return;
 		let cleanupListener = () => {};
-		const bind = () => {
+		let transferFrame = 0;
+		const bind = (carryPosition = false) => {
 			cleanupListener();
 			const article = boxRef.current;
 			if (!article) return;
 			const scroller = findScrollContainer(article);
-			if (scroller === article) {
+			if (scroller !== article) {
+				const isDoc = scroller === document.documentElement || scroller === document.body;
+				const target: EventTarget = isDoc ? window : scroller;
+				const listener = () => handleScrollRef.current(scroller);
+				target.addEventListener('scroll', listener, { passive: true });
+				cleanupListener = () => target.removeEventListener('scroll', listener);
+			} else {
 				cleanupListener = () => {};
-				return;
 			}
-			const isDoc = scroller === document.documentElement || scroller === document.body;
-			const target: EventTarget = isDoc ? window : scroller;
-			const listener = () => handleScrollRef.current(scroller);
-			target.addEventListener('scroll', listener, { passive: true });
-			cleanupListener = () => target.removeEventListener('scroll', listener);
+			if (carryPosition) {
+				cancelAnimationFrame(transferFrame);
+				transferFrame = requestAnimationFrame(() => {
+					transferFrame = 0;
+					const current = boxRef.current;
+					if (!current) return;
+					const nextScroller = findScrollContainer(current);
+					const { max, start } = scrollMetrics(current, nextScroller);
+					if (max <= 0) {
+						if (current.scrollHeight > 0 && content.data.text.trim() !== '') setShortText(true);
+						return;
+					}
+					setShortText(false);
+					const pct = percentRef.current;
+					if (pct <= 0) return;
+					const target = Math.round(start + (pct / 100) * max);
+					restoringRef.current = { top: target, until: performance.now() + 250 };
+					nextScroller.scrollTop = target;
+				});
+			}
 		};
 		bind();
 		const media = window.matchMedia?.('(min-width: 640px)');
-		media?.addEventListener?.('change', bind);
+		const onChange = () => bind(true);
+		media?.addEventListener?.('change', onChange);
 		return () => {
+			cancelAnimationFrame(transferFrame);
 			cleanupListener();
-			media?.removeEventListener?.('change', bind);
+			media?.removeEventListener?.('change', onChange);
 		};
-	}, [content.isSuccess]);
+	}, [content.isSuccess, content.data]);
 
 	const startFromTop = () => {
 		restoringRef.current = null;
 		pendingPercentRef.current = null;
+		percentRef.current = 0;
 		if (saveTimerRef.current !== null) {
 			window.clearTimeout(saveTimerRef.current);
 			saveTimerRef.current = null;

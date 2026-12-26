@@ -301,6 +301,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		const target = Math.max(0, element.duration ? Math.min(seconds, (transcode?.offset ?? 0) + element.duration) : seconds);
 		if (transcode) {
 			if (transcode.offset !== target) setTranscode({ ...transcode, offset: target });
+			else element.currentTime = 0;
 		} else {
 			element.currentTime = target;
 		}
@@ -951,12 +952,13 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			showFeedback(side === 'right' ? `+${count * 10} s` : `−${count * 10} s`);
 			return;
 		}
+		const wasVisible = wasVisibleOnDown.current;
 		lastTap.current = { time: nowMs, side, count: 0 };
 		singleTapTimer.current = setTimeout(() => {
 			singleTapTimer.current = null;
 			lastTap.current = null;
-			if (fullscreen) {
-				if (wasVisibleOnDown.current) {
+			if (fullscreen && !media.current?.paused) {
+				if (wasVisible) {
 					if (idleTimer.current) clearTimeout(idleTimer.current);
 					setIdle(true);
 				} else {
@@ -979,7 +981,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			onPointerMove={onPlayerPointerMove}
 			onPointerDown={() => {
 				if (!onVideo) return;
-				wasVisibleOnDown.current = controlsVisible;
+				if (singleTapTimer.current === null) wasVisibleOnDown.current = controlsVisible;
 				wakeControls();
 			}}
 			data-player

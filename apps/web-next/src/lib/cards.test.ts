@@ -104,7 +104,7 @@ describe('card exchange', () => {
 	it('walks inert HTML nodes for nested formatting and ignores unsupported attributes', () => {
 		const bodyBefore = document.body.innerHTML;
 		const parsed = parseCardsDetailed('#html:true\n"<ol start=""4""><li><strong>First</strong> item</li><li>Second <em>item</em></li></ol>"\t"<p>Keep <span title=""two > one"">text</span>.</p>"');
-		expect(parsed.cards).toEqual([{ front: '1. **First** item\n2. Second *item*', back: 'Keep text.' }]);
+		expect(parsed.cards).toEqual([{ front: '4. **First** item\n5. Second *item*', back: 'Keep text.' }]);
 		expect(document.body.innerHTML).toBe(bodyBefore);
 	});
 
@@ -195,6 +195,9 @@ describe('card exchange', () => {
 		expect(cardsToTsv([{ front: '[Docs](https://example.com) [Sec](#sec) [Bad](javascript:alert(1))', back: '1. a\n\n2. b' }])).toContain(
 			'"<a href=""https://example.com/"">Docs</a> Sec [Bad](javascript:alert(1))"\t"<ol><li>a</li></ol><ol start=""2""><li>b</li></ol>"'
 		);
+		expect(parseCards('#html:true\n"<a href=""https://example.com/"">Docs</a> and <a href=""javascript:alert(1)"">Bad</a>"\t"<ol start=""3""><li>third</li><li>fourth</li></ol>"')).toEqual([
+			{ front: '[Docs](https://example.com/) and Bad', back: '3. third\n4. fourth' }
+		]);
 	});
 
 	it('exports cards to structured Markdown', () => {

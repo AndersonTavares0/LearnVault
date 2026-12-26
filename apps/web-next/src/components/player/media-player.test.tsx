@@ -201,6 +201,7 @@ describe('MediaPlayer preferences', () => {
 			act(() => { document.dispatchEvent(new Event('fullscreenchange')); });
 
 			vi.useFakeTimers();
+			Object.defineProperty(video, 'paused', { value: false, configurable: true });
 			fireEvent.play(video);
 			act(() => { vi.advanceTimersByTime(3000); });
 			expect(player.hasAttribute('data-controls-hidden')).toBe(true);
@@ -212,12 +213,30 @@ describe('MediaPlayer preferences', () => {
 			expect(player.hasAttribute('data-controls-hidden')).toBe(false);
 			expect(pause).not.toHaveBeenCalled();
 
+			// Hidden -> two quick centre taps keep controls visible instead of letting the second pointerDown hide them.
+			act(() => { vi.advanceTimersByTime(3000); });
+			expect(player.hasAttribute('data-controls-hidden')).toBe(true);
+			fireEvent.pointerDown(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			fireEvent.pointerUp(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			fireEvent.pointerDown(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			fireEvent.pointerUp(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			act(() => { vi.advanceTimersByTime(300); });
+			expect(player.hasAttribute('data-controls-hidden')).toBe(false);
+
 			// Visible -> tap (pointerDown then pointerUp): controls hide after the 250ms timer, still without pausing.
 			fireEvent.pointerDown(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
 			fireEvent.pointerUp(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
 			act(() => { vi.advanceTimersByTime(300); });
 			expect(player.hasAttribute('data-controls-hidden')).toBe(true);
 			expect(pause).not.toHaveBeenCalled();
+
+			// Paused in fullscreen -> tap starts playback instead of trying to hide controls.
+			Object.defineProperty(video, 'paused', { value: true, configurable: true });
+			const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
+			fireEvent.pointerDown(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			fireEvent.pointerUp(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			act(() => { vi.advanceTimersByTime(300); });
+			expect(play).toHaveBeenCalledTimes(1);
 		} finally {
 			delete (document as { fullscreenElement?: unknown }).fullscreenElement;
 			window.matchMedia = origMatchMedia;
@@ -275,6 +294,12 @@ describe('MediaPlayer preferences', () => {
 		// Seek to 80 in transcoding mode; the ?t=50 effect must not snap playback back to 50.
 		fireEvent.change(screen.getByRole('slider', { name: 'Seek' }), { target: { value: '80' } });
 		await vi.waitFor(() => expect(screen.getByLabelText('Lesson player: One').getAttribute('src')).toContain('start=80'));
+
+		// Seeking back to the current stream offset (80) resets the element clock to 0.
+		const transcoded = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		transcoded.currentTime = 12;
+		fireEvent.change(screen.getByRole('slider', { name: 'Seek' }), { target: { value: '80' } });
+		expect(transcoded.currentTime).toBe(0);
 
 		await act(() => router.navigate('/settings'));
 		expect(mediaSessionMock.playbackState).toBe('none');

@@ -132,6 +132,17 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const favoritesUnknown = favorites.isError && !favorites.data;
 	const favoriteMedia = useMemo(() => new Set(favorites.data?.mediaIds ?? []), [favorites.data]);
 	const progress = useQuery({ queryKey: ['progress', mediaId], enabled: Boolean(mediaId) && studySyncSupported, queryFn: () => transport.studyProgress(mediaId!) });
+	const progressUnknown = Boolean(mediaId) && studySyncSupported && progress.isError && !progress.data;
+	const [heldResume, setHeldResume] = useState<{ mediaId: string; savedAt: number } | null>(null);
+	const movedBeforeLoadRef = useRef<string | null>(null);
+	const currentPosRef = useRef(0);
+	useEffect(() => {
+		currentPosRef.current = pdf ? (pdfAt?.page ?? 0) : time;
+	}, [pdf, pdfAt?.page, time, mediaId]);
+	const clearHold = useCallback(() => {
+		movedBeforeLoadRef.current = null;
+		setHeldResume(null);
+	}, []);
 	const isDone = Boolean(mediaId && (progress.data?.completed ?? completed.has(mediaId)));
 	const overall = courseProgress(course, completed);
 	// A position the server rejected or never received still beats an older saved one.
@@ -157,31 +168,52 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 
 	// One saver keeps writes ordered per lesson; every successful save updates the cache even
 	// after navigating away, and a failed or coalesced position stays in the durable outbox.
-	const saver = useMemo(() => createPositionSaver(async (id, seconds) => {
-		const at = nextAttemptAt();
-		try {
-			const saved = await transport.recordPosition(id, seconds);
-			clearPosition(id, at);
-			const savedId = saved.mediaId;
-			client.setQueryData(['progress', savedId], saved);
-			client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [saved, ...items.filter((item) => item.mediaId !== savedId)]);
-			return saved;
-		} catch (cause) {
-			queuePosition({ mediaId: id, positionSeconds: seconds, at });
-			throw cause;
-		}
-	}), [client]);
+	const saver = useMemo(() => createLessonPositionSaver(client), [client]);
 	const recordPosition = async (id: string, seconds: number) => {
 		if (!studySyncSupported) return;
 		const state = client.getQueryState<StudyProgress>(['progress', id]);
-		if (state?.status === 'error' && !state.data) return;
+		// Never overwrite an unread server position (pending, failed, or retrying); keep it in the outbox instead.
+		if (!state?.data) {
+			movedBeforeLoadRef.current = id;
+			currentPosRef.current = Math.max(currentPosRef.current, seconds);
+			queuePosition({ mediaId: id, positionSeconds: seconds, at: nextAttemptAt() });
+			return;
+		}
+		const saved = state.data;
+		const minSaved = pdf ? 1 : 5;
+		const minMoved = pdf ? 1 : 2;
+		const shouldHold = saved.recorded && !saved.completed && requestedPosition === null && saved.positionSeconds > minSaved;
+		if (shouldHold && (movedBeforeLoadRef.current === id || heldResume?.mediaId === id)) {
+			const targetSaved = heldResume?.mediaId === id ? heldResume.savedAt : saved.positionSeconds;
+			if (seconds > minMoved && seconds < targetSaved) {
+				setHeldResume((current) => (current?.mediaId === id && current.savedAt === targetSaved ? current : { mediaId: id, savedAt: targetSaved }));
+				return;
+			}
+			clearHold();
+		} else if (movedBeforeLoadRef.current === id || heldResume?.mediaId === id) {
+			clearHold();
+		}
 		await saver.request(id, seconds);
 	};
+
+	// When progress arrives late while the learner is already watching behind the saved position,
+	// hold saves immediately so the banner appears before the next tick.
+	useEffect(() => {
+		if (!mediaId || !progress.data || movedBeforeLoadRef.current !== mediaId) return;
+		const saved = progress.data;
+		const minSaved = pdf ? 1 : 5;
+		const minMoved = pdf ? 1 : 2;
+		if (saved.recorded && !saved.completed && requestedPosition === null && saved.positionSeconds > minSaved && currentPosRef.current > minMoved && currentPosRef.current < saved.positionSeconds) {
+			setHeldResume({ mediaId, savedAt: saved.positionSeconds });
+		} else if (saved.completed || !saved.recorded || currentPosRef.current >= saved.positionSeconds) {
+			clearHold();
+		}
+	}, [mediaId, progress.data, pdf, requestedPosition, clearHold]);
 
 	// Retry an unsaved position when the lesson opens and when the tab comes back. A newer
 	// server position wins over the queue; an older one leaves the local position as resume point.
 	useEffect(() => {
-		if (!mediaId || progress.isPending || (progress.isError && !progress.data)) return;
+		if (!mediaId || progress.isPending || !progress.data) return;
 		const flush = () => {
 			// A save in flight already carries a newer position; retrying now would only
 			// queue an older one behind it and let it land last.
@@ -222,6 +254,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const [shownLesson, setShownLesson] = useState(requestedPath);
 	if (shownLesson !== requestedPath) {
 		setShownLesson(requestedPath);
+		setHeldResume(null);
 		setCountdown(null);
 		setEndPanel(false);
 		setEndFocus(false);
@@ -453,6 +486,36 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			</div>
 		</header>
 	);
+	const progressErrorNotice = progressUnknown ? (
+		<div className="space-y-1">
+			<QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />
+			<p role="status" className="text-sm text-muted-foreground">
+				{pdf
+					? tr('New pages are kept in this browser and will sync once progress loads, without overwriting a further page on the server.', 'As novas páginas ficam guardadas neste navegador e serão sincronizadas quando o progresso carregar, sem sobrescrever uma página mais adiante no servidor.')
+					: tr('Your position is kept in this browser and will sync once progress loads, without overwriting a later saved position on the server.', 'Sua posição fica guardada neste navegador e será sincronizada quando o progresso carregar, sem sobrescrever uma posição mais adiante no servidor.')}
+			</p>
+		</div>
+	) : null;
+	const heldResumeNotice = heldResume?.mediaId === mediaId ? (
+		<p role="status" aria-live="polite" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+			<span>
+				{pdf
+					? tr(`Progress loaded: previously saved at page ${heldResume.savedAt}. Saving is paused until you pass it.`, `Progresso carregado: salvo anteriormente na página ${heldResume.savedAt}. O salvamento está pausado até você passar desse ponto.`)
+					: tr(`Progress loaded: previously saved at ${formatDuration(heldResume.savedAt)}. Saving is paused until you resume or pass it.`, `Progresso carregado: salvo anteriormente em ${formatDuration(heldResume.savedAt)}. O salvamento está pausado até você retomar ou passar desse ponto.`)}
+			</span>
+			<button
+				type="button"
+				onClick={() => {
+					const at = pdf ? (pdfAt?.page ?? 0) : Math.floor(time || currentPosRef.current);
+					clearHold();
+					if (mediaId && at > 0) void saver.request(mediaId, at);
+				}}
+				className="inline-flex min-h-8 items-center text-sm text-foreground underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current touch:min-h-11 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+			>
+				{tr('Save from here', 'Salvar daqui')}
+			</button>
+		</p>
+	) : null;
 	if (pdf) {
 		return (
 			<div className={cn('@container/lesson flex min-h-0 flex-col lg:h-dvh', phone && 'pb-[calc(1rem+env(safe-area-inset-bottom))]')}>
@@ -460,8 +523,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 				<h1 className="sr-only">{displayTitle}</h1>
 				{phone && <div className="flex flex-wrap gap-2 px-3 pb-3">{markButton}{previousButton}{nextButton}</div>}
 				{saveFailure}
-				{progress.isError && <QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />}
-				{localPosition !== null && <p role="status" aria-live="polite" className="px-3 py-1 text-sm text-muted-foreground">{tr('Progress is not saved yet. It will retry when the connection is back.', 'O progresso ainda não foi salvo. Vamos tentar de novo quando a conexão voltar.')}</p>}
+				{progressErrorNotice && <div className="px-3">{progressErrorNotice}</div>}
+				{heldResumeNotice && <div className="px-3 py-1">{heldResumeNotice}</div>}
+				{localPosition !== null && !progressUnknown && <p role="status" aria-live="polite" className="px-3 py-1 text-sm text-muted-foreground">{tr('Progress is not saved yet. It will retry when the connection is back.', 'O progresso ainda não foi salvo. Vamos tentar de novo quando a conexão voltar.')}</p>}
 				{studySyncSupported && pdf.mediaId && progress.isPending ? (
 					<p role="status" className="p-4 text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>
 				) : !studySyncSupported || !pdf.mediaId || progress.data || pdfResumeAt !== null ? (
@@ -497,7 +561,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			<div className="flex flex-wrap items-start gap-2 sm:col-start-2 sm:row-start-1">{markButton}{previousButton}{nextButton}</div>
 			{(canResume || (next && playableMedia)) && (
 				<div className="flex flex-wrap items-center justify-end gap-x-3 sm:col-start-2 sm:row-start-2">
-					{canResume && <Button variant="ghost" size="sm" onClick={() => player.current?.seek(resumeAt)}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>}
+					{canResume && <Button variant="ghost" size="sm" onClick={() => { clearHold(); player.current?.seek(resumeAt); }}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>}
 					{next && playableMedia && <label className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md text-xs whitespace-nowrap text-secondary-foreground hover:text-foreground has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 touch:min-h-11" title={tr('When playback ends, mark completed and advance after 5 s', 'Ao chegar ao fim, marca como concluída e avança em 5 s')}>
 						<input type="checkbox" className="peer sr-only" checked={preferences.autoNext} onChange={(event) => savePreferences({ ...preferences, autoNext: event.target.checked })} />
 						<span aria-hidden="true" className="relative inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full bg-input transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] peer-checked:bg-primary">
@@ -515,7 +579,8 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			{!pdf && !text && <ShortcutsDialog />}
 			{header}
 
-			{progress.isError && <QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />}
+			{progressErrorNotice}
+			{heldResumeNotice}
 
 			<div className={cn('grid gap-x-0 gap-y-6 lg:gap-y-0 lg:items-start', sidebarVisible ? 'lg:grid-cols-[minmax(0,1fr)_340px] [:root[data-sidebar=left]_&]:lg:grid-cols-[340px_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)]')}>
 				{/* Udemy-inspired main stage: player on top, clean study tabs directly below it. */}
@@ -641,7 +706,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						)}
 					</div>
 
-					{localPosition !== null && (
+					{localPosition !== null && !progressUnknown && (
 						<p role="status" aria-live="polite" className="text-sm text-muted-foreground">
 							{tr('Progress is not saved yet. It will retry when the connection is back.', 'O progresso ainda não foi salvo. Vamos tentar de novo quando a conexão voltar.')}
 						</p>
@@ -757,6 +822,38 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			</div>
 		</div>
 	);
+}
+
+/** Serializes position saves per lesson, updating caches for every response without seeding an unloaded history. */
+function createLessonPositionSaver(client: ReturnType<typeof useQueryClient>) {
+	let recentInvalidated = false;
+	return createPositionSaver(async (id, seconds) => {
+		const at = nextAttemptAt();
+		try {
+			const saved = await transport.recordPosition(id, seconds);
+			clearPosition(id, at);
+			const savedId = saved.mediaId;
+			client.setQueryData(['progress', savedId], saved);
+			let missingRecent = false;
+			client.setQueryData<StudyProgress[]>(keys.recent, (items) => {
+				if (items === undefined) {
+					missingRecent = true;
+					return undefined;
+				}
+				return [saved, ...items.filter((item) => item.mediaId !== savedId)];
+			});
+			if (missingRecent && !recentInvalidated) {
+				recentInvalidated = true;
+				void client.invalidateQueries({ queryKey: keys.recent });
+			} else if (!missingRecent) {
+				recentInvalidated = false;
+			}
+			return saved;
+		} catch (cause) {
+			queuePosition({ mediaId: id, positionSeconds: seconds, at });
+			throw cause;
+		}
+	});
 }
 
 /** The modules and lessons whose titles contain the text; a module is kept when one of its lessons matches. */
