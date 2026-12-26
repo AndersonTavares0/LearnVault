@@ -90,21 +90,32 @@ impl std::error::Error for CourseRootError {}
 /// Callers run it before replacing the file, so a corrupted list or one written by a newer
 /// version is never lost. An error means the file must not be replaced.
 pub fn preserve_unreadable(path: &Path) -> std::io::Result<()> {
+    let (_directory, mut staged) =
+        crate::db::private_staging_file(path).map_err(|error| match error {
+            crate::Error::BackupIo { source, .. } => source,
+            other => std::io::Error::other(other),
+        })?;
+    {
+        let mut source = std::fs::File::open(path)?;
+        std::io::copy(&mut source, staged.as_file_mut())?;
+    }
+    staged.as_file().sync_all()?;
     let mut attempt = 1u32;
-    let copy = loop {
+    loop {
         let mut name = path.as_os_str().to_owned();
         name.push(format!(".unreadable-{attempt}"));
         let candidate = PathBuf::from(name);
-        if std::fs::symlink_metadata(&candidate).is_err() {
-            break candidate;
+        match staged.persist_noclobber(&candidate) {
+            Ok(_) => return Ok(()),
+            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                staged = error.file;
+                attempt = attempt
+                    .checked_add(1)
+                    .ok_or_else(|| std::io::Error::other("too many unreadable copies"))?;
+            }
+            Err(error) => return Err(error.error),
         }
-        attempt += 1;
-    };
-    std::fs::copy(path, &copy)?;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(&copy)?
-        .sync_all()
+    }
 }
 
 /// Legacy identifier of the first library.
@@ -239,7 +250,9 @@ fn is_reparse_point(_metadata: &std::fs::Metadata) -> bool {
 mod tests {
     use std::path::Path;
 
-    use super::{CourseRoot, CourseRootError, course_id_from_path, course_title};
+    use super::{
+        CourseRoot, CourseRootError, course_id_from_path, course_title, preserve_unreadable,
+    };
     use tempfile::tempdir;
 
     #[test]
@@ -315,5 +328,32 @@ mod tests {
         assert_eq!(course_title(Path::new("/")), "Curso");
         // A purely numeric name is a valid title: only the absence of a name falls to the neutral one.
         assert_eq!(course_title(Path::new("42")), "42");
+    }
+
+    #[test]
+    fn preserve_unreadable_skips_existing_copy_without_clobbering() {
+        let temp = tempdir().unwrap();
+        let file = temp.path().join("courses.json");
+        let first = temp.path().join("courses.json.unreadable-1");
+        let second = temp.path().join("courses.json.unreadable-2");
+
+        std::fs::write(&first, b"existing-first-copy").unwrap();
+        std::fs::write(&file, b"\0corrupt-bytes\xff").unwrap();
+
+        preserve_unreadable(&file).unwrap();
+
+        assert_eq!(std::fs::read(&first).unwrap(), b"existing-first-copy");
+        assert_eq!(std::fs::read(&second).unwrap(), b"\0corrupt-bytes\xff");
+        let leftovers: Vec<_> = std::fs::read_dir(temp.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".learnvault-staging-")
+            })
+            .collect();
+        assert!(leftovers.is_empty());
     }
 }

@@ -662,10 +662,13 @@ fn import_course(
     if guard.iter().any(|registered| registered.id == course.id) {
         return Err(ImportFailure::Duplicate);
     }
-    // A parent or child of a registered course would give the same files two media ids.
-    if guard.iter().any(|registered| {
-        let (a, b) = (registered.root.as_path(), course.root.as_path());
-        a.starts_with(b) || b.starts_with(a)
+    // A parent or child of a registered course (including one on an absent drive) would give the
+    // same files two media ids once the drive returns.
+    if stored.iter().any(|entry| {
+        entry.id != course.id && {
+            let (a, b) = (entry.path.as_path(), course.root.as_path());
+            a.starts_with(b) || b.starts_with(a)
+        }
     }) {
         return Err(ImportFailure::Overlap);
     }
@@ -944,6 +947,38 @@ mod tests {
             course.parent().unwrap().to_str().unwrap(),
         );
         assert!(matches!(parent, Err(ImportFailure::Overlap)));
+    }
+
+    #[test]
+    fn import_rejects_overlap_with_absent_course_but_allows_exact_return() {
+        let temp = tempdir().unwrap();
+        let registry = temp.path().join("courses.json");
+        let drive = temp.path().join("drive");
+        let unplugged = temp.path().join("unplugged");
+        let course_dir = drive.join("Course");
+        let child_dir = course_dir.join("sub");
+        std::fs::create_dir_all(&child_dir).unwrap();
+        let canonical_course = course_dir.canonicalize().unwrap();
+
+        let stored = serde_json::json!({ "version": 1, "courses": [
+            { "id": "course-absent", "path": canonical_course },
+        ]});
+        write_registry_file(&registry, &stored.to_string());
+
+        // Simulate drive unplugged, then a partial folder recreated at the same path
+        // so the parent and child paths exist to be tested against the absent entry.
+        std::fs::rename(&drive, &unplugged).unwrap();
+        std::fs::create_dir_all(&child_dir).unwrap();
+
+        let courses = RwLock::new(Vec::new());
+        let parent_attempt = import_course(&courses, &registry, drive.to_str().unwrap());
+        assert!(matches!(parent_attempt, Err(ImportFailure::Overlap)));
+        let child_attempt = import_course(&courses, &registry, child_dir.to_str().unwrap());
+        assert!(matches!(child_attempt, Err(ImportFailure::Overlap)));
+
+        // Re-importing the exact returned course folder preserves its identity.
+        let returned = import_course(&courses, &registry, course_dir.to_str().unwrap()).unwrap();
+        assert_eq!(returned.id, "course-absent");
     }
 
     #[test]
