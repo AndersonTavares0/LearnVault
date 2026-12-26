@@ -1,13 +1,14 @@
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, ExternalLink, Highlighter, Keyboard, Minus, MoreHorizontal, PanelLeft, PanelRight, Plus, Quote, Search, StickyNote, Underline } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, ExternalLink, FileWarning, Highlighter, Keyboard, Minus, MoreHorizontal, PanelLeft, PanelRight, Plus, Quote, Search, StickyNote, Underline, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { usePdfAnnotationMutations, usePdfAnnotations } from '@/app/data';
+import { EmptyState } from '@/components/empty-state';
 import { PdfContents } from '@/components/player/pdf-contents';
 import { colorName, MARK_COLORS, PdfMarks } from '@/components/player/pdf-marks';
 import { useDraft } from '@/components/player/study-drafts';
 import { lessonNotesKey } from '@/components/player/study-notes';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -122,7 +123,9 @@ function useMedia(query: string) {
  */
 export function PdfReader({ file, courseId, initialPage, onPage, preferences, onPreferencesChange, course, tabs = [], openTab, leftOpen, onLeftOpen, rightOpen, onRightOpen }: Props) {
 	const [load, setLoad] = useState<Load>({ state: 'loading' });
+	const [retryKey, setRetryKey] = useState(0);
 	const [page, setPage] = useState(() => Math.max(1, initialPage ?? 1));
+	const [jumpBack, setJumpBack] = useState<{ from: number; to: number } | null>(null);
 	const [zoom, setZoom] = useState<number | 'fit'>('fit');
 	const [markColor, setMarkColor] = useState<PdfAnnotationColor>('yellow');
 	const wide = useMedia('(min-width: 640px)');
@@ -215,7 +218,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 			active = false;
 			void task?.destroy();
 		};
-	}, [url, file.name]);
+	}, [url, file.name, retryKey]);
 
 	const pages = load.state === 'ready' ? load.doc.numPages : 0;
 
@@ -290,7 +293,11 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 			frame.current = 0;
 			setScrollTop(element.scrollTop);
 			setViewport(element.clientHeight);
-			if (pages) setPage(pageAt(element.scrollTop, element.clientHeight, strideRef.current, pages, element.scrollHeight - element.clientHeight));
+			if (pages) {
+				const scrolled = pageAt(element.scrollTop, element.clientHeight, strideRef.current, pages, element.scrollHeight - element.clientHeight);
+				setPage(scrolled);
+				setJumpBack((previous) => (previous && Math.abs(scrolled - previous.to) >= 2 ? null : previous));
+			}
 		});
 	};
 
@@ -315,9 +322,11 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 		setSelection(null);
 	};
 
-	const go = (next: number) => {
+	const go = (next: number, { recordReturn = true }: { recordReturn?: boolean } = {}) => {
 		if (!pages) return;
 		const target = clampPage(next, pages);
+		if (recordReturn && Math.abs(target - current) > 1) setJumpBack({ from: current, to: target });
+		else if (jumpBack && Math.abs(target - jumpBack.to) >= 2) setJumpBack(null);
 		setPage(target);
 		if (mode === 'continuous') scrollTo(target);
 	};
@@ -504,7 +513,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 						<form role="search" aria-label={tr('Search in the document', 'Buscar no documento')} onSubmit={(event) => void runSearch(event)} className="flex h-8 w-36 items-center max-sm:flex-1 gap-1.5 rounded-lg border border-input touch:h-11 bg-card px-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 @min-[56rem]:w-[200px]">
 							<Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
 							<input ref={findInput} type="search" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeFind(); } }} aria-label={tr('Search in the document', 'Buscar no documento')} placeholder={tr('Search in the document', 'Buscar no documento')} disabled={searching} className="h-full min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground" />
-							{search && <span aria-hidden="true" className="text-2xs text-muted-foreground">{search.pages.length > 0 ? `${search.at + 1}/${search.pages.length}` : '0'}</span>}
+							{search && <span aria-hidden="true" className="shrink-0 whitespace-nowrap text-2xs text-muted-foreground">{search.pages.length > 0 ? `${search.at + 1}/${search.pages.length}` : tr('No matches', 'Sem resultados')}</span>}
 						</form>
 					)}
 					{search && search.pages.length > 0 && (
@@ -574,7 +583,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 
 			<div className={cn('grid min-h-0 flex-1 lg:grid-rows-[minmax(0,1fr)]', columns)}>
 				<aside ref={leftPanelRef} aria-label={tr('Contents panel', 'Painel de sumário')} className={cn('flex min-h-0 flex-col border-border bg-[var(--sheet-soft)] px-2 max-lg:order-2 max-lg:max-h-96 max-lg:border-t lg:border-r', !left && 'hidden')}>
-					{load.state === 'ready' && <PdfContents doc={load.doc} page={current} pages={pages} outline={outline?.docKey === docKey ? outline.items : null} onGo={go} course={course} />}
+					{(load.state === 'ready' || Boolean(course)) && <PdfContents doc={load.state === 'ready' ? load.doc : null} page={current} pages={pages} outline={outline?.docKey === docKey ? outline.items : null} onGo={go} course={course} />}
 				</aside>
 				<div role="toolbar" aria-label={tr('Mobile reader actions', 'Ações rápidas do leitor')} className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-border bg-card px-2 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] text-xs shadow-sm sm:hidden">
 					<button type="button" onClick={() => setLeft(!left)} aria-pressed={left} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-medium text-secondary-foreground hover:text-foreground aria-pressed:bg-[var(--segment)] aria-pressed:text-foreground">{tr('Contents', 'Sumário')}</button>
@@ -585,13 +594,36 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 
 				<div ref={area} className="relative min-h-0 min-w-0 bg-muted max-lg:order-1">
 					{load.state === 'error' ? (
-						<p role="alert" className="m-4 rounded-2xl border border-destructive/50 p-4 text-destructive">{load.message}</p>
+						<div className="px-5 py-6">
+							<EmptyState
+								icon={FileWarning}
+								title={tr('This PDF did not open', 'Este PDF não abriu')}
+								actions={
+									<>
+										<Button onClick={() => { setLoad({ state: 'loading' }); setRetryKey((value) => value + 1); }}>{tr('Try again', 'Tentar novamente')}</Button>
+										{url && <a href={url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'outline' })}>{tr('Open the original file', 'Abrir o arquivo original')}</a>}
+									</>
+								}
+							>
+								{load.message}
+							</EmptyState>
+						</div>
 					) : (
 						// The group takes focus so single-key shortcuts only act on the reader (WCAG 2.1.4).
 						// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions
 						<div ref={viewportRef} role="group" tabIndex={0} onKeyDown={onKeyDown} onScroll={mode === 'continuous' ? (event) => trackScroll(event.currentTarget) : undefined} aria-label={tr('PDF page', 'Página do PDF')} aria-keyshortcuts="ArrowLeft ArrowRight PageUp PageDown Home End j k g G + - n p h u" className="pdf-scroll h-[70vh] overflow-auto px-2 py-4 focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset sm:px-6 sm:py-7 lg:h-full">
 							<div ref={stage} className="mx-auto w-full max-w-4xl">
-								{load.state === 'loading' && <p role="status" className="p-8 text-center text-muted-foreground">{tr('Opening the PDF…', 'Abrindo o PDF…')}</p>}
+								{load.state === 'loading' && (
+									<div role="status" className="mx-auto w-full max-w-[42rem] rounded-sm border border-border bg-card p-8 shadow-xs" style={{ aspectRatio: `1 / ${DEFAULT_RATIO}` }}>
+										<p className="mb-6 text-center text-sm text-muted-foreground">{tr(`Opening page ${current}…`, `Abrindo a página ${current}…`)}</p>
+										<div aria-hidden="true" className="space-y-3">
+											<div className="h-5 w-2/5 rounded bg-muted motion-safe:animate-pulse" />
+											<div className="h-3.5 w-full rounded bg-muted motion-safe:animate-pulse" />
+											<div className="h-3.5 w-11/12 rounded bg-muted motion-safe:animate-pulse" />
+											<div className="h-3.5 w-4/5 rounded bg-muted motion-safe:animate-pulse" />
+										</div>
+									</div>
+								)}
 								{load.state === 'ready' && (
 									<div className="space-y-4">
 										{(mode === 'continuous' ? Array.from({ length: pages }, (_, index) => index + 1) : [current]).map((number) => (
@@ -632,6 +664,14 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 									<button type="button" onClick={() => void copySelection('quote')} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs touch:h-11 font-medium hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none"><Quote className="size-3.5" aria-hidden="true" />{tr('Quote', 'Citar')}</button>
 								</>
 							)}
+						</div>
+					)}
+					{jumpBack && load.state === 'ready' && (
+						<div className="pointer-events-none absolute inset-x-0 bottom-16 z-20 flex justify-center sm:bottom-4">
+							<Button type="button" variant="secondary" size="sm" className="pointer-events-auto rounded-full border border-border bg-card shadow-sm" onClick={() => { const back = jumpBack.from; setJumpBack(null); go(back, { recordReturn: false }); }}>
+								<Undo2 className="size-3.5" aria-hidden="true" />
+								{tr(`Back to page ${jumpBack.from}`, `Voltar à página ${jumpBack.from}`)}
+							</Button>
 						</div>
 					)}
 					<div role="status" aria-live="polite" className="pointer-events-none absolute top-2 left-1/2 max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-md bg-[#1B1C1D] px-2.5 py-1 text-center text-xs text-[#F4F4F5] empty:hidden">{copied === 'notes' ? tr('Saved to the lesson notes.', 'Salvo nas notas da aula.') : copied === 'failed' ? tr('That did not work. Try again.', 'Não funcionou. Tente de novo.') : copied === 'select' ? tr('Select text in the PDF first to mark it.', 'Selecione um texto no PDF primeiro para marcar.') : copied ? tr('Copied.', 'Copiado.') : ''}</div>

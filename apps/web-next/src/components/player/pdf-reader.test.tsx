@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { keys } from '@/app/data';
 import { studyDrafts } from '@/components/player/study-drafts';
@@ -21,11 +22,11 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-const open = async (props: Partial<{ initialPage: number | null; onPage: (page: number, pages: number) => void; onPreferencesChange: (next: unknown) => void; leftOpen: boolean; rightOpen: boolean }> = {}) => {
+const open = async (props: Partial<{ initialPage: number | null; onPage: (page: number, pages: number) => void; onPreferencesChange: (next: unknown) => void; leftOpen: boolean; rightOpen: boolean; course: ReactNode }> = {}) => {
 	const onPage = props.onPage ?? vi.fn();
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	client.setQueryData(keys.session, { user: admin, error: '' });
-	render(<QueryClientProvider client={client}><PdfReader file={file} courseId="c" initialPage={props.initialPage ?? null} onPage={onPage} preferences={createDefaultPlayerPreferences()} onPreferencesChange={props.onPreferencesChange ?? vi.fn()} leftOpen={props.leftOpen} rightOpen={props.rightOpen} /></QueryClientProvider>);
+	render(<QueryClientProvider client={client}><PdfReader file={file} courseId="c" initialPage={props.initialPage ?? null} onPage={onPage} preferences={createDefaultPlayerPreferences()} onPreferencesChange={props.onPreferencesChange ?? vi.fn()} leftOpen={props.leftOpen} rightOpen={props.rightOpen} course={props.course} /></QueryClientProvider>);
 	await screen.findByText('of 5');
 	return onPage;
 };
@@ -222,5 +223,71 @@ describe('PdfReader', () => {
 			raf.mockRestore();
 			window.matchMedia = origMatchMedia;
 		}
+	});
+
+	it('offers a return pill after jumping more than one page and hides it after use or reading two pages on', async () => {
+		vi.spyOn(transport, 'listPdfAnnotations').mockResolvedValue([]);
+		await open();
+		const reader = screen.getByRole('group', { name: 'PDF page' });
+
+		// Stepping one page does not show a return pill.
+		fireEvent.keyDown(reader, { key: 'j' });
+		expect(screen.queryByRole('button', { name: /Back to page/ })).toBeNull();
+
+		// Jumping more than one page offers to return, and clicking it goes back and clears the pill.
+		fireEvent.keyDown(reader, { key: 'End' });
+		const back = screen.getByRole('button', { name: 'Back to page 2' });
+		fireEvent.click(back);
+		expect((screen.getByLabelText('Page') as HTMLInputElement).value).toBe('2');
+		expect(screen.queryByRole('button', { name: /Back to page/ })).toBeNull();
+
+		// Reading 2 pages on after a jump also clears the pill.
+		fireEvent.change(screen.getByLabelText('Page'), { target: { value: '3' } });
+		// From 2 to 3 is 1 page; jump from 1 to 3 instead.
+		fireEvent.keyDown(reader, { key: 'Home' });
+		expect(screen.getByRole('button', { name: 'Back to page 3' })).toBeTruthy();
+		fireEvent.keyDown(reader, { key: 'j' }); // page 2: 1 page on, still visible
+		expect(screen.getByRole('button', { name: 'Back to page 3' })).toBeTruthy();
+		fireEvent.keyDown(reader, { key: 'j' }); // page 3: 2 pages on, gone
+		expect(screen.queryByRole('button', { name: /Back to page/ })).toBeNull();
+	});
+
+	it('shows No matches when search finds nothing', async () => {
+		vi.spyOn(transport, 'listPdfAnnotations').mockResolvedValue([]);
+		await open();
+		const field = screen.getByRole('searchbox', { name: 'Search in the document' });
+		fireEvent.change(field, { target: { value: 'dragon' } });
+		fireEvent.submit(field);
+		expect(await screen.findByText('No matches')).toBeTruthy();
+	});
+
+	it('recovers from a failed PDF load with EmptyState, Retry, Original file, and keeps Course contents usable', async () => {
+		vi.spyOn(transport, 'listPdfAnnotations').mockResolvedValue([]);
+		const pdfjs = await import('pdfjs-dist');
+		const getDoc = vi.spyOn(pdfjs, 'getDocument');
+		getDoc.mockImplementationOnce(() => ({ promise: Promise.reject(new Error('corrupt')), destroy: async () => undefined }) as never);
+
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		client.setQueryData(keys.session, { user: admin, error: '' });
+		render(
+			<QueryClientProvider client={client}>
+				<PdfReader
+					file={file}
+					courseId="c"
+					initialPage={4}
+					onPage={vi.fn()}
+					preferences={createDefaultPlayerPreferences()}
+					onPreferencesChange={vi.fn()}
+					course={<div>Course outline entry</div>}
+				/>
+			</QueryClientProvider>
+		);
+
+		expect(await screen.findByRole('heading', { name: 'This PDF did not open' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Open the original file' })).toBeTruthy();
+		expect(screen.getByText('Course outline entry')).toBeTruthy();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		expect(await screen.findByText('of 5')).toBeTruthy();
 	});
 });
