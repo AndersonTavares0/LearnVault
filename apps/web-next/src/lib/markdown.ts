@@ -39,6 +39,7 @@ export function safeHref(raw: string): string | null {
 
 // Linear-time inline scanner so untrusted or malformed text can never backtrack catastrophically.
 const WORD_CHAR = /[\p{L}\p{N}_]/u;
+const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 /** Parses `(url)` or `(url "title")` with at most one level of balanced parentheses, in linear time. */
 function parseLinkTarget(text: string, openParen: number): { url: string; end: number } | null {
@@ -122,8 +123,10 @@ export function parseInline(text: string): Inline[] {
 							out.push({ text: text.slice(labelStart, closeBracket).trim(), image: true });
 						} else {
 							const href = safeHref(target.url);
-							if (href) out.push({ text: text.slice(labelStart, closeBracket), href });
-							else out.push({ text: text.slice(i, target.end) });
+							const label = text.slice(labelStart, closeBracket);
+							if (href) out.push({ text: label, href });
+							else if (URL_SCHEME.test(target.url.trim())) out.push({ text: text.slice(i, target.end) });
+							else out.push({ text: label });
 						}
 						i = target.end;
 						continue;
