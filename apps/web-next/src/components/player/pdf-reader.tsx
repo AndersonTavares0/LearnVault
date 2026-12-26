@@ -429,8 +429,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 		{ keys: 'u', action: tr('Underline the selected text', 'Sublinhar o texto selecionado') },
 		{ keys: '?', action: tr('Open this shortcut sheet', 'Abrir esta lista de atalhos') }
 	];
-	const segment = (on: boolean) => cn('h-[26px] rounded-[5px] px-2 text-xs font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', on ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground');
-	const iconButton = 'size-8 pointer-coarse:size-11';
+	const segment = (on: boolean) => cn('h-7 rounded-md px-2 touch:h-11 text-xs font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', on ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground');
 	const separator = <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />;
 	const panelTabs = [{ id: 'marks', label: tr('Marks', 'Marcas'), count: marks.data?.length ?? 0 }, ...tabs];
 	const columns = left && right ? 'lg:grid-cols-[264px_minmax(0,1fr)_340px]' : left ? 'lg:grid-cols-[264px_minmax(0,1fr)]' : right ? 'lg:grid-cols-[minmax(0,1fr)_340px]' : 'lg:grid-cols-[minmax(0,1fr)]';
@@ -439,23 +438,23 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 	return (
 		<div className="@container flex min-h-0 flex-1 flex-col">
 			<div role="toolbar" aria-label={tr('PDF controls', 'Controles do PDF')} onKeyDown={bar.onKeyDown} className="flex min-h-[46px] flex-none flex-wrap items-center gap-x-1 gap-y-1 border-b border-border bg-[var(--sheet-soft)] px-3 py-1">
-				<Button {...bar.tab('left')} variant="ghost" size="icon" className={cn(iconButton, left && 'bg-muted')} aria-label={tr('Contents panel', 'Painel de sumário')} aria-pressed={left} onClick={() => setLeft(!left)}><PanelLeft strokeWidth={1.75} /></Button>
+				<Button {...bar.tab('left')} variant="ghost" size="icon-xs" className={cn(left && 'bg-muted')} aria-label={tr('Contents panel', 'Painel de sumário')} aria-pressed={left} onClick={() => setLeft(!left)}><PanelLeft strokeWidth={1.75} /></Button>
 				{separator}
-				<div className="flex items-center gap-1 text-[13px] text-muted-foreground">
-					{wide && <Button {...bar.tab('previous')} variant="ghost" size="icon" className={iconButton} aria-label={tr('Previous page', 'Página anterior')} disabled={current <= 1} onClick={() => go(current - 1)}><ChevronLeft /></Button>}
-					<Label htmlFor="pdf-page" className="text-[13px] font-normal text-muted-foreground">{tr('Page', 'Página')}</Label>
-					<Input id="pdf-page" type="number" inputMode="numeric" min={1} max={pages || undefined} value={current} disabled={!pages} onChange={(event) => go(Number(event.target.value))} className="pdf-page-field h-7 w-[46px] min-w-0 bg-card px-1 text-center font-mono text-[13px] font-medium tabular-nums text-foreground dark:bg-card" />
-					<span className="whitespace-nowrap font-mono tabular-nums">{tr(`of ${pages || '…'}`, `de ${pages || '…'}`)}</span>
-					{wide && <Button {...bar.tab('next')} variant="ghost" size="icon" className={iconButton} aria-label={tr('Next page', 'Próxima página')} disabled={!pages || current >= pages} onClick={() => go(current + 1)}><ChevronRight /></Button>}
+				<div className="flex items-center gap-1 text-xs text-muted-foreground">
+					{wide && <Button {...bar.tab('previous')} variant="ghost" size="icon-xs" aria-label={tr('Previous page', 'Página anterior')} disabled={current <= 1} onClick={() => go(current - 1)}><ChevronLeft /></Button>}
+					<Label htmlFor="pdf-page" className="text-xs font-normal text-muted-foreground">{tr('Page', 'Página')}</Label>
+					<Input id="pdf-page" type="number" inputMode="numeric" min={1} max={pages || undefined} value={current} disabled={!pages} onChange={(event) => go(Number(event.target.value))} className="pdf-page-field h-8 w-12 touch:h-11 min-w-0 bg-card px-1 text-center text-xs font-medium text-foreground dark:bg-card" />
+					<span className="whitespace-nowrap">{tr(`of ${pages || '…'}`, `de ${pages || '…'}`)}</span>
+					{wide && <Button {...bar.tab('next')} variant="ghost" size="icon-xs" aria-label={tr('Next page', 'Próxima página')} disabled={!pages || current >= pages} onClick={() => go(current + 1)}><ChevronRight /></Button>}
 				</div>
 				{wide && (
 					<>
 						{separator}
-						<Button {...bar.tab('zoomOut')} variant="ghost" size="icon" className={iconButton} aria-label={tr('Zoom out', 'Diminuir zoom')} onClick={() => setZoom(stepZoom(zoom, -1))}><Minus /></Button>
-						<span className="w-11 text-center font-mono text-[13px] tabular-nums" aria-live="polite">{zoomLabel}</span>
-						<Button {...bar.tab('zoomIn')} variant="ghost" size="icon" className={iconButton} aria-label={tr('Zoom in', 'Aumentar zoom')} onClick={() => setZoom(stepZoom(zoom, 1))}><Plus /></Button>
-						<Button {...bar.tab('fit')} variant="ghost" size="sm" className={cn('h-8 px-2.5 text-[13px] text-foreground', zoom === 'fit' && 'bg-muted')} aria-pressed={zoom === 'fit'} onClick={() => setZoom('fit')}>{tr('Fit to width', 'Ajustar à largura')}</Button>
-						<div role="radiogroup" aria-label={tr('Reading mode', 'Modo de leitura')} className="flex gap-0.5 rounded-[7px] bg-[var(--segment)] p-0.5">
+						<Button {...bar.tab('zoomOut')} variant="ghost" size="icon-xs" aria-label={tr('Zoom out', 'Diminuir zoom')} onClick={() => setZoom(stepZoom(zoom, -1))}><Minus /></Button>
+						<span className="w-11 text-center text-xs" aria-live="polite">{zoomLabel}</span>
+						<Button {...bar.tab('zoomIn')} variant="ghost" size="icon-xs" aria-label={tr('Zoom in', 'Aumentar zoom')} onClick={() => setZoom(stepZoom(zoom, 1))}><Plus /></Button>
+						<Button {...bar.tab('fit')} variant="ghost" size="xs" className={cn('text-foreground', zoom === 'fit' && 'bg-muted')} aria-pressed={zoom === 'fit'} onClick={() => setZoom('fit')}>{tr('Fit to width', 'Ajustar à largura')}</Button>
+						<div role="radiogroup" aria-label={tr('Reading mode', 'Modo de leitura')} className="flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
 							{([['continuous', tr('Continuous', 'Contínuo')], ['single', tr('Single page', 'Página')]] as const).map(([value, label]) => (
 								<button key={value} {...bar.tab(`mode-${value}`)} type="button" role="radio" aria-checked={mode === value} onClick={() => save({ pdfView: value as PdfView })} className={segment(mode === value)}>{label}</button>
 							))}
@@ -465,39 +464,39 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 				{wide && canMark && (
 					<>
 						{separator}
-						<div role="group" aria-label={tr('Mark tool', 'Ferramenta de marca')} className="flex h-8 items-center gap-0.5 rounded-[7px] border border-input bg-card px-1.5">
+						<div role="group" aria-label={tr('Mark tool', 'Ferramenta de marca')} className="flex h-8 items-center gap-0.5 rounded-lg border border-input bg-card px-1.5 touch:h-11">
 							<Highlighter aria-hidden="true" className="mr-1 size-4 text-secondary-foreground" strokeWidth={1.75} />
 							{MARK_COLORS.map((color) => (
-								<button key={color} {...bar.tab(`ink-${color}`)} type="button" aria-label={colorName(color)} aria-pressed={markColor === color} onClick={() => setMarkColor(color)} className="grid size-6 place-items-center rounded-full focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+								<button key={color} {...bar.tab(`ink-${color}`)} type="button" aria-label={colorName(color)} aria-pressed={markColor === color} onClick={() => setMarkColor(color)} className="grid size-6 place-items-center rounded-full touch:size-11 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 									<span className={cn('size-3.5 rounded-full border border-black/15', markColor === color && 'ring-2 ring-foreground ring-offset-1 ring-offset-card')} style={{ backgroundColor: PDF_MARK_COLORS[color] }} />
 								</button>
 							))}
 						</div>
 					</>
 				)}
-				<div className="ml-auto flex items-center gap-1">
+				<div className="ml-auto flex items-center gap-1 max-sm:w-full">
 					{load.state === 'ready' && (
-						<form role="search" aria-label={tr('Search in the document', 'Buscar no documento')} onSubmit={(event) => void runSearch(event)} className="flex h-8 w-36 items-center gap-1.5 rounded-[7px] border border-input bg-card px-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 @min-[56rem]:w-[200px]">
+						<form role="search" aria-label={tr('Search in the document', 'Buscar no documento')} onSubmit={(event) => void runSearch(event)} className="flex h-8 w-36 items-center max-sm:flex-1 gap-1.5 rounded-lg border border-input touch:h-11 bg-card px-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 @min-[56rem]:w-[200px]">
 							<Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
-							<input ref={findInput} type="search" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeFind(); } }} aria-label={tr('Search in the document', 'Buscar no documento')} placeholder={tr('Search in the document', 'Buscar no documento')} disabled={searching} className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground" />
-							{search && <span aria-hidden="true" className="font-mono text-[11px] text-muted-foreground">{search.pages.length > 0 ? `${search.at + 1}/${search.pages.length}` : '0'}</span>}
+							<input ref={findInput} type="search" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeFind(); } }} aria-label={tr('Search in the document', 'Buscar no documento')} placeholder={tr('Search in the document', 'Buscar no documento')} disabled={searching} className="h-full min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground" />
+							{search && <span aria-hidden="true" className="text-2xs text-muted-foreground">{search.pages.length > 0 ? `${search.at + 1}/${search.pages.length}` : '0'}</span>}
 						</form>
 					)}
 					{search && search.pages.length > 0 && (
 						<>
-							<Button type="button" variant="ghost" size="icon" className={iconButton} aria-label={tr('Previous result', 'Resultado anterior')} onClick={() => stepMatch(-1)}><ChevronUp /></Button>
-							<Button type="button" variant="ghost" size="icon" className={iconButton} aria-label={tr('Next result', 'Próximo resultado')} onClick={() => stepMatch(1)}><ChevronDown /></Button>
+							<Button type="button" variant="ghost" size="icon-xs" aria-label={tr('Previous result', 'Resultado anterior')} onClick={() => stepMatch(-1)}><ChevronUp /></Button>
+							<Button type="button" variant="ghost" size="icon-xs" aria-label={tr('Next result', 'Próximo resultado')} onClick={() => stepMatch(1)}><ChevronDown /></Button>
 						</>
 					)}
 					{wide && (
-						<div role="radiogroup" aria-label={tr('Reading theme', 'Tema de leitura')} className="flex gap-0.5 rounded-[7px] bg-[var(--segment)] p-0.5">
+						<div role="radiogroup" aria-label={tr('Reading theme', 'Tema de leitura')} className="flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
 							{([['paper', tr('Paper', 'Papel')], ['sepia', tr('Sepia', 'Sépia')], ['night', tr('Night', 'Noite')]] as const).map(([value, label]) => (
 								<button key={value} {...bar.tab(`theme-${value}`)} type="button" role="radio" aria-checked={theme === value} onClick={() => save({ pdfTheme: value as PdfTheme })} className={segment(theme === value)}>{label}</button>
 							))}
 						</div>
 					)}
 					<DropdownMenu>
-						<DropdownMenuTrigger render={<Button {...bar.tab('more')} variant="ghost" size="icon" className={iconButton} aria-label={tr('More reader options', 'Mais opções do leitor')} />}><MoreHorizontal /></DropdownMenuTrigger>
+						<DropdownMenuTrigger render={<Button {...bar.tab('more')} variant="ghost" size="icon-xs" aria-label={tr('More reader options', 'Mais opções do leitor')} />}><MoreHorizontal /></DropdownMenuTrigger>
 						<DropdownMenuContent align="end" className="max-h-80 w-64 overflow-y-auto">
 							<DropdownMenuGroup>
 							<DropdownMenuLabel className="space-y-0.5 whitespace-normal font-normal text-muted-foreground">
@@ -591,7 +590,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 							onMouseDown={(event: MouseEvent) => event.preventDefault()}
 							className="absolute z-10 flex -translate-x-1/2 items-center gap-0.5 rounded-[9px] bg-[#1B1C1D] p-1 text-[#F4F4F5] shadow-[0_12px_28px_-10px_rgba(0,0,0,0.5)]">
 							{MARK_COLORS.map((color) => (
-								<button key={color} type="button" aria-label={tr(`Highlight in ${colorName(color).toLowerCase()}`, `Destacar em ${colorName(color).toLowerCase()}`)} aria-keyshortcuts={color === markColor ? 'h' : undefined} disabled={create.isPending} onClick={() => { setMarkColor(color); mark('highlight', color); }} className="grid size-7 place-items-center rounded-md hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none">
+								<button key={color} type="button" aria-label={tr(`Highlight in ${colorName(color).toLowerCase()}`, `Destacar em ${colorName(color).toLowerCase()}`)} aria-keyshortcuts={color === markColor ? 'h' : undefined} disabled={create.isPending} onClick={() => { setMarkColor(color); mark('highlight', color); }} className="grid size-7 place-items-center rounded-md touch:size-11 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none">
 									<span className="size-3.5 rounded-full border border-white/30" style={{ backgroundColor: PDF_MARK_COLORS[color] }} />
 								</button>
 							))}
@@ -600,12 +599,12 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 								['underline', Underline, tr('Underline', 'Sublinhar')],
 								['note', StickyNote, tr('Add note', 'Nota')]
 							] as const).map(([kind, Icon, label]) => (
-								<button key={kind} type="button" aria-keyshortcuts={kind === 'underline' ? 'u' : undefined} disabled={create.isPending} onClick={() => mark(kind)} className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none"><Icon className="size-3.5" aria-hidden="true" />{label}</button>
+								<button key={kind} type="button" aria-keyshortcuts={kind === 'underline' ? 'u' : undefined} disabled={create.isPending} onClick={() => mark(kind)} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs touch:h-11 font-medium hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none"><Icon className="size-3.5" aria-hidden="true" />{label}</button>
 							))}
 							{typeof navigator !== 'undefined' && navigator.clipboard && (
 								<>
-									<button type="button" onClick={() => void copySelection('text')} className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none"><Copy className="size-3.5" aria-hidden="true" />{tr('Copy', 'Copiar')}</button>
-									<button type="button" onClick={() => void copySelection('quote')} className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none"><Quote className="size-3.5" aria-hidden="true" />{tr('Quote', 'Citar')}</button>
+									<button type="button" onClick={() => void copySelection('text')} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs touch:h-11 font-medium hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none"><Copy className="size-3.5" aria-hidden="true" />{tr('Copy', 'Copiar')}</button>
+									<button type="button" onClick={() => void copySelection('quote')} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs touch:h-11 font-medium hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none"><Quote className="size-3.5" aria-hidden="true" />{tr('Quote', 'Citar')}</button>
 								</>
 							)}
 						</div>
@@ -616,12 +615,12 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 				<p role="status" aria-live="polite" className="sr-only">{pages ? tr(`Page ${current} of ${pages}`, `Página ${current} de ${pages}`) : ''}</p>
 
 				{studySyncSupported && mediaId && (
-					<aside aria-label={tr('Marks panel', 'Painel de marcações')} className={cn('flex min-h-0 flex-col border-border bg-card px-5 max-lg:order-3 max-lg:border-t lg:border-l', !right && 'hidden')}>
-						<div role="tablist" aria-label={tr('Lesson tools', 'Ferramentas da aula')} className="flex flex-none border-b border-border">
+					<aside aria-label={tr('Marks panel', 'Painel de marcações')} className={cn('flex min-h-0 min-w-0 flex-col border-border bg-card px-5 max-lg:order-3 max-lg:border-t lg:border-l', !right && 'hidden')}>
+						<div role="tablist" aria-label={tr('Lesson tools', 'Ferramentas da aula')} className="flex flex-none overflow-x-auto overflow-y-hidden border-b border-border">
 							{panelTabs.map((tab) => (
 								<button key={tab.id} type="button" role="tab" id={`pdf-tab-${tab.id}`} aria-selected={activePanel === tab.id} aria-controls={`pdf-panel-${tab.id}`} onClick={() => setPanelTab(tab.id)}
-									className={cn('-mb-px mr-4 inline-flex h-10 items-center gap-1.5 border-b-2 px-0.5 text-[13px] font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', activePanel === tab.id ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>
-									{tab.label}{tab.count !== undefined && <span className="font-mono text-[11px] tabular-nums text-muted-foreground">{tab.count}</span>}
+									className={cn('mr-4 inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 touch:h-11 px-0.5 text-xs font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', activePanel === tab.id ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>
+									{tab.label}{tab.count !== undefined && <span className="text-2xs text-muted-foreground">{tab.count}</span>}
 								</button>
 							))}
 						</div>
