@@ -1,6 +1,6 @@
 import { formatMinutes } from '@/lib/catalog';
 import { tr } from '@/lib/i18n';
-import { parseMarkdown, type Block, type Inline } from '@/lib/markdown';
+import { parseMarkdown, safeHref, type Block, type Inline } from '@/lib/markdown';
 import type { ReviewRating } from '@/lib/transport';
 
 /** Anki's plain-text exchange: one card per line, front and back separated by a tab. */
@@ -296,9 +296,15 @@ function htmlToMarkdown(raw: string): string {
 			const heading = inner.trim();
 			return heading ? `\n${Number(tag[1]) >= 3 ? '###' : '##'} ${heading}\n` : '';
 		}
+		if (tag === 'a') {
+			const href = safeHref(node.getAttribute('href') ?? '');
+			const label = inner.trim();
+			return href && !href.startsWith('#') && label ? `[${label}](${href})` : inner;
+		}
 		if (tag === 'ul' || tag === 'ol') {
 			const items = Array.from(node.children).filter((child) => child.tagName.toLowerCase() === 'li');
-			return `\n${items.map((item, index) => `${tag === 'ol' ? index + 1 + '.' : '-'} ${childrenText(item, depth + 1).trim()}`).join('\n')}\n`;
+			const start = tag === 'ol' ? Math.max(1, Number.parseInt(node.getAttribute('start') ?? '1', 10) || 1) : 1;
+			return `\n${items.map((item, index) => `${tag === 'ol' ? start + index + '.' : '-'} ${childrenText(item, depth + 1).trim()}`).join('\n')}\n`;
 		}
 		if (tag === 'li') return `\n- ${inner.trim()}\n`;
 		if (tag === 'p') return `\n\n${inner}\n\n`;
