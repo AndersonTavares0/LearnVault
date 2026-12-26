@@ -126,4 +126,57 @@ describe('MediaPlayer preferences', () => {
 		act(() => { vi.advanceTimersByTime(600); });
 		expect(player.querySelector('[data-player-feedback]')).toBeNull();
 	});
+
+	it('keeps 10s skip buttons visible on phones, handles touch double-tap stacking, and wires Media Session API', async () => {
+		const handlers = new Map<string, ((details?: Record<string, number>) => void) | null>();
+		const mediaSessionMock = {
+			metadata: null as unknown,
+			playbackState: 'none',
+			setActionHandler: vi.fn((action: string, handler: ((details?: Record<string, number>) => void) | null) => { handlers.set(action, handler); })
+		};
+		class FakeMediaMetadata {
+			title: string; artist: string; album: string; artwork: unknown[];
+			constructor(init: { title?: string; artist?: string; album?: string; artwork?: unknown[] }) {
+				this.title = init.title ?? ''; this.artist = init.artist ?? ''; this.album = init.album ?? ''; this.artwork = init.artwork ?? [];
+			}
+		}
+		Object.defineProperty(navigator, 'mediaSession', { value: mediaSessionMock, configurable: true });
+		vi.stubGlobal('MediaMetadata', FakeMediaMetadata);
+
+		const coverCatalog: Catalog = { ...catalog, nodes: [{ ...catalog.nodes[0], coverVersion: 3 }] };
+		const { router } = renderApp('/course/c/c%2FOne', { catalog: coverCatalog });
+		const player = await screen.findByRole('group', { name: 'Media player' });
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		Object.defineProperty(video, 'duration', { value: 200, configurable: true });
+		video.currentTime = 50;
+
+		// Back 10s / Forward 10s are always shown on phones; inline speed select is hidden on phones.
+		expect(screen.getByRole('button', { name: 'Back 10s' }).className).not.toContain('hidden');
+		expect(screen.getByRole('button', { name: 'Forward 10s' }).className).not.toContain('hidden');
+		expect(screen.getByRole('combobox', { name: 'Speed' }).className).toContain('hidden');
+
+		// Touch double-tap on right third seeks +10s and adds up to +20s on a third tap.
+		vi.spyOn(video, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 300, top: 0, bottom: 169, right: 300, height: 169, x: 0, y: 0, toJSON: () => ({}) });
+		fireEvent.pointerUp(video, { pointerType: 'touch', clientX: 250 });
+		fireEvent.pointerUp(video, { pointerType: 'touch', clientX: 250 });
+		expect(video.currentTime).toBe(60);
+		expect(player.querySelector('[data-player-feedback]')?.textContent).toBe('+10 s');
+		fireEvent.pointerUp(video, { pointerType: 'touch', clientX: 250 });
+		expect(video.currentTime).toBe(70);
+		expect(player.querySelector('[data-player-feedback]')?.textContent).toBe('+20 s');
+
+		// Media Session metadata and handlers.
+		const meta = mediaSessionMock.metadata as FakeMediaMetadata;
+		expect(meta.title).toBe('One');
+		expect(meta.artist).toBe('Course');
+		expect(meta.artwork).toHaveLength(1);
+		handlers.get('seekforward')?.({ seekOffset: 10 });
+		expect(video.currentTime).toBe(80);
+		handlers.get('seekto')?.({ seekTime: 120 });
+		expect(video.currentTime).toBe(120);
+		act(() => { handlers.get('nexttrack')?.(); });
+		expect(router.state.location.pathname).toBe('/course/c/c%2FTwo');
+
+		vi.unstubAllGlobals();
+	});
 });

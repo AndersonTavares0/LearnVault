@@ -552,6 +552,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							onTranscript={hasNotes && playableMedia ? toggleTranscript : undefined}
 							handle={(value) => { player.current = value; }}
 							audioHeading={audioLesson ? { title: displayTitle, context: [moduleTitle, position >= 0 ? tr(`Track ${position + 1} of ${sequence.length}`, `Faixa ${position + 1} de ${sequence.length}`) : null].filter(Boolean).join(' · '), action: favoriteButton } : undefined}
+							mediaSession={{ title: displayTitle, artist: course.title, album: moduleTitle ?? undefined, artworkUrl: transport.coverUrl(courseId, course.coverVersion) }}
+							onPrevious={previous ? () => goTo(previous.path) : undefined}
+							onNext={next ? () => goTo(next.path) : undefined}
 						/>
 						</ErrorBoundary>
 						)}

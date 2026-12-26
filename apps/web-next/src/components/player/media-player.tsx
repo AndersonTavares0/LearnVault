@@ -58,6 +58,10 @@ type Props = {
 	handle: (handle: PlayerHandle | null) => void;
 	/** For audio, the lesson's title block moves into the stage beside the cover. */
 	audioHeading?: { title: string; context?: string; action?: ReactNode };
+	/** Metadata for the browser/lock-screen Media Session API. */
+	mediaSession?: { title: string; artist: string; album?: string; artworkUrl?: string | null };
+	onPrevious?: () => void;
+	onNext?: () => void;
 };
 
 const SAVE_INTERVAL_MS = 5000;
@@ -65,8 +69,20 @@ const SUBTITLE_SLICE_LIMIT = 512 * 1024;
 const IDLE_HIDE_MS = 3000;
 const LOADING_DELAY_MS = 400;
 const FEEDBACK_MS = 600;
+const DOUBLE_TAP_MS = 300;
+const SINGLE_TAP_DELAY_MS = 250;
 const RAISED_CUE_LINE = -4;
 const originalCueLines = new WeakMap<VTTCue, LineAndPositionSetting>();
+
+function sameOriginArtwork(url: string | null | undefined): MediaImage[] {
+	if (!url || typeof window === 'undefined') return [];
+	try {
+		const resolved = new URL(url, window.location.href);
+		return resolved.origin === window.location.origin ? [{ src: resolved.href }] : [];
+	} catch {
+		return [];
+	}
+}
 
 /** Raises bottom-aligned WebVTT cues while the overlay control bar is visible, and restores them when it hides. */
 function syncCueLines(element: HTMLMediaElement | null, raise: boolean) {
@@ -123,7 +139,7 @@ function useCaptions(subtitle: FileEntry | null, courseId: string) {
 	return { src: null, message, download: url };
 }
 
-export function MediaPlayer({ lesson, courseId, remote = false, initialPosition, exactPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onActivity, onTime, onDuration, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, transcriptOpen = false, onTranscript, handle, audioHeading }: Props) {
+export function MediaPlayer({ lesson, courseId, remote = false, initialPosition, exactPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onActivity, onTime, onDuration, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, transcriptOpen = false, onTranscript, handle, audioHeading, mediaSession, onPrevious, onNext }: Props) {
 	const lessonPreference = preferences.lessons[lessonPreferenceKey(courseId, lesson.path)] ?? {};
 	const available = (files: FileEntry[]) => files.filter((file) => file.availability?.trim().toLowerCase() !== 'missing');
 	const playable = selectPlayableMedia(lesson.media, preferredMediaId ?? lessonPreference.mediaId);
@@ -194,6 +210,9 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const [feedback, setFeedback] = useState<{ text: string; key: number } | null>(null);
 	const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const [seekPreview, setSeekPreview] = useState<{ pct: number; seconds: number } | null>(null);
+	const lastTap = useRef<{ time: number; side: 'left' | 'right' | 'center'; count: number } | null>(null);
+	const singleTapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const lastTouchAt = useRef(0);
 	const showFeedback = useCallback((text: string) => {
 		if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
 		setFeedback((prev) => ({ text, key: (prev?.key ?? 0) + 1 }));
@@ -202,6 +221,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	useEffect(() => () => {
 		if (idleTimer.current) clearTimeout(idleTimer.current);
 		if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
+		if (singleTapTimer.current) clearTimeout(singleTapTimer.current);
 	}, []);
 	useEffect(() => {
 		if (!loading) {
@@ -293,8 +313,47 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	};
 	const seekRef = useRef(seek);
 	useEffect(() => { seekRef.current = seek; });
+	const absoluteTimeRef = useRef(absoluteTime);
+	useEffect(() => { absoluteTimeRef.current = absoluteTime; });
+	const navRef = useRef({ onPrevious, onNext });
+	useEffect(() => { navRef.current = { onPrevious, onNext }; });
 	const handleRef = useRef(handle);
 	useEffect(() => { handleRef.current = handle; });
+
+	// Media Session API for lock-screen and hardware media controls (feature-detected).
+	useEffect(() => {
+		const session = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+		if (!session || !activeSource) return;
+		if (typeof MediaMetadata === 'function') {
+			session.metadata = new MediaMetadata({
+				title: mediaSession?.title ?? lesson.title,
+				artist: mediaSession?.artist ?? '',
+				album: mediaSession?.album ?? '',
+				artwork: sameOriginArtwork(mediaSession?.artworkUrl)
+			});
+		}
+		const setHandler = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+			if (typeof session.setActionHandler !== 'function') return;
+			try { session.setActionHandler(action, handler); } catch { /* action not supported in this browser */ }
+		};
+		setHandler('previoustrack', onPrevious ? () => navRef.current.onPrevious?.() : null);
+		setHandler('nexttrack', onNext ? () => navRef.current.onNext?.() : null);
+		setHandler('seekbackward', (details) => seekRef.current(absoluteTimeRef.current() - (details.seekOffset ?? 10)));
+		setHandler('seekforward', (details) => seekRef.current(absoluteTimeRef.current() + (details.seekOffset ?? 10)));
+		setHandler('seekto', (details) => { if (typeof details.seekTime === 'number') seekRef.current(details.seekTime); });
+		return () => {
+			setHandler('previoustrack', null);
+			setHandler('nexttrack', null);
+			setHandler('seekbackward', null);
+			setHandler('seekforward', null);
+			setHandler('seekto', null);
+			if ('metadata' in session) session.metadata = null;
+		};
+	}, [activeSource, lesson.title, mediaSession?.title, mediaSession?.artist, mediaSession?.album, mediaSession?.artworkUrl, Boolean(onPrevious), Boolean(onNext)]);
+	useEffect(() => {
+		const session = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+		if (session && activeSource) session.playbackState = playing ? 'playing' : 'paused';
+	}, [playing, activeSource]);
 	useEffect(() => {
 		const sink = handleRef.current;
 		sink({
@@ -820,8 +879,8 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			{seekControl}
 			<div role="toolbar" aria-label={tr('Player controls', 'Controles do player')} className="flex flex-wrap items-center gap-x-0.5 max-sm:-mx-2">
 				<Button variant="ghost" size="icon-sm" className={look} onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} title={playing ? tr('Pause (K)', 'Pausar (K)') : tr('Play (K)', 'Reproduzir (K)')} aria-keyshortcuts="k Space">{playing ? <Pause /> : <Play />}</Button>
-				<Button variant="ghost" size="icon-sm" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() - 10)} title={tr('Back 10 s (J)', 'Voltar 10 s (J)')} aria-keyshortcuts="ArrowLeft j"><Rewind /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
-				<Button variant="ghost" size="icon-sm" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() + 10)} title={tr('Forward 10 s (L)', 'Avançar 10 s (L)')} aria-keyshortcuts="ArrowRight l"><FastForward /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
+				<Button variant="ghost" size="icon-sm" className={look} onClick={() => seek(absoluteTime() - 10)} title={tr('Back 10 s (J)', 'Voltar 10 s (J)')} aria-keyshortcuts="ArrowLeft j"><Rewind /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
+				<Button variant="ghost" size="icon-sm" className={look} onClick={() => seek(absoluteTime() + 10)} title={tr('Forward 10 s (L)', 'Avançar 10 s (L)')} aria-keyshortcuts="ArrowRight l"><FastForward /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
 				<Button variant="ghost" size="icon-sm" className={cn(look, 'max-sm:hidden')} aria-pressed={muted} onClick={toggleMute} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} title={muted ? tr('Unmute (M)', 'Ativar o som (M)') : tr('Mute (M)', 'Silenciar (M)')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
 				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => setPlayerVolume(Number(event.target.value))} style={{ '--p': `${muted ? 0 : volume * 100}%` } as React.CSSProperties} className={cn('player-seek hidden h-9 w-20 cursor-pointer touch:h-11 sm:block', onVideo && 'player-seek-video')} />
 				<span className="mx-0.5 text-xs max-[359px]:hidden sm:mx-2"><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}{total > 0 && <span className={onVideo ? 'text-white/70' : 'text-muted-foreground'}> / {formatDuration(total)}</span>}</span>
@@ -832,7 +891,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 						<Button variant="ghost" size="sm" className={look} aria-pressed onClick={cycleLoop}><Repeat />{loopText}</Button>
 					)}
 					<Label htmlFor="player-speed" className="sr-only">{tr('Speed', 'Velocidade')}</Label>
-					<select id="player-speed" value={speed} title={tr('Speed ([ / ])', 'Velocidade ([ / ])')} onChange={(event) => changeSpeed(Number(event.target.value) as PlaybackSpeed)} className={cn('h-9 w-12 cursor-pointer appearance-none rounded-lg bg-transparent px-1 text-center text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:h-11 sm:w-14', onVideo ? 'text-white hover:bg-white/20 [&>option]:bg-card [&>option]:text-foreground' : 'hover:bg-muted')} aria-keyshortcuts="[ ]">
+					<select id="player-speed" value={speed} title={tr('Speed ([ / ])', 'Velocidade ([ / ])')} onChange={(event) => changeSpeed(Number(event.target.value) as PlaybackSpeed)} className={cn('hidden h-9 w-12 cursor-pointer appearance-none rounded-lg bg-transparent px-1 text-center text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:h-11 sm:block sm:w-14', onVideo ? 'text-white hover:bg-white/20 [&>option]:bg-card [&>option]:text-foreground' : 'hover:bg-muted')} aria-keyshortcuts="[ ]">
 						{PLAYBACK_SPEEDS.map((value) => <option key={value} value={value}>{value}×</option>)}
 					</select>
 					{settingsMenu}
@@ -850,6 +909,40 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			lastPointer.current = { x: event.clientX, y: event.clientY };
 			wakeControls();
 		}
+	};
+	const onVideoClick = () => {
+		if (performance.now() - lastTouchAt.current < 500) return;
+		togglePlay();
+	};
+	const onVideoPointerUp = (event: PointerEvent<HTMLVideoElement>) => {
+		if (event.pointerType !== 'touch') return;
+		lastTouchAt.current = performance.now();
+		const rect = event.currentTarget.getBoundingClientRect();
+		const ratio = rect.width > 0 ? (event.clientX - rect.left) / rect.width : 0.5;
+		const side: 'left' | 'right' | 'center' = ratio < 1 / 3 ? 'left' : ratio > 2 / 3 ? 'right' : 'center';
+		if (singleTapTimer.current) {
+			clearTimeout(singleTapTimer.current);
+			singleTapTimer.current = null;
+		}
+		const nowMs = performance.now();
+		if (side !== 'center' && lastTap.current && lastTap.current.side === side && nowMs - lastTap.current.time <= DOUBLE_TAP_MS) {
+			const count = lastTap.current.count + 1;
+			lastTap.current = { time: nowMs, side, count };
+			seek(absoluteTime() + (side === 'right' ? 10 : -10));
+			showFeedback(side === 'right' ? `+${count * 10} s` : `−${count * 10} s`);
+			return;
+		}
+		lastTap.current = { time: nowMs, side, count: 0 };
+		singleTapTimer.current = setTimeout(() => {
+			singleTapTimer.current = null;
+			lastTap.current = null;
+			if (phone && fullscreen) {
+				if (controlsVisible) setIdle(true);
+				else wakeControls();
+			} else {
+				togglePlay();
+			}
+		}, SINGLE_TAP_DELAY_MS);
 	};
 	const playerGroup = (
 		// The group takes focus so single-key shortcuts only act on the player (WCAG 2.1.4).
@@ -879,7 +972,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 				<audio key={attempt} {...mediaProps}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default={captionsOn} />}</audio>
 			) : (
 				// eslint-disable-next-line jsx-a11y/media-has-caption
-				<video key={attempt} {...mediaProps} onClick={togglePlay} className={cn('aspect-video w-full bg-black sm:max-lg:max-h-[40svh] lg:max-h-[calc(100svh-14rem)]', controlsVisible ? 'cursor-pointer' : 'cursor-none')}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default={captionsOn} />}</video>
+				<video key={attempt} {...mediaProps} onClick={onVideoClick} onPointerUp={onVideoPointerUp} className={cn('aspect-video w-full bg-black sm:max-lg:max-h-[40svh] lg:max-h-[calc(100svh-14rem)]', controlsVisible ? 'cursor-pointer' : 'cursor-none')}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default={captionsOn} />}</video>
 			)}
 			{kind === 'video' && showLoading && (
 				<div role="status" aria-live="polite" className="pointer-events-none absolute top-1/2 left-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-black/75 px-4 py-2 text-xs font-medium text-white">
