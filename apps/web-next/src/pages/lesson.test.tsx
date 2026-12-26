@@ -761,4 +761,15 @@ describe('lesson page', () => {
 		expect(video.currentTime).toBe(0);
 	});
 
+	it('hides transcoding options for remote courses even when server transcoding is enabled', async () => {
+		vi.spyOn(transport, 'mediaCapabilities').mockResolvedValue({ transcoding: true });
+		const remoteCatalog: Catalog = { ...catalog, nodes: [{ ...catalog.nodes[0], remote: true }] };
+		const { client } = renderApp('/course/c/c%2FOne', { catalog: remoteCatalog });
+		await screen.findByLabelText('Lesson player: One');
+		await waitFor(() => expect(client.getQueryState(['media-capabilities'])?.status).toBe('success'));
+		fireEvent.click(screen.getByRole('button', { name: 'Player settings' }));
+		await screen.findByRole('menuitem', { name: 'Loop a section' });
+		expect(screen.queryByRole('menuitem', { name: 'Play with transcoding' })).toBeNull();
+	});
+
 });

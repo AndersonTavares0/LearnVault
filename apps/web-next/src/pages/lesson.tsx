@@ -499,6 +499,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						<MediaPlayer
 							lesson={lesson}
 							courseId={courseId}
+							remote={course.remote}
 							initialPosition={resumeAt}
 							exactPosition={requestedPosition !== null}
 							preferredMediaId={preferredMediaId}

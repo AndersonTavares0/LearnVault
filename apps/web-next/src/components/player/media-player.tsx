@@ -25,6 +25,8 @@ export type PlayerHandle = { seek: (seconds: number) => void; pause: () => void;
 type Props = {
 	lesson: Lesson;
 	courseId: string;
+	/** Remote courses (SMB/WebDAV) do not support server transcoding. */
+	remote?: boolean;
 	initialPosition: number | null;
 	/** The learner asked for this position (a link names it), so it is kept even at the end of the lesson. */
 	exactPosition?: boolean;
@@ -91,7 +93,7 @@ function useCaptions(subtitle: FileEntry | null, courseId: string) {
 	return { src: null, message, download: url };
 }
 
-export function MediaPlayer({ lesson, courseId, initialPosition, exactPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onTime, onDuration, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, transcriptOpen = false, onTranscript, handle, audioHeading }: Props) {
+export function MediaPlayer({ lesson, courseId, remote = false, initialPosition, exactPosition, preferredMediaId, onSelectMedia, preferences, onPreferencesChange, onPosition, onEnded, onTime, onDuration, onOpenNotes, bookmarks = [], markers = [], cinema = false, onCinema, transcriptOpen = false, onTranscript, handle, audioHeading }: Props) {
 	const lessonPreference = preferences.lessons[lessonPreferenceKey(courseId, lesson.path)] ?? {};
 	const available = (files: FileEntry[]) => files.filter((file) => file.availability?.trim().toLowerCase() !== 'missing');
 	const playable = selectPlayableMedia(lesson.media, preferredMediaId ?? lessonPreference.mediaId);
@@ -100,6 +102,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, exactPosition, 
 	const rescan = useRescan();
 	const isAdmin = Boolean(useSession().data?.user?.isAdmin);
 	const capabilities = useQuery({ queryKey: ['media-capabilities'], staleTime: Infinity, queryFn: () => transport.mediaCapabilities() });
+	const canTranscode = Boolean(capabilities.data?.transcoding && !remote);
 	const mediaId = playable?.mediaId ?? null;
 	const addBookmark = useBookmarkMutations(mediaId).create;
 	const source = playable ? transport.mediaUrl(playable, courseId) : null;
@@ -382,7 +385,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, exactPosition, 
 		if (answer === 0) return [tr('The server did not answer.', 'O servidor não respondeu.'), tr('Check that LearnVault is running and that this device is on the same network, then try again. Your place in the lesson is kept.', 'Verifique se o LearnVault está em execução e se este dispositivo está na mesma rede, depois tente de novo. Seu ponto na aula fica guardado.')];
 		if (answer === 503) return [tr('The server is busy right now.', 'O servidor está ocupado agora.'), tr('Too many streams are open or the server is under load. Wait a moment and try again; nothing is lost.', 'Há muitas reproduções abertas ou o servidor está sobrecarregado. Espere um momento e tente de novo; nada foi perdido.')];
 		if (errorCode === 4 && delivered) {
-			const recovery = capabilities.data?.transcoding
+			const recovery = canTranscode
 				? tr('Try compatibility mode.', 'Tente o modo de compatibilidade.')
 				: capabilities.data?.systemPlayer
 					? tr('Try opening the file in the system player.', 'Tente abrir o arquivo no reprodutor do sistema.')
@@ -394,7 +397,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, exactPosition, 
 		}
 		if (errorCode === 3) return [tr('The media could not be decoded.', 'Não foi possível reproduzir o arquivo.'), tr('The file may be damaged or use a codec your hardware cannot decode.', 'O arquivo pode estar danificado ou usar um formato incompatível com este dispositivo.')];
 		return [tr('Could not load this media.', 'Não foi possível carregar esta mídia.'), tr('The file may have moved or its drive may be disconnected. Reconnect it and use Refresh courses in My learning; your progress is kept.', 'O arquivo pode ter sido movido ou o disco desconectado. Reconecte e use Atualizar cursos no Início; seu progresso fica salvo.')];
-	}, [capabilities.data?.systemPlayer, capabilities.data?.transcoding, answer, delivered, errorCode]);
+	}, [capabilities.data?.systemPlayer, canTranscode, answer, delivered, errorCode]);
 
 	if (!activeSource) {
 		const missing = mediaAvailability(lesson.media) === 'missing';
@@ -563,7 +566,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, exactPosition, 
 						<span aria-hidden="true" className="ml-auto font-mono text-xs text-[#A8AAAD]">.{subtitleFormat(subtitle.path) || 'vtt'}</span>
 					</DropdownMenuItem>
 				)}
-				{capabilities.data?.transcoding && (
+				{canTranscode && (
 					<DropdownMenuItem onClick={() => (transcode ? setTranscode(null) : startTranscode(false))} className="focus:bg-white/10 focus:text-white">
 						<Zap className="size-4" aria-hidden="true" />
 						<span>{transcode ? tr('Stop transcoding', 'Sair do modo de compatibilidade') : tr('Play with transcoding', 'Usar modo de compatibilidade')}</span>
@@ -682,9 +685,9 @@ export function MediaPlayer({ lesson, courseId, initialPosition, exactPosition, 
 					<p className={panelTitle}>{errorMessage[0]}</p>
 					<p className={panelText}>{errorMessage[1]}</p>
 					<div className="flex flex-wrap justify-center gap-2 pt-1">
-						{delivered && capabilities.data?.transcoding && <PanelButton primary onClick={() => startTranscode(false)}><Zap />{tr('Play with on-demand transcoding', 'Usar modo de compatibilidade')}</PanelButton>}
-						{!(errorCode === 4 && delivered) && <PanelButton primary={!(delivered && capabilities.data?.transcoding)} onClick={retry}>{tr('Try again', 'Tentar de novo')}</PanelButton>}
-						{delivered && capabilities.data?.transcoding && showReencode && <PanelButton onClick={() => startTranscode(true)}>{tr('Re-encode video (H.264)', 'Tentar em outro formato')}</PanelButton>}
+						{delivered && canTranscode && <PanelButton primary onClick={() => startTranscode(false)}><Zap />{tr('Play with on-demand transcoding', 'Usar modo de compatibilidade')}</PanelButton>}
+						{!(errorCode === 4 && delivered) && <PanelButton primary={!(delivered && canTranscode)} onClick={retry}>{tr('Try again', 'Tentar de novo')}</PanelButton>}
+						{delivered && canTranscode && showReencode && <PanelButton onClick={() => startTranscode(true)}>{tr('Re-encode video (H.264)', 'Tentar em outro formato')}</PanelButton>}
 						{capabilities.data?.systemPlayer && <PanelButton onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</PanelButton>}
 						<Link to="/" className={cn(buttonVariants({ variant: 'outline' }), 'border-white/[0.18] bg-white/[0.08] text-xs text-[#F4F4F5] hover:bg-white/15 hover:text-white')}>{tr('Go to My learning', 'Ir para o Início')}</Link>
 					</div>
