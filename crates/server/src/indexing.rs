@@ -509,15 +509,20 @@ fn probe_media_batch(
             } else {
                 None
             };
-            (duration_seconds.is_some() || page_count.is_some()).then_some(
-                learnvault_core::MediaMetadataUpdate {
+            let content_hash = if item.needs_hash {
+                learnvault_core::probe_media_hash(root, &item.relative_path)
+            } else {
+                None
+            };
+            (duration_seconds.is_some() || page_count.is_some() || content_hash.is_some())
+                .then_some(learnvault_core::MediaMetadataUpdate {
                     media_id: item.media_id,
                     duration_seconds,
                     page_count,
+                    content_hash,
                     size: item.size,
                     mtime: item.mtime,
-                },
-            )
+                })
         })
         .collect()
 }

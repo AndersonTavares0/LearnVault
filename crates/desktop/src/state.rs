@@ -1396,16 +1396,22 @@ impl DesktopState {
                 };
                 let mut updates = Vec::new();
                 for item in &batch.media {
-                    if item.needs_page_count
-                        && let Some(pages) = learnvault_core::probe_pdf_page_count(
-                            root.as_path(),
-                            &item.relative_path,
-                        )
-                    {
+                    let page_count = if item.needs_page_count {
+                        learnvault_core::probe_pdf_page_count(root.as_path(), &item.relative_path)
+                    } else {
+                        None
+                    };
+                    let content_hash = if item.needs_hash {
+                        learnvault_core::probe_media_hash(root.as_path(), &item.relative_path)
+                    } else {
+                        None
+                    };
+                    if page_count.is_some() || content_hash.is_some() {
                         updates.push(learnvault_core::MediaMetadataUpdate {
                             media_id: item.media_id.clone(),
                             duration_seconds: None,
-                            page_count: Some(pages),
+                            page_count,
+                            content_hash,
                             size: item.size,
                             mtime: item.mtime,
                         });
