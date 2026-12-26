@@ -1068,10 +1068,16 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 
 	const startImport = () => (transportKind === 'desktop' ? runImport() : openWebImport());
 	const wantsOpenImport = admin && typeof location.state === 'object' && location.state !== null && (location.state as { openImport?: unknown }).openImport === true;
+	const handledOpenImport = useRef(false);
 	useEffect(() => {
-		if (!wantsOpenImport) return;
+		if (!wantsOpenImport) {
+			handledOpenImport.current = false;
+			return;
+		}
+		if (handledOpenImport.current) return;
+		handledOpenImport.current = true;
 		navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
-		startImport();
+		queueMicrotask(startImport);
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [wantsOpenImport]);
 	const toggleFolder = (id: string) => {

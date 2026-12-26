@@ -21,7 +21,6 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { Label } from '@/components/ui/label';
 import { showToast } from '@/components/ui/toaster';
 import { useLocale } from '@/hooks/use-locale';
-import { useStore } from '@/hooks/use-store';
 import { REVIEW_BATCH_SIZE, REVIEW_RATINGS, aboutReviewTime, cardStage, extractClozeAnswers, hasCloze, previewIntervalLabel, ratingLabel, upcomingDueByDay } from '@/lib/cards';
 import { formatCount } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';

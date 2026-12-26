@@ -279,7 +279,7 @@ export function useDueFlashcardCount(enabled = true, now?: number) {
 	const query = useQuery({ queryKey: ['flashcards', 'due'], enabled: enabled && studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
 	const data = useMemo(() => {
 		if (query.data === undefined || hidden.size === 0) return query.data;
-		const at = now ?? Math.floor(Date.now() / 1000);
+		const at = now ?? Math.floor(query.dataUpdatedAt / 1000);
 		const seen = new Set<string>();
 		let hiddenDue = 0;
 		for (const [, list] of client.getQueriesData<Flashcard[]>({ queryKey: ['flashcards'] })) {
@@ -291,7 +291,7 @@ export function useDueFlashcardCount(enabled = true, now?: number) {
 			}
 		}
 		return Math.max(0, query.data - hiddenDue);
-	}, [client, hidden, now, query.data]);
+	}, [client, hidden, now, query.data, query.dataUpdatedAt]);
 	return { ...query, data };
 }
 

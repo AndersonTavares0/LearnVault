@@ -208,7 +208,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 		[courseProgressItems]
 	);
 	const prefScope = playerPreferencesScope(transportKind, user?.userId);
-	const courseTextPrefKeys = useMemo(() => {
+	const courseTextPrefKeys = (() => {
 		const prefs = readPlayerPreferences(safeStorage(), prefScope);
 		return Object.entries(prefs.lessons).flatMap(([key, value]) => {
 			if (!value.textPercent) return [];
@@ -219,7 +219,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 				return [];
 			}
 		});
-	}, [prefScope, courseId, confirmReset]);
+	})();
 	const hasResettableProgress = doneMediaIds.length > 0 || positionedMediaIds.length > 0 || courseTextPrefKeys.length > 0;
 	const needle = normalizeForSearch(lessonQuery);
 	const noteMedia = useMemo(() => {

@@ -284,7 +284,6 @@ function Notebook({
 
 	const needle = normalizeForSearch(queryText.trim());
 
-	// eslint-disable-next-line react-hooks/preserve-manual-memoization -- the compiler cannot prove catalog.data stays untouched inside the memoized lookup
 	const { groups, matches, courseTitle, courses, inScope, totalAll, typeCounts } = useMemo(() => {
 		const loc = (mediaId: string) => findLessonLocation(catalog.data ?? null, mediaId);
 		const allEntries: Entry[] = [
@@ -349,7 +348,6 @@ function Notebook({
 		const groups = [...byLesson.values()].sort((a, b) => sort === 'title' ? a.lesson.localeCompare(b.lesson, getLocale(), { numeric: true }) : sort === 'oldest' ? a.updatedAt - b.updatedAt : b.updatedAt - a.updatedAt);
 		for (const group of groups) group.items.sort((a, b) => a.positionSeconds - b.positionSeconds);
 		return { groups, matches, courseTitle, courses, inScope: scoped.length, totalAll: allEntries.length, typeCounts };
-	// eslint-disable-next-line react-hooks/preserve-manual-memoization -- the compiler cannot prove catalog.data stays untouched inside the memoized lookup
 	}, [notesQuery.data, annotationsQuery.data, bookmarksQuery.data, catalog.data, needle, courseId, typeFilter, sort]);
 
 	const courseSections = useMemo(() => {
