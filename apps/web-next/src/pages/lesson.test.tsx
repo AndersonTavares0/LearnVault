@@ -749,4 +749,16 @@ describe('lesson page', () => {
 		expect(play).not.toHaveBeenCalled();
 	});
 
+	it('seeks when navigating to another ?t= timestamp on the lesson already open', async () => {
+		const { router } = renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		Object.defineProperty(video, 'readyState', { value: 2, configurable: true });
+		Object.defineProperty(video, 'duration', { value: 300, configurable: true });
+		video.currentTime = 45;
+		await act(() => router.navigate('/course/c/c%2FOne?t=120'));
+		expect(video.currentTime).toBe(120);
+		await act(() => router.navigate('/course/c/c%2FOne?t=0'));
+		expect(video.currentTime).toBe(0);
+	});
+
 });

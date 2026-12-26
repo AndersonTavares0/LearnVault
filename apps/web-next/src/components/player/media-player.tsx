@@ -186,7 +186,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, exactPosition, 
 	// last two seconds means the lesson was finished, so playback starts from the beginning.
 	const applyStart = (position: number) => {
 		const element = media.current;
-		if (!element || !Number.isFinite(position) || position <= 0) return;
+		if (!element || !Number.isFinite(position) || position < 0 || (!exactPosition && position <= 0)) return;
 		const key = `${activeSource}@${position}`;
 		if (appliedStart.current === key) return;
 		const target = resumeTarget(position, element.duration, exactPosition);
@@ -242,12 +242,18 @@ export function MediaPlayer({ lesson, courseId, initialPosition, exactPosition, 
 	}, []);
 
 	// Resume can arrive after the first metadata event (the saved position is a query).
-	// Only apply it while the lesson is still at the beginning, so it never yanks playback.
+	// Only apply an automatic resume while the lesson is still at the beginning; an explicit `?t=` always seeks.
 	useEffect(() => {
 		const element = media.current;
-		if (!element || !initialPosition || transcode || element.readyState < 1 || element.currentTime > 2) return;
+		if (!element || initialPosition === null || element.readyState < 1) return;
+		if (exactPosition) {
+			if (transcode) seek(initialPosition);
+			else applyStart(initialPosition);
+			return;
+		}
+		if (!initialPosition || transcode || element.currentTime > 2) return;
 		applyStart(initialPosition);
-	}, [initialPosition, activeSource, transcode]); // eslint-disable-line react-hooks/exhaustive-deps -- applyStart reads only refs
+	}, [initialPosition, exactPosition, activeSource, transcode]); // eslint-disable-line react-hooks/exhaustive-deps -- applyStart reads only refs
 
 	/** Notes where the media is; only a change made here is worth saving. */
 	const reached = (at: number) => {
