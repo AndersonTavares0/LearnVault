@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '@/lib/i18n';
+import { studyDrafts } from '@/components/player/study-drafts';
 import { transport, type Catalog, type Flashcard } from '@/lib/transport';
+import { flushDeletes, setDeleteOwner } from '@/lib/undo';
 import { reviewSessionActive } from '@/lib/review-session';
 import { chooseOption } from '@/test/choose-option';
 import { renderApp } from '@/test/render-app';
@@ -20,7 +22,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	setDeleteOwner(null);
 	setLocale('en');
+	studyDrafts.set({ owner: null, values: {} });
 	cleanup();
 	vi.restoreAllMocks();
 });
@@ -93,9 +97,16 @@ describe('review', () => {
 		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
 		fireEvent.click(screen.getByRole('button', { name: /^Again/ }));
 		await waitFor(() => expect(review).toHaveBeenCalledWith('d', 'again'));
+		// Card graded Again returns at the end of the queue; grading it before nextDue stays local practice.
+		expect(await screen.findByText('Again: 1 left')).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'front d' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Good/ }));
+		expect(review).toHaveBeenCalledTimes(4);
 		expect(await screen.findByRole('heading', { name: 'Session done' })).toBeTruthy();
 		expect(screen.getByText('cards reviewed')).toBeTruthy();
 		expect(screen.getByText('75%')).toBeTruthy();
+		expect(screen.getByText('1 card comes back in 10 min')).toBeTruthy();
 		expect(screen.getByText('Again', { selector: 'li' }).textContent).toBe('Again 1');
 		expect(screen.getByText('Easy', { selector: 'li' }).textContent).toBe('Easy 1');
 	});
@@ -196,7 +207,8 @@ describe('review', () => {
 		await waitFor(() => expect(update).toHaveBeenCalledWith('a', 'front updated', 'back updated'));
 		fireEvent.click(await screen.findByRole('button', { name: 'front updated' }));
 		fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
-		fireEvent.click(await screen.findByRole('button', { name: 'Delete card' }));
+		expect(screen.queryByRole('alertdialog')).toBeNull();
+		await flushDeletes();
 		await waitFor(() => expect(remove).toHaveBeenCalledWith('a'));
 	});
 
@@ -364,6 +376,12 @@ describe('review', () => {
 		expect(screen.getByText('back b')).toBeTruthy();
 		fireEvent.click(screen.getByRole('button', { name: /^Good/ }));
 
+		// Missed card returns at the end of the session until graded other than Again.
+		expect(await screen.findByText('Again: 1 left')).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'front a fixed' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Good/ }));
+
 		expect(await screen.findByRole('heading', { name: 'Session done' })).toBeTruthy();
 		const restudy = screen.getByRole('button', { name: 'Practice the 1 I missed' });
 		fireEvent.click(restudy);
@@ -443,24 +461,22 @@ describe('review', () => {
 		await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
 	});
 
-	it('deletes the card on screen from inside a session and keeps the keyboard working', async () => {
+	it('deletes the card on screen from inside a session with Undo and keeps the keyboard working', async () => {
 		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1), card('b', 'own', 2)]);
-		const remove = vi.spyOn(transport, 'deleteFlashcard').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+		const remove = vi.spyOn(transport, 'deleteFlashcard').mockResolvedValue(undefined);
 		renderApp('/review?course=rust&start=1', { catalog });
 		fireEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
 		fireEvent.click(screen.getByRole('button', { name: 'More card actions' }));
 		fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-		const confirm = await screen.findByRole('alertdialog');
-		fireEvent.click(within(confirm).getByRole('button', { name: 'Delete card' }));
-		expect(await within(confirm).findByText(/Could not delete the card/)).toBeTruthy();
-		fireEvent.click(within(confirm).getByRole('button', { name: 'Delete card' }));
-		await waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
+		expect(screen.queryByRole('alertdialog')).toBeNull();
 		expect(await screen.findByRole('heading', { name: 'front b' })).toBeTruthy();
 		// The next card starts hidden, and Space still answers.
 		expect(screen.queryByText('back b')).toBeNull();
 		await waitFor(() => expect(document.activeElement?.getAttribute('tabindex')).toBe('-1'));
 		fireEvent.keyDown(document.activeElement!, { key: ' ' });
 		expect(screen.getByText('back b')).toBeTruthy();
+		await flushDeletes();
+		await waitFor(() => expect(remove).toHaveBeenCalledWith('a'));
 	});
 
 	it('gives the focus back to the session after an edit is cancelled and after an undo', async () => {
@@ -507,5 +523,97 @@ describe('review', () => {
 		expect(text).toContain('#notetype:Cloze');
 		expect(text).not.toContain('front a');
 		vi.unstubAllGlobals();
+	});
+
+	it('ignores keys pressed inside the card menu portal so they never grade the card', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1)]);
+		const review = vi.spyOn(transport, 'reviewFlashcard').mockResolvedValue(card('a', 'own', future));
+		renderApp('/review?course=rust&start=1', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: 'More card actions' }));
+		const menuItem = await screen.findByRole('menuitem', { name: 'Suspend' });
+		fireEvent.keyDown(menuItem, { key: ' ' });
+		fireEvent.keyDown(menuItem, { key: '3' });
+		expect(review).not.toHaveBeenCalled();
+	});
+
+	it('holds auto-start while cached cards refresh and falls back to cache on error', async () => {
+		let resolveRefresh!: (cards: Flashcard[]) => void;
+		const refreshPromise = new Promise<Flashcard[]>((resolve) => { resolveRefresh = resolve; });
+		vi.spyOn(transport, 'listFlashcards')
+			.mockReturnValueOnce(refreshPromise)
+			.mockRejectedValueOnce(new Error('offline'));
+		const { client, router } = renderApp('/', { catalog });
+		client.setQueryData(['flashcards', 'all'], [card('stale', 'own', 1)]);
+		await client.invalidateQueries({ queryKey: ['flashcards', 'all'], refetchType: 'none' });
+		await router.navigate('/review?course=rust&start=1');
+		// While refreshing, it does not freeze the stale card into the session.
+		expect(screen.queryByRole('heading', { name: 'front stale' })).toBeNull();
+		resolveRefresh([card('fresh', 'own', 1)]);
+		expect(await screen.findByRole('heading', { name: 'front fresh' })).toBeTruthy();
+
+		// On refetch error, auto-start falls back to cached cards instead of waiting forever.
+		await router.navigate('/');
+		await client.invalidateQueries({ queryKey: ['flashcards', 'all'], refetchType: 'none' });
+		await router.navigate('/review?course=rust&start=1');
+		expect(await screen.findByRole('heading', { name: 'front fresh' })).toBeTruthy();
+	});
+
+	it('keeps new-card:<courseId> and session card-edit:<id> drafts across remount', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a', 'own', 1)]);
+		renderApp('/review?course=rust', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'New card' }));
+		const dialog = await screen.findByRole('dialog', { name: 'New card' });
+		fireEvent.change(within(dialog).getByLabelText('Front'), { target: { value: 'draft question' } });
+		expect(studyDrafts.get().values['new-card:rust']).toEqual({ mediaId: 'own', front: 'draft question', back: '' });
+
+		cleanup();
+		renderApp('/review?course=rust', { catalog });
+		const reopened = await screen.findByRole('dialog', { name: 'New card' });
+		expect((within(reopened).getByLabelText('Front') as HTMLTextAreaElement).value).toBe('draft question');
+		fireEvent.click(within(reopened).getByRole('button', { name: 'Cancel' }));
+		expect(studyDrafts.get().values['new-card:rust']).toBeUndefined();
+
+		// Session inline edit draft survives remount.
+		fireEvent.click(screen.getByRole('button', { name: 'Start review' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+		fireEvent.change(screen.getByLabelText('Front'), { target: { value: 'edited in session' } });
+		expect(studyDrafts.get().values['card-edit:a']).toEqual({ front: 'edited in session', back: 'back a' });
+
+		cleanup();
+		renderApp('/review?course=rust&start=1', { catalog });
+		expect((await screen.findByLabelText('Front') as HTMLTextAreaElement).value).toBe('edited in session');
+	});
+
+	it('hides the lesson note in review when it equals the card back', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([{ ...card('a', 'own', 1), back: 'Each value has one owner.' }]);
+		vi.spyOn(transport, 'listNotes').mockResolvedValue([{ noteId: 'n1', mediaId: 'own', positionSeconds: 0, content: 'Each value has one owner.', createdAt: 1, updatedAt: 1 }]);
+		renderApp('/review?course=rust&start=1', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+		expect(screen.getAllByText('Each value has one owner.')).toHaveLength(1);
+		expect(screen.queryByText('Your note on this lesson')).toBeNull();
+	});
+
+	it('offers a 20-card batch over 20 due, Coming up forecast, Review 20 more, and midway leave toast', async () => {
+		const many = Array.from({ length: 25 }, (_, i) => card(`c${i + 1}`, 'own', i + 1));
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue(many);
+		vi.mocked(transport.dueFlashcardCount).mockResolvedValue(25);
+		vi.spyOn(transport, 'reviewFlashcard').mockImplementation(async (id) => ({ ...card(id, 'own', future) }));
+		const { router } = renderApp('/review', { catalog });
+		expect(await screen.findByRole('heading', { name: '25 cards due' })).toBeTruthy();
+		expect(screen.getByText(/about 7 min, oldest first/)).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Review 20 cards' }).getAttribute('href')).toBe('/review?course=__all&start=1&limit=20');
+		expect(screen.getByRole('link', { name: 'All 25' }).getAttribute('href')).toBe('/review?course=__all&start=1');
+		expect(screen.getByRole('heading', { name: 'Coming up' })).toBeTruthy();
+
+		// Start 20-card batch, grade one card, then leave midway -> toast reports progress.
+		fireEvent.click(screen.getByRole('link', { name: 'Review 20 cards' }));
+		await waitFor(() => expect(router.state.location.search).toBe('?course=__all&start=1&limit=20'));
+		expect(await screen.findByText('1 of 20')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+		fireEvent.click(screen.getByRole('button', { name: /^Good/ }));
+		expect(await screen.findByText('2 of 20')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Leave review' }));
+		expect(await screen.findByText('1 card saved. 19 left for later.')).toBeTruthy();
 	});
 });

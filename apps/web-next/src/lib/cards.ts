@@ -21,6 +21,42 @@ export type TsvExportOptions = {
 
 export const REVIEW_RATINGS: readonly ReviewRating[] = ['again', 'hard', 'good', 'easy'] as const;
 
+/** Default session size when more cards are due, so a backlog stays finishable without hiding the rest. */
+export const REVIEW_BATCH_SIZE = 20;
+
+export type UpcomingDay = { key: string; label: string; count: number; isToday: boolean };
+
+/** Counts non-suspended cards due over the next 7 local calendar days (today includes anything overdue). */
+export function upcomingDueByDay(cards: readonly { suspended?: boolean; nextDue: number }[], now: number, locale: string): UpcomingDay[] {
+	const base = new Date(now * 1000);
+	const startOfToday = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+	const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short' });
+	const days: UpcomingDay[] = Array.from({ length: 7 }, (_, offset) => {
+		const date = new Date(startOfToday.getFullYear(), startOfToday.getMonth(), startOfToday.getDate() + offset);
+		const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+		const label = offset === 0 ? tr('Today', 'Hoje') : weekday.format(date).replace(/\.$/, '');
+		return { key, label, count: 0, isToday: offset === 0 };
+	});
+	const bounds = Array.from({ length: 8 }, (_, offset) =>
+		Math.floor(new Date(startOfToday.getFullYear(), startOfToday.getMonth(), startOfToday.getDate() + offset).getTime() / 1000)
+	);
+	for (const card of cards) {
+		if (card.suspended) continue;
+		if (card.nextDue < bounds[1]) {
+			days[0].count += 1;
+			continue;
+		}
+		if (card.nextDue >= bounds[7]) continue;
+		for (let i = 1; i < 7; i += 1) {
+			if (card.nextDue < bounds[i + 1]) {
+				days[i].count += 1;
+				break;
+			}
+		}
+	}
+	return days;
+}
+
 export function ratingLabel(rating: ReviewRating): string {
 	switch (rating) {
 		case 'again': return tr('Again', 'Errei');

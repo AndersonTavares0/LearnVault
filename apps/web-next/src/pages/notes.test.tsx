@@ -2,7 +2,8 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { studyDrafts } from '@/components/player/study-drafts';
 import { pomodoro } from '@/lib/pomodoro-store';
-import { transport, type Catalog, type StudyNote } from '@/lib/transport';
+import { transport, type Catalog, type MediaBookmark, type PdfAnnotation, type StudyNote } from '@/lib/transport';
+import { flushDeletes, setDeleteOwner } from '@/lib/undo';
 import { renderApp } from '@/test/render-app';
 
 const catalog: Catalog = {
@@ -16,8 +17,11 @@ const note = (noteId: string, content: string, mediaId = 'own'): StudyNote => ({
 
 beforeEach(() => {
 	vi.spyOn(transport, 'listNotes').mockResolvedValue([note('n1', 'Borrow checker rules'), note('n2', 'Ação de exemplo')]);
+	vi.spyOn(transport, 'listPdfAnnotations').mockResolvedValue([]);
+	vi.spyOn(transport, 'listBookmarks').mockResolvedValue([]);
 });
 afterEach(() => {
+	setDeleteOwner(null);
 	cleanup();
 	studyDrafts.set({ owner: null, values: {} });
 	vi.restoreAllMocks();
@@ -29,7 +33,7 @@ describe('notes', () => {
 		vi.mocked(transport.listNotes).mockResolvedValue([at('old', new Date(2026, 9, 1, 10).getTime() / 1000), at('new', new Date(2026, 10, 5, 10).getTime() / 1000)]);
 		renderApp('/notes?course=rust', { catalog });
 		fireEvent.click(await screen.findByRole('button', { name: 'By date' }));
-		const days = await screen.findAllByRole('region');
+		const days = await screen.findAllByRole('region', { name: /2026/ });
 		expect(days).toHaveLength(2);
 		expect(within(days[0]).getByText('note new')).toBeTruthy();
 		expect(within(days[0]).getByRole('heading', { level: 3, name: 'Rust' })).toBeTruthy();
@@ -64,7 +68,9 @@ describe('notes', () => {
 		expect(jump.className).toContain('focus-visible:ring-');
 		expect(within(lesson).getByRole('link', { name: 'Ownership' }).getAttribute('href')).toBe('/course/rust/r%2Fown');
 		fireEvent.change(screen.getByRole('searchbox', { name: 'Search notes' }), { target: { value: 'acao' } });
-		expect(screen.getByText('Ação de exemplo')).toBeTruthy();
+		const mark = document.querySelector('mark');
+		expect(mark?.textContent).toBe('Ação');
+		expect(mark?.className).toContain('bg-brand-tint');
 		expect(screen.queryByText('Borrow checker rules')).toBeNull();
 	});
 
@@ -114,20 +120,21 @@ describe('notes', () => {
 		expect((screen.getByLabelText('Note text') as HTMLTextAreaElement).value).toBe('Updated');
 	});
 
-	it('asks before deleting a note and keeps it on cancel', async () => {
+	it('deletes a note with an Undo toast instead of a confirm dialog', async () => {
 		const remove = vi.spyOn(transport, 'deleteNote').mockResolvedValue(undefined);
 		renderApp('/notes?course=rust', { catalog });
 		fireEvent.click((await screen.findAllByRole('button', { name: 'Delete note' }))[0]);
-		const dialog = await screen.findByRole('alertdialog');
-		expect(remove).not.toHaveBeenCalled();
-		fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-		expect(remove).not.toHaveBeenCalled();
 		expect(screen.queryByRole('alertdialog')).toBeNull();
+		expect(screen.queryByText('Borrow checker rules')).toBeNull();
+		expect(remove).not.toHaveBeenCalled();
+		fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+		expect(await screen.findByText('Borrow checker rules')).toBeTruthy();
+		expect(remove).not.toHaveBeenCalled();
 
 		fireEvent.click(screen.getAllByRole('button', { name: 'Delete note' })[0]);
-		fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete note' }));
+		expect(screen.queryByText('Borrow checker rules')).toBeNull();
+		await flushDeletes();
 		await waitFor(() => expect(remove).toHaveBeenCalledWith('n1'));
-		await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 	});
 	it('folds a course group and brings it back', async () => {
 		renderApp('/notes', { catalog });
@@ -138,6 +145,80 @@ describe('notes', () => {
 		expect(within(section).queryByRole('region', { name: 'Ownership' })).toBeNull();
 		fireEvent.click(within(section).getByRole('button', { name: /Show/ }));
 		expect(within(section).getByRole('region', { name: 'Ownership' })).toBeTruthy();
+	});
+
+	it('shows highlights and timestamps alongside notes, filters by type in the URL, and supports Make a card and Copy', async () => {
+		const ann: PdfAnnotation = {
+			annotationId: 'a1',
+			mediaId: 'own',
+			page: 12,
+			kind: 'highlight',
+			color: 'yellow',
+			rects: [],
+			quote: 'Lifetimes tie borrows to scopes',
+			content: 'Key rule',
+			createdAt: 10,
+			updatedAt: 1_794_200_100
+		};
+		const bm: MediaBookmark = {
+			bookmarkId: 'b1',
+			mediaId: 'own',
+			positionSeconds: 95,
+			label: 'Stack vs heap diagram',
+			createdAt: 1_794_200_200
+		};
+		vi.mocked(transport.listNotes).mockResolvedValue([note('n1', 'Borrow checker rules')]);
+		vi.mocked(transport.listPdfAnnotations).mockResolvedValue([ann]);
+		vi.mocked(transport.listBookmarks).mockResolvedValue([bm]);
+		const createCard = vi.spyOn(transport, 'createFlashcard').mockResolvedValue({
+			cardId: 'c1', mediaId: 'own', positionSeconds: 75, front: 'What enforces rules?', back: 'Borrow checker rules', intervalDays: 0, nextDue: 1, createdAt: 1, updatedAt: 1
+		});
+
+		const { router } = renderApp('/notes', { catalog });
+		expect(await screen.findByText('1 note, 1 highlight and 1 timestamp in 1 course')).toBeTruthy();
+		expect(screen.getByText('Lifetimes tie borrows to scopes')).toBeTruthy();
+		expect(screen.getByText('Yellow:')).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Ownership · Page 12' })).toBeTruthy();
+		expect(screen.getByText('Stack vs heap diagram')).toBeTruthy();
+
+		// Type filter updates URL and filters items.
+		const typeGroup = screen.getByRole('group', { name: 'Item type' });
+		fireEvent.click(within(typeGroup).getByRole('button', { name: 'Timestamps1' }));
+		expect(router.state.location.search).toContain('type=timestamp');
+		expect(screen.getByText('Stack vs heap diagram')).toBeTruthy();
+		expect(screen.queryByText('Borrow checker rules')).toBeNull();
+		// Timestamps have no Edit button.
+		expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
+
+		// Switch back to All, test Make a card (first item is highlight at position 12) and Copy text.
+		fireEvent.click(within(typeGroup).getByRole('button', { name: 'All3' }));
+		fireEvent.click(screen.getAllByRole('button', { name: 'Make a card' })[0]);
+		const dialog = await screen.findByRole('dialog', { name: 'Make a card' });
+		expect((within(dialog).getByLabelText('Back') as HTMLTextAreaElement).value).toBe('Lifetimes tie borrows to scopes\n\nKey rule');
+		fireEvent.change(within(dialog).getByLabelText('Front'), { target: { value: 'What enforces rules?' } });
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Save card' }));
+		await waitFor(() => expect(createCard).toHaveBeenCalledWith('own', 'What enforces rules?', 'Lifetimes tie borrows to scopes\n\nKey rule', null));
+
+		fireEvent.click(screen.getAllByRole('button', { name: 'Copy text' })[0]);
+		expect(await screen.findByText('Copied')).toBeTruthy();
+	});
+
+	it('keeps other sources visible when one fails and discloses the 100-row ceiling', async () => {
+		vi.mocked(transport.listNotes).mockResolvedValue([note('n1', 'Still visible')]);
+		vi.mocked(transport.listPdfAnnotations).mockRejectedValue(new Error('offline'));
+		vi.mocked(transport.listBookmarks).mockResolvedValue(
+			Array.from({ length: 100 }, (_, i) => ({
+				bookmarkId: `b${i}`,
+				mediaId: 'own',
+				positionSeconds: i,
+				label: `Mark ${i}`,
+				createdAt: 1_794_200_000 + i
+			}))
+		);
+		renderApp('/notes', { catalog });
+		expect(await screen.findByText('Still visible')).toBeTruthy();
+		expect(screen.getByText('Could not load your highlights.')).toBeTruthy();
+		expect(screen.getByText(/Showing the 100 most recent timestamps/)).toBeTruthy();
 	});
 });
 
