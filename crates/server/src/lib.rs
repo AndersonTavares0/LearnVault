@@ -57,6 +57,10 @@ use axum::{
 };
 use tokio::net::TcpListener;
 use tower::ServiceBuilder;
+use tower_http::{
+    CompressionLevel,
+    compression::{CompressionLayer, predicate::SizeAbove},
+};
 
 /// Version shown by builds that carry neither an injected version nor a real manifest version.
 pub const DEV_VERSION: &str = "dev";
@@ -82,6 +86,12 @@ pub const VERSION: &str = resolve_version(
 pub fn build_router(state: AppState) -> Router {
     let inline_script_hashes = state.inline_script_hashes.clone();
     let inline_style_hashes = state.inline_style_hashes.clone();
+    // Opt-in per route, only for large JSON lists that neither echo the request nor carry a
+    // credential (BREACH). Media, covers, backups, search and account routes stay as they are;
+    // the SPA files have their own compress-once path in `spa`.
+    let compressed = CompressionLayer::new()
+        .quality(CompressionLevel::Fastest)
+        .compress_when(SizeAbove::new(1024));
     Router::new()
         .route("/api/healthz", get(health::healthz))
         .route("/api/login", axum::routing::post(auth::login))
@@ -112,7 +122,10 @@ pub fn build_router(state: AppState) -> Router {
             "/api/admin/users/{id}",
             axum::routing::patch(auth::update_user).delete(auth::delete_user),
         )
-        .route("/api/catalog", get(catalog::catalog))
+        .route(
+            "/api/catalog",
+            get(catalog::catalog).layer(compressed.clone()),
+        )
         .route("/api/search", get(search::search))
         .route("/api/indexing", get(indexing::status))
         .route("/api/indexing/cancel", post(indexing::cancel))
@@ -153,7 +166,10 @@ pub fn build_router(state: AppState) -> Router {
             get(transcode::media_transcode).head(transcode::media_transcode),
         )
         .route("/api/study/recent", get(study::recent))
-        .route("/api/study/state", get(study::state))
+        .route(
+            "/api/study/state",
+            get(study::state).layer(compressed.clone()),
+        )
         .route("/api/study/summary", get(study::summary))
         // The sync batch carries up to 200 operations with note text, so it
         // has a limit of its own, far above the default of the small routes.
@@ -182,6 +198,7 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/study/notes",
             get(study::list_notes)
+                .layer(compressed.clone())
                 .post(study::create_note)
                 .layer(DefaultBodyLimit::max(STUDY_TEXT_BODY_LIMIT)),
         )
@@ -217,6 +234,7 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/study/flashcards",
             get(study::list_flashcards)
+                .layer(compressed)
                 .post(study::create_flashcard)
                 .layer(DefaultBodyLimit::max(STUDY_TEXT_BODY_LIMIT)),
         )

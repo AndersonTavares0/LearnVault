@@ -10,6 +10,10 @@ The session cookie has the `Secure` flag by default and travels only over HTTPS.
 
 Static serving is off by default. Pass `--web-root` with the web build directory (`crates/server/web/build`), which contains the `200.html` shell. Existing files are served directly, extensionless paths fall back to `200.html`, missing files with an extension return 404, and `/api/*` never falls back to HTML. A missing shell returns 503, and a file or shell larger than 16 MiB returns 413. The shell is served with `Cache-Control: no-cache`, assets under `_app/immutable/` are cached as immutable, and SPA error responses use `no-store`. Errors never reveal local filesystem paths.
 
+### Compression
+
+Clients that send `Accept-Encoding: gzip` get gzip for the text assets under `_app/immutable/` (compressed once per process and kept in memory) and for `GET /api/catalog`, `/api/study/state`, `/api/study/notes` and `/api/study/flashcards` when the body is at least 1 KiB. These responses carry `Vary: accept-encoding`, and compressed JSON has no `Content-Length`. Compression is opt-in per route: media, ranges, covers, avatars, backups, search and account responses are never compressed, so no compressed body contains a credential or echoes the request.
+
 ### Capacity
 
 The server answers `503` instead of queueing without limit. It runs up to 32 blocking tasks (database, files), 64 asset, 16 shell and 32 media streams at once. Password hashing (64 MiB each) and FFmpeg transcodes are limited to 4 each.
@@ -38,7 +42,7 @@ Before bootstrapping or running migrations, the server checks for legacy Go data
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/api/catalog` | Session | Returns top-level course nodes (`role: course` with opaque `course_id` and `title`), with modules, lessons, and materials. Carries a content `ETag` and `Cache-Control: private, no-cache`; a request with a matching `If-None-Match` gets `304 Not Modified` with an empty body |
+| `GET` | `/api/catalog` | Session | Returns top-level course nodes (`role: course` with opaque `course_id` and `title`), with modules, lessons, and materials. Carries a weak content `ETag` (the same for plain and gzip bodies) and `Cache-Control: private, no-cache`; a request with a matching `If-None-Match` gets `304 Not Modified` with an empty body |
 | `POST` | `/api/admin/courses` | Admin Session | Accepts `{ "path": "..." }` or `{ "folder": "..." }` (under `--library-root`) to register a course folder. Path must exist, be readable, and not be a symlink; an exact duplicate is `400 course_already_registered` and a path that is a parent or child of a registered course is `409 overlapping_course` |
 | `DELETE` | `/api/admin/courses/{id}` | Admin Session | Unregisters a course folder without deleting course files or study progress |
 | `POST` | `/api/admin/catalog/rescan` | Admin Session | Explicitly rescans all registered courses in a preserving manner: registers new files, confirms known ones, marks missing ones without deleting records. Without `Prefer: respond-async`, returns the result synchronously; with that preference, returns `202 { "id": "..." }` and a same-origin `Location` for polling |

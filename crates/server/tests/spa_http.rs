@@ -715,6 +715,57 @@ async fn spa_rejects_symlinked_assets() {
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
+#[tokio::test]
+async fn immutable_assets_are_gzipped_only_for_clients_that_accept_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = web_root(&temp);
+    let source = "body{color:red}".repeat(500);
+    fs::write(root.join("_app/immutable/assets/app.css"), &source).unwrap();
+    fs::write(root.join("_app/immutable/assets/font.woff2"), &source).unwrap();
+    let app = app(&temp, &root).await;
+    let get = async |path: &str, encoding: &str| {
+        app.clone()
+            .oneshot(
+                Request::get(path)
+                    .header("accept-encoding", encoding)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    };
+
+    // Twice: the second answer comes from the compress-once cache.
+    for _ in 0..2 {
+        let response = get("/_app/immutable/assets/app.css", "br, gzip;q=0.8").await;
+        assert_eq!(response.headers()["content-encoding"], "gzip");
+        assert_eq!(response.headers()["vary"], "accept-encoding");
+        assert_eq!(response.headers()["content-type"], "text/css");
+        let length: usize = response.headers()["content-length"]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(body.len(), length);
+        let mut plain = String::new();
+        std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&body[..]), &mut plain)
+            .unwrap();
+        assert_eq!(plain, source);
+    }
+
+    for refused in ["identity", "gzip;q=0", "br"] {
+        let response = get("/_app/immutable/assets/app.css", refused).await;
+        assert!(!response.headers().contains_key("content-encoding"));
+        assert_eq!(response.headers()["vary"], "accept-encoding");
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(body, source.as_bytes(), "{refused}");
+    }
+
+    let font = get("/_app/immutable/assets/font.woff2", "gzip").await;
+    assert!(!font.headers().contains_key("content-encoding"));
+}
+
 /// Several browsers opening the app at once: each one holds up to six connections.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_burst_of_page_loads_is_served_without_busy_answers() {
