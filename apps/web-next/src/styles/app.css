@@ -578,3 +578,9 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
 .player-seek::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--seek-fill); }
 .player-seek::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--seek-thumb); border: 0; box-shadow: 0 0 0 4px rgba(255, 255, 255, .18); }
 .player-seek::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--seek-thumb); border: 0; box-shadow: 0 0 0 4px rgba(255, 255, 255, .18); }
+
+/* Subtitle size from PlayerPreferences (`captionSize`). */
+[data-player][data-caption-size="small"] video::cue { font-size: 0.85em; }
+[data-player][data-caption-size="medium"] video::cue { font-size: 1em; }
+[data-player][data-caption-size="large"] video::cue { font-size: 1.3em; }
+[data-player][data-caption-size="xlarge"] video::cue { font-size: 1.6em; }

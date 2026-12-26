@@ -154,9 +154,10 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	// Streams without an index (transcoded or fragmented) report no finite length; the indexed duration keeps the seek bar usable.
 	const total = measured > 0 ? measured : playable?.durationSeconds ?? 0;
 	useEffect(() => { if (total > 0) onDuration?.(total); }, [total]); // eslint-disable-line react-hooks/exhaustive-deps -- reports the length once it changes; the callback identity does not matter
-	const [volume, setVolume] = useState(1);
-	const [muted, setMuted] = useState(false);
-	const [captionsOn, setCaptionsOn] = useState(true);
+	const volume = preferences.volume;
+	const muted = preferences.muted;
+	const captionsOn = preferences.captionsOn;
+	const captionSize = preferences.captionSize;
 	// The button's choice also applies to a subtitle file picked later, so it stays in step with the tracks.
 	useEffect(() => {
 		for (const track of Array.from(media.current?.textTracks ?? [])) track.mode = captionsOn ? 'showing' : 'hidden';
@@ -291,6 +292,13 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		if (media.current) media.current.playbackRate = speed;
 	}, [speed, activeSource]);
 
+	useEffect(() => {
+		const element = media.current;
+		if (!element) return;
+		element.volume = volume;
+		element.muted = muted;
+	}, [volume, muted, activeSource, attempt]);
+
 	const onMetadata = () => {
 		const element = media.current!;
 		element.playbackRate = speed;
@@ -298,8 +306,8 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		if (Number.isFinite(element.duration)) setTotal((transcode?.offset ?? 0) + element.duration);
 		// Loading a new source leaves the element paused without a pause event, so the bar is told here.
 		setPlaying(!element.paused);
-		setVolume(element.volume);
-		setMuted(element.muted);
+		element.volume = volume;
+		element.muted = muted;
 		const start = restartAt.current || initialPosition;
 		if (!transcode && start) applyStart(start);
 	};
@@ -375,9 +383,9 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		if (action === 'toggle-playback') void (element.paused ? element.play().catch(() => undefined) : element.pause());
 		else if (action === 'seek-backward') seek(absoluteTime() - 10);
 		else if (action === 'seek-forward') seek(absoluteTime() + 10);
-		else if (action === 'toggle-mute') element.muted = !element.muted;
-		else if (action === 'volume-up') { element.volume = stepVolume(element.volume, 'up'); element.muted = false; }
-		else if (action === 'volume-down') element.volume = stepVolume(element.volume, 'down');
+		else if (action === 'toggle-mute') toggleMute();
+		else if (action === 'volume-up') setPlayerVolume(stepVolume(volume, 'up'));
+		else if (action === 'volume-down') setPlayerVolume(stepVolume(volume, 'down'));
 		else if (action === 'open-notes') onOpenNotes();
 		else if (typeof action === 'object' && element.duration > 0) seek(seekPercentPosition((transcode?.offset ?? 0) + element.duration, action.percent));
 	};
@@ -442,7 +450,6 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		onPlaying: () => { setLoading(false); setPlaying(true); },
 		onEmptied: () => { setLoading(false); setPlaying(false); },
 		onDurationChange: () => { const element = media.current; if (element && Number.isFinite(element.duration)) setTotal((transcode?.offset ?? 0) + element.duration); },
-		onVolumeChange: () => { const element = media.current; if (element) { setVolume(element.volume); setMuted(element.muted); } },
 		onPlay: () => { setPlaying(true); onActivity?.(); },
 		onPause: () => {
 			setPlaying(false);
@@ -467,9 +474,18 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const loopText = !loop ? null : loop.b === null ? tr(`Loop from ${formatDuration(loop.a)}: set end`, `Laço de ${formatDuration(loop.a)}: marcar fim`) : tr(`Looping ${formatDuration(loop.a)}–${formatDuration(loop.b)}: clear`, `Repetindo ${formatDuration(loop.a)}–${formatDuration(loop.b)}: limpar`);
 	const cycleLoop = () => setLoop(!loop ? { a: absoluteTime(), b: null } : loop.b === null ? (absoluteTime() > loop.a + 1 ? { a: loop.a, b: absoluteTime() } : loop) : null);
 	const togglePlay = () => { const element = media.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()); };
-	const toggleMute = () => { if (media.current) media.current.muted = !media.current.muted; };
+	const setPlayerVolume = (next: number) => {
+		const clamped = Math.max(0, Math.min(1, Number(next.toFixed(2))));
+		if (media.current) { media.current.volume = clamped; media.current.muted = false; }
+		onPreferencesChange({ ...preferences, volume: clamped, muted: false });
+	};
+	const toggleMute = () => {
+		const nextMuted = !muted;
+		if (media.current) media.current.muted = nextMuted;
+		onPreferencesChange({ ...preferences, muted: nextMuted });
+	};
 	const toggleCaptions = () => {
-		setCaptionsOn(!captionsOn);
+		onPreferencesChange({ ...preferences, captionsOn: !captionsOn });
 	};
 	const span = Math.max(1, Math.floor(total));
 	const timelineMarkers = bookmarks.filter((marker) => marker.positionSeconds > 0 && marker.positionSeconds < span);
@@ -639,7 +655,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 				<Button variant="ghost" size="icon-sm" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() - 10)} aria-keyshortcuts="ArrowLeft j"><Rewind /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
 				<Button variant="ghost" size="icon-sm" className={cn(look, 'hidden sm:inline-flex')} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l"><FastForward /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
 				<Button variant="ghost" size="icon-sm" className={cn(look, 'max-sm:hidden')} aria-pressed={muted} onClick={toggleMute} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
-				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => { const element = media.current; if (!element) return; element.volume = Number(event.target.value); element.muted = false; }} style={{ '--p': `${muted ? 0 : volume * 100}%` } as React.CSSProperties} className={cn('player-seek hidden h-9 w-20 cursor-pointer touch:h-11 sm:block', onVideo && 'player-seek-video')} />
+				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => setPlayerVolume(Number(event.target.value))} style={{ '--p': `${muted ? 0 : volume * 100}%` } as React.CSSProperties} className={cn('player-seek hidden h-9 w-20 cursor-pointer touch:h-11 sm:block', onVideo && 'player-seek-video')} />
 				<span className="mx-0.5 text-xs max-[359px]:hidden sm:mx-2"><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}{total > 0 && <span className={onVideo ? 'text-white/70' : 'text-muted-foreground'}> / {formatDuration(total)}</span>}</span>
 				<div className="ml-auto flex flex-wrap items-center justify-end">
 					{captions.src && <Button variant="ghost" size="icon-sm" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
@@ -662,14 +678,14 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const playerGroup = (
 		// The group takes focus so single-key shortcuts only act on the player (WCAG 2.1.4).
 		// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions
-		<div ref={setContainer} role="group" tabIndex={0} onKeyDown={onKeyDown} data-player aria-label={tr('Media player', 'Player de mídia')} aria-describedby="player-shortcuts" aria-keyshortcuts="Space ArrowLeft ArrowRight ArrowUp ArrowDown k j l [ ] f p m n 0 1 2 3 4 5 6 7 8 9 ?" className={cn('relative group/player focus-visible:ring-3 focus-visible:ring-ring', kind === 'audio' ? 'rounded-lg' : 'overflow-hidden bg-black max-sm:rounded-none sm:rounded-xl')}>
+		<div ref={setContainer} role="group" tabIndex={0} onKeyDown={onKeyDown} data-player data-caption-size={captionSize} aria-label={tr('Media player', 'Player de mídia')} aria-describedby="player-shortcuts" aria-keyshortcuts="Space ArrowLeft ArrowRight ArrowUp ArrowDown k j l [ ] f p m n 0 1 2 3 4 5 6 7 8 9 ?" className={cn('relative group/player focus-visible:ring-3 focus-visible:ring-ring', kind === 'audio' ? 'rounded-lg' : 'overflow-hidden bg-black max-sm:rounded-none sm:rounded-xl')}>
 			{/* Captions come from the course's own subtitle files; many lessons have none (WCAG 1.2.2 depends on the content). */}
 			{kind === 'audio' ? (
 				// eslint-disable-next-line jsx-a11y/media-has-caption
-				<audio key={attempt} {...mediaProps}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default />}</audio>
+				<audio key={attempt} {...mediaProps}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default={captionsOn} />}</audio>
 			) : (
 				// eslint-disable-next-line jsx-a11y/media-has-caption
-				<video key={attempt} {...mediaProps} onClick={togglePlay} className="aspect-video w-full cursor-pointer bg-black sm:max-lg:max-h-[40svh] lg:max-h-[calc(100svh-14rem)]">{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default />}</video>
+				<video key={attempt} {...mediaProps} onClick={togglePlay} className="aspect-video w-full cursor-pointer bg-black sm:max-lg:max-h-[40svh] lg:max-h-[calc(100svh-14rem)]">{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default={captionsOn} />}</video>
 			)}
 			{kind === 'video' && (loading || !playing) && (
 				<div role="status" aria-live="polite" className="pointer-events-none absolute top-3 left-3 rounded-full bg-black/75 px-3 py-1 text-xs font-medium text-white">
