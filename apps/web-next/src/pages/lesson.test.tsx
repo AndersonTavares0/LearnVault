@@ -772,4 +772,12 @@ describe('lesson page', () => {
 		expect(screen.queryByRole('menuitem', { name: 'Play with transcoding' })).toBeNull();
 	});
 
+	it('renders a padded empty state with an action when the lesson is not found', async () => {
+		renderApp('/course/c/c%2FMissing', { catalog });
+		expect(await screen.findByRole('heading', { name: 'This lesson is not here any more' })).toBeTruthy();
+		expect(screen.getByText('It may have been renamed or removed.')).toBeTruthy();
+		const open = screen.getByRole('link', { name: 'Open the course' });
+		expect(open.getAttribute('href')).toBe('/course/c');
+	});
+
 });

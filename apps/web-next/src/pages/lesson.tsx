@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, ChevronLeft, CircleCheck, PanelLeft, PanelRight, Search, Star, X } from 'lucide-react';
+import { ArrowRight, ChevronLeft, CircleCheck, FileQuestion, PanelLeft, PanelRight, Search, Star, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { safeStorage } from '@/app/preferences';
+import { EmptyState } from '@/components/empty-state';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { QueryFailure } from '@/components/query-failure';
 import { Curriculum, lessonLabels } from '@/components/curriculum';
@@ -19,7 +20,7 @@ import { MediaPlayer, type PlayerHandle } from '@/components/player/media-player
 import { hasDraft } from '@/components/player/study-drafts';
 import { StudyNotes, useLessonNotes } from '@/components/player/study-notes';
 import { Transcript } from '@/components/player/transcript';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { usePlayerPreferences } from '@/hooks/use-player-preferences';
@@ -269,11 +270,17 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const labels = useMemo(() => lessonLabels(course.children), [course.children]);
 	if (!lesson) {
 		return (
-			<div className="space-y-4">
+			<div className="space-y-4 px-5 py-6 sm:px-10">
 				<BackLink course={course} courseId={courseId} />
-				<h1 className="text-2xl font-semibold">{missingTitle}</h1>
+				<h1 className="sr-only">{missingTitle}</h1>
 				{catalog.isError && <QueryFailure message={tr('Could not load the course.', 'Não foi possível carregar o curso.')} retry={() => void catalog.refetch()} />}
-				<p className="text-muted-foreground">{tr('It may have been renamed or removed. Pick a lesson from the course.', 'Ela pode ter sido renomeada ou removida. Escolha uma aula do curso.')}</p>
+				<EmptyState
+					icon={FileQuestion}
+					title={tr('This lesson is not here any more', 'Esta aula não está mais aqui')}
+					actions={<Link to={path(href('course', courseId))} className={buttonVariants()}>{tr('Open the course', 'Abrir o curso')}</Link>}
+				>
+					{tr('It may have been renamed or removed.', 'Ela pode ter sido renomeada ou removida.')}
+				</EmptyState>
 			</div>
 		);
 	}
