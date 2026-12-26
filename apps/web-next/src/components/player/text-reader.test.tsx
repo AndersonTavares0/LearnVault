@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -112,11 +113,13 @@ describe('TextReader', () => {
 			const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 			client.setQueryData(keys.session, { user: admin, error: '' });
 			render(
-				<QueryClientProvider client={client}>
-					<div data-testid="scroller" style={{ overflowY: 'auto' }}>
-						<TextReader file={mdFile} courseId="c" mediaId={mdFile.mediaId ?? null} />
-					</div>
-				</QueryClientProvider>
+				<StrictMode>
+					<QueryClientProvider client={client}>
+						<div data-testid="scroller" style={{ overflowY: 'auto' }}>
+							<TextReader file={mdFile} courseId="c" mediaId={mdFile.mediaId ?? null} />
+						</div>
+					</QueryClientProvider>
+				</StrictMode>
 			);
 			await screen.findByText('Long text');
 			const scroller = screen.getByTestId('scroller');

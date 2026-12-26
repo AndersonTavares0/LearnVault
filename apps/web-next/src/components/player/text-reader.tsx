@@ -157,11 +157,12 @@ export function TextReader({ file, courseId, mediaId }: Props) {
 	// Restore saved scroll position silently once content has rendered, and mark restored even when savedPercent is 0 so later saves never jump.
 	useEffect(() => {
 		if (restoredRef.current || !content.isSuccess) return;
-		restoredRef.current = true;
 		const element = boxRef.current;
-		if (!element) return;
+		if (!element || restoreFrameRef.current !== 0) return;
 		restoreFrameRef.current = requestAnimationFrame(() => {
 			restoreFrameRef.current = 0;
+			// Set inside the frame so a cancelled StrictMode mount never skips restoration.
+			restoredRef.current = true;
 			const scroller = findScrollContainer(element);
 			const { max, start } = scrollMetrics(element, scroller);
 			if (element.scrollHeight > 0 && max <= 0 && content.data.text.trim() !== '') {
@@ -173,6 +174,12 @@ export function TextReader({ file, courseId, mediaId }: Props) {
 			restoringRef.current = { top: target, until: performance.now() + 250 };
 			scroller.scrollTop = target;
 		});
+		return () => {
+			if (restoreFrameRef.current !== 0) {
+				cancelAnimationFrame(restoreFrameRef.current);
+				restoreFrameRef.current = 0;
+			}
+		};
 	}, [content.isSuccess, content.data, savedPercent]);
 
 	// On phones the page (or shell <main>) scrolls instead of <article>; follow whichever ancestor owns scrolling.
