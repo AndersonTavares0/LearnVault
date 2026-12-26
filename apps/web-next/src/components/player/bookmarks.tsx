@@ -1,30 +1,44 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { QueryFailure } from '@/components/query-failure';
-import { ConfirmDelete } from '@/components/confirm-delete';
 import { Input } from '@/components/ui/input';
 import { timeChip } from '@/components/player/player-panel';
 import { useBookmarkMutations, useBookmarks } from '@/app/data';
+import { useStore } from '@/hooks/use-store';
 import { tr } from '@/lib/i18n';
 import { formatDuration } from '@/lib/player';
-import { MAX_BOOKMARK_LABEL, type MediaBookmark } from '@/lib/transport';
+import { MAX_BOOKMARK_LABEL, transport, type MediaBookmark } from '@/lib/transport';
+import { deleteWithUndo, pendingDeletes } from '@/lib/undo';
 
 /** Labelled moments in one lesson. A marker seeks the player; a name is optional and Enter marks the current time. */
 export function Bookmarks({ mediaId, currentTime, onSeek }: { mediaId: string; currentTime: number; onSeek: (seconds: number) => void }) {
+	const client = useQueryClient();
 	const bookmarks = useBookmarks(mediaId);
-	const { create, remove } = useBookmarkMutations(mediaId);
+	const { create } = useBookmarkMutations(mediaId);
+	const hidden = useStore(pendingDeletes);
 	const [name, setName] = useState('');
-	const [deleting, setDeleting] = useState<MediaBookmark | null>(null);
 	const at = Math.floor(currentTime);
 	const save = (event: FormEvent) => {
 		event.preventDefault();
 		if (!create.isPending) create.mutate({ positionSeconds: at, label: name.trim() || tr(`Marker at ${formatDuration(at)}`, `Marcador em ${formatDuration(at)}`) }, { onSuccess: () => setName('') });
 	};
-	const error = create.error?.message || remove.error?.message;
+	const removeBookmark = (bookmark: MediaBookmark) => {
+		deleteWithUndo({
+			ids: [bookmark.bookmarkId],
+			text: tr('Timestamp deleted', 'Marcador excluído'),
+			failureText: tr('Could not delete the timestamp. It is back in the list.', 'Não foi possível excluir o marcador. Ele voltou para a lista.'),
+			commit: async () => {
+				await transport.deleteBookmark(bookmark.bookmarkId);
+				client.setQueriesData<MediaBookmark[]>({ queryKey: ['bookmarks'] }, (list) => list?.filter((item) => item.bookmarkId !== bookmark.bookmarkId));
+			}
+		});
+	};
+	const error = create.error?.message;
 	// In time order, with the one the playhead is in marked.
-	const items = [...(bookmarks.data ?? [])].sort((x, y) => x.positionSeconds - y.positionSeconds);
+	const items = [...(bookmarks.data ?? [])].filter((item) => !hidden.has(item.bookmarkId)).sort((x, y) => x.positionSeconds - y.positionSeconds);
 	const activeId = [...items].reverse().find((item) => item.positionSeconds <= currentTime)?.bookmarkId;
 
 	return (
@@ -50,7 +64,7 @@ export function Bookmarks({ mediaId, currentTime, onSeek }: { mediaId: string; c
 								<span className={timeChip}>{formatDuration(bookmark.positionSeconds)}</span>
 								<span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{bookmark.label}</span>
 							</button>
-							<Button variant="ghost" size="icon-xs" className="text-muted-foreground" onClick={() => setDeleting(bookmark)} disabled={remove.isPending} aria-label={tr(`Delete timestamp: ${bookmark.label}`, `Excluir marcador: ${bookmark.label}`)}>
+							<Button variant="ghost" size="icon-xs" className="text-muted-foreground" onClick={() => removeBookmark(bookmark)} aria-label={tr(`Delete timestamp: ${bookmark.label}`, `Excluir marcador: ${bookmark.label}`)}>
 								<Trash2 />
 							</Button>
 						</li>
@@ -58,15 +72,6 @@ export function Bookmarks({ mediaId, currentTime, onSeek }: { mediaId: string; c
 				</ol>
 			)}
 			<p className="text-xs text-muted-foreground">{tr('Timestamps show as ticks on the timeline and are searchable. Shortcut', 'Marcadores aparecem como traços na linha do tempo e entram na busca. Atalho')} <kbd className="rounded border border-border-strong px-1 font-mono">B</kbd>.</p>
-			<ConfirmDelete
-				open={deleting !== null}
-				onOpenChange={(open) => !open && setDeleting(null)}
-				title={tr('Delete this timestamp?', 'Excluir este marcador?')}
-				description={deleting ? tr(`“${deleting.label}” is removed for good. The lesson and your progress stay as they are.`, `“${deleting.label}” será removido para sempre. A aula e o progresso continuam como estão.`) : ''}
-				label={tr('Delete timestamp', 'Excluir marcador')}
-				pending={remove.isPending}
-				onConfirm={() => { if (deleting) remove.mutate(deleting.bookmarkId, { onSuccess: () => setDeleting(null) }); }}
-			/>
 		</div>
 	);
 }

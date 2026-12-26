@@ -41,6 +41,7 @@ import { findLesson, findLessonLocation, href } from '@/lib/router';
 import { clearPosition, nextAttemptAt, progressOutbox, queuePosition } from '@/lib/progress-outbox';
 import { createPositionSaver } from '@/lib/study';
 import { transport, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
+import { pendingDeletes } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 import { keys, useCatalog, useFavorites, useRecent, useSession, useSetLessonCompleted, useToggleLessonFavorite, useBookmarks } from '@/app/data';
 
@@ -144,7 +145,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const savedPosition = progress.data?.recorded && !progress.data.completed && progress.data.positionSeconds > 5 ? progress.data.positionSeconds : null;
 	const resumeAt = requestedPosition ?? (localPosition !== null && localPosition > 5 ? localPosition : null) ?? savedPosition;
 	const pdfResumeAt = requestedPosition ?? (localPosition !== null && localPosition > 1 ? localPosition : null) ?? (progress.data?.recorded && !progress.data.completed && progress.data.positionSeconds > 1 ? progress.data.positionSeconds : null);
+	const hidden = useStore(pendingDeletes);
 	const bookmarks = useBookmarks(playableMedia ? mediaId : null);
+	const visibleBookmarks = useMemo(() => (bookmarks.data ?? []).filter((item) => !hidden.has(item.bookmarkId)), [bookmarks.data, hidden]);
 	// The transcript is the lesson's own subtitle file (.vtt or .srt), chosen the way the player chooses its track.
 	const transcriptFile = lesson ? selectPlayableSubtitle(lesson.subtitles.filter((file) => ['vtt', 'srt'].includes(subtitleFormat(file.path))), preferences.lessons[lessonPreferenceKey(courseId, lessonPath)]?.subtitleId ?? undefined, preferences.subtitleLanguage) : null;
 
@@ -196,8 +199,8 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 
 	const lessonNotes = useLessonNotes(mediaId);
 	const lessonCards = useQuery({ queryKey: ['flashcards', mediaId], enabled: Boolean(mediaId) && studySyncSupported, queryFn: () => transport.listFlashcards(mediaId!) });
-	const noteCount = lessonNotes.data?.length ?? 0;
-	const cardCount = lessonCards.data?.length ?? 0;
+	const noteCount = (lessonNotes.data ?? []).filter((item) => !hidden.has(item.noteId)).length;
+	const cardCount = (lessonCards.data ?? []).filter((item) => !hidden.has(item.cardId)).length;
 	const cardDraft = useCardDraft(mediaId ?? '');
 	const goTo = (target: string) => navigate(path(href('course', courseId, target)));
 	const complete = (id: string, done: boolean) => setCompleted.mutate({ mediaId: id, completed: done }, { onSuccess: (updated) => client.setQueryData(['progress', id], updated) });
@@ -518,7 +521,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							onTime={setTime}
 							onDuration={setDuration}
 							onOpenNotes={openNotes}
-							bookmarks={bookmarks.data?.map((bookmark) => ({ id: bookmark.bookmarkId, positionSeconds: bookmark.positionSeconds, label: bookmark.label }))}
+							bookmarks={visibleBookmarks.map((bookmark) => ({ id: bookmark.bookmarkId, positionSeconds: bookmark.positionSeconds, label: bookmark.label }))}
 							markers={hasNotes ? lessonNotes.data?.map((note) => note.positionSeconds) : undefined}
 							cinema={cinemaActive}
 							onCinema={() => setCinema(!cinema)}
@@ -578,7 +581,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 								{hasCards && <TabsTrigger value="cards">{tr('Cards', 'Cartões')}{' '}<span className={tabCount}>{cardCount}</span></TabsTrigger>}
 								<TabsTrigger value="contents" className="lg:hidden">{tr('Contents', 'Conteúdo')}</TabsTrigger>
 								<TabsTrigger value="overview">{tr('Overview', 'Visão geral')}</TabsTrigger>
-								{hasNotes && playableMedia && <TabsTrigger value="marks">{audioLesson ? tr('Chapters', 'Capítulos') : tr('Timestamps', 'Marcadores')}{' '}<span className={tabCount}>{bookmarks.data?.length ?? 0}</span></TabsTrigger>}
+								{hasNotes && playableMedia && <TabsTrigger value="marks">{audioLesson ? tr('Chapters', 'Capítulos') : tr('Timestamps', 'Marcadores')}{' '}<span className={tabCount}>{visibleBookmarks.length}</span></TabsTrigger>}
 								{hasNotes && playableMedia && <TabsTrigger value="transcript" className="lg:hidden">{tr('Transcript', 'Transcrição')}</TabsTrigger>}
 							</TabsList>
 							{/* At rest the sheet is only its handle and tabs, and what they open takes no focus. */}
