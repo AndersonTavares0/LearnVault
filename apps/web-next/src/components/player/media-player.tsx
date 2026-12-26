@@ -301,6 +301,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		const target = Math.max(0, element.duration ? Math.min(seconds, (transcode?.offset ?? 0) + element.duration) : seconds);
 		if (transcode) {
 			if (transcode.offset !== target) setTranscode({ ...transcode, offset: target });
+			else element.currentTime = 0;
 		} else {
 			element.currentTime = target;
 		}

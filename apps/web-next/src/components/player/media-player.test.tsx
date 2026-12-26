@@ -295,6 +295,12 @@ describe('MediaPlayer preferences', () => {
 		fireEvent.change(screen.getByRole('slider', { name: 'Seek' }), { target: { value: '80' } });
 		await vi.waitFor(() => expect(screen.getByLabelText('Lesson player: One').getAttribute('src')).toContain('start=80'));
 
+		// Seeking back to the current stream offset (80) resets the element clock to 0.
+		const transcoded = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		transcoded.currentTime = 12;
+		fireEvent.change(screen.getByRole('slider', { name: 'Seek' }), { target: { value: '80' } });
+		expect(transcoded.currentTime).toBe(0);
+
 		await act(() => router.navigate('/settings'));
 		expect(mediaSessionMock.playbackState).toBe('none');
 	});
