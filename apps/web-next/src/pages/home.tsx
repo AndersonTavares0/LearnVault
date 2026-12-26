@@ -18,11 +18,13 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ClothCard, CourseCover } from '@/components/course-cover';
 import { EmptyState } from '@/components/empty-state';
+import { WeekMarks, goalDays } from '@/components/week-marks';
 import { countCatalogNode, displayLessonTitle, formatCount, playableLessons } from '@/lib/catalog';
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
 import { appearanceStore } from '@/lib/appearance';
 import { categoryDisplayName, courseCategoriesStore, setCourseCategory } from '@/lib/course-categories';
+import { aboutReviewTime } from '@/lib/cards';
 import { buildGamification } from '@/lib/gamification';
 import { getLocale, tr } from '@/lib/i18n';
 import { plainTextMarkdown } from '@/lib/markdown';
@@ -485,15 +487,17 @@ function upNext(catalog: Catalog | undefined, recent: StudyProgress[]): UpNext |
 		const studied = lessons.findIndex((node) => node.path === location.lesson.path);
 		const done = lessons.filter(isDone).length;
 		if (studied < 0) {
-			const pdfNode = !item.completed ? findLessonNode(course, location.lesson.path) : null;
-			if (pdfNode && lessonPdfId(pdfNode)) {
+			// A PDF is outside the course's lesson count, so it has no place in "Lesson 2 of 9".
+			const pdf = !item.completed ? findLessonPdf(location.lesson) : null;
+			if (pdf) {
+				const pdfNode = findLessonNode(course, location.lesson.path) ?? { title: location.lesson.title, path: location.lesson.path, role: 'lesson', files: [pdf], looseFiles: [], children: [] };
 				return {
 					courseId: courseIdOf(course),
 					course,
 					lesson: pdfNode,
 					title: displayLessonTitle(pdfNode.title, location.moduleTitle),
-					index: 0,
-					lessons: lessons.length > 0 ? lessons : [pdfNode],
+					index: -1,
+					lessons,
 					done,
 					position: item.positionSeconds
 				};
@@ -527,22 +531,22 @@ function ResumeHero({ next, catalog, profile }: { next: UpNext; catalog: Catalog
 	const { courseId, course, lesson, title, index, lessons, done, position } = next;
 	const pdf = Boolean(lessonPdfId(lesson));
 	const percent = lessons.length ? Math.round((done / lessons.length) * 100) : 0;
-	const after = lessons[index + 1];
+	const after = index < 0 ? undefined : lessons[index + 1];
 	return (
 		<ClothCard course={course} profile={profile} ribbon label={tr('Continue learning', 'Continuar estudando')}>
 			<h2 className="pr-10 text-sm font-medium text-muted-foreground wrap-anywhere">{tr(`Continue · ${course.title}`, `Continuar · ${course.title}`)}</h2>
 			<p className="mt-2 line-clamp-4 pb-1 font-heading text-[1.625rem] leading-[1.18] font-medium tracking-[-0.015em] text-balance wrap-anywhere sm:text-[2.125rem]">{title}</p>
 			<p className="mt-2 flex flex-wrap gap-x-1.5 text-sm text-muted-foreground tabular-nums">
-				<span>{lessonKindLabel(lesson)}</span><span aria-hidden="true">·</span>
-				<span>{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</span>
+				<span>{lessonKindLabel(lesson)}</span>
+				{index >= 0 && <><span aria-hidden="true">·</span><span>{tr(`Lesson ${index + 1} of ${lessons.length}`, `Aula ${index + 1} de ${lessons.length}`)}</span></>}
 				{position ? <><span aria-hidden="true">·</span><span>{pdf ? tr('stopped on page', 'parou na página') : tr('stopped at', 'parou em')} <span>{pdf ? position : formatDuration(position)}</span></span></> : null}
 			</p>
-			<div className="mt-5 flex items-center gap-3">
+			{lessons.length > 0 && <div className="mt-5 flex items-center gap-3">
 				<div role="progressbar" aria-label={tr(`${done} of ${lessons.length} lessons`, `${done} de ${lessons.length} aulas`)} aria-valuemin={0} aria-valuemax={lessons.length} aria-valuenow={done} className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--segment)]">
 					<div className="h-full rounded-full bg-ink-blue" style={{ width: `${percent}%` }} />
 				</div>
 				<span className="shrink-0 text-xs text-muted-foreground tabular-nums">{tr(`${percent}% of the course`, `${percent}% do curso`)}</span>
-			</div>
+			</div>}
 			<div className="mt-6 flex flex-wrap gap-2">
 				<Link to={routerPath(href('course', courseId, lesson.path, position))} className={cn(buttonVariants({ size: 'lg' }), 'max-sm:w-full')}>
 					<Play data-icon="inline-start" className="fill-current" aria-hidden="true" />{resumeLabel(next)}
@@ -550,7 +554,7 @@ function ResumeHero({ next, catalog, profile }: { next: UpNext; catalog: Catalog
 				<Link to={routerPath(href('course', courseId))} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'max-sm:-mb-3 max-sm:h-11 max-sm:w-full max-sm:border-transparent max-sm:underline max-sm:underline-offset-4')}>{tr('Open course', 'Abrir curso')}</Link>
 			</div>
 			<p className="mt-5 text-sm text-muted-foreground max-sm:hidden">
-				{after ? <>{tr('After this one:', 'Depois desta:')} <Link to={routerPath(href('course', courseId, after.path))} className="rounded-sm text-foreground underline decoration-[var(--study-rule)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{displayLessonTitle(after.title, findLessonLocation(catalog ?? null, lessonMediaId(after))?.moduleTitle)}</Link></> : tr('This is the last lesson of the course.', 'Esta é a última aula do curso.')}
+				{after ? <>{tr('After this one:', 'Depois desta:')} <Link to={routerPath(href('course', courseId, after.path))} className="rounded-sm text-foreground underline decoration-[var(--study-rule)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{displayLessonTitle(after.title, findLessonLocation(catalog ?? null, lessonMediaId(after))?.moduleTitle)}</Link></> : index >= 0 && tr('This is the last lesson of the course.', 'Esta é a última aula do curso.')}
 			</p>
 		</ClothCard>
 	);
@@ -569,8 +573,6 @@ function Today({ rewards, completedCourses, wide }: { rewards: RewardSummary | u
 	const streak = study.currentStreak;
 	const earned = game.badges.filter((badge) => badge.earned).length;
 	const due = dueQuery.data ?? 0;
-	const minutes = Math.max(1, Math.round(due / 3));
-	const dayLetter = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(getLocale(), { weekday: 'narrow' });
 	return (
 		<section aria-labelledby="today-heading" className="flex min-w-0 flex-col gap-1">
 			<h2 id="today-heading" className="text-base leading-8 font-semibold max-lg:sr-only">{tr('Today', 'Hoje')}</h2>
@@ -578,25 +580,14 @@ function Today({ rewards, completedCourses, wide }: { rewards: RewardSummary | u
 				<div className="flex min-h-[4.25rem] items-center justify-between gap-3 py-3">
 					<p className="flex min-w-0 flex-col">
 						<span className="font-semibold">{due === 0 ? tr('No cards due', 'Nenhum cartão para hoje') : <><span className="text-due">{due}</span> {due === 1 ? tr('card due', 'cartão para hoje') : tr('cards due', 'cartões para hoje')}</>}</span>
-						{due > 0 && <span className="text-xs text-muted-foreground">{tr(`about ${minutes} min`, `cerca de ${minutes} min`)}</span>}
+						{due > 0 && <span className="text-xs text-muted-foreground">{aboutReviewTime(due)}</span>}
 					</p>
 					<Link to="/review" className={due > 0 ? buttonVariants({ variant: 'outline' }) : quietLink}>{due > 0 ? tr('Review now', 'Revisar agora') : tr('Review', 'Revisão')}</Link>
 				</div>
 				{look.showGoal && (
 					<div className="flex min-w-0 flex-col gap-2 py-3.5">
-						<p className="flex justify-between gap-2 text-sm"><span className="font-medium">{tr('Weekly goal', 'Meta da semana')}</span><span className="text-muted-foreground tabular-nums">{study.weekActiveDays}/{rewards.weeklyGoal} {tr('days', 'dias')}</span></p>
-						<ol aria-label={tr(`${study.weekActiveDays} of 7 days studied this week`, `${study.weekActiveDays} de 7 dias estudados nesta semana`)} className="grid grid-cols-7 gap-1.5">
-							{study.days.slice(-7).map((day) => {
-								const today = day.day === study.today;
-								return (
-									<li key={day.day} className="flex flex-col items-center gap-1">
-										<span aria-hidden="true" className={cn('h-4 w-full rounded-[4px]', day.active ? 'bg-ink-blue' : 'bg-[var(--segment)]', today && !day.active && 'outline-2 -outline-offset-2 outline-ink-blue')} />
-										<span className={cn('text-2xs', today ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{dayLetter(day.day)}</span>
-										<span className="sr-only">{day.active ? tr('studied', 'estudou') : tr('no study', 'sem estudo')}</span>
-									</li>
-								);
-							})}
-						</ol>
+						<p className="flex justify-between gap-2 text-sm"><span className="font-medium">{tr('Weekly goal', 'Meta da semana')}</span><span className="text-muted-foreground tabular-nums">{goalDays(study.weekActiveDays, rewards.weeklyGoal)}</span></p>
+						<WeekMarks days={study.days} today={study.today} label={tr(`${study.weekActiveDays} of 7 days studied this week`, `${study.weekActiveDays} de 7 dias estudados nesta semana`)} />
 						<span className="sr-only">{study.weekActiveDays >= rewards.weeklyGoal ? tr('Goal reached', 'Meta atingida') : tr(`${rewards.weeklyGoal - study.weekActiveDays} more to reach the goal of ${rewards.weeklyGoal}`, `Faltam ${rewards.weeklyGoal - study.weekActiveDays} para a meta de ${rewards.weeklyGoal}`)}</span>
 					</div>
 				)}

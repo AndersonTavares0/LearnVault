@@ -18,7 +18,7 @@ const entry = (patch: Partial<CourseEntry> = {}): CourseEntry => ({
 	done: 1,
 	total: 4,
 	favorite: false,
-	next: { path: 'rust/02', title: 'Ownership' },
+	next: { path: 'rust/02', title: 'Ownership', started: true },
 	lastStudiedAt: 1_700_000_000,
 	...patch
 });
@@ -51,6 +51,16 @@ describe('CourseCard variants', () => {
 		expect(screen.getByText('25%')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Add Rust from Zero to favorites' })).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'Resume Rust from Zero: Ownership' }).getAttribute('href')).toContain('rust%2F02');
+	});
+
+	it('grid says "stopped at" only for a lesson with a saved position', () => {
+		const lesson = (path: string) => ({ title: path, path, role: 'lesson', files: [], looseFiles: [], children: [] });
+		const course = { ...entry().course, children: [lesson('rust/01'), lesson('rust/02')] };
+		show('grid', { course });
+		expect(screen.getByText('25% · stopped at 2')).toBeTruthy();
+		cleanup();
+		show('grid', { course, next: { path: 'rust/02', title: 'Ownership', started: false } });
+		expect(screen.getByText('25% · next 2')).toBeTruthy();
 	});
 
 	it('grid offers Start on a new course and no action on a finished one', () => {

@@ -121,7 +121,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 	const lessons = entry.total || counts.lessons;
 	const duration = nodeDurationSeconds(entry.course);
 	const started = entry.done > 0 || entry.status === 'in_progress';
-	const stoppedAt = entry.status === 'in_progress' && entry.next ? lessonLabels(entry.course.children).get(entry.next.path) : undefined;
+	const nextNumber = entry.status === 'in_progress' && entry.next ? lessonLabels(entry.course.children).get(entry.next.path) : undefined;
 	const facts = [
 		lessons > 0 && formatCount(lessons, tr('lesson', 'aula'), tr('lessons', 'aulas')),
 		duration > 0 && formatTotalDuration(duration),
@@ -148,7 +148,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 					{entry.status === 'completed'
 						? <><Check className="size-3.5" aria-hidden="true" /><span>{tr('Completed', 'Concluído')}</span></>
 						: started
-							? <span>{percent}%{stoppedAt ? ` · ${tr(`stopped at ${stoppedAt}`, `parou na ${stoppedAt}`)}` : ''}</span>
+							? <span>{percent}%{nextNumber ? ` · ${entry.next?.started ? tr(`stopped at ${nextNumber}`, `parou na ${nextNumber}`) : tr(`next ${nextNumber}`, `próxima ${nextNumber}`)}` : ''}</span>
 							: <span>{lessons > 0 ? tr('Not started', 'Não iniciado') : emptyCourseLabel(entry.course)}</span>}
 				</p>
 				{facts && <p className="truncate" title={facts}>{facts}</p>}
