@@ -1,5 +1,6 @@
 import { Download, FileDown, MessageSquareText, NotebookPen, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { useDraft } from '@/components/player/study-drafts';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { marksToMarkdown, PDF_MARK_COLORS, sanitizeQuote } from '@/lib/pdf';
@@ -126,13 +127,26 @@ export function PdfMarks({ title, items, page, onGo, onChange, onDelete, onResto
 
 /** A note is saved when the field loses focus, and only if the text changed. A note keeps some text: the server refuses an empty one. */
 function NoteField({ item, onSave }: { item: PdfAnnotation; onSave: (content: string) => void }) {
-	const [text, setText] = useState(item.content);
+	const [draft, setDraft] = useDraft<{ text: string } | null>(`mark-edit:${item.annotationId}`, null);
+	const text = draft?.text ?? item.content;
 	const label = tr(`Note for the mark on page ${item.page}`, `Nota da marcação da página ${item.page}`);
+	const commit = () => {
+		if (item.kind === 'note' && !text.trim()) {
+			setDraft(null);
+			return;
+		}
+		if (text !== item.content) onSave(text);
+		setDraft(null);
+	};
 	return (
 		<div className="flex items-start gap-2">
 			<MessageSquareText className="mt-2.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 			<textarea aria-label={label} value={text} rows={item.kind === 'note' ? 3 : 2} maxLength={4000} placeholder={tr('Add a note…', 'Adicionar uma nota…')}
-				onChange={(event) => setText(event.target.value)} onBlur={() => (item.kind === 'note' && !text.trim() ? setText(item.content) : text !== item.content && onSave(text))}
+				onChange={(event) => {
+					const next = event.target.value;
+					setDraft(next === item.content ? null : { text: next });
+				}}
+				onBlur={commit}
 				className="min-h-11 w-full resize-y rounded-xl border border-input bg-background px-3 py-2 text-sm focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />
 		</div>
 	);
