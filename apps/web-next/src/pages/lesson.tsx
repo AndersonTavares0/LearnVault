@@ -169,6 +169,10 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			movedBeforeLoadRef.current = mediaId;
 		}
 	}, [mediaId, pdf, pdfAt?.page, time, known, minMoved]);
+	// Noted when the read fails, not at the next save: a background refetch may bring a newer position before it.
+	useEffect(() => {
+		if (progress.isError && progress.data) unconfirmedRef.current ??= progress.data;
+	}, [progress.isError, progress.data]);
 	const clearHold = useCallback(() => {
 		movedBeforeLoadRef.current = null;
 		setHeldResume(null);

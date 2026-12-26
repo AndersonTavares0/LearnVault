@@ -1067,6 +1067,15 @@ describe('lesson page', () => {
 					expect(screen.getByText(/previously saved at 40:00/)).toBeTruthy();
 				});
 
+				it('holds when a newer position is read before the first save', async () => {
+					const { client, record, studyProgress, tick } = await down();
+					studyProgress.mockResolvedValue(saved(2400));
+					await act(() => client.refetchQueries({ queryKey: ['progress', 'one.mp4'] }));
+					await tick(725);
+					expect(record).not.toHaveBeenCalled();
+					expect(screen.getByText(/previously saved at 40:00/)).toBeTruthy();
+				});
+
 				it('saves a deliberate rewind when nobody else moved the position', async () => {
 					const { record, studyProgress, tick } = await down();
 					studyProgress.mockResolvedValue(saved(720));
