@@ -951,12 +951,13 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			showFeedback(side === 'right' ? `+${count * 10} s` : `−${count * 10} s`);
 			return;
 		}
+		const wasVisible = wasVisibleOnDown.current;
 		lastTap.current = { time: nowMs, side, count: 0 };
 		singleTapTimer.current = setTimeout(() => {
 			singleTapTimer.current = null;
 			lastTap.current = null;
 			if (fullscreen && !media.current?.paused) {
-				if (wasVisibleOnDown.current) {
+				if (wasVisible) {
 					if (idleTimer.current) clearTimeout(idleTimer.current);
 					setIdle(true);
 				} else {
@@ -979,7 +980,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			onPointerMove={onPlayerPointerMove}
 			onPointerDown={() => {
 				if (!onVideo) return;
-				wasVisibleOnDown.current = controlsVisible;
+				if (singleTapTimer.current === null) wasVisibleOnDown.current = controlsVisible;
 				wakeControls();
 			}}
 			data-player

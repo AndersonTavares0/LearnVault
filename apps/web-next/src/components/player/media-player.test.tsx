@@ -213,6 +213,16 @@ describe('MediaPlayer preferences', () => {
 			expect(player.hasAttribute('data-controls-hidden')).toBe(false);
 			expect(pause).not.toHaveBeenCalled();
 
+			// Hidden -> two quick centre taps keep controls visible instead of letting the second pointerDown hide them.
+			act(() => { vi.advanceTimersByTime(3000); });
+			expect(player.hasAttribute('data-controls-hidden')).toBe(true);
+			fireEvent.pointerDown(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			fireEvent.pointerUp(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			fireEvent.pointerDown(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			fireEvent.pointerUp(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
+			act(() => { vi.advanceTimersByTime(300); });
+			expect(player.hasAttribute('data-controls-hidden')).toBe(false);
+
 			// Visible -> tap (pointerDown then pointerUp): controls hide after the 250ms timer, still without pausing.
 			fireEvent.pointerDown(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
 			fireEvent.pointerUp(video, { pointerType: 'touch', clientX: 200, clientY: 100 });
