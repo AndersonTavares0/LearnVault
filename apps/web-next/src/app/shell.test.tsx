@@ -116,6 +116,21 @@ describe('app shell', () => {
 		expect(screen.getByRole('heading', { level: 1, name: 'Library' })).toBeTruthy();
 	});
 
+	it('deduplicates concurrent session expiry checks into one /api/me call', async () => {
+		let resolveMe!: (user: null) => void;
+		const me = vi.spyOn(transport, 'me').mockImplementation(() => new Promise((resolve) => { resolveMe = resolve; }));
+		renderApp('/library');
+		await screen.findByRole('heading', { level: 1, name: 'Library' });
+		act(() => {
+			window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+			window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+			window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+		});
+		await waitFor(() => expect(me).toHaveBeenCalledTimes(1));
+		await act(async () => { resolveMe(null); });
+		expect(me).toHaveBeenCalledTimes(1);
+	});
+
 	it('scrolls the content region instead of the document', () => {
 		renderApp('/');
 		const bar = bannerOf();

@@ -1651,6 +1651,27 @@ describe('pdf annotations', () => {
 		vi.mocked(invoke).mockRejectedValueOnce({ code: 'pdf_annotation_not_found', message: 'x' });
 		await expect(desktop.deletePdfAnnotation('gone')).rejects.toThrow('Anotação não encontrada.');
 	});
+
+	it('deduplicates concurrent /api/me requests and forwards keepalive on delete', async () => {
+		let resolveMe!: (response: Response) => void;
+		const fetchMock = vi.fn<typeof fetch>()
+			.mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveMe = resolve; }))
+			.mockResolvedValueOnce(new Response(null, { status: 204 }));
+		vi.stubGlobal('fetch', fetchMock);
+		try {
+			const http = new HttpTransport();
+			const first = http.me();
+			const second = http.me();
+			expect(fetchMock).toHaveBeenCalledTimes(1);
+			resolveMe(new Response(null, { status: 401 }));
+			await expect(Promise.all([first, second])).resolves.toEqual([null, null]);
+
+			await http.deleteFlashcard('c1', { keepalive: true });
+			expect(fetchMock).toHaveBeenLastCalledWith('/api/study/flashcards/c1', { method: 'DELETE', keepalive: true });
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
 });
 
 describe('desktop sync over IPC', () => {

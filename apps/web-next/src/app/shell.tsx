@@ -177,9 +177,9 @@ export function AppShell() {
 	// A 401, a refused account or a change in another tab re-reads the session; the lines below act on the answer.
 	useEffect(() => {
 		const onExpired = () => {
-			if (!userId) return;
+			if (!userId || !client.getQueryData<SessionBootstrap>(keys.session)?.user) return;
 			setSessionExpired(true);
-			void client.invalidateQueries({ queryKey: keys.session }).then(() => {
+			void client.invalidateQueries({ queryKey: keys.session }, { cancelRefetch: false }).then(() => {
 				if (client.getQueryData<SessionBootstrap>(keys.session)?.user) setSessionExpired(false);
 			});
 		};

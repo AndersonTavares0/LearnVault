@@ -23,7 +23,7 @@ import { createStore } from './store';
  * - A second deletion, `pagehide` and sign-out send the pending one. A session that ends any other way drops it,
  *   and the same learner is told on return.
  */
-export type Deletion = { ids: string[]; text: string; failureText: string; commit: () => Promise<unknown> };
+export type Deletion = { ids: string[]; text: string; failureText: string; commit: (options?: { unloading?: boolean }) => Promise<unknown> };
 
 /** Ids deleted on screen and not yet confirmed by the server. */
 export const pendingDeletes = createStore<ReadonlySet<string>>(new Set());
@@ -45,10 +45,10 @@ function showFailures() {
 	showToast({ text: shown.join(' '), onClose: () => shown.forEach((text) => failures.delete(text)) });
 }
 
-async function send({ ids, failureText, commit }: Deletion): Promise<boolean> {
+async function send({ ids, failureText, commit }: Deletion, unloading: boolean): Promise<boolean> {
 	const sender = owner;
 	try {
-		await commit();
+		await commit(unloading ? { unloading: true } : undefined);
 		return true;
 	} catch {
 		if (sender === owner) failures.add(failureText);
@@ -59,9 +59,9 @@ async function send({ ids, failureText, commit }: Deletion): Promise<boolean> {
 	}
 }
 
-function sendWaiting() {
+function sendWaiting(unloading = false) {
 	if (!waiting) return;
-	const request = send(waiting);
+	const request = send(waiting, unloading);
 	waiting = null;
 	sending.add(request);
 	void request.then(() => sending.delete(request));
@@ -88,9 +88,9 @@ export function deleteWithUndo(deletion: Deletion): void {
 }
 
 /** Sends what is pending and waits for every request under way; false when one failed. */
-export async function flushDeletes(): Promise<boolean> {
+export async function flushDeletes(unloading = false): Promise<boolean> {
 	const close = waiting?.close;
-	sendWaiting();
+	sendWaiting(unloading);
 	close?.();
 	return (await Promise.all(sending)).every(Boolean);
 }
@@ -109,4 +109,4 @@ export function setDeleteOwner(userId: string | null): void {
 	pendingDeletes.set(new Set());
 }
 
-window.addEventListener('pagehide', () => void flushDeletes());
+window.addEventListener('pagehide', () => void flushDeletes(true));
