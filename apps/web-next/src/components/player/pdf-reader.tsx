@@ -95,14 +95,13 @@ function useRovingToolbar(initial: string) {
 	return { tab, onKeyDown };
 }
 
-/** True from the first breakpoint up; the reading bar collapses to icons plus one menu below it. */
-function useWide() {
-	const query = '(min-width: 640px)';
-	const [wide, setWide] = useState(() => window.matchMedia?.(query)?.matches ?? true);
+/** True while the viewport matches `query` (defaults to `true` in non-browser tests without `matchMedia`). */
+function useMedia(query: string) {
+	const [matches, setMatches] = useState(() => window.matchMedia?.(query)?.matches ?? true);
 	useEffect(() => {
 		const media = window.matchMedia?.(query);
 		if (!media) return;
-		const update = () => setWide(media.matches);
+		const update = () => setMatches(media.matches);
 		update();
 		media.addEventListener('change', update);
 		window.addEventListener('resize', update);
@@ -110,8 +109,8 @@ function useWide() {
 			media.removeEventListener('change', update);
 			window.removeEventListener('resize', update);
 		};
-	}, []);
-	return wide;
+	}, [query]);
+	return matches;
 }
 
 /**
@@ -126,18 +125,40 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 	const [page, setPage] = useState(() => Math.max(1, initialPage ?? 1));
 	const [zoom, setZoom] = useState<number | 'fit'>('fit');
 	const [markColor, setMarkColor] = useState<PdfAnnotationColor>('yellow');
-	const wide = useWide();
-	const [leftLocal, setLeftLocal] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= 1024));
+	const wide = useMedia('(min-width: 640px)');
+	const desktop = useMedia('(min-width: 1024px)');
+	const [leftLocal, setLeftLocal] = useState(true);
 	const [rightLocal, setRightLocal] = useState(true);
-	const left = leftOpen ?? leftLocal;
-	const right = rightOpen ?? rightLocal;
-	const setLeft = (open: boolean) => (onLeftOpen ?? setLeftLocal)(open);
-	const setRight = (open: boolean) => (onRightOpen ?? setRightLocal)(open);
+	// Below lg the panels sit below the PDF; start both closed so they do not claim to be open off-screen.
+	const [narrowLeft, setNarrowLeft] = useState(false);
+	const [narrowRight, setNarrowRight] = useState(false);
+	const leftPanelRef = useRef<HTMLElement>(null);
+	const rightPanelRef = useRef<HTMLElement>(null);
+	const left = desktop ? (leftOpen ?? leftLocal) : narrowLeft;
+	const right = desktop ? (rightOpen ?? rightLocal) : narrowRight;
+	const reveal = (panel: HTMLElement | null) => {
+		if (!desktop) requestAnimationFrame(() => panel?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
+	};
+	const setLeft = (open: boolean) => {
+		if (desktop) (onLeftOpen ?? setLeftLocal)(open);
+		else {
+			setNarrowLeft(open);
+			if (open) reveal(leftPanelRef.current);
+		}
+	};
+	const setRight = (open: boolean) => {
+		if (desktop) (onRightOpen ?? setRightLocal)(open);
+		else {
+			setNarrowRight(open);
+			if (open) reveal(rightPanelRef.current);
+		}
+	};
 	const [panelTab, setPanelTab] = useState('marks');
 	const [opened, setOpened] = useState(openTab?.key);
 	if (openTab && openTab.key !== opened) {
 		setOpened(openTab.key);
 		setPanelTab(openTab.id);
+		if (!desktop) setNarrowRight(true);
 	}
 	// Where the action bar floats over the current selection, relative to the document area.
 	const [selection, setSelection] = useState<{ x: number; y: number } | null>(null);
@@ -148,7 +169,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 	const [help, setHelp] = useState(false);
 	const [flash, setFlash] = useState<string | null>(null);
 	const [outline, setOutline] = useState<{ docKey: string; items: OutlineItem[] } | null>(null);
-	const [copied, setCopied] = useState<'text' | 'quote' | 'notes' | 'failed' | null>(null);
+	const [copied, setCopied] = useState<'text' | 'quote' | 'notes' | 'failed' | 'select' | null>(null);
 	const client = useQueryClient();
 	const findInput = useRef<HTMLInputElement>(null);
 	const timers = useRef<number[]>([]);
@@ -277,7 +298,11 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 
 	const mark = (kind: 'highlight' | 'underline' | 'note', color: PdfAnnotationColor = markColor) => {
 		const selected = selectionIn(stage.current);
-		if (!selected || !mediaId) return;
+		if (!mediaId) return;
+		if (!selected) {
+			flashNotice('select');
+			return;
+		}
 		const canvas = selected.layer.closest<HTMLElement>('[data-page]')?.querySelector('canvas');
 		if (!canvas) return;
 		const rects = selectionBoxes(selected.range.getClientRects(), canvas.getBoundingClientRect());
@@ -339,7 +364,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 			setCopied(null);
 		}
 	};
-	const flashNotice = (kind: 'notes' | 'failed') => {
+	const flashNotice = (kind: 'notes' | 'failed' | 'select') => {
 		setCopied(kind);
 		timers.current.push(window.setTimeout(() => setCopied(null), 2500));
 	};
@@ -548,7 +573,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 			)}
 
 			<div className={cn('grid min-h-0 flex-1 lg:grid-rows-[minmax(0,1fr)]', columns)}>
-				<aside aria-label={tr('Contents panel', 'Painel de sumário')} className={cn('flex min-h-0 flex-col border-border bg-[var(--sheet-soft)] px-2 max-lg:order-2 max-lg:max-h-96 max-lg:border-t lg:border-r', !left && 'hidden')}>
+				<aside ref={leftPanelRef} aria-label={tr('Contents panel', 'Painel de sumário')} className={cn('flex min-h-0 flex-col border-border bg-[var(--sheet-soft)] px-2 max-lg:order-2 max-lg:max-h-96 max-lg:border-t lg:border-r', !left && 'hidden')}>
 					{load.state === 'ready' && <PdfContents doc={load.doc} page={current} pages={pages} outline={outline?.docKey === docKey ? outline.items : null} onGo={go} course={course} />}
 				</aside>
 				<div role="toolbar" aria-label={tr('Mobile reader actions', 'Ações rápidas do leitor')} className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-border bg-card px-2 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] text-xs shadow-sm sm:hidden">
@@ -609,13 +634,13 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 							)}
 						</div>
 					)}
-					<div role="status" aria-live="polite" className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded-md bg-[#1B1C1D] px-2.5 py-1 text-xs text-[#F4F4F5] empty:hidden">{copied === 'notes' ? tr('Saved to the lesson notes.', 'Salvo nas notas da aula.') : copied === 'failed' ? tr('That did not work. Try again.', 'Não funcionou. Tente de novo.') : copied ? tr('Copied.', 'Copiado.') : ''}</div>
+					<div role="status" aria-live="polite" className="pointer-events-none absolute top-2 left-1/2 max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-md bg-[#1B1C1D] px-2.5 py-1 text-center text-xs text-[#F4F4F5] empty:hidden">{copied === 'notes' ? tr('Saved to the lesson notes.', 'Salvo nas notas da aula.') : copied === 'failed' ? tr('That did not work. Try again.', 'Não funcionou. Tente de novo.') : copied === 'select' ? tr('Select text in the PDF first to mark it.', 'Selecione um texto no PDF primeiro para marcar.') : copied ? tr('Copied.', 'Copiado.') : ''}</div>
 					{(create.error || update.error || remove.error) && <p role="alert" className="absolute inset-x-4 bottom-3 rounded-md bg-card px-3 py-2 text-sm text-destructive shadow-sm">{(create.error ?? update.error ?? remove.error)?.message}</p>}
 				</div>
 				<p role="status" aria-live="polite" className="sr-only">{pages ? tr(`Page ${current} of ${pages}`, `Página ${current} de ${pages}`) : ''}</p>
 
 				{studySyncSupported && mediaId && (
-					<aside aria-label={tr('Marks panel', 'Painel de marcações')} className={cn('flex min-h-0 min-w-0 flex-col border-border bg-card px-5 max-lg:order-3 max-lg:border-t lg:border-l', !right && 'hidden')}>
+					<aside ref={rightPanelRef} aria-label={tr('Marks panel', 'Painel de marcações')} className={cn('flex min-h-0 min-w-0 flex-col border-border bg-card px-5 max-lg:order-3 max-lg:border-t lg:border-l', !right && 'hidden')}>
 						<div role="tablist" aria-label={tr('Lesson tools', 'Ferramentas da aula')} className="flex flex-none overflow-x-auto overflow-y-hidden border-b border-border">
 							{panelTabs.map((tab) => (
 								<button key={tab.id} type="button" role="tab" id={`pdf-tab-${tab.id}`} aria-selected={activePanel === tab.id} aria-controls={`pdf-panel-${tab.id}`} onClick={() => setPanelTab(tab.id)}

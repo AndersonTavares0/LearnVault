@@ -21,11 +21,11 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-const open = async (props: Partial<{ initialPage: number | null; onPage: (page: number, pages: number) => void; onPreferencesChange: (next: unknown) => void }> = {}) => {
+const open = async (props: Partial<{ initialPage: number | null; onPage: (page: number, pages: number) => void; onPreferencesChange: (next: unknown) => void; leftOpen: boolean; rightOpen: boolean }> = {}) => {
 	const onPage = props.onPage ?? vi.fn();
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	client.setQueryData(keys.session, { user: admin, error: '' });
-	render(<QueryClientProvider client={client}><PdfReader file={file} courseId="c" initialPage={props.initialPage ?? null} onPage={onPage} preferences={createDefaultPlayerPreferences()} onPreferencesChange={props.onPreferencesChange ?? vi.fn()} /></QueryClientProvider>);
+	render(<QueryClientProvider client={client}><PdfReader file={file} courseId="c" initialPage={props.initialPage ?? null} onPage={onPage} preferences={createDefaultPlayerPreferences()} onPreferencesChange={props.onPreferencesChange ?? vi.fn()} leftOpen={props.leftOpen} rightOpen={props.rightOpen} /></QueryClientProvider>);
 	await screen.findByText('of 5');
 	return onPage;
 };
@@ -176,5 +176,51 @@ describe('PdfReader', () => {
 		fireEvent.change(screen.getByLabelText('Note for page 1'), { target: { value: ' why? ' } });
 		fireEvent.click(save);
 		await waitFor(() => expect(create).toHaveBeenCalledWith('reading', expect.objectContaining({ kind: 'note', content: 'why?', quote: 'some text', page: 1 })));
+	});
+
+	it('starts Contents and Marks closed on phones, scrolls opened panels into view, and guides Highlight without selection', async () => {
+		vi.spyOn(transport, 'listPdfAnnotations').mockResolvedValue([]);
+		const origMatchMedia = window.matchMedia;
+		window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+			matches: false,
+			media: query,
+			onchange: null,
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
+			addListener: vi.fn(),
+			removeListener: vi.fn(),
+			dispatchEvent: vi.fn()
+		}));
+		const scrollIntoView = vi.fn();
+		Element.prototype.scrollIntoView = scrollIntoView;
+		const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { cb(0); return 1; });
+		try {
+			await open({ leftOpen: true, rightOpen: true });
+			const mobileBar = screen.getByRole('toolbar', { name: 'Mobile reader actions' });
+			const contentsBtn = within(mobileBar).getByRole('button', { name: 'Contents' });
+			const marksBtn = within(mobileBar).getByRole('button', { name: 'Marks' });
+			const highlightBtn = within(mobileBar).getByRole('button', { name: 'Highlight' });
+
+			expect(contentsBtn.getAttribute('aria-pressed')).toBe('false');
+			expect(marksBtn.getAttribute('aria-pressed')).toBe('false');
+			expect(screen.getByRole('complementary', { name: 'Contents panel', hidden: true }).className).toContain('hidden');
+			expect(screen.getByRole('complementary', { name: 'Marks panel', hidden: true }).className).toContain('hidden');
+
+			fireEvent.click(contentsBtn);
+			expect(contentsBtn.getAttribute('aria-pressed')).toBe('true');
+			expect(screen.getByRole('complementary', { name: 'Contents panel' }).className).not.toContain('hidden');
+			expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+			fireEvent.click(marksBtn);
+			expect(marksBtn.getAttribute('aria-pressed')).toBe('true');
+			expect(screen.getByRole('complementary', { name: 'Marks panel' }).className).not.toContain('hidden');
+			expect(scrollIntoView).toHaveBeenCalledTimes(2);
+
+			fireEvent.click(highlightBtn);
+			expect(await screen.findByText('Select text in the PDF first to mark it.')).toBeTruthy();
+		} finally {
+			raf.mockRestore();
+			window.matchMedia = origMatchMedia;
+		}
 	});
 });
