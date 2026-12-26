@@ -86,7 +86,7 @@ For deployments exposed on the local network or on the internet with your own do
 DOMAIN=courses.example.com docker compose -f compose.yaml -f compose.proxy.yaml up -d
 ```
 
-Caddy automatically handles SSL/TLS certificate renewal, zstd/gzip compression and protective headers (HSTS, CSP, X-Frame-Options, X-Content-Type-Options).
+Caddy automatically handles SSL/TLS certificate renewal and protective headers (HSTS, CSP, X-Frame-Options, X-Content-Type-Options). LearnVault compresses its own responses, so the proxy does not.
 
 ---
 
