@@ -142,8 +142,7 @@ test.fail('a completion the server refused is reported', async ({ page, origin }
 	await expect(page.getByRole('alert')).toBeVisible();
 });
 
-// media-player.tsx reads MediaError 4 as a codec problem; Chromium also gives it when the server cannot be reached.
-test.fail('an unreachable server is not reported as an unsupported format', async ({ page, origin }) => {
+test('an unreachable server is not reported as an unsupported format', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await page.route('**/api/media?*', (route) => route.abort('connectionrefused'));
 	await openLesson(page, lesson);

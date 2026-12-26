@@ -106,8 +106,8 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	// Transcoded streams restart at `offset`, so the element's own clock is relative to it.
 	const [transcode, setTranscode] = useState<{ offset: number; reencode: boolean } | null>(null);
 	const [errorCode, setErrorCode] = useState<number | null>(null);
-	// `null` while the error's HTTP status is being probed; a saturated server answers 503.
-	const [serverBusy, setServerBusy] = useState<boolean | null>(null);
+	// What the server answers for the file after an error: `null` while asking, 0 when it cannot be reached.
+	const [answer, setAnswer] = useState<number | null>(null);
 	// Bumping this remounts the media element, so a failed load is requested again.
 	const [attempt, setAttempt] = useState(0);
 	const [notice, setNotice] = useState('');
@@ -130,6 +130,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	// writing it back from a tab left open would undo what another device did since.
 	const unsaved = useRef<number | null>(null);
 	const appliedStart = useRef<string | null>(null);
+	const restartAt = useRef(0);
 	// The unmount/visibility flush must see the latest media id and callback without
 	// re-registering its listeners on every render.
 	const positionSink = useRef({ mediaId: null as string | null, save: onPosition });
@@ -200,9 +201,10 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		setLoop(null);
 		setTranscode(null);
 		setErrorCode(null);
-		setServerBusy(null);
+		setAnswer(null);
 	}
 	useEffect(() => {
+		restartAt.current = 0;
 		lastKnown.current = 0;
 		lastSave.current = 0;
 		unsaved.current = null;
@@ -283,17 +285,18 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		setPlaying(!element.paused);
 		setVolume(element.volume);
 		setMuted(element.muted);
-		if (!transcode && initialPosition) applyStart(initialPosition);
+		const start = restartAt.current || initialPosition;
+		if (!transcode && start) applyStart(start);
 	};
 	const onMediaError = () => {
-		setLoading(false);
+		setLoading(true); // until the server's answer says what to show
 		const code = media.current?.error?.code ?? null;
 		setErrorCode(code);
-		// The element error carries no HTTP status; a HEAD probe tells a saturated server (503)
-		// from a missing file (404), which otherwise read the same to the user.
-		if (code === 3 || __LEARNVAULT_TRANSPORT__ !== 'http' || !source) { setServerBusy(false); return; }
-		setServerBusy(null);
-		void fetch(source, { method: 'HEAD', signal: AbortSignal.timeout(4000) }).then((response) => setServerBusy(response.status === 503), () => setServerBusy(false));
+		// The element error carries no HTTP status, and Chromium reports an unreachable server as an unsupported
+		// format; a HEAD probe tells those, a saturated server (503) and a missing file (404) apart.
+		if (code === 3 || __LEARNVAULT_TRANSPORT__ !== 'http' || !source) { setAnswer(200); return; }
+		setAnswer(null);
+		void fetch(source, { method: 'HEAD', signal: AbortSignal.timeout(4000) }).then((response) => setAnswer(response.status), () => setAnswer(0));
 	};
 	// The page opens as a transition, which builds the element before React listens to it. A short file can fail
 	// or load in that gap, and the event is gone, so its state is read once the element is on the page.
@@ -327,14 +330,17 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		}
 	};
 	const retry = () => {
+		// The new element starts at zero: go back to where this one stopped, or to the saved position.
+		appliedStart.current = null;
+		restartAt.current = lastKnown.current;
 		setErrorCode(null);
-		setServerBusy(null);
+		setAnswer(null);
 		setAttempt((count) => count + 1);
 	};
 	const startTranscode = (reencode: boolean) => {
-		setTranscode({ offset: absoluteTime() || initialPosition || 0, reencode });
+		setTranscode({ offset: absoluteTime() || lastKnown.current || initialPosition || 0, reencode });
 		setErrorCode(null);
-		setServerBusy(null);
+		setAnswer(null);
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -361,9 +367,12 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		else if (typeof action === 'object' && element.duration > 0) seek(seekPercentPosition((transcode?.offset ?? 0) + element.duration, action.percent));
 	};
 
+	// The file did arrive, so the browser is what could not play it.
+	const delivered = answer !== null && answer >= 200 && answer < 400;
 	const errorMessage = useMemo(() => {
-		if (serverBusy) return [tr('The server is busy right now.', 'O servidor está ocupado agora.'), tr('Too many streams are open or the server is under load. Wait a moment and try again; nothing is lost.', 'Há muitas reproduções abertas ou o servidor está sobrecarregado. Espere um momento e tente de novo; nada foi perdido.')];
-		if (errorCode === 4) {
+		if (answer === 0) return [tr('The server did not answer.', 'O servidor não respondeu.'), tr('Check that LearnVault is running and that this device is on the same network, then try again. Your place in the lesson is kept.', 'Verifique se o LearnVault está em execução e se este dispositivo está na mesma rede, depois tente de novo. Seu ponto na aula fica guardado.')];
+		if (answer === 503) return [tr('The server is busy right now.', 'O servidor está ocupado agora.'), tr('Too many streams are open or the server is under load. Wait a moment and try again; nothing is lost.', 'Há muitas reproduções abertas ou o servidor está sobrecarregado. Espere um momento e tente de novo; nada foi perdido.')];
+		if (errorCode === 4 && delivered) {
 			const recovery = capabilities.data?.transcoding
 				? tr('Try compatibility mode.', 'Tente o modo de compatibilidade.')
 				: capabilities.data?.systemPlayer
@@ -376,7 +385,7 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 		}
 		if (errorCode === 3) return [tr('The media could not be decoded.', 'Não foi possível reproduzir o arquivo.'), tr('The file may be damaged or use a codec your hardware cannot decode.', 'O arquivo pode estar danificado ou usar um formato incompatível com este dispositivo.')];
 		return [tr('Could not load this media.', 'Não foi possível carregar esta mídia.'), tr('The file may have moved or its drive may be disconnected. Reconnect it and use Refresh courses in My learning; your progress is kept.', 'O arquivo pode ter sido movido ou o disco desconectado. Reconecte e use Atualizar cursos no Início; seu progresso fica salvo.')];
-	}, [capabilities.data?.systemPlayer, capabilities.data?.transcoding, errorCode, serverBusy]);
+	}, [capabilities.data?.systemPlayer, capabilities.data?.transcoding, answer, delivered, errorCode]);
 
 	if (!activeSource) {
 		const missing = mediaAvailability(lesson.media) === 'missing';
@@ -652,15 +661,15 @@ export function MediaPlayer({ lesson, courseId, initialPosition, preferredMediaI
 	return (
 		<div className="space-y-3">
 			<p role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{notice}</p>
-			{errorCode !== null && serverBusy !== null ? (
+			{errorCode !== null && answer !== null ? (
 				<PlayerPanel role="alert">
-					{errorCode === 4 && !serverBusy ? <VideoOff aria-hidden="true" className="size-7 text-[#CACCCE]" strokeWidth={1.75} /> : <TriangleAlert aria-hidden="true" className="size-7 text-[#E0AD4A]" strokeWidth={1.75} />}
+					{errorCode === 4 && delivered ? <VideoOff aria-hidden="true" className="size-7 text-[#CACCCE]" strokeWidth={1.75} /> : <TriangleAlert aria-hidden="true" className="size-7 text-[#E0AD4A]" strokeWidth={1.75} />}
 					<p className={panelTitle}>{errorMessage[0]}</p>
 					<p className={panelText}>{errorMessage[1]}</p>
 					<div className="flex flex-wrap justify-center gap-2 pt-1">
-						{capabilities.data?.transcoding && <PanelButton primary onClick={() => startTranscode(false)}><Zap />{tr('Play with on-demand transcoding', 'Usar modo de compatibilidade')}</PanelButton>}
-						{(serverBusy || errorCode !== 4) && <PanelButton primary={!capabilities.data?.transcoding} onClick={retry}>{tr('Try again', 'Tentar de novo')}</PanelButton>}
-						{capabilities.data?.transcoding && showReencode && <PanelButton onClick={() => startTranscode(true)}>{tr('Re-encode video (H.264)', 'Tentar em outro formato')}</PanelButton>}
+						{delivered && capabilities.data?.transcoding && <PanelButton primary onClick={() => startTranscode(false)}><Zap />{tr('Play with on-demand transcoding', 'Usar modo de compatibilidade')}</PanelButton>}
+						{!(errorCode === 4 && delivered) && <PanelButton primary={!(delivered && capabilities.data?.transcoding)} onClick={retry}>{tr('Try again', 'Tentar de novo')}</PanelButton>}
+						{delivered && capabilities.data?.transcoding && showReencode && <PanelButton onClick={() => startTranscode(true)}>{tr('Re-encode video (H.264)', 'Tentar em outro formato')}</PanelButton>}
 						{capabilities.data?.systemPlayer && <PanelButton onClick={openSystemPlayer}><ExternalLink />{tr('Open in system player', 'Abrir no reprodutor do sistema')}</PanelButton>}
 						<Link to="/" className={cn(buttonVariants({ variant: 'outline' }), 'border-white/[0.18] bg-white/[0.08] text-[13px] text-[#F4F4F5] hover:bg-white/15 hover:text-white')}>{tr('Go to My learning', 'Ir para o Início')}</Link>
 					</div>
