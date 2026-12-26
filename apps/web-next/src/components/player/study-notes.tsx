@@ -75,6 +75,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 				return rest ? { ...value, content: rest } : NO_DRAFT;
 			});
 			setSaved(true);
+			requestAnimationFrame(() => document.getElementById('note-draft')?.focus());
 			return refresh();
 		}
 	});
@@ -87,7 +88,15 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 		if (editing?.id === note.id && editing.content.trim() === note.content) closeEdit(note.id);
 		return refresh();
 	} });
-	const remove = useMutation({ mutationFn: (noteId: string) => transport.deleteNote(noteId), onSuccess: () => { setDeleting(null); setSaved(false); return refresh(); } });
+	const remove = useMutation({
+		mutationFn: (noteId: string) => transport.deleteNote(noteId),
+		onSuccess: () => {
+			setDeleting(null);
+			setSaved(false);
+			requestAnimationFrame(() => document.getElementById('note-draft')?.focus());
+			return refresh();
+		}
+	});
 
 	// The `n` shortcut (or the player's note button) pins the editor to the current time and puts the cursor in it.
 	if (addRequest !== lastRequest) {

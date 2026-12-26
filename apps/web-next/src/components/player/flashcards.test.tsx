@@ -80,4 +80,33 @@ describe('lesson Flashcards', () => {
 			expect(all?.[0]?.nextDue).toBe(future);
 		});
 	});
+
+	it('focuses Front after creating a card and when cardSeed changes', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([]);
+		vi.spyOn(transport, 'createFlashcard').mockResolvedValue(card('n1'));
+		const scrollIntoView = vi.fn();
+		Element.prototype.scrollIntoView = scrollIntoView;
+		const { rerender, client } = renderFlashcards();
+		const front = await screen.findByLabelText(/Front/);
+		const back = screen.getByLabelText(/Back/);
+		fireEvent.change(front, { target: { value: 'Q1' } });
+		fireEvent.change(back, { target: { value: 'A1' } });
+		const submit = screen.getByRole('button', { name: 'Create card' });
+		submit.focus();
+		fireEvent.click(submit);
+		await waitFor(() => expect(document.activeElement).toBe(front));
+
+		// Make card updates cardSeed: Front gets focus and scrolls into view.
+		(document.activeElement as HTMLElement)?.blur();
+		rerender(
+			<QueryClientProvider client={client}>
+				<MemoryRouter>
+					<Flashcards mediaId="m1" courseId="c1" cardSeed={{ key: 1, back: 'from note' }} />
+					<Toaster />
+				</MemoryRouter>
+			</QueryClientProvider>
+		);
+		await waitFor(() => expect(document.activeElement).toBe(front));
+		expect(scrollIntoView).toHaveBeenCalled();
+	});
 });

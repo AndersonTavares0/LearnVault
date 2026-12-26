@@ -103,6 +103,14 @@ export function Flashcards({
 		setReviewing(false);
 	}
 	useEffect(() => {
+		if (!cardSeed) return;
+		const frame = requestAnimationFrame(() => {
+			frontRef.current?.focus();
+			frontRef.current?.scrollIntoView?.({ block: 'nearest' });
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [cardSeed?.key]);
+	useEffect(() => {
 		const timer = setInterval(() => setNow(nowSeconds()), 10_000);
 		return () => clearInterval(timer);
 	}, []);
@@ -142,6 +150,7 @@ export function Flashcards({
 			setMessage(variables.cardId
 				? tr(`Card updated. Next review: ${when}.`, `Cartão atualizado. Próxima revisão: ${when}.`)
 				: tr(`Card saved to this lesson's deck (and Review). Next review: ${when}.`, `Cartão salvo no baralho desta aula (e em Revisão). Próxima revisão: ${when}.`));
+			requestAnimationFrame(() => frontRef.current?.focus());
 		}
 	});
 	// Read from the client, so leaving and coming back while a save is under way does not send it twice.
@@ -154,6 +163,7 @@ export function Flashcards({
 			if (client.getQueryData(['flashcards', 'all'])) client.setQueryData<Flashcard[]>(['flashcards', 'all'], (list = []) => list.filter((item) => item.cardId !== cardId));
 			void client.invalidateQueries({ queryKey: ['flashcards', 'all'] });
 			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+			requestAnimationFrame(() => frontRef.current?.focus());
 		}
 	});
 
