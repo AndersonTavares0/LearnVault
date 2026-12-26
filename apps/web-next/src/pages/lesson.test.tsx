@@ -406,6 +406,7 @@ describe('lesson page', () => {
 		await screen.findByRole('button', { name: 'Resume from 0:10' });
 
 		video.currentTime = 720;
+		fireEvent.timeUpdate(video);
 		fireEvent.pause(video);
 		await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toMatchObject([{ mediaId: 'one.mp4', positionSeconds: 720 }]));
 		record.mockClear();
@@ -423,6 +424,42 @@ describe('lesson page', () => {
 		act(() => { document.dispatchEvent(new Event('visibilitychange')); });
 		await waitFor(() => expect(readProgressOutbox(localStorage, 'http-user:u1')).toEqual([]));
 		expect(record).not.toHaveBeenCalled();
+
+		// Playing on from 12:00 must not overwrite the other device's 40:00 either.
+		expect(await screen.findByText(/previously saved at 40:00/)).toBeTruthy();
+		video.currentTime = 725;
+		fireEvent.pause(video);
+		await new Promise((r) => setTimeout(r, 20));
+		expect(record).not.toHaveBeenCalled();
+	});
+
+	it('keeps the next lesson held when a slow Save from here of the previous one returns', async () => {
+		const studyProgress = vi.spyOn(transport, 'studyProgress').mockRejectedValue(new Error('down'));
+		let finishSave!: () => void;
+		const record = vi.spyOn(transport, 'recordPosition').mockImplementation((id, positionSeconds) => new Promise((resolve) => { finishSave = () => resolve({ ...progress(id), positionSeconds, recorded: true }); }));
+		renderApp('/course/c/c%2FOne', { catalog });
+		await screen.findByText('Could not load your progress for this lesson.');
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		video.currentTime = 35;
+		fireEvent.pause(video);
+		studyProgress.mockResolvedValue({ ...progress('one.mp4'), positionSeconds: 2400, recorded: true });
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		await screen.findByText(/previously saved at 40:00/);
+		fireEvent.click(screen.getByRole('button', { name: 'Save from here' }));
+		await waitFor(() => expect(record).toHaveBeenCalledWith('one.mp4', 35));
+
+		studyProgress.mockRejectedValue(new Error('down'));
+		fireEvent.click(screen.getByRole('button', { name: /^Next:/ }));
+		const two = await screen.findByLabelText('Lesson player: Two') as HTMLVideoElement;
+		await screen.findByText('Could not load your progress for this lesson.');
+		two.currentTime = 50;
+		fireEvent.pause(two);
+		studyProgress.mockResolvedValue({ ...progress('two.mp4'), positionSeconds: 1800, recorded: true });
+		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		await screen.findByText(/previously saved at 30:00/);
+
+		await act(async () => { finishSave(); await new Promise((r) => setTimeout(r, 20)); });
+		expect(screen.getByText(/previously saved at 30:00/)).toBeTruthy();
 	});
 
 	it('W2: does not claim a text lesson position will sync when progress fails to load', async () => {

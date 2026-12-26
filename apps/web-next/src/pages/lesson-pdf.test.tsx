@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { studyDrafts } from '@/components/player/study-drafts';
 import { clearProgressOutbox, progressOutboxKey } from '@/lib/progress-outbox';
@@ -100,5 +100,11 @@ describe('PDF lesson', () => {
 		expect(await screen.findByLabelText('Page')).toBeTruthy();
 		expect((screen.getByLabelText('Page') as HTMLInputElement).value).toBe('1');
 		expect(record).not.toHaveBeenCalled();
+
+		// Coming back to the tab must not swap the open reader for the loading text.
+		const open = screen.getByLabelText('Page');
+		vi.spyOn(transport, 'studyProgress').mockReturnValue(new Promise(() => {}));
+		await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await new Promise((r) => setTimeout(r, 20)); });
+		expect(screen.getByLabelText('Page')).toBe(open);
 	});
 });
