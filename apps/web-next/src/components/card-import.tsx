@@ -3,6 +3,7 @@ import { Check, TriangleAlert, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { OptionSelect } from '@/components/option-select';
 import { Label } from '@/components/ui/label';
 import {
 	MAX_IMPORT_CARDS,
@@ -21,7 +22,6 @@ export type CourseOption = { courseId: string; title: string; lessons: { mediaId
 /** The review query the cards live under; an import adds to it without waiting for a refetch. */
 const CARDS = ['flashcards', 'all'] as const;
 const PREVIEW_ROWS = 50;
-const SELECT = 'block h-9 w-full min-w-0 truncate rounded-[7px] border border-input bg-card px-2 text-[13px] pointer-coarse:h-11';
 
 type Role = 'front' | 'back' | 'ignore';
 type Duplicates = 'skip' | 'keep';
@@ -175,14 +175,14 @@ function ImportSteps({ courses, fixedCourse, existingCards, onImported, onClose 
 
 	return (
 		<>
-			<header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-[22px] py-[18px]">
-				<DialogTitle className="text-[17px] font-semibold">{tr('Import cards', 'Importar cartões')}</DialogTitle>
+			<header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 sm:px-6 py-4">
+				<DialogTitle className="text-base font-semibold">{tr('Import cards', 'Importar cartões')}</DialogTitle>
 				<DialogDescription className="sr-only">{tr('Choose a file, check how its columns become cards, then import.', 'Escolha um arquivo, confira como as colunas viram cartões e importe.')}</DialogDescription>
-				<ol aria-label={tr('Steps', 'Passos')} className="flex flex-wrap items-center gap-1.5 text-[13px] sm:ml-4">
+				<ol aria-label={tr('Steps', 'Passos')} className="flex flex-wrap items-center gap-1.5 text-sm sm:ml-4">
 					{stepNames.map((name, index) => (
 						<li key={name} aria-current={step === index + 1 ? 'step' : undefined} className={cn('flex items-center gap-1.5', step === index + 1 ? 'font-semibold' : step > index + 1 ? 'text-foreground' : 'text-muted-foreground')}>
 							{index > 0 && <span aria-hidden="true" className="mr-1.5 text-border-strong">—</span>}
-							{step > index + 1 && <Check className="size-[15px]" aria-hidden="true" />}
+							{step > index + 1 && <Check className="size-4" aria-hidden="true" />}
 							{name}
 						</li>
 					))}
@@ -192,9 +192,9 @@ function ImportSteps({ courses, fixedCourse, existingCards, onImported, onClose 
 				</Button>
 			</header>
 
-			<div className="max-h-[calc(100dvh-14rem)] space-y-[18px] overflow-y-auto px-[22px] py-5">
+			<div className="max-h-[calc(100dvh-14rem)] space-y-5 overflow-y-auto px-4 sm:px-6 py-5">
 				{interrupted && (
-					<div className="space-y-3 rounded-[10px] border border-border bg-muted/50 p-3.5 text-sm">
+					<div className="space-y-3 rounded-lg border border-border bg-muted/50 p-3.5 text-sm">
 						<p role="alert" className="text-destructive">{tr(`Import stopped. Saved: ${interrupted.saved}. Still to import: ${interrupted.items.length}.`, `A importação parou. Salvos: ${interrupted.saved}. Ainda por importar: ${interrupted.items.length}.`)}</p>
 						<div className="flex flex-wrap gap-2">
 							<Button ref={retry} type="button" disabled={importing} onClick={() => send.mutate(interrupted)}>{importing ? tr('Importing…', 'Importando…') : tr('Retry remaining cards', 'Tentar importar os restantes')}</Button>
@@ -206,7 +206,7 @@ function ImportSteps({ courses, fixedCourse, existingCards, onImported, onClose 
 				)}
 
 				{step === 1 && (
-					<fieldset onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop} className={cn('min-w-0 space-y-4 rounded-[10px] border border-dashed border-border-strong p-5 transition-colors', dragging && 'border-primary bg-muted/60')}>
+					<fieldset onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop} className={cn('min-w-0 space-y-4 rounded-lg border border-dashed border-border-strong p-5 transition-colors', dragging && 'border-primary bg-muted/60')}>
 						<legend className="sr-only">{tr('Card file', 'Arquivo de cartões')}</legend>
 						<p className="text-sm text-muted-foreground">{tr('Drop or import Anki (.txt, .tsv), CSV/semicolon, Front :: Back, or Cloze ({{c1::…}}).', 'Solte ou importe Anki (.txt, .tsv), CSV/ponto e vírgula, Frente :: Verso ou Cloze ({{c1::…}}).')}</p>
 						<div className="flex flex-wrap items-center gap-2">
@@ -224,7 +224,7 @@ function ImportSteps({ courses, fixedCourse, existingCards, onImported, onClose 
 							</div>
 						)}
 						{apkg && (
-							<div role="alert" className="flex items-start gap-3 rounded-[10px] bg-due-soft p-3.5 text-sm text-due-text">
+							<div role="alert" className="flex items-start gap-3 rounded-lg bg-due-soft p-3.5 text-sm text-due-text">
 								<TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 								<div className="space-y-1">
 									<p className="font-semibold">{tr(`“${fileName}” is a compressed Anki package (.apkg).`, `“${fileName}” é um pacote Anki compactado (.apkg).`)}</p>
@@ -237,8 +237,8 @@ function ImportSteps({ courses, fixedCourse, existingCards, onImported, onClose 
 
 				{step === 2 && parsed && (
 					<>
-						<div className="flex flex-wrap items-center gap-3 rounded-[10px] bg-muted/60 px-3.5 py-3">
-							<span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-card font-mono text-[11px] text-secondary-foreground">{(fileName.split('.').pop() || 'TXT').slice(0, 4).toUpperCase()}</span>
+						<div className="flex flex-wrap items-center gap-3 rounded-lg bg-[var(--sheet-soft)] px-3.5 py-3">
+							<span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-card font-mono text-2xs text-secondary-foreground">{(fileName.split('.').pop() || 'TXT').slice(0, 4).toUpperCase()}</span>
 							<div className="min-w-0 flex-1">
 								<p className="truncate font-medium">{fileName || tr('Pasted text', 'Texto colado')}</p>
 								<p className="text-xs text-muted-foreground">
@@ -253,9 +253,7 @@ function ImportSteps({ courses, fixedCourse, existingCards, onImported, onClose 
 							{shownRoles.map((role, index) => (
 								<div key={index} className="space-y-1.5">
 									<Label htmlFor={`card-import-col-${index}`} className="text-xs font-normal text-muted-foreground">{tr(`Column ${index + 1} becomes`, `Coluna ${index + 1} vira`)}</Label>
-									<select id={`card-import-col-${index}`} value={role} onChange={(event) => setRole(index, event.target.value as Role)} className={SELECT}>
-										{(['front', 'back', 'ignore'] as const).map((option) => <option key={option} value={option}>{roleLabel(option, index === parsed.tagsColumn)}</option>)}
-									</select>
+									<OptionSelect id={`card-import-col-${index}`} aria-label={tr(`Column ${index + 1} becomes`, `Coluna ${index + 1} vira`)} className="w-full" value={role} onChange={(next) => setRole(index, next)} items={(['front', 'back', 'ignore'] as const).map((option) => ({ value: option, label: roleLabel(option, index === parsed.tagsColumn) }))} />
 								</div>
 							))}
 						</div>
@@ -265,30 +263,26 @@ function ImportSteps({ courses, fixedCourse, existingCards, onImported, onClose 
 							{!fixedCourse && courses && courses.length > 0 && (
 								<div className="w-full space-y-1.5 sm:w-[380px]">
 									<Label htmlFor="card-import-course" className="text-xs font-normal text-muted-foreground">{tr('Target deck', 'Baralho de destino')}</Label>
-									<select id="card-import-course" aria-label={tr('Course for imported cards', 'Curso para cartões importados')} value={courseId || (courses?.[0]?.courseId ?? '')} onChange={(event) => { setCourseId(event.target.value); setMediaChoice(''); }} className={SELECT}>
-										{courses.map((item) => <option key={item.courseId} value={item.courseId}>{item.title}</option>)}
-									</select>
+									<OptionSelect id="card-import-course" aria-label={tr('Course for imported cards', 'Curso para cartões importados')} className="w-full" value={courseId || courses[0].courseId} onChange={(next) => { setCourseId(next); setMediaChoice(''); }} items={courses.map((item) => ({ value: item.courseId, label: item.title }))} />
 								</div>
 							)}
 							{lessons.length > 1 && (
 								<div className="w-full space-y-1.5 sm:w-[380px]">
 									<Label htmlFor="card-import-lesson" className="text-xs font-normal text-muted-foreground">{tr('Target lesson', 'Aula de destino')}</Label>
-									<select id="card-import-lesson" aria-label={tr('Lesson for imported cards', 'Aula para cartões importados')} value={mediaId} onChange={(event) => setMediaChoice(event.target.value)} className={SELECT}>
-										{lessons.map((lesson) => <option key={lesson.mediaId} value={lesson.mediaId}>{lesson.title}</option>)}
-									</select>
+									<OptionSelect id="card-import-lesson" aria-label={tr('Lesson for imported cards', 'Aula para cartões importados')} className="w-full" value={mediaId} onChange={setMediaChoice} items={lessons.map((lesson) => ({ value: lesson.mediaId, label: lesson.title }))} />
 								</div>
 							)}
 						</div>
 
-						<div className="overflow-hidden rounded-[10px] border border-border">
-							<p className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-3 py-2.5 text-[13px]">
-								<span><b className="font-mono font-medium">{chosen.length}</b> {tr('new', chosen.length === 1 ? 'novo' : 'novos')}</span>
-								<span className="text-due-text"><b className="font-mono font-medium">{duplicateCount}</b> {tr('already exist', 'já existem')}</span>
-								<span className="text-destructive"><b className="font-mono font-medium">{invalidCount}</b> {tr('with errors', 'com erro')}</span>
+						<div className="overflow-hidden rounded-lg border border-border">
+							<p className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-3 py-2.5 text-sm">
+								<span><b className="font-medium">{chosen.length}</b> {tr('new', chosen.length === 1 ? 'novo' : 'novos')}</span>
+								<span className="text-due-text"><b className="font-medium">{duplicateCount}</b> {tr('already exist', 'já existem')}</span>
+								<span className="text-destructive"><b className="font-medium">{invalidCount}</b> {tr('with errors', 'com erro')}</span>
 								<span className="ml-auto text-muted-foreground">{tr(`showing ${Math.min(PREVIEW_ROWS, rows.length + invalidCount)} of ${rows.length + invalidCount}`, `mostrando ${Math.min(PREVIEW_ROWS, rows.length + invalidCount)} de ${rows.length + invalidCount}`)}</span>
 							</p>
 							<div className="max-h-72 overflow-auto">
-								<table aria-label={tr('Import preview', 'Prévia da importação')} className="w-full table-fixed border-collapse text-[13px]">
+								<table aria-label={tr('Import preview', 'Prévia da importação')} className="w-full table-fixed border-collapse text-sm">
 									<thead>
 										<tr className="text-left text-xs font-medium text-muted-foreground">
 											<th className="w-[38px] border-b border-border px-2.5 py-2"><span className="sr-only">{tr('Include', 'Incluir')}</span></th>
@@ -300,7 +294,7 @@ function ImportSteps({ courses, fixedCourse, existingCards, onImported, onClose 
 									<tbody>
 										{rows.slice(0, PREVIEW_ROWS).map((row, index) => (
 											<tr key={index} className="h-10 border-b border-[var(--study-rule)] last:border-b-0">
-												<td className="px-2.5"><input type="checkbox" aria-label={tr('Include row', 'Incluir linha')} checked={included(index)} onChange={(event) => setOverrides(new Map(overrides).set(index, event.target.checked))} className="size-[15px] accent-[var(--primary)]" /></td>
+												<td className="px-2.5"><input type="checkbox" aria-label={tr('Include row', 'Incluir linha')} checked={included(index)} onChange={(event) => setOverrides(new Map(overrides).set(index, event.target.checked))} className="size-4 accent-[var(--primary)]" /></td>
 												<td className="truncate px-2.5">{row.card.front}</td>
 												<td className="truncate px-2.5 text-secondary-foreground">{row.card.back}</td>
 												<td className={cn('px-2.5 text-xs font-medium', row.duplicate && 'text-due-text')}>{row.duplicate ? tr('Already exists', 'Já existe') : row.card.cloze ? tr('New · Cloze', 'Novo · Cloze') : tr('New', 'Novo')}</td>
@@ -308,7 +302,7 @@ function ImportSteps({ courses, fixedCourse, existingCards, onImported, onClose 
 										))}
 										{parsed.invalid.slice(0, Math.max(0, PREVIEW_ROWS - rows.length)).map((issue, index) => (
 											<tr key={`invalid-${index}`} className="h-10 border-b border-[var(--study-rule)] last:border-b-0">
-												<td className="px-2.5"><input type="checkbox" disabled aria-label={tr('Row left out', 'Linha ignorada')} className="size-[15px]" /></td>
+												<td className="px-2.5"><input type="checkbox" disabled aria-label={tr('Row left out', 'Linha ignorada')} className="size-4" /></td>
 												<td className="truncate px-2.5">{issue.front}</td>
 												<td className="truncate px-2.5 text-secondary-foreground">{issue.back || (issue.reason === 'front' ? tr('Empty front', 'Frente vazia') : '')}</td>
 												<td className="px-2.5 text-xs font-medium text-destructive">{issue.reason === 'front' ? tr('Error: empty front', 'Erro: frente vazia') : tr('Error: empty back', 'Erro: verso vazio')}</td>
@@ -320,15 +314,15 @@ function ImportSteps({ courses, fixedCourse, existingCards, onImported, onClose 
 						</div>
 						{cards.length === 0 && invalidCount === 0 && <p className="text-sm text-muted-foreground">{tr('No cards found. Use one card per line: front, a tab (or comma/semicolon/::), then back, or Anki Cloze {{c1::…}}.', 'Nenhum cartão encontrado. Use um cartão por linha: frente, tabulação (ou vírgula/ponto e vírgula/::) e verso, ou Cloze {{c1::…}}.')}</p>}
 
-						<div className="flex flex-wrap items-center gap-x-[18px] gap-y-1 text-[13px]">
-							<fieldset className="flex flex-wrap items-center gap-x-[18px]">
+						<div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
+							<fieldset className="flex flex-wrap items-center gap-x-5">
 								<legend className="float-left mr-1.5 text-muted-foreground">{tr('Duplicates:', 'Repetidos:')}</legend>
 								{([['skip', tr('Skip', 'Pular')], ['keep', tr('Import anyway', 'Importar mesmo assim')]] as const).map(([value, label]) => (
-									<label key={value} className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 pointer-coarse:min-h-11"><input type="radio" name="card-import-duplicates" checked={duplicates === value} onChange={() => { setDuplicates(value); setOverrides(new Map()); }} className="accent-[var(--primary)]" />{label}</label>
+									<label key={value} className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 touch:min-h-11"><input type="radio" name="card-import-duplicates" checked={duplicates === value} onChange={() => { setDuplicates(value); setOverrides(new Map()); }} className="accent-[var(--primary)]" />{label}</label>
 								))}
 							</fieldset>
 							{multiCloze > 0 && (
-								<label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 pointer-coarse:min-h-11"><input type="checkbox" checked={splitCloze} onChange={(event) => { setSplitCloze(event.target.checked); setOverrides(new Map()); }} className="size-4 accent-[var(--primary)]" />{tr('Split multi-cloze notes', 'Separar notas multi-cloze')}</label>
+								<label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 touch:min-h-11"><input type="checkbox" checked={splitCloze} onChange={(event) => { setSplitCloze(event.target.checked); setOverrides(new Map()); }} className="size-4 accent-[var(--primary)]" />{tr('Split multi-cloze notes', 'Separar notas multi-cloze')}</label>
 							)}
 						</div>
 						{overLimit > 0 && <p className="text-xs text-muted-foreground">{tr(`Up to ${MAX_IMPORT_CARDS} cards can be imported per batch (${overLimit} will be skipped).`, `Até ${MAX_IMPORT_CARDS} cartões podem ser importados por vez (${overLimit} ficarão de fora).`)}</p>}
@@ -343,7 +337,7 @@ function ImportSteps({ courses, fixedCourse, existingCards, onImported, onClose 
 				)}
 			</div>
 
-			<footer className="flex flex-wrap items-center gap-2 border-t border-border px-[22px] py-3.5">
+			<footer className="flex flex-wrap items-center gap-2 border-t border-border px-4 sm:px-6 py-3.5">
 				{step === 2 && <span className="mr-auto text-xs text-muted-foreground">{tr(`The ${batch.length} enter as new; Anki intervals are not carried over.`, `Os ${batch.length} entram como novos; os intervalos do Anki não são trazidos.`)}</span>}
 				{step === 1 && (
 					<>
@@ -370,7 +364,7 @@ export function CardImportButton({ fixedCourse, existingCards, onImported }: { f
 	const [open, setOpen] = useState(false);
 	return (
 		<>
-			<Button type="button" variant="outline" aria-haspopup="dialog" onClick={() => setOpen(true)}><Upload aria-hidden="true" />{tr('Import cards', 'Importar cartões')}</Button>
+			<Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setOpen(true)}>{tr('Import cards', 'Importar cartões')}</Button>
 			<CardImportDialog open={open} onOpenChange={setOpen} fixedCourse={fixedCourse} existingCards={existingCards} onImported={onImported} />
 		</>
 	);
