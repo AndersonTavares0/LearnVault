@@ -414,15 +414,72 @@ fn last_segment(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
-/// Displayed title of a node: without numeric prefixes or ordering separators.
+/// Separators that may surround an ordering number. `|`, the full-width `｜` and long dashes
+/// count too ("4. ｜Guia", "02 — Intro").
+fn is_separator(character: char) -> bool {
+    "._- •\t|｜–—".contains(character)
+}
+
+/// Displayed title of a node: without ordering prefixes or leading separators.
 ///
 /// Shared with the course registry, which derives the card's title from the folder name,
 /// and with the file lesson, which cleans the file name before stripping the extension.
+/// A name made only of numbers and separators ends up empty; the callers fall back to it.
 pub fn clean_title(name: &str) -> String {
-    // `|`, the full-width `｜` and long dashes are ordering separators too ("4. ｜Guia", "02 — Intro").
-    name.trim_start_matches(|character: char| "0123456789._- •\t|｜–—".contains(character))
-        .trim()
-        .to_owned()
+    if name.chars().all(|c| c.is_ascii_digit() || is_separator(c)) {
+        return String::new();
+    }
+    let mut title = name.trim_start_matches(is_separator);
+    let mut first = true;
+    while let Some(rest) = strip_ordering_number(title, first) {
+        title = rest;
+        first = false;
+    }
+    title.trim().to_owned()
+}
+
+/// Rest of the title after its ordering number, or `None` when the number belongs to the title.
+///
+/// "01 Intro", "1.2 - X", "01.Intro" and "3 Vetores" are ordering. "3D", "2FA", "1984",
+/// "2024 - ENEM", "100 Days of Code", "7 dicas" and "3-phase motors" are not. After a `first`
+/// prefix, a plain number is part of the title: "01 - 7 Habits".
+fn strip_ordering_number(title: &str, first: bool) -> Option<&str> {
+    let digits = |text: &str| text.bytes().take_while(u8::is_ascii_digit).count();
+    let is_padded = |number: &str| number.len() > 1 && number.starts_with('0');
+    let mut end = digits(title);
+    let number = &title[..end];
+    let padded = is_padded(number);
+    if number.is_empty() || (number.len() == 4 && matches!(&number[..2], "19" | "20")) {
+        return None;
+    }
+    // Section numbers such as "1.2" or "01-02" are one prefix; "01.3D" and "01-100 Days" are not.
+    while let Some(next) = title[end..].strip_prefix(['.', '-', '_']) {
+        let length = digits(next);
+        let part = &next[..length];
+        if part.is_empty()
+            || (length > 2 && !is_padded(part))
+            || !next[length..].starts_with(is_separator)
+        {
+            break;
+        }
+        end += 1 + length;
+    }
+    let after = &title[end..];
+    let rest = after.trim_start_matches(is_separator);
+    let separator = &after[..after.len() - rest.len()];
+    let lowercase = rest.starts_with(char::is_lowercase);
+    let ordering = if padded {
+        true
+    } else if separator.trim().is_empty() {
+        first && !separator.is_empty() && number.len() < 3 && !lowercase
+    } else if separator == "-" {
+        // Compound words: "3-phase motors", but not the slug "1-intro".
+        first && !(lowercase && rest.contains(' '))
+    } else {
+        // Decimals: "3.5mm audio".
+        separator != "." || !rest.starts_with(|c: char| c.is_ascii_digit())
+    };
+    ordering.then_some(rest)
 }
 
 /// Displayed title of a catalog node or lesson: if the cleanup would remove all the
@@ -758,5 +815,65 @@ mod title_tests {
             "A01｜Introdução à Cinemática"
         );
         assert_eq!(clean_node_title("｜"), "｜");
+    }
+
+    #[test]
+    fn ordering_numbers_are_removed() {
+        for (name, title) in [
+            ("01 Intro", "Intro"),
+            ("1.2 - X", "X"),
+            ("1.2 X", "X"),
+            ("01.Intro", "Intro"),
+            ("01_Intro", "Intro"),
+            ("1-intro", "intro"),
+            ("1-Introdução ao curso", "Introdução ao curso"),
+            ("3 Vetores", "Vetores"),
+            ("01 intro", "intro"),
+            ("01Intro", "Intro"),
+            ("001 Intro", "Intro"),
+            ("100 - Intro", "Intro"),
+            ("01 - 02 - Intro", "Intro"),
+            ("01-02 Intro", "Intro"),
+            ("- 1. Intro", "Intro"),
+        ] {
+            assert_eq!(clean_title(name), title, "{name}");
+        }
+    }
+
+    #[test]
+    fn numbers_that_belong_to_the_title_are_kept() {
+        for name in [
+            "3D Modelling",
+            "2FA",
+            "7zip",
+            "1º Ano",
+            "100% Python",
+            "100 Days of Code",
+            "365 dias",
+            "1984 George Orwell",
+            "2024 - ENEM",
+            "2024.1 - Cálculo",
+            "2024-01-15 Aula",
+            "7 dicas de estudo",
+            "3-phase motors",
+            "3.5mm audio",
+        ] {
+            assert_eq!(clean_node_title(name), name);
+            assert_eq!(clean_node_title(&format!("01 - {name}")), name);
+            assert_eq!(clean_node_title(&format!("1. {name}")), name);
+        }
+        assert_eq!(clean_node_title("1984"), "1984");
+        assert_eq!(clean_title("01.3D Modelling"), "3D Modelling");
+        assert_eq!(clean_title("01 - 7 Habits"), "7 Habits");
+        assert_eq!(clean_title("01-100 Days"), "100 Days");
+    }
+
+    #[test]
+    fn names_with_only_numbers_keep_falling_back_to_the_number() {
+        for name in ["01", "2024", "1.2"] {
+            assert_eq!(clean_title(name), "");
+            assert_eq!(clean_node_title(name), name);
+        }
+        assert_eq!(clean_node_title("2024 -"), "2024");
     }
 }
