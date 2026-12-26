@@ -218,4 +218,62 @@ describe('TextReader', () => {
 		await waitFor(() => expect(screen.getByText('0% read')).toBeTruthy());
 		expect(record).not.toHaveBeenCalled();
 	});
+
+	it('carries the reading position over when crossing the 640px breakpoint', async () => {
+		const scope = playerPreferencesScope(transportKind, admin.userId);
+		const prefs = createDefaultPlayerPreferences();
+		prefs.lessons[lessonPreferenceKey('c', mdFile.path)] = { textPercent: 45 };
+		writePlayerPreferences(localStorage, scope, prefs);
+
+		const listeners = new Set<() => void>();
+		const origMatchMedia = window.matchMedia;
+		window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+			matches: false,
+			media: query,
+			onchange: null,
+			addEventListener: (_event: string, cb: () => void) => { listeners.add(cb); },
+			removeEventListener: (_event: string, cb: () => void) => { listeners.delete(cb); },
+			addListener: vi.fn(),
+			removeListener: vi.fn(),
+			dispatchEvent: vi.fn()
+		}));
+		vi.spyOn(transport, 'readMediaSlice').mockResolvedValue({ bytes: new TextEncoder().encode('Long text'), total: 9 });
+		const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { queueMicrotask(() => cb(performance.now())); return 1; });
+		const origScrollHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight');
+		const origClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+		Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { value: 2000, configurable: true });
+		Object.defineProperty(HTMLElement.prototype, 'clientHeight', { value: 1000, configurable: true });
+		try {
+			const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			client.setQueryData(keys.session, { user: admin, error: '' });
+			render(
+				<QueryClientProvider client={client}>
+					<div data-testid="scroller" style={{ overflowY: 'auto' }}>
+						<TextReader file={mdFile} courseId="c" mediaId={mdFile.mediaId ?? null} />
+					</div>
+				</QueryClientProvider>
+			);
+			await screen.findByText('Long text');
+			const scroller = screen.getByTestId('scroller');
+			const article = screen.getByRole('article');
+			scroller.getBoundingClientRect = () => ({ top: 0 } as DOMRect);
+			article.getBoundingClientRect = () => ({ top: -scroller.scrollTop } as DOMRect);
+			await waitFor(() => expect(scroller.scrollTop).toBe(450));
+
+			// Switch to desktop scroller (<article>) across the 640px breakpoint.
+			article.style.overflowY = 'auto';
+			article.scrollTop = 0;
+			listeners.forEach((cb) => cb());
+			await waitFor(() => expect(article.scrollTop).toBe(450));
+			fireEvent.scroll(article);
+			expect(screen.getByText('Back at 45%')).toBeTruthy();
+		} finally {
+			raf.mockRestore();
+			window.matchMedia = origMatchMedia;
+			if (origScrollHeight) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', origScrollHeight);
+			else delete (HTMLElement.prototype as { scrollHeight?: unknown }).scrollHeight;
+			if (origClientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', origClientHeight);
+			else delete (HTMLElement.prototype as { clientHeight?: unknown }).clientHeight;
+		}
+	});
 });
