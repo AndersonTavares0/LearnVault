@@ -26,8 +26,9 @@ function dueLabel(nextDue: number, now: number): string {
 }
 
 /** The small status tag of a card in the lesson's list: amber when it is due, grey with the wait otherwise. */
-function statusTag(nextDue: number, now: number): { text: string; due: boolean } {
-	const diff = nextDue - now;
+function statusTag(card: Pick<Flashcard, 'nextDue' | 'suspended'>, now: number): { text: string; due: boolean } {
+	if (card.suspended) return { text: tr('Suspended', 'Suspenso'), due: false };
+	const diff = card.nextDue - now;
 	if (diff <= 60) return { text: tr('Due', 'Devido'), due: true };
 	const hours = Math.round(diff / 3600);
 	if (hours < 24) return { text: tr(`In ${Math.max(1, hours)} h`, `Em ${Math.max(1, hours)} h`), due: false };
@@ -157,7 +158,7 @@ export function Flashcards({
 	});
 
 	const all = cards.data ?? [];
-	const due = all.filter((card) => card.nextDue <= now);
+	const due = all.filter((card) => !card.suspended && card.nextDue <= now);
 	const current = due[0] ?? null;
 	const error = review.error?.message || save.error?.message || remove.error?.message;
 	// A leftover review of a lesson whose due cards are all done goes back to the creator.
@@ -324,7 +325,7 @@ export function Flashcards({
 					) : (
 						<ul className="divide-y divide-[var(--study-rule)]">
 							{all.map((card) => {
-								const tag = statusTag(card.nextDue, now);
+								const tag = statusTag(card, now);
 								return (
 									<li key={card.cardId} className="flex items-start gap-1 py-1.5">
 										<span className={cn('mt-3 shrink-0 rounded-[5px] px-1.5 py-px text-2xs font-medium', tag.due ? 'bg-due-soft text-due-text' : 'bg-[var(--panel)] text-secondary-foreground')}>{tag.text}</span>
