@@ -155,16 +155,20 @@ struct UserResponse {
     display_name: Option<String>,
     is_admin: bool,
     must_change_credentials: bool,
-    avatar_version: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    avatar_version: Option<Option<i64>>,
 }
 
-async fn user_avatar_version(state: &AppState, user_id: &str) -> Option<i64> {
+async fn user_avatar_version(state: &AppState, user_id: &str) -> Option<Option<i64>> {
+    let blocking_task = state.try_acquire_blocking_task()?;
     let avatars = crate::avatars::avatars_dir(&state.config.database_path);
     let user_id = user_id.to_owned();
-    tokio::task::spawn_blocking(move || crate::avatars::avatar_version(&avatars, &user_id))
-        .await
-        .ok()
-        .flatten()
+    tokio::task::spawn_blocking(move || {
+        let _blocking_task = blocking_task;
+        crate::avatars::avatar_version(&avatars, &user_id)
+    })
+    .await
+    .ok()
 }
 
 #[derive(Debug, Deserialize)]
@@ -1539,5 +1543,28 @@ mod tests {
             login(PASSWORD).await.status(),
             StatusCode::TOO_MANY_REQUESTS
         );
+    }
+
+    #[test]
+    fn user_response_omits_unknown_avatar_version_and_keeps_null() {
+        let base = |avatar_version| super::UserResponse {
+            user_id: "u1".to_owned(),
+            username: "ana".to_owned(),
+            display_name: None,
+            is_admin: false,
+            must_change_credentials: false,
+            avatar_version,
+        };
+        let omitted = serde_json::to_value(base(None)).unwrap();
+        assert!(omitted.get("avatar_version").is_none());
+
+        let missing = serde_json::to_value(base(Some(None))).unwrap();
+        assert_eq!(
+            missing.get("avatar_version"),
+            Some(&serde_json::Value::Null)
+        );
+
+        let present = serde_json::to_value(base(Some(Some(42)))).unwrap();
+        assert_eq!(present.get("avatar_version"), Some(&serde_json::json!(42)));
     }
 }
