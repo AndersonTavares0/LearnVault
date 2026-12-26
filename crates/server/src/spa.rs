@@ -4,8 +4,8 @@ use std::{
     io::{Cursor, Read},
     path::{Component, Path, PathBuf},
     pin::Pin,
-    sync::RwLock,
-    time::Duration,
+    sync::Mutex,
+    time::{Duration, SystemTime},
 };
 
 use axum::{
@@ -180,7 +180,7 @@ async fn open_file(
                 Some("js" | "mjs" | "css" | "svg" | "json")
             );
         let gzip = if compressible && accepts_gzip {
-            Some(gzip_once(&cache, &mut opened)?)
+            gzip_once(&cache, &mut opened)?
         } else {
             None
         };
@@ -221,27 +221,36 @@ async fn open_file(
     Ok(response)
 }
 
-/// Compressed bytes of an immutable asset. The name carries the content hash, so one compression
-/// per process serves every client and the entry never goes stale.
-fn gzip_once(
-    cache: &RwLock<HashMap<PathBuf, Bytes>>,
-    opened: &mut OpenedFile,
-) -> Result<Bytes, FileError> {
-    if let Some(bytes) = cache
-        .read()
-        .ok()
-        .and_then(|cache| cache.get(&opened.path).cloned())
+/// Size and modification time of a file, so an asset caught halfway through a copy is not kept.
+type FileStamp = (u64, Option<SystemTime>);
+
+/// Compressed assets by path. `None` means that a request is compressing that version right now.
+pub(crate) type GzipCache = Mutex<HashMap<PathBuf, (FileStamp, Option<Bytes>)>>;
+
+/// Compressed bytes of an immutable asset, produced once per version of the file. While one
+/// request compresses, the others get `None` and send the plain file instead of repeating the
+/// work or waiting in a blocking slot.
+fn gzip_once(cache: &GzipCache, opened: &mut OpenedFile) -> Result<Option<Bytes>, FileError> {
+    let stamp = (opened.size, opened.modified);
     {
-        return Ok(bytes);
+        let mut cache = cache.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some((cached, bytes)) = cache.get(&opened.path)
+            && *cached == stamp
+        {
+            return Ok(bytes.clone());
+        }
+        cache.insert(opened.path.clone(), (stamp, None));
     }
     let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
-    std::io::copy(&mut (&mut opened.file).take(opened.size), &mut encoder)
-        .map_err(|_| FileError::Missing)?;
-    let bytes = Bytes::from(encoder.finish().map_err(|_| FileError::Missing)?);
-    if let Ok(mut cache) = cache.write() {
-        cache.insert(opened.path.clone(), bytes.clone());
-    }
-    Ok(bytes)
+    let compressed = std::io::copy(&mut (&mut opened.file).take(opened.size), &mut encoder)
+        .and_then(|_| encoder.finish());
+    let mut cache = cache.lock().unwrap_or_else(|error| error.into_inner());
+    let Ok(bytes) = compressed.map(Bytes::from) else {
+        cache.remove(&opened.path);
+        return Err(FileError::Missing);
+    };
+    cache.insert(opened.path.clone(), (stamp, Some(bytes.clone())));
+    Ok(Some(bytes))
 }
 
 /// True when `Accept-Encoding` lists `gzip` without refusing it (`q=0`).
@@ -266,6 +275,7 @@ struct OpenedFile {
     file: File,
     path: PathBuf,
     size: u64,
+    modified: Option<SystemTime>,
 }
 
 enum FileError {
@@ -293,6 +303,7 @@ fn open_checked_file(root: &Path, target: &Path) -> Result<OpenedFile, FileError
         file,
         path: resolved,
         size: metadata.len(),
+        modified: metadata.modified().ok(),
     })
 }
 
@@ -365,4 +376,41 @@ fn mime(path: &Path) -> header::HeaderValue {
         _ => "application/octet-stream",
     };
     header::HeaderValue::from_static(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_asset_is_compressed_by_one_request_at_a_time_and_again_when_it_changes() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let asset = root.join("app.js");
+        let cache = GzipCache::default();
+        let request = || {
+            let mut opened = open_checked_file(&root, &asset).ok().unwrap();
+            gzip_once(&cache, &mut opened).ok().unwrap()
+        };
+        let unzip = |bytes: Bytes| {
+            let mut plain = String::new();
+            flate2::read::GzDecoder::new(&bytes[..])
+                .read_to_string(&mut plain)
+                .unwrap();
+            plain
+        };
+
+        std::fs::write(&asset, "partial").unwrap();
+        assert_eq!(unzip(request().unwrap()), "partial");
+
+        // The copy finished: the version kept from the partial file no longer applies.
+        std::fs::write(&asset, "partial and the rest").unwrap();
+        assert_eq!(unzip(request().unwrap()), "partial and the rest");
+
+        // Another request is compressing this version: the plain file is sent meanwhile.
+        for (_, bytes) in cache.lock().unwrap().values_mut() {
+            *bytes = None;
+        }
+        assert!(request().is_none());
+    }
 }

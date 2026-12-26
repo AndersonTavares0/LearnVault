@@ -81,7 +81,7 @@ pub struct AppState {
     spa_shell: Option<Arc<SpaShell>>,
     spa_shell_too_large: bool,
     /// Compressed `_app/immutable` files, filled on first use. Their names carry a content hash.
-    pub(crate) spa_gzip: Arc<RwLock<HashMap<PathBuf, axum::body::Bytes>>>,
+    pub(crate) spa_gzip: Arc<crate::spa::GzipCache>,
     blocking_tasks: Arc<Semaphore>,
     password_hashes: Arc<Semaphore>,
     backup_ops: Arc<Semaphore>,

@@ -12,7 +12,7 @@ Static serving is off by default. Pass `--web-root` with the web build directory
 
 ### Compression
 
-Clients that send `Accept-Encoding: gzip` get gzip for the text assets under `_app/immutable/` (compressed once per process and kept in memory) and for `GET /api/catalog`, `/api/study/state`, `/api/study/notes` and `/api/study/flashcards` when the body is at least 1 KiB. These responses carry `Vary: accept-encoding`, and compressed JSON has no `Content-Length`. Compression is opt-in per route: media, ranges, covers, avatars, backups, search and account responses are never compressed, so no compressed body contains a credential or echoes the request.
+Clients that send `Accept-Encoding: gzip` get gzip for the text assets under `_app/immutable/` (compressed once per version of the file and kept in memory; a request that arrives during that compression gets the plain file) and for `GET /api/catalog`, `/api/study/state`, `/api/study/notes` and `/api/study/flashcards` when the body is at least 1 KiB. These responses carry `Vary: accept-encoding`, and compressed JSON has no `Content-Length`. Compression is opt-in per route: media, ranges, covers, avatars, backups, search and account responses are never compressed, so no compressed body contains a credential or echoes the request. This holds as long as a reverse proxy in front does not compress on its own; the provided Caddyfile does not.
 
 ### Capacity
 
