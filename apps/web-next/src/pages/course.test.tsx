@@ -2,8 +2,10 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { transport, type Catalog, type CatalogNode, type FileEntry } from '@/lib/transport';
 import { keys } from '@/app/data';
+import { createDefaultPlayerPreferences, lessonPreferenceKey, playerPreferencesScope, readPlayerPreferences, writePlayerPreferences } from '@/lib/player-preferences';
+import { deleteWithUndo, flushDeletes, setDeleteOwner } from '@/lib/undo';
 import { chooseOption } from '@/test/choose-option';
-import { renderApp } from '@/test/render-app';
+import { admin, renderApp } from '@/test/render-app';
 
 const file = (name: string, kind: string, availability = 'available'): FileEntry => ({ name, path: `rust/${name}`, size: 1, mediaId: kind === 'media' ? name : undefined, kind, availability });
 const lesson = (title: string, files: FileEntry[]): CatalogNode => ({ title, path: `rust/${title}`, role: 'lesson', files, looseFiles: [], children: [] });
@@ -276,11 +278,15 @@ describe('course page', () => {
 			fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
 			expect(screen.getByRole('link', { name: /^Ownership/ })).toBeTruthy();
 
-			// Expand all and mark Basics module complete (Ownership + Borrowing)
+			// Expand all and mark Basics module complete (only Borrowing changes; Ownership was already done)
 			await chooseFromMenu('Module actions', 'Expand all');
 			await chooseFromMenu('Actions for “Basics”', 'Mark module complete');
-			await waitFor(() => expect(setCompleted).toHaveBeenCalledWith('own.mp4', true));
-			expect(setCompleted).toHaveBeenCalledWith('borrow.mp4', true);
+			await waitFor(() => expect(setCompleted).toHaveBeenCalledWith('borrow.mp4', true));
+			expect(setCompleted).not.toHaveBeenCalledWith('own.mp4', true);
+			expect(await screen.findByText('Module marked as completed')).toBeTruthy();
+			fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+			await waitFor(() => expect(setCompleted).toHaveBeenCalledWith('borrow.mp4', false));
+			expect(setCompleted).not.toHaveBeenCalledWith('own.mp4', false);
 
 			// Reorder mode: move Basics down below Advanced
 			await chooseFromMenu('Module actions', 'Reorder');
@@ -292,7 +298,7 @@ describe('course page', () => {
 		}
 	});
 
-	it('offers a review-from-start CTA when every lesson in the course is completed', async () => {
+	it('offers next-step and watch-again CTAs when every lesson in the course is completed', async () => {
 		renderApp('/course/rust', {
 			catalog,
 			recent: [
@@ -300,9 +306,10 @@ describe('course page', () => {
 				{ mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }
 			]
 		});
-		expect(await screen.findByText('Course complete. Well done.')).toBeTruthy();
+		expect(await screen.findByText('Course complete')).toBeTruthy();
 		expect(screen.queryByRole('link', { name: /^Continue/ })).toBeNull();
-		expect(screen.getByRole('link', { name: 'Watch again from the start' }).getAttribute('href')).toBe('/course/rust/rust%2FOwnership');
+		expect(screen.getByRole('link', { name: 'Open the library' }).getAttribute('href')).toBe('/library');
+		expect(screen.getByRole('link', { name: 'Watch again' }).getAttribute('href')).toBe('/course/rust/rust%2FOwnership');
 	});
 
 	it('wraps back to an earlier pending lesson when the final lesson was completed first', async () => {
@@ -375,5 +382,187 @@ describe('course page', () => {
 		renderApp('/course/rust', { catalog });
 		await screen.findByRole('tab', { name: 'Content' });
 		for (const tab of screen.getAllByRole('tab')) expect(tab.className).toContain('h-11');
+	});
+
+	it('clears saved playback positions when resetting course progress', async () => {
+		const setCompleted = vi.spyOn(transport, 'setCompleted').mockImplementation(async (mediaId, completed) => ({
+			mediaId, positionSeconds: 0, completed, updatedAt: 10, recorded: true
+		}));
+		const recordPosition = vi.spyOn(transport, 'recordPosition').mockImplementation(async (mediaId, positionSeconds) => ({
+			mediaId, positionSeconds, completed: false, updatedAt: 10, recorded: true
+		}));
+		try {
+			renderApp('/course/rust', {
+				catalog,
+				recent: [
+					{ mediaId: 'borrow.mp4', positionSeconds: 70, completed: false, updatedAt: 2, recorded: true },
+					{ mediaId: 'own.mp4', positionSeconds: 15, completed: true, updatedAt: 1, recorded: true }
+				]
+			});
+			await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
+			await chooseFromMenu('Manage Rust from zero', 'Reset course progress');
+			const dialog = await screen.findByRole('alertdialog');
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Reset progress' }));
+			await waitFor(() => expect(setCompleted).toHaveBeenCalledWith('own.mp4', false));
+			await waitFor(() => expect(recordPosition).toHaveBeenCalledWith('borrow.mp4', 0));
+			expect(recordPosition).toHaveBeenCalledWith('own.mp4', 0);
+		} finally {
+			setCompleted.mockRestore();
+			recordPosition.mockRestore();
+		}
+	});
+
+	it('opens readable text lessons instead of saying "No lessons available"', async () => {
+		const textCourse: Catalog = {
+			complete: true,
+			looseFiles: [],
+			nodes: [{
+				title: 'Notes Course', path: 'notes', role: 'course', courseId: 'notes', files: [], looseFiles: [],
+				children: [
+					module('Chapter 1', [
+						lesson('Intro', [{ name: 'intro.md', path: 'notes/Chapter 1/intro.md', size: 120, mediaId: 't1', kind: 'material', availability: 'available' }]),
+						lesson('Summary', [{ name: 'summary.txt', path: 'notes/Chapter 1/summary.txt', size: 80, mediaId: 't2', kind: 'material', availability: 'available' }])
+					])
+				]
+			}]
+		};
+		renderApp('/course/notes', { catalog: textCourse });
+		expect(await screen.findByRole('heading', { level: 1, name: 'Notes Course' })).toBeTruthy();
+		expect(screen.queryByText('No lessons available')).toBeNull();
+		expect(screen.getByRole('group', { name: 'Course at a glance' }).textContent).toContain('2 lessons');
+		expect(screen.getByRole('link', { name: 'Start reading' }).getAttribute('href')).toBe('/course/notes/rust%2FIntro');
+	});
+
+	it('keeps unsaved course description and note edit across remounts (session expiry)', async () => {
+		const listNotes = vi.spyOn(transport, 'listNotes').mockResolvedValue([
+			{ noteId: 'n1', mediaId: 'own.mp4', positionSeconds: 10, content: 'Original note', createdAt: 1, updatedAt: 1 }
+		]);
+		try {
+			renderApp('/course/rust?tab=notes', { catalog });
+			fireEvent.click(await screen.findByRole('button', { name: 'Edit note in Ownership' }));
+			const noteBox = await screen.findByLabelText('Note text');
+			fireEvent.change(noteBox, { target: { value: 'Unsaved note draft' } });
+
+			await chooseFromMenu('Manage Rust from zero', 'Category and description');
+			const descBox = await screen.findByLabelText('Description');
+			fireEvent.change(descBox, { target: { value: 'Unsaved description draft' } });
+
+			// Simulate session expiry unmounting the route and signing back in as the same account.
+			cleanup();
+			renderApp('/course/rust?tab=notes', { catalog });
+			expect((await screen.findByLabelText('Note text') as HTMLTextAreaElement).value).toBe('Unsaved note draft');
+			fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+			await chooseFromMenu('Manage Rust from zero', 'Category and description');
+			expect((await screen.findByLabelText('Description') as HTMLTextAreaElement).value).toBe('Unsaved description draft');
+			fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		} finally {
+			listNotes.mockRestore();
+		}
+	});
+
+	it('does not offer module completion while study history is loading or failed', async () => {
+		const studyState = vi.spyOn(transport, 'studyState').mockReturnValue(new Promise(() => {}));
+		try {
+			const { client } = renderApp('/course/rust', { catalog });
+			await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
+			act(() => { void client.resetQueries({ queryKey: keys.recent }); });
+			await screen.findByText('Loading your progress…');
+			expect(screen.queryByRole('button', { name: 'Actions for “Basics”' })).toBeNull();
+
+			studyState.mockRejectedValueOnce(new Error('offline'));
+			await act(async () => { await client.resetQueries({ queryKey: keys.recent }); });
+			expect(await screen.findByText('Could not load your progress in this course.')).toBeTruthy();
+			expect(screen.queryByRole('button', { name: 'Actions for “Basics”' })).toBeNull();
+
+			studyState.mockResolvedValue({ items: [], nextCursor: 'more' });
+			await act(async () => { await client.resetQueries({ queryKey: keys.recent }); });
+			expect(await screen.findByRole('link', { name: /^Start course/ })).toBeTruthy();
+			expect(screen.queryByRole('button', { name: 'Actions for “Basics”' })).toBeNull();
+
+			// Refetching a changed truncated history must keep the truncation guard active (N10).
+			studyState.mockResolvedValue({ items: [{ mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 5, recorded: true }], nextCursor: 'more' });
+			await act(async () => { await client.refetchQueries({ queryKey: keys.recent }); });
+			expect(screen.queryByRole('button', { name: 'Actions for “Basics”' })).toBeNull();
+		} finally {
+			studyState.mockRestore();
+		}
+	});
+
+	it('ignores uncompleted zero-position rows when deciding whether a course was started', async () => {
+		renderApp('/course/rust', {
+			catalog,
+			recent: [{ mediaId: 'borrow.mp4', positionSeconds: 0, completed: false, updatedAt: 99, recorded: true }]
+		});
+		expect(await screen.findByRole('link', { name: /^Start course/ })).toBeTruthy();
+		expect(screen.queryByRole('link', { name: /^Continue/ })).toBeNull();
+	});
+
+	it('hides pending-deleted notes and cards from course tabs and counts', async () => {
+		setDeleteOwner(admin.userId);
+		vi.spyOn(transport, 'listNotes').mockResolvedValue([{ noteId: 'n1', mediaId: 'own.mp4', positionSeconds: 10, content: 'Pending note', createdAt: 1, updatedAt: 1 }]);
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([{ cardId: 'c1', mediaId: 'own.mp4', positionSeconds: 10, front: 'Pending card', back: 'Answer', intervalDays: 0, nextDue: 1, createdAt: 1, updatedAt: 1 }]);
+		try {
+			renderApp('/course/rust', { catalog });
+			const notesTab = await screen.findByRole('tab', { name: /^Notes/ });
+			const cardsTab = await screen.findByRole('tab', { name: /^Cards/ });
+			await waitFor(() => expect(notesTab.textContent).toContain('1'));
+			await waitFor(() => expect(cardsTab.textContent).toContain('1'));
+			act(() => {
+				deleteWithUndo({ ids: ['n1', 'c1'], text: 'Deleted', failureText: 'Failed', commit: () => Promise.resolve() });
+			});
+			await waitFor(() => expect(notesTab.textContent).toContain('0'));
+			await waitFor(() => expect(cardsTab.textContent).toContain('0'));
+			await act(() => flushDeletes());
+		} finally {
+			setDeleteOwner(null);
+			vi.restoreAllMocks();
+		}
+	});
+
+	it('clears text reading positions, flushes pending deletes, and invalidates queries when reset fails partially', async () => {
+		const scope = playerPreferencesScope('http', admin.userId)!;
+		const prefs = createDefaultPlayerPreferences();
+		prefs.lessons[lessonPreferenceKey('rust', 'rust/Ownership')] = { textPercent: 60, subtitleId: 'sub-1' };
+		writePlayerPreferences(localStorage, scope, prefs);
+
+		const setCompleted = vi.spyOn(transport, 'setCompleted').mockResolvedValue({ mediaId: 'own.mp4', positionSeconds: 0, completed: false, updatedAt: 10, recorded: true });
+		const recordPosition = vi.spyOn(transport, 'recordPosition').mockRejectedValue(new Error('network blip'));
+		const listNotes = vi.spyOn(transport, 'listNotes').mockResolvedValue([{ noteId: 'n1', mediaId: 'own.mp4', positionSeconds: 5, content: 'A note', createdAt: 1, updatedAt: 1 }]);
+		const deleteNote = vi.spyOn(transport, 'deleteNote').mockResolvedValue(undefined);
+		setDeleteOwner(admin.userId);
+		try {
+			const { client } = renderApp('/course/rust', {
+				catalog,
+				recent: [
+					{ mediaId: 'borrow.mp4', positionSeconds: 70, completed: false, updatedAt: 2, recorded: true },
+					{ mediaId: 'own.mp4', positionSeconds: 0, completed: true, updatedAt: 1, recorded: true }
+				]
+			});
+			const invalidate = vi.spyOn(client, 'invalidateQueries');
+			await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
+			await chooseFromMenu('Manage Rust from zero', 'Reset course progress');
+			const dialog = await screen.findByRole('alertdialog');
+			fireEvent.click(within(dialog).getByRole('checkbox', { name: '1 note' }));
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Reset progress' }));
+			expect(await within(dialog).findByRole('alert')).toBeTruthy();
+			expect(invalidate).toHaveBeenCalledWith({ queryKey: keys.recent });
+			expect(invalidate).toHaveBeenCalledWith({ queryKey: ['notes'] });
+
+			// Now succeed without error so textPercent is cleared.
+			recordPosition.mockResolvedValue({ mediaId: 'borrow.mp4', positionSeconds: 0, completed: false, updatedAt: 10, recorded: true });
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Reset progress' }));
+			await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+			const after = readPlayerPreferences(localStorage, scope);
+			expect(after.lessons[lessonPreferenceKey('rust', 'rust/Ownership')]).toEqual({ subtitleId: 'sub-1' });
+			expect(deleteNote).toHaveBeenCalledWith('n1');
+		} finally {
+			localStorage.clear();
+			setDeleteOwner(null);
+			setCompleted.mockRestore();
+			recordPosition.mockRestore();
+			listNotes.mockRestore();
+			deleteNote.mockRestore();
+		}
 	});
 });

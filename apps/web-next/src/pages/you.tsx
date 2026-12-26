@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { useSession } from '@/app/data';
 import { safeStorage } from '@/app/preferences';
 import { useSignOutFlow } from '@/app/sign-out';
+import { UserAvatar, userDisplayLabel } from '@/components/user-avatar';
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
 import { appearanceStore, resolveTheme, updateAppearance } from '@/lib/appearance';
@@ -43,14 +44,15 @@ export function YouPage() {
 	const look = useStore(appearanceStore);
 	const { requestSignOut, dialog } = useSignOutFlow(user?.userId ?? '');
 	const dark = resolveTheme(look.theme) === 'dark';
-	const name = user?.username ?? '';
+	const name = userDisplayLabel(user);
+	const handle = user?.displayName?.trim() && user?.username ? `@${user.username}` : '';
 	return (
 		<div className="flex flex-col gap-6">
 			<header className="flex items-center gap-3">
-				<span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-[var(--brand)] text-base font-semibold text-[var(--brand-fg)]">{name.trim().slice(0, 2).toUpperCase() || '?'}</span>
+				<UserAvatar user={user} size="md" className="bg-[var(--brand)] text-[var(--brand-fg)] dark:bg-[var(--brand)] dark:text-[var(--brand-fg)]" />
 				<div className="flex min-w-0 flex-col">
 					<h1 className="study-page-title truncate">{tr('You', 'Você')}</h1>
-					<p className="truncate text-sm text-muted-foreground">{name}{user?.isAdmin && ` · ${tr('Administrator', 'Administrador')}`}</p>
+					<p className="truncate text-sm text-muted-foreground">{name}{handle && ` · ${handle}`}{user?.isAdmin && ` · ${tr('Administrator', 'Administrador')}`}</p>
 				</div>
 			</header>
 			<Group title={tr('Study', 'Estudo')}>

@@ -872,6 +872,8 @@ describe('transport contract', () => {
 		const transport = new HttpTransport();
 		expect(transport.userAvatarUrl()).toBe('/api/user/avatar');
 		expect(transport.userAvatarUrl(12345)).toBe('/api/user/avatar?v=12345');
+		expect(transport.userAvatarUrl(null, 'u1')).toBe('/api/user/avatar?u=u1');
+		expect(transport.userAvatarUrl(12345, 'u1')).toBe('/api/user/avatar?u=u1&v=12345');
 
 		// uploadUserAvatar
 		fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ version: 999 }), { status: 200 }));
@@ -1650,6 +1652,41 @@ describe('pdf annotations', () => {
 
 		vi.mocked(invoke).mockRejectedValueOnce({ code: 'pdf_annotation_not_found', message: 'x' });
 		await expect(desktop.deletePdfAnnotation('gone')).rejects.toThrow('Anotação não encontrada.');
+	});
+
+	it('deduplicates concurrent /api/me requests and forwards keepalive on delete', async () => {
+		let resolveMe!: (response: Response) => void;
+		const fetchMock = vi.fn<typeof fetch>()
+			.mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveMe = resolve; }))
+			.mockResolvedValueOnce(new Response(null, { status: 204 }));
+		vi.stubGlobal('fetch', fetchMock);
+		try {
+			const http = new HttpTransport();
+			const first = http.me();
+			const second = http.me();
+			expect(fetchMock).toHaveBeenCalledTimes(1);
+			resolveMe(new Response(null, { status: 401 }));
+			await expect(Promise.all([first, second])).resolves.toEqual([null, null]);
+
+			await http.deleteFlashcard('c1', { keepalive: true });
+			expect(fetchMock).toHaveBeenLastCalledWith('/api/study/flashcards/c1', { method: 'DELETE', keepalive: true });
+
+			// Passes a timeout signal on /api/me so a hung check cannot block later retries (N16).
+			fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+			await http.me();
+			const meCall = fetchMock.mock.calls.at(-1)!;
+			expect(meCall[0]).toBe('/api/me');
+			expect((meCall[1] as RequestInit | undefined)?.signal).toBeDefined();
+
+			// Daily focus goal PUT uses keepalive so closing the tab does not cancel it (D3).
+			fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ daily_focus_minutes: 60 }), { status: 200 }));
+			await expect(http.setDailyFocusGoal(60)).resolves.toBe(60);
+			const goalCall = fetchMock.mock.calls.at(-1)!;
+			expect(goalCall[0]).toBe('/api/rewards/daily-focus-goal');
+			expect((goalCall[1] as RequestInit | undefined)?.keepalive).toBe(true);
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 });
 

@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, ChevronLeft, CircleCheck, PanelLeft, PanelRight, Search, Star, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowLeft, ArrowRight, ChevronLeft, CircleCheck, FileQuestion, PanelLeft, PanelRight, Search, Star, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { safeStorage } from '@/app/preferences';
+import { EmptyState } from '@/components/empty-state';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { QueryFailure } from '@/components/query-failure';
 import { Curriculum, lessonLabels } from '@/components/curriculum';
@@ -14,12 +15,13 @@ import { Bookmarks } from '@/components/player/bookmarks';
 import { SHORTCUTS_EVENT, ShortcutsDialog } from '@/components/player/shortcuts-dialog';
 import { Flashcards, useCardDraft } from '@/components/player/flashcards';
 import { PdfReader } from '@/components/player/pdf-reader';
+import { TextReader } from '@/components/player/text-reader';
 import { UpNextPanel } from '@/components/player/up-next-panel';
 import { MediaPlayer, type PlayerHandle } from '@/components/player/media-player';
 import { hasDraft } from '@/components/player/study-drafts';
 import { StudyNotes, useLessonNotes } from '@/components/player/study-notes';
 import { Transcript } from '@/components/player/transcript';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { usePlayerPreferences } from '@/hooks/use-player-preferences';
@@ -27,11 +29,11 @@ import { useLocale } from '@/hooks/use-locale';
 import { usePhone } from '@/hooks/use-phone';
 import { usePageTitle } from '@/hooks/use-page-title';
 import { useStore } from '@/hooks/use-store';
-import { courseProgress, displayLessonTitle, playableLessons, lessonStudyMediaId } from '@/lib/catalog';
+import { courseProgress, displayLessonTitle, lessonDurationSeconds, playableLessons, lessonStudyMediaId } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import { neighboringLessons } from '@/lib/navigation';
 import { findLessonPdf, formatFileSize } from '@/lib/pdf';
-import { findLessonText, loadText } from '@/lib/text-lesson';
+import { findLessonText } from '@/lib/text-lesson';
 import { formatDuration, mediaAvailability, mediaPlaybackKind, selectPlayableMedia, selectPlayableSubtitle, shouldAutoAdvance, studySyncSupported, subtitleFormat, subtitleLanguage } from '@/lib/player';
 import { lessonPreferenceKey } from '@/lib/player-preferences';
 import { normalizeForSearch } from '@/lib/search';
@@ -39,7 +41,8 @@ import { pomodoro, resetTimer, skipTimer, startTimer } from '@/lib/pomodoro-stor
 import { findLesson, findLessonLocation, href } from '@/lib/router';
 import { clearPosition, nextAttemptAt, progressOutbox, queuePosition } from '@/lib/progress-outbox';
 import { createPositionSaver } from '@/lib/study';
-import { transport, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
+import { transport, type CatalogNode, type StudyProgress } from '@/lib/transport';
+import { pendingDeletes } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 import { keys, useCatalog, useFavorites, useRecent, useSession, useSetLessonCompleted, useToggleLessonFavorite, useBookmarks } from '@/app/data';
 
@@ -70,8 +73,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const player = useRef<PlayerHandle | null>(null);
 	const playerArea = useRef<HTMLDivElement>(null);
 	const tabStrip = useRef<HTMLDivElement>(null);
+	const sheetBody = useRef<HTMLDivElement>(null);
 	// From lg the lesson uses the full content width (app.css, html[data-lesson]).
-	useEffect(() => {
+	useLayoutEffect(() => {
 		document.documentElement.dataset.lesson = '';
 		return () => { delete document.documentElement.dataset.lesson; };
 	}, []);
@@ -98,6 +102,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const timer = useStore(pomodoro);
 	const [seenRound, setSeenRound] = useState(timer.lastCompleted?.at ?? 0);
 	const [countdown, setCountdown] = useState<number | null>(null);
+	const [endPanel, setEndPanel] = useState(false);
+	const [endAtSec, setEndAtSec] = useState(0);
+	const [endFocus, setEndFocus] = useState(false);
 
 	const lesson = findLesson(catalog.data ?? null, courseId, requestedPath);
 	const lessonPath = lesson?.path ?? requestedPath;
@@ -108,23 +115,52 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const pdf = lesson ? findLessonPdf(lesson) : null;
 	const text = lesson ? findLessonText(lesson, Boolean(pdf)) : null;
 	const location = useMemo(() => {
-		const media = lesson?.media.find((file) => file.mediaId) ?? pdf;
+		const media = lesson?.media.find((file) => file.mediaId) ?? pdf ?? text;
 		return media?.mediaId ? findLessonLocation(catalog.data ?? null, media.mediaId) : null;
 	// eslint-disable-next-line react-hooks/preserve-manual-memoization -- the compiler cannot prove catalog.data stays untouched once the header reads lesson labels
-	}, [catalog.data, lesson, pdf]);
-	const { next } = neighboringLessons([course], lessonPath);
+	}, [catalog.data, lesson, pdf, text]);
+	const { previous, next } = neighboringLessons([course], lessonPath);
 	const playableMedia = lesson ? mediaAvailability(lesson.media) === 'playable' : false;
 	const preferredMediaId = linkedMediaId ?? preferences.lessons[lessonPreferenceKey(courseId, lessonPath)]?.mediaId;
 	const selectedMedia = lesson && !pdf && !text ? selectPlayableMedia(lesson.media, preferredMediaId) : null;
 	const audioLesson = Boolean(selectedMedia && mediaPlaybackKind(selectedMedia) === 'audio' && lesson && mediaAvailability(lesson.media) === 'playable');
 	const cinemaActive = cinema && Boolean(selectedMedia && mediaPlaybackKind(selectedMedia) === 'video');
 	const sidebarVisible = !cinemaActive && contentOpen;
-	const mediaId = pdf?.mediaId ?? (lesson ? lessonStudyMediaId(lesson.media, preferredMediaId) : null);
+	const mediaId = pdf?.mediaId ?? text?.mediaId ?? (lesson ? lessonStudyMediaId(lesson.media, preferredMediaId) : null);
 	const hasNotes = studySyncSupported && Boolean(mediaId);
 	const completed = useMemo(() => new Set((recent.data ?? []).filter((item) => item.completed).map((item) => item.mediaId)), [recent.data]);
 	const favoritesUnknown = favorites.isError && !favorites.data;
 	const favoriteMedia = useMemo(() => new Set(favorites.data?.mediaIds ?? []), [favorites.data]);
 	const progress = useQuery({ queryKey: ['progress', mediaId], enabled: Boolean(mediaId) && studySyncSupported, queryFn: () => transport.studyProgress(mediaId!) });
+	const hasProgressData = Boolean(progress.data);
+	const progressUnknown = Boolean(mediaId) && studySyncSupported && progress.isError && !progress.data;
+	const minSaved = pdf ? 1 : 5;
+	const minMoved = pdf ? 1 : 2;
+	const [heldResume, setHeldResume] = useState<{ mediaId: string; savedAt: number } | null>(null);
+	const movedBeforeLoadRef = useRef<string | null>(null);
+	const currentPosRef = useRef<{ mediaId: string | null; value: number }>({ mediaId: null, value: 0 });
+	const trackedPosRef = useRef<number | null>(null);
+	useEffect(() => {
+		if (currentPosRef.current.mediaId !== mediaId) {
+			// Ignore any stale position carried over from the previous lesson.
+			movedBeforeLoadRef.current = null;
+			currentPosRef.current = { mediaId, value: 0 };
+			trackedPosRef.current = pdf ? (pdfAt?.page ?? 0) : 0;
+			return;
+		}
+		const value = pdf ? (pdfAt?.page ?? 0) : time;
+		if (trackedPosRef.current !== value) {
+			trackedPosRef.current = value;
+			currentPosRef.current = { mediaId, value };
+		}
+		if (mediaId && !progress.data && currentPosRef.current.value > minMoved) {
+			movedBeforeLoadRef.current = mediaId;
+		}
+	}, [mediaId, pdf, pdfAt?.page, time, progress.data, minMoved]);
+	const clearHold = useCallback(() => {
+		movedBeforeLoadRef.current = null;
+		setHeldResume(null);
+	}, []);
 	const isDone = Boolean(mediaId && (progress.data?.completed ?? completed.has(mediaId)));
 	const overall = courseProgress(course, completed);
 	// A position the server rejected or never received still beats an older saved one.
@@ -142,72 +178,132 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const savedPosition = progress.data?.recorded && !progress.data.completed && progress.data.positionSeconds > 5 ? progress.data.positionSeconds : null;
 	const resumeAt = requestedPosition ?? (localPosition !== null && localPosition > 5 ? localPosition : null) ?? savedPosition;
 	const pdfResumeAt = requestedPosition ?? (localPosition !== null && localPosition > 1 ? localPosition : null) ?? (progress.data?.recorded && !progress.data.completed && progress.data.positionSeconds > 1 ? progress.data.positionSeconds : null);
+	const hidden = useStore(pendingDeletes);
 	const bookmarks = useBookmarks(playableMedia ? mediaId : null);
+	const visibleBookmarks = useMemo(() => (bookmarks.data ?? []).filter((item) => !hidden.has(item.bookmarkId)), [bookmarks.data, hidden]);
 	// The transcript is the lesson's own subtitle file (.vtt or .srt), chosen the way the player chooses its track.
 	const transcriptFile = lesson ? selectPlayableSubtitle(lesson.subtitles.filter((file) => ['vtt', 'srt'].includes(subtitleFormat(file.path))), preferences.lessons[lessonPreferenceKey(courseId, lessonPath)]?.subtitleId ?? undefined, preferences.subtitleLanguage) : null;
 
-	// One saver per lesson keeps writes ordered; a failed or coalesced position stays in the
-	// durable outbox until the server has it, so leaving the lesson never loses progress.
-	const saver = useMemo(() => createPositionSaver(async (id, seconds) => {
-		const at = nextAttemptAt();
-		try {
-			const saved = await transport.recordPosition(id, seconds);
-			clearPosition(id, at);
-			return saved;
-		} catch (cause) {
-			queuePosition({ mediaId: id, positionSeconds: seconds, at });
-			throw cause;
-		}
-	}), []);
+	// One saver keeps writes ordered per lesson; every successful save updates the cache even
+	// after navigating away, and a failed or coalesced position stays in the durable outbox.
+	const saver = useMemo(() => createLessonPositionSaver(client), [client]);
 	const recordPosition = async (id: string, seconds: number) => {
 		if (!studySyncSupported) return;
-		const result = await saver.request(id, seconds);
-		if (result.kind === 'saved') {
-			client.setQueryData(['progress', id], result.progress);
-			client.setQueryData<StudyProgress[]>(keys.recent, (items = []) => [result.progress, ...items.filter((item) => item.mediaId !== id)]);
+		const state = client.getQueryState<StudyProgress>(['progress', id]);
+		// Never overwrite an unread server position (pending, failed, or retrying); keep it in the outbox instead.
+		if (!state?.data) {
+			movedBeforeLoadRef.current = id;
+			const prev = currentPosRef.current.mediaId === id ? currentPosRef.current.value : 0;
+			currentPosRef.current = { mediaId: id, value: Math.max(prev, seconds) };
+			queuePosition({ mediaId: id, positionSeconds: seconds, at: nextAttemptAt() });
+			return;
 		}
-	};
-
-	// Retry an unsaved position when the lesson opens and when the tab comes back. A newer
-	// server position wins over the queue; an older one leaves the local position as resume point.
-	useEffect(() => {
-		if (!mediaId || progress.isPending) return;
-		const flush = () => {
-			// A save in flight already carries a newer position; retrying now would only
-			// queue an older one behind it and let it land last.
-			if (saver.saving) return;
-			const entry = progressOutbox.get().find((item) => item.mediaId === mediaId);
-			if (!entry) return;
-			const remote = progress.data;
-			if (remote?.completed || (remote?.recorded && remote.positionSeconds >= entry.positionSeconds)) {
-				clearPosition(mediaId, entry.at);
+		const saved = state.data;
+		const alreadyHeld = heldResume?.mediaId === id;
+		const shouldHold = saved.recorded && !saved.completed && requestedPosition === null && saved.positionSeconds > minSaved;
+		if (shouldHold && (movedBeforeLoadRef.current === id || alreadyHeld)) {
+			const targetSaved = alreadyHeld ? heldResume.savedAt : saved.positionSeconds;
+			// Once held, any save below the saved position stays held (including 0-2 s or page 1).
+			if (seconds < targetSaved && (alreadyHeld || seconds > minMoved)) {
+				setHeldResume((current) => (current?.mediaId === id && current.savedAt === targetSaved ? current : { mediaId: id, savedAt: targetSaved }));
 				return;
 			}
-			void recordPosition(mediaId, entry.positionSeconds);
+			clearHold();
+		} else if (movedBeforeLoadRef.current === id || alreadyHeld) {
+			clearHold();
+		}
+		await saver.request(id, seconds);
+	};
+
+	// When progress arrives late while the learner is already watching behind the saved position,
+	// hold saves immediately so the banner appears before the next tick.
+	useEffect(() => {
+		if (!mediaId || !progress.data || movedBeforeLoadRef.current !== mediaId) return;
+		const saved = progress.data;
+		const currentPos = currentPosRef.current.mediaId === mediaId ? currentPosRef.current.value : 0;
+		if (saved.recorded && !saved.completed && requestedPosition === null && saved.positionSeconds > minSaved && currentPos > minMoved && currentPos < saved.positionSeconds) {
+			setHeldResume({ mediaId, savedAt: saved.positionSeconds });
+		} else {
+			clearHold();
+		}
+	}, [mediaId, progress.data, minSaved, minMoved, requestedPosition, clearHold]);
+
+	// Retry an unsaved position when the lesson opens and when the tab comes back. Refetch
+	// progress first so a stale cache never replays an older position over another device.
+	useEffect(() => {
+		if (!mediaId || !studySyncSupported) return;
+		let active = true;
+		let checking = false;
+		const flush = async () => {
+			// A save in flight already carries a newer position; retrying now would only
+			// queue an older one behind it and let it land last.
+			if (checking || saver.saving) return;
+			const entry = progressOutbox.get().find((item) => item.mediaId === mediaId);
+			if (!entry) return;
+			checking = true;
+			let remote: StudyProgress;
+			try {
+				remote = await client.fetchQuery({
+					queryKey: ['progress', mediaId],
+					queryFn: () => transport.studyProgress(mediaId),
+					staleTime: 0
+				});
+			} catch {
+				// Refetch failed: keep the entry for the next retry.
+				return;
+			} finally {
+				checking = false;
+			}
+			if (!active || saver.saving) return;
+			const latest = progressOutbox.get().find((item) => item.mediaId === mediaId);
+			if (!latest) return;
+			if (remote.completed || (remote.recorded && remote.positionSeconds >= latest.positionSeconds)) {
+				clearPosition(mediaId, latest.at);
+				// Another device is ahead of what is on screen: hold, or the next tick would overwrite it.
+				const here = currentPosRef.current.mediaId === mediaId ? currentPosRef.current.value : 0;
+				if (!remote.completed && requestedPosition === null && remote.positionSeconds > minSaved && here > minMoved && here < remote.positionSeconds) {
+					movedBeforeLoadRef.current = mediaId;
+					setHeldResume({ mediaId, savedAt: remote.positionSeconds });
+				}
+				return;
+			}
+			void recordPosition(mediaId, latest.positionSeconds);
 		};
-		flush();
-		const onVisibility = () => { if (document.visibilityState === 'visible') flush(); };
+		void flush();
+		// Without cached progress a refetch goes back to "loading", which would close an open PDF; "Try again" recovers that case.
+		const onVisibility = () => { if (document.visibilityState === 'visible' && client.getQueryData(['progress', mediaId])) void flush(); };
 		document.addEventListener('visibilitychange', onVisibility);
-		return () => document.removeEventListener('visibilitychange', onVisibility);
-	}, [mediaId, progress.isPending, progress.data]); // eslint-disable-line react-hooks/exhaustive-deps -- recordPosition is recreated each render; the effect follows the lesson and its saved progress
+		return () => {
+			active = false;
+			document.removeEventListener('visibilitychange', onVisibility);
+		};
+	}, [mediaId, hasProgressData, requestedPosition]); // eslint-disable-line react-hooks/exhaustive-deps -- runs once per lesson or `?t=` change, when progress first loads, and on tab return; never loops on cache updates
 
 	const lessonNotes = useLessonNotes(mediaId);
 	const lessonCards = useQuery({ queryKey: ['flashcards', mediaId], enabled: Boolean(mediaId) && studySyncSupported, queryFn: () => transport.listFlashcards(mediaId!) });
-	const noteCount = lessonNotes.data?.length ?? 0;
-	const cardCount = lessonCards.data?.length ?? 0;
+	const allCourseCards = useQuery({ queryKey: ['flashcards', 'all'], enabled: studySyncSupported && !next, queryFn: () => transport.listFlashcards() });
+	const noteCount = (lessonNotes.data ?? []).filter((item) => !hidden.has(item.noteId)).length;
+	const cardCount = (lessonCards.data ?? []).filter((item) => !hidden.has(item.cardId)).length;
 	const cardDraft = useCardDraft(mediaId ?? '');
 	const goTo = (target: string) => navigate(path(href('course', courseId, target)));
 	const complete = (id: string, done: boolean) => setCompleted.mutate({ mediaId: id, completed: done }, { onSuccess: (updated) => client.setQueryData(['progress', id], updated) });
 	const finished = (id: string) => {
+		setEndFocus(Boolean(playerArea.current?.contains(document.activeElement)));
 		if (studySyncSupported) complete(id, true);
+		setEndPanel(true);
+		setEndAtSec(Math.floor(Date.now() / 1000));
 		if (shouldAutoAdvance(preferences.autoNext, Boolean(next)) && !isWriting(id)) setCountdown(AUTO_NEXT_SECONDS);
+		else setCountdown(null);
 	};
 
 	// Reset per-lesson state when the lesson changes.
 	const [shownLesson, setShownLesson] = useState(requestedPath);
 	if (shownLesson !== requestedPath) {
 		setShownLesson(requestedPath);
+		setHeldResume(null);
 		setCountdown(null);
+		setEndPanel(false);
+		setEndFocus(false);
 		setNoteRequest(0);
 		setCardSeed(null);
 		setTime(0);
@@ -267,11 +363,17 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const labels = useMemo(() => lessonLabels(course.children), [course.children]);
 	if (!lesson) {
 		return (
-			<div className="space-y-4">
+			<div className="space-y-4 px-5 py-6 sm:px-10">
 				<BackLink course={course} courseId={courseId} />
-				<h1 className="text-2xl font-semibold">{missingTitle}</h1>
+				<h1 className="sr-only">{missingTitle}</h1>
 				{catalog.isError && <QueryFailure message={tr('Could not load the course.', 'Não foi possível carregar o curso.')} retry={() => void catalog.refetch()} />}
-				<p className="text-muted-foreground">{tr('It may have been renamed or removed. Pick a lesson from the course.', 'Ela pode ter sido renomeada ou removida. Escolha uma aula do curso.')}</p>
+				<EmptyState
+					icon={FileQuestion}
+					title={tr('This lesson is not here any more', 'Esta aula não está mais aqui')}
+					actions={<Link to={path(href('course', courseId))} className={buttonVariants()}>{tr('Open the course', 'Abrir o curso')}</Link>}
+				>
+					{tr('It may have been renamed or removed.', 'Ela pode ter sido renomeada ou removida.')}
+				</EmptyState>
 			</div>
 		);
 	}
@@ -350,14 +452,27 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			<CircleCheck aria-hidden="true" />{isDone ? tr('Completed', 'Concluída') : tr('Mark as completed', 'Marcar como concluída')}
 		</Button>
 	);
+	const previousButton = previous && (
+		<Button
+			variant="outline"
+			size="icon"
+			title={previous.title}
+			aria-label={tr(`Previous: ${labels.get(previous.path) ?? previous.title}`, `Anterior: ${labels.get(previous.path) ?? previous.title}`)}
+			onClick={() => goTo(previous.path)}
+		>
+			<ArrowLeft aria-hidden="true" />
+		</Button>
+	);
 	const nextButton = next && (
 		<Button className="max-sm:flex-1" title={next.title} onClick={() => goTo(next.path)}>{tr('Next', 'Próxima')}: {labels.get(next.path)}<span className="sr-only"> {next.title}</span><ArrowRight aria-hidden="true" /></Button>
 	);
 	const makeCard = (content: string, at: number | null) => {
 		player.current?.pause();
 		setTab('cards');
+		setSheetOpen(true);
 		cardDraft.fromNote(content, at);
-		setCardSeed({ key: (cardSeed?.key ?? 0) + 1, back: content });
+		setCardSeed((prev) => ({ key: (prev?.key ?? 0) + 1, back: content }));
+		if (sheetBody.current) sheetBody.current.scrollTop = 0;
 	};
 	// Both buttons go back to the saved state when the server refuses, so the reason is said beside them.
 	const { variables: mark, isError: markFailed } = setCompleted;
@@ -408,7 +523,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 				{phone && <Button variant="ghost" size="icon" aria-label={tr('Search', 'Buscar')} onClick={(event) => { event.currentTarget.focus(); window.dispatchEvent(new Event('learnvault:search')); }}><Search strokeWidth={1.75} aria-hidden="true" /></Button>}
 				<span className="hidden items-center gap-0.5 max-sm:flex lg:flex"><FocusMenu /><GlobalSearch collapsed shortcut={/Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K'} /></span>
 				{/* The PDF fills the page, so its actions stay in the bar; every other lesson has them beside the title. */}
-				{pdf && !phone && <>{markButton}{nextButton}</>}
+				{pdf && !phone && <>{markButton}{previousButton}{nextButton}</>}
 				{pdf ? (
 					<Button variant="ghost" size="icon" className="hidden shrink-0 lg:inline-flex" aria-pressed={panelOpen} onClick={() => setPanelOpen(!panelOpen)} aria-label={panelOpen ? tr('Hide panel', 'Ocultar painel') : tr('Show panel', 'Mostrar painel')}><PanelRight strokeWidth={1.75} /></Button>
 				) : !cinemaActive ? (
@@ -417,16 +532,59 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			</div>
 		</header>
 	);
+	const progressErrorNotice = progressUnknown ? (
+		<div className="space-y-1">
+			<QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />
+			{!text && (
+				<p role="status" className="text-sm text-muted-foreground">
+					{pdf
+						? tr('New pages are kept in this browser and will sync once progress loads, without overwriting a further page on the server.', 'As novas páginas ficam guardadas neste navegador e serão sincronizadas quando o progresso carregar, sem sobrescrever uma página mais adiante no servidor.')
+						: tr('Your position is kept in this browser and will sync once progress loads, without overwriting a later saved position on the server.', 'Sua posição fica guardada neste navegador e será sincronizada quando o progresso carregar, sem sobrescrever uma posição mais adiante no servidor.')}
+				</p>
+			)}
+		</div>
+	) : null;
+	const heldResumeNotice = heldResume?.mediaId === mediaId ? (
+		<p role="status" aria-live="polite" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+			<span>
+				{pdf
+					? tr(`Progress loaded: previously saved at page ${heldResume.savedAt}. Saving is paused until you pass it.`, `Progresso carregado: salvo anteriormente na página ${heldResume.savedAt}. O salvamento está pausado até você passar desse ponto.`)
+					: tr(`Progress loaded: previously saved at ${formatDuration(heldResume.savedAt)}. Saving is paused until you resume or pass it.`, `Progresso carregado: salvo anteriormente em ${formatDuration(heldResume.savedAt)}. O salvamento está pausado até você retomar ou passar desse ponto.`)}
+			</span>
+			<button
+				type="button"
+				onClick={() => {
+					const currentPos = currentPosRef.current.mediaId === mediaId ? currentPosRef.current.value : 0;
+					const at = pdf ? (pdfAt?.page ?? 0) : Math.floor(time || currentPos);
+					if (!mediaId) return;
+					if (at <= 0) {
+						clearHold();
+						return;
+					}
+					void saver.request(mediaId, at).then((result) => {
+						// A late answer must not release the hold of the lesson opened meanwhile.
+						if (result.kind !== 'error' && currentPosRef.current.mediaId === mediaId) clearHold();
+					});
+				}}
+				className="inline-flex min-h-8 items-center text-sm text-foreground underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current touch:min-h-11 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+			>
+				{tr('Save from here', 'Salvar daqui')}
+			</button>
+		</p>
+	) : null;
 	if (pdf) {
 		return (
 			<div className={cn('@container/lesson flex min-h-0 flex-col lg:h-dvh', phone && 'pb-[calc(1rem+env(safe-area-inset-bottom))]')}>
 				{header}
 				<h1 className="sr-only">{displayTitle}</h1>
-				{phone && <div className="flex flex-wrap gap-2 px-3 pb-3">{markButton}{nextButton}</div>}
+				{phone && <div className="flex flex-wrap gap-2 px-3 pb-3">{markButton}{previousButton}{nextButton}</div>}
 				{saveFailure}
-				{progress.isError && <QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />}
-				{localPosition !== null && <p role="status" aria-live="polite" className="px-3 py-1 text-sm text-muted-foreground">{tr('Progress is not saved yet. It will retry when the connection is back.', 'O progresso ainda não foi salvo. Vamos tentar de novo quando a conexão voltar.')}</p>}
-				{!studySyncSupported || !progress.isPending ? (
+				{progressErrorNotice && <div className="px-3">{progressErrorNotice}</div>}
+				{heldResumeNotice && <div className="px-3 py-1">{heldResumeNotice}</div>}
+				{localPosition !== null && !progressUnknown && <p role="status" aria-live="polite" className="px-3 py-1 text-sm text-muted-foreground">{tr('Progress is not saved yet. It will retry when the connection is back.', 'O progresso ainda não foi salvo. Vamos tentar de novo quando a conexão voltar.')}</p>}
+				{studySyncSupported && pdf.mediaId && progress.isPending ? (
+					<p role="status" className="p-4 text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>
+				) : !studySyncSupported || !pdf.mediaId || progress.data || pdfResumeAt !== null || localPosition !== null ? (
 					<ErrorBoundary key={pdf.mediaId ?? pdf.path}>
 						<PdfReader key={`${pdf.path}:${requestedPosition ?? ''}`} file={pdf} courseId={courseId} initialPage={pdfResumeAt} onPage={(page, pages) => { setPdfAt({ page, pages }); if (pdf.mediaId) void recordPosition(pdf.mediaId, page); }} preferences={preferences} onPreferencesChange={savePreferences} course={outline} leftOpen={contentOpen} onLeftOpen={setContentOpen} rightOpen={panelOpen} onRightOpen={setPanelOpen} openTab={cardSeed ? { id: 'cards', key: cardSeed.key } : undefined} tabs={[
 							{ id: 'contents', label: tr('Contents', 'Conteúdo'), content: outline },
@@ -434,7 +592,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							...(cardsPanel ? [{ id: 'cards', label: tr('Cards', 'Cartões'), count: cardCount, content: cardsPanel }] : [])
 						]} />
 					</ErrorBoundary>
-				) : <p role="status" className="p-4 text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>}
+				) : null}
 			</div>
 		);
 	}
@@ -456,10 +614,10 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			<p className="text-xs text-muted-foreground max-sm:-mt-2 sm:col-start-1 sm:row-start-2 sm:self-center">
 				{facts}{materialCount > 0 && <>{facts && ', '}<button type="button" onClick={showMaterials} className="inline-flex min-h-6 items-center underline decoration-[var(--border-strong)] underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{materialCount === 1 ? tr('1 material', '1 material') : tr(`${materialCount} materials`, `${materialCount} materiais`)}</button></>}
 			</p>
-			<div className="flex flex-wrap items-start gap-2 sm:col-start-2 sm:row-start-1">{markButton}{nextButton}</div>
+			<div className="flex flex-wrap items-start gap-2 sm:col-start-2 sm:row-start-1">{markButton}{previousButton}{nextButton}</div>
 			{(canResume || (next && playableMedia)) && (
 				<div className="flex flex-wrap items-center justify-end gap-x-3 sm:col-start-2 sm:row-start-2">
-					{canResume && <Button variant="ghost" size="sm" onClick={() => player.current?.seek(resumeAt)}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>}
+					{canResume && <Button variant="ghost" size="sm" onClick={() => { clearHold(); player.current?.seek(resumeAt); }}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>}
 					{next && playableMedia && <label className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md text-xs whitespace-nowrap text-secondary-foreground hover:text-foreground has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 touch:min-h-11" title={tr('When playback ends, mark completed and advance after 5 s', 'Ao chegar ao fim, marca como concluída e avança em 5 s')}>
 						<input type="checkbox" className="peer sr-only" checked={preferences.autoNext} onChange={(event) => savePreferences({ ...preferences, autoNext: event.target.checked })} />
 						<span aria-hidden="true" className="relative inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full bg-input transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] peer-checked:bg-primary">
@@ -477,7 +635,8 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			{!pdf && !text && <ShortcutsDialog />}
 			{header}
 
-			{progress.isError && <QueryFailure message={tr('Could not load your progress for this lesson.', 'Não foi possível carregar seu progresso nesta aula.')} retry={() => void progress.refetch()} />}
+			{progressErrorNotice}
+			{heldResumeNotice}
 
 			<div className={cn('grid gap-x-0 gap-y-6 lg:gap-y-0 lg:items-start', sidebarVisible ? 'lg:grid-cols-[minmax(0,1fr)_340px] [:root[data-sidebar=left]_&]:lg:grid-cols-[340px_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)]')}>
 				{/* Udemy-inspired main stage: player on top, clean study tabs directly below it. */}
@@ -487,12 +646,15 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						{/* While the break screen is up, the player under it takes no focus or keys. */}
 						<div inert={Boolean(breakPhase)}>
 						{text ? (
-							<TextLesson file={text} courseId={courseId} />
+							<ErrorBoundary key={text.mediaId ?? text.path}>
+								<TextReader file={text} courseId={courseId} mediaId={text.mediaId} />
+							</ErrorBoundary>
 						) : (
 						<ErrorBoundary key={`${courseId}/${lessonPath}`}>
 						<MediaPlayer
 							lesson={lesson}
 							courseId={courseId}
+							remote={course.remote}
 							initialPosition={resumeAt}
 							exactPosition={requestedPosition !== null}
 							preferredMediaId={preferredMediaId}
@@ -501,10 +663,11 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							onPreferencesChange={savePreferences}
 							onPosition={recordPosition}
 							onEnded={finished}
+							onActivity={() => { setEndPanel(false); setCountdown(null); }}
 							onTime={setTime}
 							onDuration={setDuration}
 							onOpenNotes={openNotes}
-							bookmarks={bookmarks.data?.map((bookmark) => ({ id: bookmark.bookmarkId, positionSeconds: bookmark.positionSeconds, label: bookmark.label }))}
+							bookmarks={visibleBookmarks.map((bookmark) => ({ id: bookmark.bookmarkId, positionSeconds: bookmark.positionSeconds, label: bookmark.label }))}
 							markers={hasNotes ? lessonNotes.data?.map((note) => note.positionSeconds) : undefined}
 							cinema={cinemaActive}
 							onCinema={() => setCinema(!cinema)}
@@ -512,13 +675,76 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							onTranscript={hasNotes && playableMedia ? toggleTranscript : undefined}
 							handle={(value) => { player.current = value; }}
 							audioHeading={audioLesson ? { title: displayTitle, context: [moduleTitle, position >= 0 ? tr(`Track ${position + 1} of ${sequence.length}`, `Faixa ${position + 1} de ${sequence.length}`) : null].filter(Boolean).join(' · '), action: favoriteButton } : undefined}
+							mediaSession={{ title: displayTitle, artist: course.title, album: moduleTitle ?? undefined, artworkUrl: transport.coverUrl(courseId, course.coverVersion) }}
+							onPrevious={previous ? () => goTo(previous.path) : undefined}
+							onNext={next ? () => goTo(next.path) : undefined}
 						/>
 						</ErrorBoundary>
 						)}
 						</div>
-						{countdown !== null && next && !breakPhase && (
-							<UpNextPanel seconds={countdown} total={AUTO_NEXT_SECONDS} done={tr(`${displayTitle} completed${location?.moduleTitle ? ` · ${location.moduleTitle}` : ''}`, `${displayTitle} concluída${location?.moduleTitle ? ` · ${location.moduleTitle}` : ''}`)} nextTitle={next.title} onPlayNow={() => goTo(next.path)} onCancel={() => setCountdown(null)} onReplay={() => { setCountdown(null); player.current?.seek(0); player.current?.play(); }} />
-						)}
+						{endPanel && !breakPhase && (() => {
+							const completionSaveFailed = Boolean(markFailed && mark.mediaId === mediaId && mark.completed);
+							const saveError = completionSaveFailed && mediaId ? { onRetry: () => complete(mediaId, true) } : null;
+							const doneText = tr(`${displayTitle} completed${location?.moduleTitle ? ` · ${location.moduleTitle}` : ''}`, `${displayTitle} concluída${location?.moduleTitle ? ` · ${location.moduleTitle}` : ''}`);
+							const closeEnd = () => { setEndPanel(false); setCountdown(null); };
+							const replay = () => { closeEnd(); player.current?.seek(0); player.current?.play(); };
+							if (next) {
+								const nextNode = sequence.find((item) => item.path === next.path);
+								const nextDur = nextNode ? lessonDurationSeconds(nextNode) : null;
+								return (
+									<UpNextPanel
+										seconds={countdown}
+										total={AUTO_NEXT_SECONDS}
+										done={doneText}
+										eyebrow={tr('Up next', 'A seguir')}
+										title={next.title}
+										meta={nextDur ? formatDuration(nextDur) : null}
+										primaryLabel={countdown !== null ? tr('Play now', 'Assistir agora') : tr('Next lesson', 'Próxima aula')}
+										onPrimary={() => goTo(next.path)}
+										onClose={closeEnd}
+										onReplay={replay}
+										saveError={saveError}
+										autoFocusPrimary={endFocus}
+									/>
+								);
+							}
+							const openLessons = sequence.filter((item) => ![...item.files, ...item.looseFiles].some((file) => file.kind === 'media' && file.mediaId && (completed.has(file.mediaId) || (file.mediaId === mediaId && !completionSaveFailed))));
+							if (openLessons.length > 0) {
+								const openCount = openLessons.length;
+								return (
+									<UpNextPanel
+										seconds={null}
+										done={doneText}
+										title={openCount === 1
+											? tr('Last lesson done. 1 lesson is still open.', 'Última aula concluída. Falta 1 aula.')
+											: tr(`Last lesson done. ${openCount} lessons are still open.`, `Última aula concluída. Faltam ${openCount} aulas.`)}
+										primaryLabel={tr('Go to the next open one', 'Ir para a próxima em aberto')}
+										onPrimary={() => goTo(openLessons[0].path)}
+										onClose={closeEnd}
+										onReplay={replay}
+										saveError={saveError}
+										autoFocusPrimary={endFocus}
+									/>
+								);
+							}
+							const dueCount = (allCourseCards.data ?? []).filter((card) => !hidden.has(card.cardId) && !card.suspended && card.nextDue <= endAtSec && findLessonLocation(catalog.data ?? null, card.mediaId)?.courseId === courseId).length;
+							return (
+								<UpNextPanel
+									seconds={null}
+									done={doneText}
+									eyebrow={tr('Course complete', 'Curso concluído')}
+									title={tr(`${overall.total} of ${overall.total} lessons`, `${overall.total} de ${overall.total} aulas`)}
+									primaryLabel={dueCount > 0
+										? (dueCount === 1 ? tr('Review 1 card', 'Revisar 1 cartão') : tr(`Review ${dueCount} cards`, `Revisar ${dueCount} cartões`))
+										: tr('Back to the course', 'Voltar ao curso')}
+									onPrimary={() => navigate(dueCount > 0 ? `/review?course=${encodeURIComponent(courseId)}&start=1` : path(href('course', courseId)))}
+									onClose={closeEnd}
+									onReplay={replay}
+									saveError={saveError}
+									autoFocusPrimary={endFocus}
+								/>
+							);
+						})()}
 						{breakPhase && (
 							<BreakOverlay
 								phase={breakPhase}
@@ -536,7 +762,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						)}
 					</div>
 
-					{localPosition !== null && (
+					{localPosition !== null && !progressUnknown && (
 						<p role="status" aria-live="polite" className="text-sm text-muted-foreground">
 							{tr('Progress is not saved yet. It will retry when the connection is back.', 'O progresso ainda não foi salvo. Vamos tentar de novo quando a conexão voltar.')}
 						</p>
@@ -564,11 +790,11 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 								{hasCards && <TabsTrigger value="cards">{tr('Cards', 'Cartões')}{' '}<span className={tabCount}>{cardCount}</span></TabsTrigger>}
 								<TabsTrigger value="contents" className="lg:hidden">{tr('Contents', 'Conteúdo')}</TabsTrigger>
 								<TabsTrigger value="overview">{tr('Overview', 'Visão geral')}</TabsTrigger>
-								{hasNotes && playableMedia && <TabsTrigger value="marks">{audioLesson ? tr('Chapters', 'Capítulos') : tr('Timestamps', 'Marcadores')}{' '}<span className={tabCount}>{bookmarks.data?.length ?? 0}</span></TabsTrigger>}
+								{hasNotes && playableMedia && <TabsTrigger value="marks">{audioLesson ? tr('Chapters', 'Capítulos') : tr('Timestamps', 'Marcadores')}{' '}<span className={tabCount}>{visibleBookmarks.length}</span></TabsTrigger>}
 								{hasNotes && playableMedia && <TabsTrigger value="transcript" className="lg:hidden">{tr('Transcript', 'Transcrição')}</TabsTrigger>}
 							</TabsList>
 							{/* At rest the sheet is only its handle and tabs, and what they open takes no focus. */}
-							<div hidden={phoneSheet && !sheetOpen} className={cn(phoneSheet && 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5')}>
+							<div ref={sheetBody} hidden={phoneSheet && !sheetOpen} className={cn(phoneSheet && 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5')}>
 								<TabsContent value="overview" className="space-y-5 py-5">
 									{materialCount > 0 ? (
 										<section data-lesson-materials tabIndex={-1} aria-labelledby="lesson-materials" className="space-y-2 outline-none">
@@ -654,6 +880,38 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	);
 }
 
+/** Serializes position saves per lesson, updating caches for every response without seeding an unloaded history. */
+function createLessonPositionSaver(client: ReturnType<typeof useQueryClient>) {
+	let recentInvalidated = false;
+	return createPositionSaver(async (id, seconds) => {
+		const at = nextAttemptAt();
+		try {
+			const saved = await transport.recordPosition(id, seconds);
+			clearPosition(id, at);
+			const savedId = saved.mediaId;
+			client.setQueryData(['progress', savedId], saved);
+			let missingRecent = false;
+			client.setQueryData<StudyProgress[]>(keys.recent, (items) => {
+				if (items === undefined) {
+					missingRecent = true;
+					return undefined;
+				}
+				return [saved, ...items.filter((item) => item.mediaId !== savedId)];
+			});
+			if (missingRecent && !recentInvalidated) {
+				recentInvalidated = true;
+				void client.invalidateQueries({ queryKey: keys.recent });
+			} else if (!missingRecent) {
+				recentInvalidated = false;
+			}
+			return saved;
+		} catch (cause) {
+			queuePosition({ mediaId: id, positionSeconds: seconds, at });
+			throw cause;
+		}
+	});
+}
+
 /** The modules and lessons whose titles contain the text; a module is kept when one of its lessons matches. */
 function filterLessons(nodes: CatalogNode[], needle: string): CatalogNode[] {
 	return nodes.flatMap((node) => {
@@ -682,26 +940,6 @@ function useStoredFlag(key: string, fallback: boolean) {
 		}
 	}, [key]);
 	return [value, set] as const;
-}
-
-/** A lesson that is a text file: shown as plain text, never as HTML, and the original is never changed. */
-function TextLesson({ file, courseId }: { file: FileEntry; courseId: string }) {
-	const url = transport.mediaUrl(file, courseId);
-	const content = useQuery({ queryKey: ['lesson-text', courseId, file.mediaId ?? file.path], enabled: Boolean(url), staleTime: Infinity, queryFn: () => loadText(file, courseId) });
-	return (
-		<div>
-			{content.isPending ? <p role="status" className="text-muted-foreground">{tr('Loading…', 'Carregando…')}</p> : content.isError ? (
-				<QueryFailure message={tr('Could not load this text.', 'Não foi possível carregar este texto.')} retry={() => void content.refetch()} />
-			) : (
-				// Beside the study tabs the text scrolls in its own box, so notes stay in reach; on phones they are in the sheet.
-				// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a box that scrolls needs the keyboard
-				<article tabIndex={0} aria-label={file.name} className="rounded-lg border bg-card p-5 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:max-h-[70vh] sm:overflow-auto sm:p-8">
-					<pre className="mx-auto max-w-[72ch] font-sans text-base leading-relaxed break-words whitespace-pre-wrap">{content.data.text}</pre>
-					{content.data.truncated && <p className="mt-4 text-sm text-muted-foreground">{tr('This file is long; only the beginning is shown. Open it from Materials to read all of it.', 'Este arquivo é longo; só o começo é mostrado. Abra-o em Materiais para ler tudo.')}</p>}
-				</article>
-			)}
-		</div>
-	);
 }
 
 function BackLink({ course, courseId }: { course: CatalogNode; courseId: string }) {

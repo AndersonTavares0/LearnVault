@@ -393,12 +393,13 @@ export function setMode(mode: PomodoroMode): void {
 	setState({ ...state, mode, status: 'idle', remainingSeconds: total, totalSeconds: total, startedAt: null, endAt: null });
 }
 
-export function saveSettings(next: PomodoroSettings): void {
-	persistPomodoroSettings(storage(), next);
+export function saveSettings(next: PomodoroSettings): boolean {
+	const saved = persistPomodoroSettings(storage(), next);
 	const state = pomodoro.get();
 	const total = modeTotal(state.mode, next);
 	// A block already started keeps its length: the server refuses one longer than the time it took.
 	setState({ ...state, settings: next, ...(state.status === 'idle' ? { remainingSeconds: total, totalSeconds: total } : {}) });
+	return saved;
 }
 
 if (stored.status === 'running') {

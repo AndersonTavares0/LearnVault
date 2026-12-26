@@ -55,14 +55,19 @@ function emptyCourseLabel(course: CourseEntry['course']): string {
 	return tr('No lessons found', 'Nenhuma aula encontrada');
 }
 
-type Props = { entry: CourseEntry; profile: string; variant?: 'grid' | 'list' | 'compact'; canManage?: boolean; /** The one course under way: its cover wears the blue ribbon. */ active?: boolean };
+export type CourseResume = NonNullable<CourseEntry['next']> & { position?: number | null };
+
+type Props = { entry: CourseEntry; profile: string; variant?: 'grid' | 'list' | 'compact'; canManage?: boolean; /** The one course under way: its cover wears the blue ribbon. */ active?: boolean; /** Last-opened unfinished lesson for this course, matching Home and Course. */ resume?: CourseResume | null };
 
 /**
  * The cover anchors the card; the title and study status remain readable beside or below it.
  */
-export function CourseCard({ entry, profile, variant = 'grid', canManage = false, active = false }: Props) {
+export function CourseCard({ entry, profile, variant = 'grid', canManage = false, active = false, resume }: Props) {
 	const look = useStore(appearanceStore);
 	const toggle = useToggleCourseFavorite();
+	const next = resume ?? entry.next;
+	const nextHref = next ? routerPath(href('course', entry.courseId, next.path, resume?.position ?? null)) : null;
+	const inProgress = entry.status === 'in_progress' || (entry.status !== 'completed' && Boolean(resume));
 	const favoriteError = toggle.isError && (
 		<p role="alert" className="mt-2 text-xs text-destructive">
 			{tr('Could not update favorites. Try again.', 'Não foi possível atualizar os favoritos. Tente novamente.')}
@@ -87,8 +92,8 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 					<div className="h-1 overflow-hidden rounded-full bg-[var(--segment)]"><div className="h-full rounded-full bg-ink-blue" style={{ width: `${percent}%` }} /></div>
 				</div>
 				<p className="hidden w-20 shrink-0 text-right text-xs text-muted-foreground lg:block">{lastStudied}</p>
-				{entry.status === 'in_progress' && entry.next ? (
-					<Link to={routerPath(href('course', entry.courseId, entry.next.path))} className="relative z-10 inline-flex min-h-11 w-16 shrink-0 items-center justify-end rounded-md px-1 text-sm font-medium underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" aria-label={tr(`Resume ${entry.course.title}: ${entry.next.title}`, `Retomar ${entry.course.title}: ${entry.next.title}`)}>{tr('Resume', 'Retomar')}</Link>
+				{inProgress && next && nextHref ? (
+					<Link to={nextHref} className="relative z-10 inline-flex min-h-11 w-16 shrink-0 items-center justify-end rounded-md px-1 text-sm font-medium underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" aria-label={tr(`Resume ${entry.course.title}: ${next.title}`, `Retomar ${entry.course.title}: ${next.title}`)}>{tr('Resume', 'Retomar')}</Link>
 				) : (
 					<span className="w-16 shrink-0 px-1 text-right text-sm text-muted-foreground">{tr('Open', 'Abrir')}</span>
 				)}
@@ -105,12 +110,12 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 					<h3 className="text-base font-semibold">
 						<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="line-clamp-2 [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] hover:underline">{entry.course.title}</Link>
 					</h3>
-					<p className="truncate text-sm text-muted-foreground">{entry.next && entry.status === 'in_progress' ? `${tr('Next:', 'Próxima:')} ${entry.next.title}` : entry.total > 0 && entry.status === 'not_started' ? tr('Not started', 'Não iniciado') : label}</p>
+					<p className="truncate text-sm text-muted-foreground">{next && inProgress ? `${tr('Next:', 'Próxima:')} ${next.title}` : entry.total > 0 && entry.status === 'not_started' ? tr('Not started', 'Não iniciado') : label}</p>
 				</div>
 				<div className="hidden w-56 shrink-0 sm:block">{entry.done > 0 ? <ProgressBar value={entry.done / Math.max(1, entry.total)} label={label} /> : entry.total > 0 && <p className="text-sm text-muted-foreground">{label}</p>}</div>
 				<span className="hidden w-32 shrink-0 text-sm text-muted-foreground md:block">{entry.lastStudiedAt ? tr(`Studied ${lastStudied}`, `Estudado ${lastStudied}`) : tr('Not studied', 'Não estudado')}</span>
-				{entry.status === 'in_progress' && entry.next ? (
-					<Link to={routerPath(href('course', entry.courseId, entry.next.path))} className="relative z-10 inline-flex min-h-11 w-16 shrink-0 items-center justify-end text-sm font-medium underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" aria-label={tr(`Resume ${entry.course.title}: ${entry.next.title}`, `Retomar ${entry.course.title}: ${entry.next.title}`)}>{tr('Resume', 'Retomar')}</Link>
+				{inProgress && next && nextHref ? (
+					<Link to={nextHref} className="relative z-10 inline-flex min-h-11 w-16 shrink-0 items-center justify-end text-sm font-medium underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" aria-label={tr(`Resume ${entry.course.title}: ${next.title}`, `Retomar ${entry.course.title}: ${next.title}`)}>{tr('Resume', 'Retomar')}</Link>
 				) : <span className="w-16 shrink-0 text-right text-sm text-muted-foreground">{tr('Open', 'Abrir')}</span>}
 				{manageable && <div className="relative z-10"><CourseManagement course={entry.course} courseId={entry.courseId} lessons={entry.total} compact /></div>}
 			</li>
@@ -120,8 +125,8 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 	const counts = countCatalogNode(entry.course);
 	const lessons = entry.total || counts.lessons;
 	const duration = nodeDurationSeconds(entry.course);
-	const started = entry.done > 0 || entry.status === 'in_progress';
-	const nextNumber = entry.status === 'in_progress' && entry.next ? lessonLabels(entry.course.children).get(entry.next.path) : undefined;
+	const started = entry.done > 0 || inProgress;
+	const nextNumber = inProgress && next ? lessonLabels(entry.course.children).get(next.path) : undefined;
 	const facts = [
 		lessons > 0 && formatCount(lessons, tr('lesson', 'aula'), tr('lessons', 'aulas')),
 		duration > 0 && formatTotalDuration(duration),
@@ -148,14 +153,14 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 					{entry.status === 'completed'
 						? <><Check className="size-3.5" aria-hidden="true" /><span>{tr('Completed', 'Concluído')}</span></>
 						: started
-							? <span>{percent}%{nextNumber ? ` · ${entry.next?.started ? tr(`stopped at ${nextNumber}`, `parou na ${nextNumber}`) : tr(`next ${nextNumber}`, `próxima ${nextNumber}`)}` : ''}</span>
+							? <span>{percent}%{nextNumber ? ` · ${next?.started ? tr(`stopped at ${nextNumber}`, `parou na ${nextNumber}`) : tr(`next ${nextNumber}`, `próxima ${nextNumber}`)}` : ''}</span>
 							: <span>{lessons > 0 ? tr('Not started', 'Não iniciado') : emptyCourseLabel(entry.course)}</span>}
 				</p>
 				{facts && <p className="truncate" title={facts}>{facts}</p>}
 				{counts.missingLessons > 0 && <p className="text-due-text">{formatCount(counts.missingLessons, tr('lesson missing', 'aula ausente'), tr('lessons missing', 'aulas ausentes'))}</p>}
 				<div className="mt-1 flex min-h-8 items-center">
-					{entry.next && entry.status !== 'completed' && (
-						<Link to={routerPath(href('course', entry.courseId, entry.next.path))} className={cn(action, 'text-foreground')} aria-label={started ? tr(`Resume ${entry.course.title}: ${entry.next.title}`, `Retomar ${entry.course.title}: ${entry.next.title}`) : tr(`Start ${entry.course.title}: ${entry.next.title}`, `Começar ${entry.course.title}: ${entry.next.title}`)}>
+					{next && nextHref && entry.status !== 'completed' && (
+						<Link to={nextHref} className={cn(action, 'text-foreground')} aria-label={started ? tr(`Resume ${entry.course.title}: ${next.title}`, `Retomar ${entry.course.title}: ${next.title}`) : tr(`Start ${entry.course.title}: ${next.title}`, `Começar ${entry.course.title}: ${next.title}`)}>
 							{started ? tr('Resume', 'Retomar') : tr('Start', 'Começar')}
 						</Link>
 					)}

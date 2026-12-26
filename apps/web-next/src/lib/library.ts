@@ -91,11 +91,11 @@ export function buildLibrary(input: {
 	const collator = new Intl.Collator(getLocale(), { sensitivity: 'base', numeric: true });
 	const categories = [...new Set(entries.map((entry) => entry.category).filter((name): name is string => Boolean(name)))].sort((a, b) => collator.compare(a, b));
 
-	// One resume card per course, most recent first, skipping lessons already completed.
+	// One resume card per course, most recent first, skipping lessons completed or never really started.
 	const seen = new Set<string>();
 	const resume: ResumeEntry[] = [];
 	for (const progress of input.recent) {
-		if (progress.completed) continue;
+		if (progress.completed || progress.positionSeconds === 0) continue;
 		const location = locations.get(progress.mediaId);
 		if (!location || seen.has(location.courseId)) continue;
 		seen.add(location.courseId);

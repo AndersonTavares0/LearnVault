@@ -73,7 +73,7 @@ describe('course page status', () => {
 			title: 'Course', path: 'c', role: 'course', courseId: 'c', files: [], looseFiles: [], children: [lesson('Intro', 'one'), lesson('Next', 'two')],
 		}] };
 		renderApp('/course/c', { catalog, recent: [progress('one'), progress('two')] });
-		expect(screen.getByText('Course complete. Well done.')).toBeTruthy();
+		expect(screen.getByText('Course complete')).toBeTruthy();
 	});
 
 	it('does not announce completion while a lesson is still open', () => {
@@ -81,6 +81,6 @@ describe('course page status', () => {
 			title: 'Course', path: 'c', role: 'course', courseId: 'c', files: [], looseFiles: [], children: [lesson('Intro', 'one'), lesson('Next', 'two')],
 		}] };
 		renderApp('/course/c', { catalog, recent: [progress('one')] });
-		expect(screen.queryByText('Course complete. Well done.')).toBeNull();
+		expect(screen.queryByText('Course complete')).toBeNull();
 	});
 });

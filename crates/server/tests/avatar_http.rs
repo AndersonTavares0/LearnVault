@@ -191,7 +191,7 @@ async fn avatar_crud_isolation_and_type_validation_flow() {
     );
     assert_eq!(
         get_admin.headers().get("cache-control").unwrap(),
-        "private, max-age=3600"
+        "private, no-cache"
     );
     let etag = get_admin
         .headers()

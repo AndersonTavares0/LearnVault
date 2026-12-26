@@ -48,7 +48,7 @@ export const credentialsChangeMessage = () => tr('Change your temporary password
 /** True for the localized message and for the raw code, so a caller never has to know which one it holds. */
 export const isCredentialsChange = (error: unknown): boolean => error instanceof Error && (error.message === CREDENTIALS_CHANGE_CODE || error.message === credentialsChangeMessage());
 
-export type User = { userId: string; username: string; displayName?: string | null; role: string; isAdmin: boolean; mustChangeCredentials: boolean };
+export type User = { userId: string; username: string; displayName?: string | null; role: string; isAdmin: boolean; mustChangeCredentials: boolean; avatarVersion?: number | null };
 export type LocalUser = { userId: string; username: string; displayName?: string | null; isAdmin: boolean; createdAt: number; lastSeenAt?: number | null; disabled?: boolean; allowedCourseIds: string[] | null };
 export type UserSession = { sessionId: number; createdAt: number | null; lastSeenAt: number | null; expiresAt: number; userAgent: string | null; isCurrent: boolean };
 /** A remote WebDAV source as the API reports it: never the secret, only whether one is stored. */
@@ -251,7 +251,10 @@ export type SyncState = {
 	lastResult: SyncResult | null;
 };
 
+export type DeleteOptions = { keepalive?: boolean };
+
 export type MediaCapabilities = {
+
 	transcoding: boolean;
 	systemPlayer?: boolean;
 	supportedCodecs?: string[];
@@ -347,17 +350,17 @@ export interface Transport {
 	updateNote(noteId: string, content: string): Promise<StudyNote>;
 	listBookmarks(mediaId?: string): Promise<MediaBookmark[]>;
 	createBookmark(mediaId: string, positionSeconds: number, label: string): Promise<MediaBookmark>;
-	deleteBookmark(bookmarkId: string): Promise<void>;
+	deleteBookmark(bookmarkId: string, options?: DeleteOptions): Promise<void>;
 	listPdfAnnotations(mediaId?: string): Promise<PdfAnnotation[]>;
 	createPdfAnnotation(mediaId: string, input: NewPdfAnnotation): Promise<PdfAnnotation>;
 	updatePdfAnnotation(annotationId: string, change: { color?: PdfAnnotationColor; content?: string }): Promise<PdfAnnotation>;
-	deletePdfAnnotation(annotationId: string): Promise<void>;
-	deleteNote(noteId: string): Promise<void>;
+	deletePdfAnnotation(annotationId: string, options?: DeleteOptions): Promise<void>;
+	deleteNote(noteId: string, options?: DeleteOptions): Promise<void>;
 	/** Without a media id: every card of the user, soonest due first (the review hub). */
 	listFlashcards(mediaId?: string): Promise<Flashcard[]>;
 	createFlashcard(mediaId: string, front: string, back: string, positionSeconds?: number | null): Promise<Flashcard>;
 	updateFlashcard(cardId: string, front: string, back: string): Promise<Flashcard>;
-	deleteFlashcard(cardId: string): Promise<void>;
+	deleteFlashcard(cardId: string, options?: DeleteOptions): Promise<void>;
 	reviewFlashcard(cardId: string, rating: ReviewRating): Promise<Flashcard>;
 	suspendFlashcard?(cardId: string, suspended: boolean): Promise<Flashcard>;
 	resetFlashcard?(cardId: string): Promise<Flashcard>;
@@ -383,7 +386,7 @@ export interface Transport {
 	syncSignIn?(username: string, password: string): Promise<SyncState>;
 	syncSignOut?(): Promise<SyncState>;
 	syncNow?(): Promise<SyncResult>;
-	userAvatarUrl(version?: number | null): string;
+	userAvatarUrl(version?: number | null, userId?: string): string;
 	uploadUserAvatar(file: File | Blob): Promise<{ version: number }>;
 	deleteUserAvatar(): Promise<void>;
 	// Checks for the update; `force` ignores the server's minimum cache interval.
@@ -655,14 +658,20 @@ function normalizeRustCatalog(value: RustCatalog): Catalog {
 
 export function normalizeUser(value: unknown): User {
 	if (!value || typeof value !== 'object' || typeof (value as { username?: unknown }).username !== 'string') throw invalidPayload('user without a username.', 'usuário sem username.');
-	const user = value as { user_id?: unknown; username: string; display_name?: unknown; role?: unknown; is_admin?: unknown; must_change_credentials?: unknown };
+	const user = value as { user_id?: unknown; username: string; display_name?: unknown; role?: unknown; is_admin?: unknown; must_change_credentials?: unknown; avatar_version?: unknown };
+	const avatarVersion = user.avatar_version === null
+		? null
+		: typeof user.avatar_version === 'number' && Number.isSafeInteger(user.avatar_version) && user.avatar_version > 0
+			? user.avatar_version
+			: undefined;
 	return {
 		userId: typeof user.user_id === 'string' || typeof user.user_id === 'number' ? String(user.user_id) : '',
 		username: user.username,
 		...(user.display_name !== undefined ? { displayName: typeof user.display_name === 'string' ? user.display_name : null } : {}),
 		isAdmin: user.is_admin === true || user.role === 'admin',
 		role: user.is_admin === true || user.role === 'admin' ? 'admin' : 'user',
-		mustChangeCredentials: user.must_change_credentials === true
+		mustChangeCredentials: user.must_change_credentials === true,
+		...(avatarVersion !== undefined ? { avatarVersion } : {})
 	};
 }
 
@@ -1381,14 +1390,20 @@ function orderErrorMessage(status: number): string {
 }
 
 export class HttpTransport implements Transport {
+	private meRequest: Promise<User | null> | null = null;
 	async me() {
-		const response = await request('/api/me');
-		if (response.status === 401) return null;
-		// Any other failure says nothing about the session, so it must not look like a sign-out.
-		if (!response.ok) throw new Error(tr('Could not check your session.', 'Não foi possível verificar sua sessão.'));
-		const user = normalizeUser(await response.json());
-		account ??= user.userId;
-		return user;
+		if (this.meRequest) return this.meRequest;
+		this.meRequest = (async () => {
+			const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(10_000) : undefined;
+			const response = await request('/api/me', signal ? { signal } : undefined);
+			if (response.status === 401) return null;
+			// Any other failure says nothing about the session, so it must not look like a sign-out.
+			if (!response.ok) throw new Error(tr('Could not check your session.', 'Não foi possível verificar sua sessão.'));
+			const user = normalizeUser(await response.json());
+			account ??= user.userId;
+			return user;
+		})().finally(() => { this.meRequest = null; });
+		return this.meRequest;
 	}
 	async login(username: string, password: string) {
 		const response = await request('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
@@ -1723,9 +1738,10 @@ export class HttpTransport implements Transport {
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not update note.', 'Não foi possível atualizar a anotação.'));
 		return normalizeStudyNote(await response.json());
 	}
-	async deleteNote(noteId: string) {
+	async deleteNote(noteId: string, options?: DeleteOptions) {
 		const response = await fetch(`/api/study/notes/${encodeURIComponent(noteId)}`, {
-			method: 'DELETE'
+			method: 'DELETE',
+			...(options?.keepalive ? { keepalive: true } : {})
 		});
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not delete note.', 'Não foi possível excluir a anotação.'));
 	}
@@ -1745,8 +1761,8 @@ export class HttpTransport implements Transport {
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Invalid timestamp label.', 'Rótulo do marcador inválido.') : response.status === 413 ? tooLargeMessage() : tr('Could not save timestamp.', 'Não foi possível salvar o marcador.'));
 		return normalizeBookmark(await response.json());
 	}
-	async deleteBookmark(bookmarkId: string): Promise<void> {
-		const response = await fetch(`/api/study/bookmarks/${encodeURIComponent(bookmarkId)}`, { method: 'DELETE' });
+	async deleteBookmark(bookmarkId: string, options?: DeleteOptions): Promise<void> {
+		const response = await fetch(`/api/study/bookmarks/${encodeURIComponent(bookmarkId)}`, { method: 'DELETE', ...(options?.keepalive ? { keepalive: true } : {}) });
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not delete timestamp.', 'Não foi possível excluir o marcador.'));
 	}
 	async listPdfAnnotations(mediaId?: string): Promise<PdfAnnotation[]> {
@@ -1774,8 +1790,8 @@ export class HttpTransport implements Transport {
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 404 ? tr('Annotation not found.', 'Anotação não encontrada.') : response.status === 422 ? tr('Invalid annotation.', 'Anotação inválida.') : tr('Could not update annotation.', 'Não foi possível atualizar a anotação.'));
 		return normalizePdfAnnotation(await response.json());
 	}
-	async deletePdfAnnotation(annotationId: string): Promise<void> {
-		const response = await fetch(`/api/study/pdf-annotations/${encodeURIComponent(annotationId)}`, { method: 'DELETE' });
+	async deletePdfAnnotation(annotationId: string, options?: DeleteOptions): Promise<void> {
+		const response = await fetch(`/api/study/pdf-annotations/${encodeURIComponent(annotationId)}`, { method: 'DELETE', ...(options?.keepalive ? { keepalive: true } : {}) });
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not delete annotation.', 'Não foi possível excluir a anotação.'));
 	}
 	async listFlashcards(mediaId?: string): Promise<Flashcard[]> {
@@ -1802,9 +1818,10 @@ export class HttpTransport implements Transport {
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Invalid flashcard content.', 'Conteúdo do cartão inválido.') : tr('Could not update flashcard.', 'Não foi possível atualizar o cartão.'));
 		return normalizeFlashcard(await response.json());
 	}
-	async deleteFlashcard(cardId: string): Promise<void> {
+	async deleteFlashcard(cardId: string, options?: DeleteOptions): Promise<void> {
 		const response = await fetch(`/api/study/flashcards/${encodeURIComponent(cardId)}`, {
-			method: 'DELETE'
+			method: 'DELETE',
+			...(options?.keepalive ? { keepalive: true } : {})
 		});
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not delete flashcard.', 'Não foi possível excluir o cartão.'));
 	}
@@ -1903,8 +1920,12 @@ export class HttpTransport implements Transport {
 			endedAt: Number(item.ended_at ?? item.endedAt ?? 0)
 		}));
 	}
-	userAvatarUrl(version?: number | null) {
-		return version ? `/api/user/avatar?v=${version}` : '/api/user/avatar';
+	userAvatarUrl(version?: number | null, userId?: string) {
+		const params = new URLSearchParams();
+		if (userId) params.set('u', userId);
+		if (version) params.set('v', String(version));
+		const query = params.toString();
+		return query ? `/api/user/avatar?${query}` : '/api/user/avatar';
 	}
 	async uploadUserAvatar(file: File | Blob): Promise<{ version: number }> {
 		if (!file) throw new Error(tr('Choose an image for the avatar.', 'Escolha uma imagem para o avatar.'));
@@ -1925,7 +1946,7 @@ export class HttpTransport implements Transport {
 	async rewardSummary() { const response = await fetch('/api/rewards/summary'); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not load your rewards.', 'Não foi possível carregar suas recompensas.')); return normalizeRewardSummary(await response.json()); }
 	async claimDailyMission(missionId: MissionId) { const response = await fetch(`/api/rewards/missions/${encodeURIComponent(missionId)}/claim`, { method: 'POST' }); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 409 ? tr('Complete the mission before claiming it.', 'Conclua a missão antes de resgatá-la.') : tr('Could not claim mission.', 'Não foi possível resgatar a missão.')); return normalizeClaim(await response.json()); }
 	async setWeeklyGoal(goal: number) { if (!Number.isInteger(goal) || goal < 1 || goal > 7) throw new Error(tr('Weekly goal must be between 1 and 7 days.', 'A meta semanal precisa ser de 1 a 7 dias.')); const response = await fetch('/api/rewards/weekly-goal', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ weekly_goal: goal }) }); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Weekly goal must be between 1 and 7 days.', 'A meta semanal precisa ser de 1 a 7 dias.') : tr('Could not save weekly goal.', 'Não foi possível salvar a meta semanal.')); return normalizeWeeklyGoal(await response.json()); }
-	async setDailyFocusGoal(minutes: number) { if (!Number.isInteger(minutes) || minutes < 5 || minutes > 600) throw new Error(tr('Daily focus goal must be between 5 and 600 minutes.', 'A meta diária de foco precisa ser de 5 a 600 minutos.')); const response = await fetch('/api/rewards/daily-focus-goal', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ daily_focus_minutes: minutes }) }); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Daily focus goal must be between 5 and 600 minutes.', 'A meta diária de foco precisa ser de 5 a 600 minutos.') : tr('Could not save daily focus goal.', 'Não foi possível salvar a meta diária de foco.')); return normalizeDailyFocusGoal(await response.json()); }
+	async setDailyFocusGoal(minutes: number) { if (!Number.isInteger(minutes) || minutes < 5 || minutes > 600) throw new Error(tr('Daily focus goal must be between 5 and 600 minutes.', 'A meta diária de foco precisa ser de 5 a 600 minutos.')); const response = await fetch('/api/rewards/daily-focus-goal', { method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ daily_focus_minutes: minutes }) }); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? tr('Daily focus goal must be between 5 and 600 minutes.', 'A meta diária de foco precisa ser de 5 a 600 minutos.') : tr('Could not save daily focus goal.', 'Não foi possível salvar a meta diária de foco.')); return normalizeDailyFocusGoal(await response.json()); }
 	// The local server does the check over HTTPS and returns the state; the browser only displays it.
 	// `force=1` (manual check) ignores the server's minimum cache interval.
 	async checkUpdate(force = false) { const response = await fetch(force ? '/api/update?force=1' : '/api/update'); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not check for updates.', 'Não foi possível verificar a atualização.')); return normalizeUpdateStatus(await response.json()); }
@@ -2335,7 +2356,7 @@ export class DesktopTransport implements Transport {
 	async syncSignIn(username: string, password: string) { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_login', { username, password })); } catch (cause) { throw desktopError(cause, tr('Could not sign in to the sync server.', 'Não foi possível entrar no servidor de sincronização.')); } }
 	async syncSignOut() { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_logout')); } catch (cause) { throw desktopError(cause, tr('Could not sign out.', 'Não foi possível sair.')); } }
 	async syncNow() { try { return normalizeSyncResult(await invoke<unknown>('desktop_sync_now')); } catch (cause) { throw desktopError(cause, tr('Could not sync.', 'Não foi possível sincronizar.')); } }
-	userAvatarUrl(_version?: number | null) { return ''; }
+	userAvatarUrl(_version?: number | null, _userId?: string) { return ''; }
 	uploadUserAvatar(_file: File | Blob): Promise<{ version: number }> { return Promise.resolve({ version: 1 }); }
 	deleteUserAvatar(): Promise<void> { return Promise.resolve(); }
 	// The desktop checks for official updates through Tauri 2's official plugin and native IPC.

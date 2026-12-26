@@ -9,9 +9,6 @@ import { useStore } from '@/hooks/use-store';
 import { ACCENT_PRESETS, appearanceStore, CARD_STYLES, darkAccent, DENSITIES, FONTS, HOME_LAYOUTS, PAGE_WIDTHS, RADII, readableAccent, resetAppearance, resolveTheme, REWARD_COLORS, SIDEBARS, SURFACE_SWATCHES, SURFACES, TEXT_SIZES, THEMES, updateAppearance, type Appearance } from '@/lib/appearance';
 import { LOCALE_LABELS, LOCALES, setLocale, tr } from '@/lib/i18n';
 import { persistLibraryView } from '@/lib/library-view';
-import { playerPreferencesScope, readPlayerPreferences, writePlayerPreferences } from '@/lib/player-preferences';
-import type { PdfTheme } from '@/lib/pdf';
-import { transportKind } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { safeStorage } from '@/app/preferences';
 
@@ -40,12 +37,8 @@ function Swatch({ name, selected, color, edge, square = false, onClick }: { name
  * Customize: the colour, shape, size and layout of the app, and which parts of the habit tools show.
  * Every change applies at once and is kept in this browser only.
  */
-export function AppearanceSettings({ userId }: { userId?: string | null }) {
+export function AppearanceSettings() {
 	const locale = useLocale();
-	// The reading background is the PDF reader's saved theme (per user, this browser).
-	const readerScope = playerPreferencesScope(transportKind, userId);
-	const [readerTheme, setReaderTheme] = useState<PdfTheme>(() => readPlayerPreferences(safeStorage(), readerScope).pdfTheme);
-	const changeReaderTheme = (pdfTheme: PdfTheme) => { setReaderTheme(pdfTheme); writePlayerPreferences(safeStorage(), readerScope, { ...readPlayerPreferences(safeStorage(), readerScope), pdfTheme }); };
 	const value = useStore(appearanceStore);
 	const [custom, setCustom] = useState(value.accent);
 	const change = (patch: Partial<Appearance>) => updateAppearance(patch, safeStorage());
@@ -90,9 +83,6 @@ export function AppearanceSettings({ userId }: { userId?: string | null }) {
 					<Input id="accent-custom" value={custom} onChange={(event) => setCustom(event.target.value.toUpperCase())} spellCheck={false} maxLength={7} className="w-28 font-mono" />
 					<Button variant="outline" disabled={!validCustom} onClick={() => change({ accent: custom })}>{tr('Use this color', 'Usar esta cor')}</Button>
 				</SettingsRow>
-				{readerScope && (
-					<Segmented label={tr('Reading background', 'Fundo da leitura')} help={tr('Applies to PDFs and text lessons.', 'Vale para PDF e aulas em texto.')} options={['paper', 'sepia', 'night'] as const} value={readerTheme} text={(option) => ({ paper: tr('Paper', 'Papel'), sepia: tr('Sepia', 'Sépia'), night: tr('Night', 'Noite') })[option]} onChange={changeReaderTheme} />
-				)}
 			</SettingsGroup>
 
 			<SettingsGroup title={tr('Text and spacing', 'Texto e espaço')}>

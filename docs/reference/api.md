@@ -29,7 +29,7 @@ The server answers `503` instead of queueing without limit. It runs up to 32 blo
 | `GET` | `/api/healthz` | Public | Database readiness and running version: `{"status":"ok","version":"..."}` (`dev` on source builds) |
 | `POST` | `/api/login` | Public (same origin) | Authenticates `{ "username": "...", "password": "..." }`; returns `{ user_id, username, display_name, is_admin, must_change_credentials }` and sets the session cookie. Throttled attempts return `429` |
 | `POST` | `/api/logout` | Public (same origin) | Clears the cookie and returns an empty `204`, revoking the session if present. Returns `503` when the server is busy and `500` when the session could not be deleted; in both cases the session is still valid and the cookie is kept |
-| `GET` | `/api/me` | Session | Returns `{ user_id, username, display_name, is_admin, must_change_credentials }`; `401` without a valid session, `503` when the session could not be read, which does not end it |
+| `GET` | `/api/me` | Session | Returns `{ user_id, username, display_name, is_admin, must_change_credentials, avatar_version }`; `avatar_version` is the image mtime version, `null` when none exists, or omitted when no blocking worker is free. `401` without a valid session, `503` when the session could not be read, which does not end it |
 | `POST` | `/api/account/credentials` | Session (same origin) | Accepts `{ "current_password": "...", "username": "...", "password": "..." }`, updates credentials, revokes older sessions, and returns the account with a new session cookie; `422 invalid_credentials_format` for a rejected value |
 | `PUT` | `/api/account/profile` | Session (same origin) | Sets the display name `{ "display_name": "..." }` (up to 80 characters; `null` or blank clears it) and returns the account; `422 invalid_display_name` for a rejected value |
 | `GET` | `/api/account/sessions` | Session | Lists the account's open sessions: `{ items: [{ session_id, created_at, last_seen_at, expires_at, user_agent, is_current }] }` |
@@ -324,7 +324,7 @@ is refused as `404 media_not_found`. The push body accepts up to 200 operations 
 | `PUT` | `/api/admin/users/{id}/courses` | Admin Session | Sets the courses a student may open |
 | `PATCH` | `/api/admin/users/{id}` | Admin Session (same origin) | Changes `{ display_name?, disabled? }` and returns the user. Disabling an account ends its sessions; `422 cannot_disable_self` for your own |
 | `DELETE` | `/api/admin/users/{id}` | Admin Session | Deletes a user |
-| `GET`, `PUT`, `DELETE` | `/api/user/avatar` | Session | Reads, replaces (raw image body up to 2 MiB) or removes the user's avatar |
+| `GET`, `PUT`, `DELETE` | `/api/user/avatar` | Session | Reads (`Cache-Control: private, no-cache`, user-scoped `ETag`), replaces (raw image body up to 2 MiB) or removes the user's avatar |
 | `PUT`, `DELETE` | `/api/admin/courses/{id}/order` | Admin Session | Saves or resets a manual lesson order for a course |
 | `GET` | `/api/admin/backup` | Admin Session | Downloads a transactional backup of the database; non-administrators get `403`, and concurrent restores return `503` |
 | `POST` | `/api/admin/backup/encrypted` | Admin Session, same origin | Body `{ "passphrase": "..." }` (at least 12 characters, else `400 passphrase_too_short`). Returns `learnvault-backup-<ts>.lvbackup`, the same backup encrypted as described below. A database above 1 GiB gets `413 backup_too_large` |

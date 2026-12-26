@@ -285,10 +285,13 @@ test('saving and cancelling a lesson note returns keyboard focus to the opener',
 	await expect(edit).toBeFocused();
 	const remove = page.getByRole('button', { name: /Delete note at/ });
 	await remove.press('Enter');
-	await expect(page.getByRole('alertdialog', { name: 'Delete this note?' })).toBeVisible();
-	await page.keyboard.press('Escape');
-	await expect(page.getByRole('alertdialog')).toBeHidden();
-	await expect(remove).toBeFocused();
+	await expect(page.getByRole('alertdialog')).toHaveCount(0);
+	await expect(page.getByText('Synthetic QA note edited')).toBeHidden();
+	await expect(draft).toBeFocused();
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(page.getByText('Synthetic QA note edited')).toBeVisible();
+	// A pointer resting where the next toast opens would pause its timer.
+	await page.mouse.move(0, 0);
 
 	await page.goto(`${origin}/#/notes`);
 	const notebookEdit = page.getByRole('button', { name: 'Edit note', exact: true });
@@ -301,4 +304,14 @@ test('saving and cancelling a lesson note returns keyboard focus to the opener',
 	await page.getByRole('button', { name: 'Save', exact: true }).press('Enter');
 	await expect(page.getByText('Synthetic QA note edited in the notebook')).toBeVisible();
 	await expect(notebookEdit).toBeFocused();
+
+	await page.getByRole('button', { name: 'Delete note', exact: true }).press('Enter');
+	await expect(page.getByText('Synthetic QA note edited in the notebook')).toBeHidden();
+	await expect(page.getByText('Note deleted')).toBeVisible();
+	// Wait past the 8s Undo window so the server actually deletes the note.
+	await expect.poll(async () => {
+		const res = await page.request.get(`${origin}/api/study/notes`);
+		const body = (await res.json()) as { items?: { content: string }[] };
+		return (body.items ?? []).filter((item) => item.content.includes('Synthetic QA note')).length;
+	}, { timeout: 12_000 }).toBe(0);
 });
