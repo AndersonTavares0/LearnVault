@@ -177,36 +177,51 @@ function WeeklyGoal() {
 	const [dailySaved, setDailySaved] = useState(false);
 	const savedTimer = useRef<number | null>(null);
 	const dailySeq = useRef(0);
-	useEffect(() => () => {
-		if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
+	const lastSubmittedDaily = useRef<number | null>(null);
+	const commitDailyRef = useRef<() => void>(() => {});
+	const dailyGoal = rewards.data ? (rewards.data.dailyFocusMinutes ?? rewards.data.missions.find((mission) => mission.id === 'focus-fifty')?.target ?? 50) : null;
+	const dailyValue = dailyGoal === null ? '' : (dailyDraft ?? String(dailyGoal));
+	const parsedDaily = Number(dailyValue);
+	const dailyValid = dailyGoal !== null && /^\d+$/.test(dailyValue) && Number.isInteger(parsedDaily) && parsedDaily >= 5 && parsedDaily <= 600;
+	const saveDaily = (minutes: number) => {
+		lastSubmittedDaily.current = minutes;
+		const seq = ++dailySeq.current;
+		setDailyGoal.mutate(minutes, {
+			onSuccess: (saved) => {
+				if (dailySeq.current !== seq) return;
+				lastSubmittedDaily.current = saved;
+				setDailyDraft((current) => (current === String(minutes) ? String(saved) : current));
+				setDailySaved(true);
+				if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
+				savedTimer.current = window.setTimeout(() => setDailySaved(false), 3000);
+			},
+			onError: () => {
+				if (dailySeq.current === seq) lastSubmittedDaily.current = null;
+			}
+		});
+	};
+	const commitDaily = () => {
+		if (dailyGoal === null) return;
+		if (!dailyValid) {
+			setDailyDraft(String(lastSubmittedDaily.current ?? dailyGoal));
+			return;
+		}
+		if (parsedDaily !== (lastSubmittedDaily.current ?? dailyGoal)) saveDaily(parsedDaily);
+	};
+	useEffect(() => { commitDailyRef.current = commitDaily; });
+	useEffect(() => {
+		const flush = () => commitDailyRef.current();
+		window.addEventListener('pagehide', flush);
+		return () => {
+			window.removeEventListener('pagehide', flush);
+			flush();
+			if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
+		};
 	}, []);
 	if (rewards.isPending && !rewards.data) return <p role="status" className="text-sm text-muted-foreground">{tr('Loading weekly goal…', 'Carregando meta semanal…')}</p>;
 	if (rewards.error && !rewards.data) return <p role="alert" className="text-sm text-destructive">{rewards.error.message}</p>;
 	if (!rewards.data) return null;
 	const goal = rewards.data.weeklyGoal;
-	const dailyGoal = rewards.data.dailyFocusMinutes ?? rewards.data.missions.find((mission) => mission.id === 'focus-fifty')?.target ?? 50;
-	const dailyValue = dailyDraft ?? String(dailyGoal);
-	const parsedDaily = Number(dailyValue);
-	const dailyValid = /^\d+$/.test(dailyValue) && Number.isInteger(parsedDaily) && parsedDaily >= 5 && parsedDaily <= 600;
-	const saveDaily = (minutes: number) => {
-		const seq = ++dailySeq.current;
-		setDailyGoal.mutate(minutes, {
-			onSuccess: (saved) => {
-				if (dailySeq.current !== seq) return;
-				setDailyDraft((current) => (current === String(minutes) ? String(saved) : current));
-				setDailySaved(true);
-				if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
-				savedTimer.current = window.setTimeout(() => setDailySaved(false), 3000);
-			}
-		});
-	};
-	const commitDaily = () => {
-		if (!dailyValid) {
-			setDailyDraft(String(dailyGoal));
-			return;
-		}
-		if (parsedDaily !== dailyGoal) saveDaily(parsedDaily);
-	};
 	const study = rewards.data.study;
 	const activeThisWeek = Math.min(study.weekActiveDays, goal);
 	const pace = goal <= 2

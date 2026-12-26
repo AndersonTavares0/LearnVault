@@ -69,6 +69,24 @@ describe('settings', () => {
 		expect(daily).toHaveBeenCalledWith(120);
 	});
 
+	it('sends a return to the old daily focus goal while a previous save is still pending', async () => {
+		let resolveFirst!: (value: number) => void;
+		const daily = vi.spyOn(transport, 'setDailyFocusGoal')
+			.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+			.mockResolvedValueOnce(50);
+		renderApp('/settings#study', { catalog, rewards: { xp: 0, completedLessons: 0, weeklyGoal: 3, dailyFocusMinutes: 50, missions: [], study: { currentStreak: 0, longestStreak: 0, today: '2026-11-09', todayActive: false, atRisk: false, weekActiveDays: 0, completedLessons: 0, activeDaysYear: [], days: [] } } });
+		const input = (await screen.findByLabelText('Daily focus goal in minutes')) as HTMLInputElement;
+		fireEvent.change(input, { target: { value: '12' } });
+		fireEvent.keyDown(input, { key: 'Enter' });
+		fireEvent.change(input, { target: { value: '50' } });
+		fireEvent.blur(input);
+		await waitFor(() => expect(resolveFirst).toBeTypeOf('function'));
+		resolveFirst(12);
+		await waitFor(() => expect(daily).toHaveBeenCalledTimes(2));
+		expect(daily).toHaveBeenNthCalledWith(1, 12);
+		expect(daily).toHaveBeenNthCalledWith(2, 50);
+	});
+
 
 	it('shows admin sections only to administrators', async () => {
 		renderApp('/settings#profile', { catalog, user: student });

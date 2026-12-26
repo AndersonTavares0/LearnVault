@@ -52,9 +52,16 @@ export function FocusSettings() {
 	const [saveError, setSaveError] = useState<{ row: string; next: PomodoroSettings } | null>(null);
 	const [notice, setNotice] = useState('');
 	const timerRef = useRef<number | null>(null);
+	const flushRef = useRef<() => void>(() => {});
 
-	useEffect(() => () => {
-		if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+	useEffect(() => {
+		const flush = () => flushRef.current();
+		window.addEventListener('pagehide', flush);
+		return () => {
+			window.removeEventListener('pagehide', flush);
+			flush();
+			if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+		};
 	}, []);
 
 	const flashSaved = (row: string) => {
@@ -103,6 +110,20 @@ export function FocusSettings() {
 		}
 		if (value !== settings[key]) commit(key, { ...settings, [key]: value });
 	};
+	useEffect(() => {
+		flushRef.current = () => {
+			let next = settings;
+			let changed = false;
+			for (const key of Object.keys(numberFields) as NumberKey[]) {
+				const value = parseNumber(texts[key], key);
+				if (value !== null && value !== next[key]) {
+					next = { ...next, [key]: value };
+					changed = true;
+				}
+			}
+			if (changed) saveSettings(next);
+		};
+	});
 	const numberInput = (key: NumberKey, className: string) => {
 		const valid = parseNumber(texts[key], key) !== null;
 		return (
