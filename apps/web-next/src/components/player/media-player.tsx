@@ -381,7 +381,18 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	// Only apply an automatic resume while the lesson is still at the beginning; an explicit `?t=` always seeks.
 	useEffect(() => {
 		const element = media.current;
-		if (!element || initialPosition === null || element.readyState < 1) return;
+		if (!element || initialPosition === null) return;
+		if (transcode && !exactPosition) {
+			// The start is part of the stream's address, so there is no metadata to wait for.
+			const target = resumeTarget(initialPosition, playable?.durationSeconds ?? 0);
+			if (underWay.current || target <= absoluteTime()) return;
+			setTranscode({ ...transcode, offset: target });
+			markAt(target);
+			setNow(target);
+			onTime(target);
+			return;
+		}
+		if (element.readyState < 1) return;
 		if (exactPosition) {
 			if (transcode) {
 				const key = `${source}@${initialPosition}`;
@@ -394,9 +405,9 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			}
 			return;
 		}
-		if (!initialPosition || transcode || underWay.current || element.currentTime > 2 || initialPosition <= element.currentTime) return;
+		if (!initialPosition || underWay.current || element.currentTime > 2 || initialPosition <= element.currentTime) return;
 		applyStart(initialPosition);
-	}, [initialPosition, exactPosition, activeSource, transcode]); // eslint-disable-line react-hooks/exhaustive-deps -- applyStart reads only refs
+	}, [initialPosition, exactPosition, activeSource, transcode]); // eslint-disable-line react-hooks/exhaustive-deps -- runs when the start or the source changes, never on a tick
 
 	/** Notes where the media is; only a change made here is worth saving. */
 	const reached = (at: number) => {

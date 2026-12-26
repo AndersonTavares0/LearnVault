@@ -144,10 +144,17 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const movedBeforeLoadRef = useRef<string | null>(null);
 	const currentPosRef = useRef<{ mediaId: string | null; value: number }>({ mediaId: null, value: 0 });
 	const trackedPosRef = useRef<number | null>(null);
+	// Playback passed the first seconds, or the PDF is open: from here on a newer position is held, not jumped to.
+	const underWayRef = useRef(false);
+	// The cached progress in use since a read failed, until the server is read again.
+	const unconfirmedRef = useRef<StudyProgress | null>(null);
+	const retryRef = useRef<() => void>(() => undefined);
 	useEffect(() => {
 		if (currentPosRef.current.mediaId !== mediaId) {
 			// Ignore any stale position carried over from the previous lesson.
 			movedBeforeLoadRef.current = null;
+			underWayRef.current = false;
+			unconfirmedRef.current = null;
 			currentPosRef.current = { mediaId, value: 0 };
 			trackedPosRef.current = pdf ? (pdfAt?.page ?? 0) : 0;
 			return;
@@ -157,6 +164,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			trackedPosRef.current = value;
 			currentPosRef.current = { mediaId, value };
 		}
+		if (currentPosRef.current.value > (pdf ? 0 : minMoved)) underWayRef.current = true;
 		if (mediaId && !known && currentPosRef.current.value > minMoved) {
 			movedBeforeLoadRef.current = mediaId;
 		}
@@ -195,7 +203,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		const state = client.getQueryState<StudyProgress>(['progress', id]);
 		// Never overwrite an unread server position (pending, failed, or retrying); keep it in the outbox instead.
 		if (!state?.data || unread) {
-			movedBeforeLoadRef.current = id;
+			if (seconds > minMoved) movedBeforeLoadRef.current = id;
 			const prev = currentPosRef.current.mediaId === id ? currentPosRef.current.value : 0;
 			currentPosRef.current = { mediaId: id, value: Math.max(prev, seconds) };
 			queuePosition({ mediaId: id, positionSeconds: seconds, at: nextAttemptAt() });
@@ -207,13 +215,20 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		if (shouldHold && (movedBeforeLoadRef.current === id || alreadyHeld)) {
 			const targetSaved = alreadyHeld ? heldResume.savedAt : saved.positionSeconds;
 			// Once held, any save below the saved position stays held (including 0-2 s or page 1).
-			if (seconds < targetSaved && (alreadyHeld || seconds > minMoved)) {
+			if (seconds < targetSaved) {
 				setHeldResume((current) => (current?.mediaId === id && current.savedAt === targetSaved ? current : { mediaId: id, savedAt: targetSaved }));
 				return;
 			}
 			clearHold();
 		} else if (movedBeforeLoadRef.current === id || alreadyHeld) {
 			clearHold();
+		}
+		// The last read failed, so another device may be ahead of the cache: read again before saving over it.
+		if (state.status === 'error' || unconfirmedRef.current?.mediaId === id) {
+			if (unconfirmedRef.current?.mediaId !== id) unconfirmedRef.current = saved;
+			queuePosition({ mediaId: id, positionSeconds: seconds, at: nextAttemptAt() });
+			retryRef.current();
+			return;
 		}
 		await saver.request(id, seconds);
 	};
@@ -224,7 +239,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		if (!mediaId || !known || movedBeforeLoadRef.current !== mediaId) return;
 		const saved = known;
 		const currentPos = currentPosRef.current.mediaId === mediaId ? currentPosRef.current.value : 0;
-		if (saved.recorded && !saved.completed && requestedPosition === null && saved.positionSeconds > minSaved && currentPos > minMoved && currentPos < saved.positionSeconds) {
+		if (saved.recorded && !saved.completed && requestedPosition === null && saved.positionSeconds > minSaved && currentPos < saved.positionSeconds) {
 			setHeldResume({ mediaId, savedAt: saved.positionSeconds });
 		} else {
 			clearHold();
@@ -249,6 +264,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 				remote = await client.fetchQuery({
 					queryKey: ['progress', mediaId],
 					queryFn: () => transport.studyProgress(mediaId),
+					retry: false, // the next save, tab return or visit tries again
 					staleTime: 0
 				});
 			} catch {
@@ -259,12 +275,19 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			}
 			if (!active || saver.saving) return;
 			const latest = progressOutbox.get().find((item) => item.mediaId === mediaId);
+			const cached = unconfirmedRef.current;
+			unconfirmedRef.current = null;
 			if (!latest) return;
+			// Nobody moved it since the cached read (or `?t=` asked for this spot), so even a rewind is deliberate.
+			if (cached && !remote.completed && (requestedPosition !== null || remote.positionSeconds === cached.positionSeconds)) {
+				void saver.request(mediaId, latest.positionSeconds);
+				return;
+			}
 			if (remote.completed || (remote.recorded && remote.positionSeconds >= latest.positionSeconds)) {
 				clearPosition(mediaId, latest.at);
 				// Another device is ahead of what is on screen: hold, or the next tick would overwrite it.
 				const here = currentPosRef.current.mediaId === mediaId ? currentPosRef.current.value : 0;
-				if (!remote.completed && requestedPosition === null && remote.positionSeconds > minSaved && here > minMoved && here < remote.positionSeconds) {
+				if (!remote.completed && requestedPosition === null && remote.positionSeconds > minSaved && underWayRef.current && here < remote.positionSeconds) {
 					movedBeforeLoadRef.current = mediaId;
 					setHeldResume({ mediaId, savedAt: remote.positionSeconds });
 				}
@@ -272,6 +295,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			}
 			void recordPosition(mediaId, latest.positionSeconds, false);
 		};
+		retryRef.current = () => void flush();
 		void flush();
 		// Without cached progress a refetch goes back to "loading", which would close an open PDF; "Try again" recovers that case.
 		const onVisibility = () => { if (document.visibilityState === 'visible' && client.getQueryData(['progress', mediaId])) void flush(); };
@@ -564,6 +588,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						clearHold();
 						return;
 					}
+					unconfirmedRef.current = null;
 					void saver.request(mediaId, at).then((result) => {
 						// A late answer must not release the hold of the lesson opened meanwhile.
 						if (result.kind !== 'error' && currentPosRef.current.mediaId === mediaId) clearHold();
