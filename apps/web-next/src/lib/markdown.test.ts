@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyFormat, parseMarkdown, plainTextMarkdown } from './markdown';
+import { applyFormat, parseDocumentMarkdown, parseMarkdown, plainTextMarkdown, safeHref } from './markdown';
 
 describe('markdown', () => {
 	it('reads headings, lists, paragraphs and inline marks', () => {
@@ -54,5 +54,65 @@ describe('markdown', () => {
 			{ kind: 'code', language: 'rs', code: 'let x = **not bold**;' }
 		]);
 		expect(applyFormat('a\nb', 0, 3, 'code').value).toBe('```\na\nb\n```');
+	});
+
+	it('allows only http, https, mailto and same-page links', () => {
+		expect(safeHref('https://example.com/a')).toBe('https://example.com/a');
+		expect(safeHref('http://localhost:8090')).toBe('http://localhost:8090/');
+		expect(safeHref('mailto:learner@example.com')).toBe('mailto:learner@example.com');
+		expect(safeHref('#section-1')).toBe('#section-1');
+		expect(safeHref('javascript:alert(1)')).toBeNull();
+		expect(safeHref('data:text/html,<script>alert(1)</script>')).toBeNull();
+		expect(safeHref('file:///etc/passwd')).toBeNull();
+		expect(safeHref('/relative/path')).toBeNull();
+	});
+
+	it('parses h1, h4, quotes, rules, nested lists, task lists, tables, links and image placeholders', () => {
+		const doc = parseDocumentMarkdown([
+			'# Chapter',
+			'#### Detail',
+			'> Quoted line',
+			'---',
+			'- [x] Done',
+			'- [ ] Todo',
+			'  - Nested child',
+			'| Name | Value |',
+			'| --- | --- |',
+			'| Alpha | 1 |',
+			'See [Docs](https://example.com) and [Bad](javascript:alert(1)) and ![Diagram](diagram.png)'
+		].join('\n'));
+
+		expect(doc[0]).toEqual({ kind: 'heading', level: 1, inlines: [{ text: 'Chapter' }] });
+		expect(doc[1]).toEqual({ kind: 'heading', level: 4, inlines: [{ text: 'Detail' }] });
+		expect(doc[2]).toEqual({ kind: 'quote', lines: [[{ text: 'Quoted line' }]] });
+		expect(doc[3]).toEqual({ kind: 'rule' });
+		expect(doc[4]).toEqual({
+			kind: 'list',
+			ordered: false,
+			items: [
+				{ inlines: [{ text: 'Done' }], checked: true },
+				{
+					inlines: [{ text: 'Todo' }],
+					checked: false,
+					children: { kind: 'list', ordered: false, items: [{ inlines: [{ text: 'Nested child' }] }] }
+				}
+			]
+		});
+		expect(doc[5]).toEqual({
+			kind: 'table',
+			headers: [[{ text: 'Name' }], [{ text: 'Value' }]],
+			rows: [[[{ text: 'Alpha' }], [{ text: '1' }]]]
+		});
+		expect(doc[6]).toEqual({
+			kind: 'paragraph',
+			lines: [[
+				{ text: 'See ' },
+				{ text: 'Docs', href: 'https://example.com/' },
+				{ text: ' and ' },
+				{ text: 'Bad' },
+				{ text: ' and ' },
+				{ text: 'Diagram', image: true }
+			]]
+		});
 	});
 });

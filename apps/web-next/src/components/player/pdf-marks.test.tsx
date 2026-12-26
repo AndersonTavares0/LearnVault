@@ -1,9 +1,16 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { keys } from '@/app/data';
 import { PdfMarks } from '@/components/player/pdf-marks';
+import { studyDrafts } from '@/components/player/study-drafts';
 import type { PdfAnnotation } from '@/lib/transport';
+import { admin } from '@/test/render-app';
 
-afterEach(cleanup);
+afterEach(() => {
+	cleanup();
+	studyDrafts.set({ owner: null, values: {} });
+});
 
 const mark = (id: string, page: number, quote: string): PdfAnnotation => ({
 	annotationId: id, mediaId: 'm1', page, kind: 'highlight', color: 'yellow', rects: [{ x: 0.1, y: 0.1, width: 0.5, height: 0.05 }], quote, content: '', createdAt: page, updatedAt: page
@@ -11,8 +18,10 @@ const mark = (id: string, page: number, quote: string): PdfAnnotation => ({
 
 function show(items = [mark('a1', 2, 'Ownership moves values.'), mark('a2', 5, 'Borrowing is explicit.')]) {
 	const handlers = { onGo: vi.fn(), onChange: vi.fn(), onDelete: vi.fn(), onRestore: vi.fn(), onSendToNotes: vi.fn(), onExportPdf: vi.fn() };
-	render(<PdfMarks title="Notes.pdf" items={items} page={1} pending={false} {...handlers} />);
-	return handlers;
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	client.setQueryData(keys.session, { user: admin, error: '' });
+	const view = render(<QueryClientProvider client={client}><PdfMarks title="Notes.pdf" items={items} page={1} pending={false} {...handlers} /></QueryClientProvider>);
+	return { ...handlers, view, client };
 }
 
 describe('PdfMarks', () => {
@@ -64,5 +73,23 @@ describe('PdfMarks', () => {
 		expect(onSendToNotes).toHaveBeenCalledWith(expect.objectContaining({ annotationId: 'a1' }));
 		fireEvent.click(screen.getByRole('button', { name: 'Save PDF with marks' }));
 		expect(onExportPdf).toHaveBeenCalled();
+	});
+
+	it('keeps unsaved mark note edits across unmount and clears the draft on save', () => {
+		const items = [mark('a1', 2, 'Ownership moves values.')];
+		const first = show(items);
+		const field = screen.getByRole('textbox', { name: 'Note for the mark on page 2' }) as HTMLTextAreaElement;
+		fireEvent.change(field, { target: { value: 'still typing this' } });
+		expect(studyDrafts.get().values['mark-edit:a1']).toEqual({ text: 'still typing this' });
+
+		// Simulate session expiry unmounting the panel and returning after sign-in.
+		first.view.unmount();
+		const second = show(items);
+		const restored = screen.getByRole('textbox', { name: 'Note for the mark on page 2' }) as HTMLTextAreaElement;
+		expect(restored.value).toBe('still typing this');
+
+		fireEvent.blur(restored);
+		expect(second.onChange).toHaveBeenCalledWith('a1', { content: 'still typing this' });
+		expect(studyDrafts.get().values['mark-edit:a1']).toBeUndefined();
 	});
 });
