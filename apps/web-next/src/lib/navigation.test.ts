@@ -138,6 +138,14 @@ describe('default lesson', () => {
 		expect(defaultLessonPath([module], [])).toBe('mod/aula-1');
 	});
 
+	it('hands a finished lesson over to the next unfinished one', () => {
+		const module = container('Módulo', 'mod', 'module', ['1', '2', '3'].map((n) => lessonWith(`Aula ${n}`, `mod/aula-${n}`, [mediaFile(`m${n}`)])));
+		expect(defaultLessonPath([module], ['m1'], new Set(['m1']))).toBe('mod/aula-2');
+		expect(defaultLessonPath([module], ['m1', 'm2'], new Set(['m1', 'm2']))).toBe('mod/aula-3');
+		expect(defaultLessonPath([module], ['m3'], new Set(['m3']))).toBe('mod/aula-1');
+		expect(defaultLessonPath([module], ['m3', 'm2', 'm1'], new Set(['m1', 'm2', 'm3']))).toBe('mod/aula-3');
+	});
+
 	it('finds the nearest module or category for the active lesson or loose media', () => {
 		const module = container('Módulo', 'mod', 'module', [lessonWith('Aula', 'mod/aula', [mediaFile('m1')])]);
 		module.looseFiles = [mediaFile('solta')];

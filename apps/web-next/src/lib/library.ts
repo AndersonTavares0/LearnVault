@@ -57,7 +57,7 @@ export function buildLibrary(input: {
 	const entries = nodes.map((course): CourseEntry => {
 		const courseId = courseIdOf(course);
 		const { done, total } = courseProgress(course, completed);
-		const nextPath = defaultLessonPath([course], recentIds);
+		const nextPath = defaultLessonPath([course], recentIds, completed);
 		const nextLesson = nextPath ? findLesson(input.catalog ?? null, courseId, nextPath) : null;
 		return {
 			course,
