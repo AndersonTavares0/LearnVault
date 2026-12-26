@@ -15,10 +15,13 @@ const hasText = (draft: unknown) => Object.values(draft ?? {}).some((value) => t
 /** Whether this lesson holds unsaved text. Every draft name ends in the lesson's media id. */
 export const hasDraft = (mediaId: string) => Object.entries(studyDrafts.get().values).some(([name, draft]) => name.endsWith(`:${mediaId}`) && hasText(draft));
 
+/** Whether any lesson holds unsaved text. */
+export const hasDrafts = () => Object.values(studyDrafts.get().values).some(hasText);
+
 const askBeforeLeaving = (event: BeforeUnloadEvent) => event.preventDefault();
 // The listener is there only while it is needed: it keeps a page out of the browser's back/forward cache.
 studyDrafts.subscribe(() => {
-	if (Object.values(studyDrafts.get().values).some(hasText)) window.addEventListener('beforeunload', askBeforeLeaving);
+	if (hasDrafts()) window.addEventListener('beforeunload', askBeforeLeaving);
 	else window.removeEventListener('beforeunload', askBeforeLeaving);
 });
 
