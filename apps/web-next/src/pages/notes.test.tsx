@@ -32,7 +32,7 @@ describe('notes', () => {
 		expect(within(days[0]).getByText('note new')).toBeTruthy();
 		expect(within(days[0]).getByRole('heading', { level: 3, name: 'Rust' })).toBeTruthy();
 		expect(within(days[0]).getByRole('heading', { level: 4, name: 'Ownership' })).toBeTruthy();
-		expect(within(days[0]).getByRole('link', { name: 'Open lesson' }).getAttribute('href')).toBe('/course/rust/r%2Fown');
+		expect(within(days[0]).getByRole('link', { name: 'Ownership' }).getAttribute('href')).toBe('/course/rust/r%2Fown');
 		expect(within(days[1]).getByText('note old')).toBeTruthy();
 	});
 
@@ -41,13 +41,14 @@ describe('notes', () => {
 		vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() }));
 		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 		renderApp('/notes', { catalog });
-		fireEvent.click(await screen.findByRole('button', { name: /^Export all \d+ notes? as Markdown$/ }));
+		fireEvent.click(await screen.findByRole('button', { name: 'Export 2 notes as Markdown' }));
 		expect(create).toHaveBeenCalledOnce();
 		const blob = (create.mock.calls[0] as unknown as [Blob])[0];
 		expect(await blob.text()).toContain('## Rust\n\n### Ownership\n\n**1:15**\n\nBorrow checker rules');
 		expect(click).toHaveBeenCalled();
 		fireEvent.change(screen.getByRole('searchbox', { name: 'Search notes' }), { target: { value: 'Borrow' } });
-		expect(screen.getByRole('button', { name: 'Export 1 filtered note as Markdown' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Export 1 note as Markdown' })).toBeTruthy();
+		expect(screen.getByText('1 of 2 notes')).toBeTruthy();
 		vi.unstubAllGlobals();
 	});
 
@@ -59,7 +60,7 @@ describe('notes', () => {
 		// The chip hugs the first text line; an invisible overlay keeps the touch target at 44px.
 		expect(jump.className).toContain('after:-inset-y-3');
 		expect(jump.className).toContain('focus-visible:ring-');
-		expect(within(lesson).getByRole('link', { name: 'Open lesson' }).getAttribute('href')).toBe('/course/rust/r%2Fown');
+		expect(within(lesson).getByRole('link', { name: 'Ownership' }).getAttribute('href')).toBe('/course/rust/r%2Fown');
 		fireEvent.change(screen.getByRole('searchbox', { name: 'Search notes' }), { target: { value: 'acao' } });
 		expect(screen.getByText('Ação de exemplo')).toBeTruthy();
 		expect(screen.queryByText('Borrow checker rules')).toBeNull();
@@ -84,7 +85,10 @@ describe('notes', () => {
 		expect(screen.getByText('Borrow checker rules')).toBeTruthy();
 		expect(screen.getByText('Goroutines are cheap')).toBeTruthy();
 		expect(screen.queryByText(/No pinned courses/)).toBeNull();
-		fireEvent.change(screen.getByRole('combobox', { name: 'Filter by course' }), { target: { value: 'go' } });
+		expect(screen.getByText('2 notes in 2 courses')).toBeTruthy();
+		fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter by course' }), { key: 'ArrowDown' });
+		const option = await screen.findByRole('option', { name: 'Go (1)' });
+		for (const event of ['pointerDown', 'mouseDown', 'pointerUp', 'mouseUp', 'click'] as const) fireEvent[event](option);
 		expect(await screen.findByRole('heading', { level: 1, name: /Go notes/ })).toBeTruthy();
 		expect(screen.queryByText('Borrow checker rules')).toBeNull();
 	});
@@ -96,6 +100,16 @@ describe('notes', () => {
 		fireEvent.change(screen.getByLabelText('Note text'), { target: { value: 'Updated' } });
 		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 		await waitFor(() => expect(update).toHaveBeenCalledWith(expect.any(String), 'Updated'));
+	});
+
+	it('keeps the text and says why when an edit is not saved', async () => {
+		vi.spyOn(transport, 'updateNote').mockRejectedValue(new Error('Could not reach the server.'));
+		renderApp('/notes', { catalog });
+		fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0]);
+		fireEvent.change(screen.getByLabelText('Note text'), { target: { value: 'Updated' } });
+		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		expect((await screen.findByRole('alert')).textContent).toBe('Could not reach the server.');
+		expect((screen.getByLabelText('Note text') as HTMLTextAreaElement).value).toBe('Updated');
 	});
 
 	it('asks before deleting a note and keeps it on cancel', async () => {
