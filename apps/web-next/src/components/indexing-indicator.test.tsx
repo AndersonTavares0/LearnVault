@@ -7,7 +7,7 @@ const running: IndexingSnapshot = {
 	status: 'running',
 	startedAt: 1_760_000_000,
 	finishedAt: null,
-	progress: { filesSeen: 12, added: 3, changed: 1, removed: 0, moved: 1 },
+	progress: { filesSeen: 12, added: 3, changed: 1, removed: 0, moved: 1, probed: 0 },
 	coursesTotal: 2,
 	coursesCompleted: 1,
 	lastError: null,

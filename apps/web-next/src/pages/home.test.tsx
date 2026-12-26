@@ -28,7 +28,7 @@ describe('My learning', () => {
 	it('refreshes lesson counts when the first indexing snapshot is already finished', async () => {
 		vi.spyOn(transport, 'indexingStatus').mockResolvedValue({
 			status: 'done', startedAt: 1, finishedAt: 2, coursesTotal: 1, coursesCompleted: 1, lastError: null, cancelable: true,
-			progress: { filesSeen: 1, added: 1, changed: 0, removed: 0, moved: 0 }
+			progress: { filesSeen: 1, added: 1, changed: 0, removed: 0, moved: 0, probed: 0 }
 		});
 		vi.spyOn(transport, 'catalog').mockResolvedValue({ ...catalog, nodes: [course('rust', 'Rust from zero', [lesson('r1', 'Ownership')])] });
 		renderApp('/library', { catalog: { ...catalog, nodes: [course('rust', 'Rust from zero', [])] } });
