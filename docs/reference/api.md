@@ -10,6 +10,10 @@ The session cookie has the `Secure` flag by default and travels only over HTTPS.
 
 Static serving is off by default. Pass `--web-root` with the web build directory (`crates/server/web/build`), which contains the `200.html` shell. Existing files are served directly, extensionless paths fall back to `200.html`, missing files with an extension return 404, and `/api/*` never falls back to HTML. A missing shell returns 503, and a file or shell larger than 16 MiB returns 413. The shell is served with `Cache-Control: no-cache`, assets under `_app/immutable/` are cached as immutable, and SPA error responses use `no-store`. Errors never reveal local filesystem paths.
 
+### Capacity
+
+The server answers `503` instead of queueing without limit. It runs up to 32 blocking tasks (database, files), 64 asset, 16 shell and 32 media streams at once. Password hashing (64 MiB each) and FFmpeg transcodes are limited to 4 each.
+
 ## Health & Authentication Endpoints
 
 | Method | Path | Auth | Purpose |

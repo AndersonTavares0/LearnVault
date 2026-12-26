@@ -451,7 +451,7 @@ async fn slow_spa_assets_cannot_exhaust_the_shell_stream_reservation() {
     let app = app(&temp, &root).await;
     let mut slow_responses = Vec::new();
 
-    for _ in 0..3 {
+    for _ in 0..64 {
         let response = app
             .clone()
             .oneshot(
@@ -501,12 +501,16 @@ async fn retained_shell_body_uses_its_own_stream_reservation() {
     let temp = tempfile::tempdir().unwrap();
     let root = web_root(&temp);
     let app = app(&temp, &root).await;
-    let retained_shell = app
-        .clone()
-        .oneshot(Request::get("/catalog/rust").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(retained_shell.status(), StatusCode::OK);
+    let mut retained_shells = Vec::new();
+    for _ in 0..16 {
+        let response = app
+            .clone()
+            .oneshot(Request::get("/catalog/rust").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        retained_shells.push(response);
+    }
 
     let saturated = app
         .clone()
@@ -515,7 +519,7 @@ async fn retained_shell_body_uses_its_own_stream_reservation() {
         .unwrap();
     assert_eq!(saturated.status(), StatusCode::SERVICE_UNAVAILABLE);
 
-    drop(retained_shell);
+    drop(retained_shells);
     let recovered = app
         .oneshot(Request::get("/catalog/rust").body(Body::empty()).unwrap())
         .await
@@ -536,7 +540,7 @@ async fn idle_spa_streams_release_asset_capacity_without_reading_the_body() {
     let app = build_router(state.clone());
     let mut idle_responses = Vec::new();
 
-    for _ in 0..3 {
+    for _ in 0..64 {
         let response = app
             .clone()
             .oneshot(
@@ -568,14 +572,13 @@ async fn idle_spa_streams_release_asset_capacity_without_reading_the_body() {
     // advancing time, we wait for the *release event*: each `acquire` resolves
     // exactly when the watchdog returns a reservation — with the virtual clock
     // advancing on its own to the deadline while the executor is idle — without
-    // anyone reading the bodies. Waiting for the three reservations makes saturation and
+    // anyone reading the bodies. Waiting for every reservation makes saturation and
     // recovery deterministic; a genuine saturation (no watchdog) would never
     // resolve the `acquire`.
-    let released = [
-        state.acquire_spa_asset_stream_permit().await,
-        state.acquire_spa_asset_stream_permit().await,
-        state.acquire_spa_asset_stream_permit().await,
-    ];
+    let mut released = Vec::new();
+    for _ in 0..64 {
+        released.push(state.acquire_spa_asset_stream_permit().await);
+    }
     drop(released);
 
     let recovered = app
@@ -615,7 +618,7 @@ async fn completed_spa_streams_release_capacity_when_eof_is_observed() {
     .unwrap();
     let app = app(&temp, &root).await;
 
-    for _ in 0..3 {
+    for _ in 0..64 {
         let response = app
             .clone()
             .oneshot(
@@ -710,4 +713,32 @@ async fn spa_rejects_symlinked_assets() {
         .unwrap();
 
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+/// Several browsers opening the app at once: each one holds up to six connections.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_burst_of_page_loads_is_served_without_busy_answers() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = web_root(&temp);
+    let app = app(&temp, &root).await;
+    let mut burst = tokio::task::JoinSet::new();
+    for index in 0..24 {
+        let app = app.clone();
+        let path = if index % 6 == 0 {
+            "/catalog/rust"
+        } else {
+            "/_app/immutable/assets/app.css"
+        };
+        burst.spawn(async move {
+            let response = app
+                .oneshot(Request::get(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let status = response.status();
+            (status, response.into_body().collect().await)
+        });
+    }
+    while let Some(result) = burst.join_next().await {
+        assert_eq!(result.unwrap().0, StatusCode::OK);
+    }
 }

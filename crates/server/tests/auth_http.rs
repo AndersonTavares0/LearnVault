@@ -187,7 +187,7 @@ async fn login_rejects_when_blocking_capacity_is_saturated() {
     let state = AppState::initialize(config(&temp, true)).await.unwrap();
     let app = build_router(state.clone());
     let permits: Vec<_> = std::iter::from_fn(|| state.try_acquire_blocking_task()).collect();
-    assert_eq!(permits.len(), 4);
+    assert_eq!(permits.len(), 32);
 
     let response = app
         .oneshot(

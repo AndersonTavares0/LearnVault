@@ -212,7 +212,7 @@ pub(crate) async fn credentials(
     }
     let current_password = request.current_password.clone();
     let current_hash = user.password_hash.clone();
-    let Some(permit) = state.try_acquire_blocking_task() else {
+    let Some(permit) = state.try_acquire_password_hash() else {
         return private_no_store(service_unavailable());
     };
     let current_valid = tokio::task::spawn_blocking(move || {
@@ -224,7 +224,7 @@ pub(crate) async fn credentials(
     if !current_valid {
         return private_no_store(invalid_credentials());
     }
-    let Some(permit) = state.try_acquire_blocking_task() else {
+    let Some(permit) = state.try_acquire_password_hash() else {
         return private_no_store(service_unavailable());
     };
     let password = request.password;
@@ -322,7 +322,7 @@ pub(crate) async fn login(
         || dummy_hash().to_owned(),
         |user| user.password_hash.clone(),
     );
-    let Some(blocking_task) = state.try_acquire_blocking_task() else {
+    let Some(blocking_task) = state.try_acquire_password_hash() else {
         return no_store(service_unavailable());
     };
     let valid = tokio::task::spawn_blocking(move || {
@@ -803,7 +803,7 @@ pub(crate) async fn create_user(
         return internal_error("user_create_failed");
     };
     let password = request.password;
-    let Some(permit) = state.try_acquire_blocking_task() else {
+    let Some(permit) = state.try_acquire_password_hash() else {
         return private_no_store(service_unavailable());
     };
     let Ok(password_hash) = tokio::task::spawn_blocking(move || {
