@@ -220,25 +220,23 @@ export function CardTable({ cards, now, lessonLocations: externalLocations }: { 
 			failureText: ids.length === 1
 				? tr('Could not delete the card. It is back in the list.', 'Não foi possível excluir o cartão. Ele voltou para a lista.')
 				: tr('Could not delete some cards. They are back in the list.', 'Não foi possível excluir alguns cartões. Eles voltaram para a lista.'),
-			commit: async (options) => {
+			commit: async () => {
+				const at = Math.floor(Date.now() / 1000);
 				const removeOne = async ({ cardId, mediaId }: { cardId: string; mediaId: string }) => {
-					await (options?.unloading ? transport.deleteFlashcard(cardId, { keepalive: true }) : transport.deleteFlashcard(cardId));
+					const before = client.getQueryData<Flashcard[]>(CARDS)?.find((item) => item.cardId === cardId);
+					await transport.deleteFlashcard(cardId, { keepalive: true });
 					client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
 					client.setQueryData<Flashcard[]>(['flashcards', mediaId], (list) => list?.filter((item) => item.cardId !== cardId));
-				};
-				let failed = 0;
-				if (options?.unloading) {
-					// shortcut: browsers cap concurrent keepalive requests; very large bulk deletes on unload may send only part of the batch.
-					const settled = await Promise.allSettled(targets.map(removeOne));
-					failed = settled.filter((result) => result.status === 'rejected').length;
-				} else {
-					for (const target of targets) {
-						try {
-							await removeOne(target);
-						} catch {
-							failed += 1;
-						}
+					if (before && !before.suspended && before.nextDue <= Math.max(at, before.createdAt)) {
+						client.setQueryData<number>(['flashcards', 'due'], (prev) => (prev === undefined ? prev : Math.max(0, prev - 1)));
 					}
+				};
+				// Send in bounded parallel batches with keepalive (0-byte DELETEs) so closing the tab mid-commit does not drop the rest.
+				const BATCH = 8;
+				let failed = 0;
+				for (let i = 0; i < targets.length; i += BATCH) {
+					const settled = await Promise.allSettled(targets.slice(i, i + BATCH).map(removeOne));
+					failed += settled.filter((result) => result.status === 'rejected').length;
 				}
 				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 				void client.invalidateQueries({ queryKey: ['search'] });
@@ -425,9 +423,13 @@ function CardEditor({ card, location, now, onClose }: { card: Flashcard; locatio
 			text: tr('Card deleted', 'Cartão excluído'),
 			failureText: tr('Could not delete the card. It is back in the list.', 'Não foi possível excluir o cartão. Ele voltou para a lista.'),
 			commit: async (options) => {
+				const before = client.getQueryData<Flashcard[]>(CARDS)?.find((item) => item.cardId === cardId);
 				await (options?.unloading ? transport.deleteFlashcard(cardId, { keepalive: true }) : transport.deleteFlashcard(cardId));
 				client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
 				client.setQueryData<Flashcard[]>(['flashcards', mediaId], (list) => list?.filter((item) => item.cardId !== cardId));
+				if (before && !before.suspended && before.nextDue <= Math.max(Math.floor(Date.now() / 1000), before.createdAt)) {
+					client.setQueryData<number>(['flashcards', 'due'], (prev) => (prev === undefined ? prev : Math.max(0, prev - 1)));
+				}
 				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 				void client.invalidateQueries({ queryKey: ['search'] });
 			}
