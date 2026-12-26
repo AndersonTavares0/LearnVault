@@ -39,7 +39,8 @@ keyboard and screen reader pass is still owed (see the end of this file).
 - [ ] Focus is always visible, with a ring of at least 2 px that has ≥ 3:1 contrast against both
       neighbours (2.4.7, 2.4.13).
 - [ ] Sticky headers, the sidebar, and toasts never cover the focused element (2.4.11).
-- [ ] Interactive targets are at least 44 × 44 px, a project rule stricter than 2.5.8.
+- [ ] Interactive targets are at least 44 × 44 px on touch and in windows under 640 px, a project rule stricter than
+      2.5.8; with a mouse no control is smaller than 32 px (DESIGN.md, "Targets").
 - [ ] Dialogs are capped at the viewport height (`max-h-[calc(100dvh-2rem)]`) and scroll inside it, so a long list never pushes the title or the close button off a short screen.
 - [ ] When a dialog replaces the list the keyboard was on (drill-down navigation), focus moves to a stable element of the new level instead of falling back to the page behind.
 
