@@ -220,6 +220,9 @@ function AppFrame({ user }: { user: User }) {
 		const scope = playerPreferencesScope(transportKind, userId);
 		setFocusOutboxScope(scope);
 		setProgressOutboxScope(scope);
+		// Released on the way to sign-in, so signing back in reads the queue again and syncs it. The position
+		// queue stays: a closing lesson still saves into it after this cleanup.
+		return () => setFocusOutboxScope(null);
 	}, [userId]);
 	useEffect(() => focusSaved.subscribe(() => {
 		void client.invalidateQueries({ queryKey: ['focus-summary'] });
