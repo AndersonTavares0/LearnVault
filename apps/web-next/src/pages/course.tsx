@@ -27,6 +27,7 @@ import { plainTextMarkdown } from '@/lib/markdown';
 import { cardStage } from '@/lib/cards';
 import { formatNotePosition } from '@/lib/notes-export';
 import { findLessonPdf, isPdf } from '@/lib/pdf';
+import { isTextFile } from '@/lib/text-lesson';
 import { formatDuration, studySyncSupported } from '@/lib/player';
 import { findCourse, findLessonLocation, href } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
@@ -34,7 +35,7 @@ import { transport, transportKind, type Catalog, type CatalogNode, type CatalogS
 import { cn } from '@/lib/utils';
 import { useQuery } from '@tanstack/react-query';
 import { pages } from '@/app/pages';
-import { useCatalog, useFavorites, useNotes, useRecent, useSession, useSetCourseOrder, useSetLessonsCompleted, useToggleCourseFavorite } from '@/app/data';
+import { keys, useCatalog, useFavorites, useNotes, useRecent, useSession, useSetCourseOrder, useSetLessonsCompleted, useToggleCourseFavorite } from '@/app/data';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 const path = (hash: string) => hash.replace(/^#/, '');
@@ -45,6 +46,20 @@ const quietLink = 'inline-flex min-h-8 items-center rounded-sm underline decorat
  * PDFs kept loose in the course or in its modules: no lesson holds them, so the course page
  * links each one to the reader. Other loose files stay in the Materials tab as downloads.
  */
+/** Lesson nodes that hold a readable text or PDF file even without video/audio. */
+function readableLessonNodes(node: CatalogNode): CatalogNode[] {
+	const list: CatalogNode[] = [];
+	const walk = (current: CatalogNode) => {
+		if (current.role === 'lesson') {
+			const files = [...current.files, ...current.looseFiles];
+			if (files.some((file) => (isTextFile(file) || isPdf(file)) && file.availability?.trim().toLowerCase() !== 'missing')) list.push(current);
+			return;
+		}
+		current.children.forEach(walk);
+	};
+	walk(node);
+	return list;
+}
 function loosePdfs(node: CatalogNode): FileEntry[] {
 	const files: FileEntry[] = [];
 	const walk = (current: CatalogNode) => {
@@ -148,6 +163,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const counts = countCatalogNode(course);
 	const materials = collectMaterials(course);
 	const documents = loosePdfs(course);
+	const readableLessons = useMemo(() => readableLessonNodes(course), [course]);
 	// Files keep their folder in the path; grouping restores the reading list's own structure.
 	const documentGroups = useMemo(() => {
 		const groups = new Map<string, FileEntry[]>();
@@ -166,16 +182,25 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const needsIndexing = course.scanStatus === 'not_started';
 	const scanIncomplete = course.scanStatus === 'incomplete';
 	const scanUnverified = needsIndexing || scanIncomplete;
-	const concerns = (course.structure?.concerns ?? []).filter((concern) => concern !== 'loose_materials' && concern !== 'lessons_without_numbering' && (!scanUnverified || concern !== 'no_lessons'));
+	const concerns = (course.structure?.concerns ?? []).filter((concern) => concern !== 'loose_materials' && concern !== 'lessons_without_numbering' && (!scanUnverified || concern !== 'no_lessons') && (readableLessons.length === 0 || concern !== 'no_lessons'));
 	const resumeAt = lastStudied && !lastStudied.item.completed ? lastStudied.item.positionSeconds : null;
 	// One segment per playable lesson, in course order. The lesson to study next is the one with a saved
 	// position, otherwise the first lesson not yet done after the last one studied. Done lessons never are.
 	const lessons = useMemo(() => playableLessons(course), [course]);
 	const isDone = (node: CatalogNode) => completed.has(lessonMediaId(node) ?? '');
-	const doneMediaIds = useMemo(
-		() => lessons.map((node) => lessonMediaId(node)).filter((id): id is string => Boolean(id && completed.has(id))),
-		[lessons, completed]
+	const courseProgressItems = useMemo(
+		() => (recent.data ?? []).filter((item) => findLessonLocation(catalog.data ?? null, item.mediaId)?.courseId === courseId),
+		[recent.data, catalog.data, courseId]
 	);
+	const doneMediaIds = useMemo(
+		() => [...new Set([...lessons.map((node) => lessonMediaId(node)).filter((id): id is string => Boolean(id && completed.has(id))), ...courseProgressItems.filter((item) => item.completed).map((item) => item.mediaId)])],
+		[lessons, completed, courseProgressItems]
+	);
+	const positionedMediaIds = useMemo(
+		() => [...new Set(courseProgressItems.filter((item) => item.positionSeconds > 0).map((item) => item.mediaId))],
+		[courseProgressItems]
+	);
+	const hasResettableProgress = doneMediaIds.length > 0 || positionedMediaIds.length > 0;
 	const needle = normalizeForSearch(lessonQuery);
 	const noteMedia = useMemo(() => {
 		const counts = new Map<string, number>();
@@ -251,9 +276,10 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const stoppedHere = resumeLesson ? lastStudied!.location! : null;
 	const target = stoppedHere ?? nextLessonLocation;
 	const targetIntro = stoppedHere ? tr('You stopped in', 'Você parou em') : hasStarted ? tr('Next lesson', 'Próxima aula') : tr('First lesson', 'Primeira aula');
+	const firstReadable = lessons.length === 0 ? readableLessons[0] ?? null : null;
 	const facts = [
 		counts.modules > 0 && formatCount(counts.modules, tr('module', 'módulo'), tr('modules', 'módulos')),
-		lessons.length > 0 && formatCount(lessons.length, tr('lesson', 'aula'), tr('lessons', 'aulas')),
+		(lessons.length > 0 ? lessons.length : readableLessons.length) > 0 && formatCount(lessons.length > 0 ? lessons.length : readableLessons.length, tr('lesson', 'aula'), tr('lessons', 'aulas')),
 		totalDuration > 0 && formatTotalDuration(totalDuration),
 		materials.length > 0 && formatCount(materials.length, tr('material', 'material'), tr('materials', 'materiais'))
 	].filter(Boolean);
@@ -287,16 +313,20 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 							)}
 							{isCourseComplete && !resumeLesson ? (
 								<p role="status" className="mt-5 text-base font-medium">{tr('Course complete. Well done.', 'Curso concluído. Muito bem.')}</p>
-							) : (target || readingOnly) && (
+							) : (target || firstReadable || readingOnly) && (
 								<p className="mt-5 flex flex-col gap-0.5">
-									<span className="text-xs text-muted-foreground">{readingOnly ? tr('First document', 'Primeiro documento') : progressUnknown ? tr('First lesson', 'Primeira aula') : targetIntro}</span>
-									<span className="line-clamp-2 text-base font-medium wrap-anywhere">{readingOnly ? documents[0].name : displayLessonTitle(target!.lesson.title, target!.moduleTitle)}</span>
+									<span className="text-xs text-muted-foreground">{readingOnly ? tr('First document', 'Primeiro documento') : progressUnknown || firstReadable ? tr('First lesson', 'Primeira aula') : targetIntro}</span>
+									<span className="line-clamp-2 text-base font-medium wrap-anywhere">{readingOnly ? documents[0].name : firstReadable ? firstReadable.title : displayLessonTitle(target!.lesson.title, target!.moduleTitle)}</span>
 								</p>
 							)}
 							<div className="mt-5 flex flex-wrap items-center gap-2">
 								{continuePath ? (
 									<Link to={path(href('course', courseId, continuePath, resumeLesson ? resumeAt : null))} className={cn(buttonVariants({ size: 'lg' }), 'h-auto min-h-12 py-2 whitespace-normal wrap-anywhere max-sm:w-full')}>
 										{!isCourseComplete && <Play className="fill-current" aria-hidden="true" />}{progressUnknown ? tr(`Open${at}`, `Abrir${at}`) : primaryLabel}{nextLesson && !isCourseComplete && <span className="sr-only"> {displayLessonTitle(nextLesson.title, nextLessonLocation?.moduleTitle)}</span>}
+									</Link>
+								) : firstReadable ? (
+									<Link to={path(href('course', courseId, firstReadable.path))} className={cn(buttonVariants({ size: 'lg' }), 'max-sm:w-full')}>
+										{tr('Start reading', 'Começar a ler')}
 									</Link>
 								) : documents.length > 0 ? (
 									<Link to={path(href('course', courseId, documents[0].path))} className={cn(buttonVariants({ size: 'lg' }), 'max-sm:w-full')}>
@@ -311,7 +341,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 									</Button>
 								)}
 								<CourseManagement course={course} courseId={courseId} lessons={counts.lessons} compact outline canManage={Boolean(user?.isAdmin && !course.remote)} onRemoved={() => navigate('/', { replace: true })}>
-									{studySyncSupported && doneMediaIds.length > 0 && (
+									{studySyncSupported && hasResettableProgress && (
 										<DropdownMenuItem disabled={batchComplete.isPending} onClick={() => setConfirmReset(true)}>{tr('Reset course progress', 'Reiniciar progresso do curso')}</DropdownMenuItem>
 									)}
 								</CourseManagement>
@@ -440,10 +470,15 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					<AlertDialogHeader>
 						<AlertDialogTitle>{tr(`Reset progress in “${course.title}”?`, `Zerar o progresso em “${course.title}”?`)}</AlertDialogTitle>
 						<AlertDialogDescription>
-							{tr(
-								`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'completed lesson' : 'completed lessons'} will return to not started and positions will be cleared.`,
-								`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'aula concluída volta' : 'aulas concluídas voltam'} a “não iniciada” e as posições são apagadas.`
-							)}
+							{doneMediaIds.length > 0
+								? tr(
+									`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'completed lesson' : 'completed lessons'} will return to not started and positions will be cleared.`,
+									`${doneMediaIds.length} ${doneMediaIds.length === 1 ? 'aula concluída volta' : 'aulas concluídas voltam'} a “não iniciada” e as posições são apagadas.`
+								)
+								: tr(
+									`Saved positions in ${formatCount(positionedMediaIds.length, 'lesson', 'lessons')} will be cleared.`,
+									`As posições salvas em ${formatCount(positionedMediaIds.length, 'aula', 'aulas')} serão apagadas.`
+								)}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					{(courseNotes.length > 0 || courseCards.length > 0) && (
@@ -470,7 +505,16 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 							setResettingExtra(true);
 							setResetError(null);
 							try {
-								await batchComplete.mutateAsync({ mediaIds: doneMediaIds, completed: false });
+								if (doneMediaIds.length > 0) {
+									await batchComplete.mutateAsync({ mediaIds: doneMediaIds, completed: false });
+								}
+								if (positionedMediaIds.length > 0) {
+									await Promise.all(positionedMediaIds.map((mediaId) => transport.recordPosition(mediaId, 0)));
+									await Promise.all([
+										client.invalidateQueries({ queryKey: keys.recent }),
+										...positionedMediaIds.map((mediaId) => client.invalidateQueries({ queryKey: ['progress', mediaId] }))
+									]);
+								}
 								if (resetNotes && courseNotes.length > 0) {
 									await Promise.all(courseNotes.map((note) => transport.deleteNote(note.noteId)));
 								}

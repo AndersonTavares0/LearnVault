@@ -376,4 +376,53 @@ describe('course page', () => {
 		await screen.findByRole('tab', { name: 'Content' });
 		for (const tab of screen.getAllByRole('tab')) expect(tab.className).toContain('h-11');
 	});
+
+	it('clears saved playback positions when resetting course progress', async () => {
+		const setCompleted = vi.spyOn(transport, 'setCompleted').mockImplementation(async (mediaId, completed) => ({
+			mediaId, positionSeconds: 0, completed, updatedAt: 10, recorded: true
+		}));
+		const recordPosition = vi.spyOn(transport, 'recordPosition').mockImplementation(async (mediaId, positionSeconds) => ({
+			mediaId, positionSeconds, completed: false, updatedAt: 10, recorded: true
+		}));
+		try {
+			renderApp('/course/rust', {
+				catalog,
+				recent: [
+					{ mediaId: 'borrow.mp4', positionSeconds: 70, completed: false, updatedAt: 2, recorded: true },
+					{ mediaId: 'own.mp4', positionSeconds: 15, completed: true, updatedAt: 1, recorded: true }
+				]
+			});
+			await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
+			await chooseFromMenu('Manage Rust from zero', 'Reset course progress');
+			const dialog = await screen.findByRole('alertdialog');
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Reset progress' }));
+			await waitFor(() => expect(setCompleted).toHaveBeenCalledWith('own.mp4', false));
+			await waitFor(() => expect(recordPosition).toHaveBeenCalledWith('borrow.mp4', 0));
+			expect(recordPosition).toHaveBeenCalledWith('own.mp4', 0);
+		} finally {
+			setCompleted.mockRestore();
+			recordPosition.mockRestore();
+		}
+	});
+
+	it('opens readable text lessons instead of saying "No lessons available"', async () => {
+		const textCourse: Catalog = {
+			complete: true,
+			looseFiles: [],
+			nodes: [{
+				title: 'Notes Course', path: 'notes', role: 'course', courseId: 'notes', files: [], looseFiles: [],
+				children: [
+					module('Chapter 1', [
+						lesson('Intro', [{ name: 'intro.md', path: 'notes/Chapter 1/intro.md', size: 120, mediaId: 't1', kind: 'material', availability: 'available' }]),
+						lesson('Summary', [{ name: 'summary.txt', path: 'notes/Chapter 1/summary.txt', size: 80, mediaId: 't2', kind: 'material', availability: 'available' }])
+					])
+				]
+			}]
+		};
+		renderApp('/course/notes', { catalog: textCourse });
+		expect(await screen.findByRole('heading', { level: 1, name: 'Notes Course' })).toBeTruthy();
+		expect(screen.queryByText('No lessons available')).toBeNull();
+		expect(screen.getByRole('group', { name: 'Course at a glance' }).textContent).toContain('2 lessons');
+		expect(screen.getByRole('link', { name: 'Start reading' }).getAttribute('href')).toBe('/course/notes/rust%2FIntro');
+	});
 });
