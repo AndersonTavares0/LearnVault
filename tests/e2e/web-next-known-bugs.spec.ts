@@ -4,8 +4,7 @@ import { join } from 'node:path';
 import { TINY_WEBM_BASE64 } from './fixtures/tiny-webm';
 import { createTest, openLesson, signIn, signInWithLessons } from './web-next-support';
 
-// Confirmed bugs. Each test states the wanted behaviour; `test.fail` marks the ones still open and keeps CI green.
-// Once a bug is fixed Playwright reports "Expected to fail, but passed": remove `.fail` in that fix.
+// Bugs found in real use and fixed since. Each test states the wanted behaviour.
 
 const video = Buffer.from(TINY_WEBM_BASE64, 'base64');
 const subtitles = 'WEBVTT\n\n00:00.000 --> 00:02.000\nHello there\n';
@@ -185,8 +184,8 @@ namesTest('an audio file with # in its name uses the audio player', async ({ pag
 	await expect(page.locator('audio')).toHaveCount(1);
 });
 
-// catalog.rs clean_title strips every leading digit, not only the order number: "D view", "days of code".
-namesTest.fail('a number that belongs to the title is kept', async ({ page, origin }) => {
+// Only an order number is a prefix; "3D" and "30 days" keep theirs.
+namesTest('a number that belongs to the title is kept', async ({ page, origin }) => {
 	const lessons = await signInWithLessons(page, origin, 4);
 	await openLesson(page, lessons[1]);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('3D view');
@@ -194,9 +193,8 @@ namesTest.fail('a number that belongs to the title is kept', async ({ page, orig
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('30 days of code');
 });
 
-// state.rs allows one page shell (and four blocking tasks) at a time and spa.rs refuses instead of waiting,
-// so people who open the app at the same moment get a blank 503 page with nothing to retry.
-test.fail('several people can open the app at the same moment', async ({ page, origin }) => {
+// The server once served a single page shell at a time and answered 503 to everybody else.
+test('several people can open the app at the same moment', async ({ page, origin }) => {
 	for (let round = 0; round < 5; round++) {
 		const statuses = await Promise.all(Array.from({ length: 8 }, async () => (await page.request.get(`${origin}/`)).status()));
 		expect(statuses).toEqual(Array(8).fill(200));
