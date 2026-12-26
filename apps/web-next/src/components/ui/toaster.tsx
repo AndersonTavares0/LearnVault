@@ -39,7 +39,7 @@ function ToastList() {
 		<Toast.Root key={toast.id} toast={toast} swipeDirection={['down', 'left']} className="absolute inset-x-0 bottom-0 [transform:translate(var(--toast-swipe-movement-x),var(--toast-swipe-movement-y))] rounded-lg bg-foreground text-background shadow-lg transition-[opacity,transform] duration-150 ease-[var(--ease-out)] outline-none focus-visible:ring-3 focus-visible:ring-ring data-ending-style:pointer-events-none data-ending-style:opacity-0 data-starting-style:[transform:translateY(0.5rem)] data-starting-style:opacity-0">
 			<Toast.Content className="flex items-center gap-1 py-1.5 pr-1.5 pl-4">
 				<Toast.Title render={<p />} className="min-w-0 flex-1 py-1.5 text-sm leading-snug font-normal break-words" />
-				<Toast.Action render={<Button variant="ghost" size="sm" className={ON_TOAST} />} />
+				<Toast.Action render={<Button variant="ghost" size="sm" className={cn(ON_TOAST, 'underline decoration-background/50 underline-offset-4')} />} />
 				<Toast.Close render={<Button variant="ghost" size="icon-sm" className={ON_TOAST} />} aria-label={tr('Close', 'Fechar')}><XIcon /></Toast.Close>
 			</Toast.Content>
 		</Toast.Root>
