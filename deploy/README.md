@@ -62,8 +62,9 @@ By default Compose uses the official image published on the GitHub Container Reg
 # Option A: the official image (the default; recommended for production)
 docker compose up -d
 
-# Option B: pin a version
-LEARNVAULT_IMAGE=ghcr.io/andersontavares0/learnvault:0.9.2 docker compose up -d
+# Option B: pin a version. Set it in .env so later commands use the same image:
+#   LEARNVAULT_IMAGE=ghcr.io/andersontavares0/learnvault:0.9.2
+docker compose up -d
 
 # Option C: build the image from the source code (contributors)
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
@@ -140,6 +141,7 @@ The script:
 5. Checks the `healthcheck` for 60 seconds.
 6. **Rolls back automatically**: if the new container fails the healthcheck or the migration is incompatible, the pre-update database is restored and the previous image runs again.
 7. Writes a log entry to `/data/update-history.json`.
+8. Keeps the new version for later `docker compose up -d` runs. If the project uses a floating tag (`latest`, `stable` or the minor line), the script points that tag at the new image on this machine. If `LEARNVAULT_IMAGE` in `.env` pins a version, the script leaves it alone and prints `ACTION NEEDED` with the line to set. Change the pin before the next `docker compose up -d`: an older image may refuse a migrated database. With the automatic updater, check for that message in `docker logs learnvault-updater`.
 
 The updater uses the project name and ordered Compose files recorded on the running container, for both upgrade and rollback. Keep all deployment overlays (such as `compose.secrets.yaml` and `compose.proxy.yaml`) in the Compose directory mounted into the companion. Keep service settings in the project `.env`, not in one-off shell exports or `--env-file` arguments. If the installed service settings cannot be reproduced, the updater stops without replacing it. Use manual builds for `compose.build.yaml`; that overlay pins the local image and cannot apply a registry update.
 
