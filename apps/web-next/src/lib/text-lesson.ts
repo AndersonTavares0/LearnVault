@@ -5,6 +5,8 @@ export const TEXT_LIMIT = 256 * 1024;
 
 export const isTextFile = (file: Pick<FileEntry, 'name'>) => /\.(txt|md|markdown)$/i.test(file.name);
 
+export const isMarkdownFile = (file: Pick<FileEntry, 'name'>) => /\.(md|markdown)$/i.test(file.name);
+
 /**
  * A lesson with nothing to play and no PDF, but a readable text file, is a text lesson: the
  * text is shown on the page instead of an empty player.
