@@ -241,6 +241,23 @@ describe('lesson page', () => {
 		expect(router.state.location.pathname).toBe('/course/c/c%2FTwo');
 	});
 
+	it('stops counting down when the learner starts writing', async () => {
+		vi.spyOn(transport, 'setCompleted').mockImplementation(async (id, completed) => progress(id, completed));
+		const { router } = renderApp('/course/c/c%2FOne', { catalog });
+		fireEvent.click(await screen.findByRole('checkbox', { name: 'Autoplay next' }));
+		const note = await screen.findByLabelText('Note at 0:00');
+		vi.useFakeTimers();
+		fireEvent.ended(screen.getByLabelText('Lesson player: One'));
+		await act(async () => { vi.advanceTimersByTime(1000); });
+		expect(screen.getByText('Starts in 4 s')).toBeTruthy();
+		note.focus();
+		await act(async () => { vi.advanceTimersByTime(1000); });
+		expect(screen.queryByText(/Starts in/)).toBeNull();
+		await act(async () => { vi.advanceTimersByTime(6000); });
+		vi.useRealTimers();
+		expect(router.state.location.pathname).toBe('/course/c/c%2FOne');
+	});
+
 	it('explains missing media without losing the lesson', async () => {
 		renderApp('/course/c/c%2FGone', { catalog });
 		expect(await screen.findByText('The file for “Gone” is not in the folder')).toBeTruthy();

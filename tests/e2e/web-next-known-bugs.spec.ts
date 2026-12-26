@@ -43,8 +43,7 @@ test('a note being written survives a visit to another lesson', async ({ page, o
 	await expect(page.locator('#note-draft')).toHaveValue('Half a thought');
 });
 
-// lesson.tsx counts down and navigates even while the learner types; the rest of the text lands in the next lesson.
-test.fail('autoplay does not leave the lesson while a note is being written', async ({ page, origin }) => {
+test('autoplay does not leave the lesson while a note is being written', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
 	await page.locator('label', { hasText: 'Autoplay next' }).click();

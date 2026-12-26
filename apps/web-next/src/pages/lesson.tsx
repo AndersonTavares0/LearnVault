@@ -16,6 +16,7 @@ import { Flashcards } from '@/components/player/flashcards';
 import { PdfReader } from '@/components/player/pdf-reader';
 import { UpNextPanel } from '@/components/player/up-next-panel';
 import { MediaPlayer, type PlayerHandle } from '@/components/player/media-player';
+import { hasDraft } from '@/components/player/study-drafts';
 import { StudyNotes, useLessonNotes } from '@/components/player/study-notes';
 import { Transcript } from '@/components/player/transcript';
 import { Button } from '@/components/ui/button';
@@ -44,6 +45,8 @@ import { keys, useCatalog, useFavorites, useRecent, useSession, useSetLessonComp
 
 const path = (hash: string) => hash.replace(/^#/, '');
 const AUTO_NEXT_SECONDS = 5;
+/** Writing in a field, or text of this lesson not saved yet: autoplay stays out of the way. */
+const isWriting = (mediaId: string) => hasDraft(mediaId) || Boolean(document.activeElement?.matches('textarea, [contenteditable="true"], input:not([type="range"], [type="checkbox"], [type="radio"])'));
 // On phones only the open tab keeps its count, so five tabs fit one row down to 320px.
 const PHONE_COUNTS = 'max-sm:[&:not([data-active])>span]:hidden';
 
@@ -200,7 +203,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const goTo = (target: string) => navigate(path(href('course', courseId, target)));
 	const finished = (id: string) => {
 		if (studySyncSupported) setCompleted.mutate({ mediaId: id, completed: true }, { onSuccess: (updated) => client.setQueryData(['progress', id], updated) });
-		if (shouldAutoAdvance(preferences.autoNext, Boolean(next))) setCountdown(AUTO_NEXT_SECONDS);
+		if (shouldAutoAdvance(preferences.autoNext, Boolean(next)) && !isWriting(id)) setCountdown(AUTO_NEXT_SECONDS);
 	};
 
 	// Reset per-lesson state when the lesson changes.
@@ -223,9 +226,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			if (nextPath) navigate(path(href('course', courseId, nextPath)));
 			return;
 		}
-		const timer = setTimeout(() => setCountdown((value) => (value === null ? null : value - 1)), 1000);
+		const timer = setTimeout(() => setCountdown((value) => (value === null || (mediaId && isWriting(mediaId)) ? null : value - 1)), 1000);
 		return () => clearTimeout(timer);
-	}, [countdown, courseId, navigate, nextPath]);
+	}, [countdown, courseId, mediaId, navigate, nextPath]);
 
 	// A finished focus block pauses the lesson (if the setting is on); a finished break offers to resume.
 	// Derived while rendering, like the per-lesson reset above; the effect below only pauses the media.
