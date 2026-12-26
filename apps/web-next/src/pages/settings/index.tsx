@@ -176,6 +176,7 @@ function WeeklyGoal() {
 	const [dailyDraft, setDailyDraft] = useState<string | null>(null);
 	const [dailySaved, setDailySaved] = useState(false);
 	const savedTimer = useRef<number | null>(null);
+	const dailySeq = useRef(0);
 	useEffect(() => () => {
 		if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
 	}, []);
@@ -186,16 +187,25 @@ function WeeklyGoal() {
 	const dailyGoal = rewards.data.dailyFocusMinutes ?? rewards.data.missions.find((mission) => mission.id === 'focus-fifty')?.target ?? 50;
 	const dailyValue = dailyDraft ?? String(dailyGoal);
 	const parsedDaily = Number(dailyValue);
-	const dailyValid = Number.isInteger(parsedDaily) && parsedDaily >= 5 && parsedDaily <= 600;
+	const dailyValid = /^\d+$/.test(dailyValue) && Number.isInteger(parsedDaily) && parsedDaily >= 5 && parsedDaily <= 600;
 	const saveDaily = (minutes: number) => {
+		const seq = ++dailySeq.current;
 		setDailyGoal.mutate(minutes, {
 			onSuccess: (saved) => {
-				setDailyDraft(String(saved));
+				if (dailySeq.current !== seq) return;
+				setDailyDraft((current) => (current === String(minutes) ? String(saved) : current));
 				setDailySaved(true);
 				if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
 				savedTimer.current = window.setTimeout(() => setDailySaved(false), 3000);
 			}
 		});
+	};
+	const commitDaily = () => {
+		if (!dailyValid) {
+			setDailyDraft(String(dailyGoal));
+			return;
+		}
+		if (parsedDaily !== dailyGoal) saveDaily(parsedDaily);
 	};
 	const study = rewards.data.study;
 	const activeThisWeek = Math.min(study.weekActiveDays, goal);
@@ -228,14 +238,15 @@ function WeeklyGoal() {
 						value={dailyValue}
 						aria-label={tr('Daily focus goal in minutes', 'Meta diária de foco em minutos')}
 						onChange={(event) => {
-							const text = event.target.value;
-							setDailyDraft(text);
-							const next = Number(text);
-							if (Number.isInteger(next) && next >= 5 && next <= 600 && next !== dailyGoal) saveDaily(next);
+							setDailyDraft(event.target.value);
 						}}
-						onBlur={() => {
-							if (!dailyValid) setDailyDraft(String(dailyGoal));
+						onKeyDown={(event) => {
+							if (event.key === 'Enter') {
+								event.preventDefault();
+								commitDaily();
+							}
 						}}
+						onBlur={commitDaily}
 						className="w-24"
 					/>
 					<span className="text-xs text-muted-foreground">min</span>

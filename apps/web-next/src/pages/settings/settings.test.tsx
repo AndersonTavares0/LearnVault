@@ -56,6 +56,19 @@ describe('settings', () => {
 		expect((await within(document.getElementById('study')!).findByRole('alert')).textContent).toContain('Could not save weekly goal.');
 	});
 
+	it('saves the daily focus goal on blur or Enter without firing on intermediate keystrokes', async () => {
+		const daily = vi.spyOn(transport, 'setDailyFocusGoal').mockResolvedValue(120);
+		renderApp('/settings#study', { catalog, rewards: { xp: 0, completedLessons: 0, weeklyGoal: 3, dailyFocusMinutes: 50, missions: [], study: { currentStreak: 0, longestStreak: 0, today: '2026-11-09', todayActive: false, atRisk: false, weekActiveDays: 0, completedLessons: 0, activeDaysYear: [], days: [] } } });
+		const input = (await screen.findByLabelText('Daily focus goal in minutes')) as HTMLInputElement;
+		fireEvent.change(input, { target: { value: '12' } });
+		expect(daily).not.toHaveBeenCalled();
+		fireEvent.change(input, { target: { value: '120' } });
+		expect(daily).not.toHaveBeenCalled();
+		fireEvent.blur(input);
+		await waitFor(() => expect(daily).toHaveBeenCalledTimes(1));
+		expect(daily).toHaveBeenCalledWith(120);
+	});
+
 
 	it('shows admin sections only to administrators', async () => {
 		renderApp('/settings#profile', { catalog, user: student });
