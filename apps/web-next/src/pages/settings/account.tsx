@@ -38,20 +38,27 @@ function PreviewCanvas({ file, label }: { file: File; label: string }) {
 
 /** Profile photo, validated in the browser before upload; the server stays the authority. */
 export function AvatarSettings({ user }: { user: User }) {
+	const client = useQueryClient();
 	const input = useRef<HTMLInputElement>(null);
-	const [version, setVersion] = useState(() => readAvatarVersion(user.userId));
+	const [version, setVersion] = useState(() => readAvatarVersion(user.userId) || user.avatarVersion || 0);
 	const [preview, setPreview] = useState<File | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [message, setMessage] = useState('');
 
+	const setSessionAvatar = (next: number | null) => {
+		client.setQueryData<{ user: User | null; error: string }>(keys.session, (current) => (
+			current?.user ? { ...current, user: { ...current.user, avatarVersion: next } } : current
+		));
+	};
+
 	const upload = useMutation({
 		mutationFn: (file: File) => transport.uploadUserAvatar(file),
-		onSuccess: ({ version: next }) => { writeAvatarVersion(user.userId, next); setVersion(next); setPreview(null); setFailed(false); setMessage(tr('Photo updated.', 'Foto atualizada.')); },
+		onSuccess: ({ version: next }) => { writeAvatarVersion(user.userId, next); setSessionAvatar(next); setVersion(next); setPreview(null); setFailed(false); setMessage(tr('Photo updated.', 'Foto atualizada.')); },
 		onError: (error) => setMessage(error.message)
 	});
 	const remove = useMutation({
 		mutationFn: () => transport.deleteUserAvatar(),
-		onSuccess: () => { writeAvatarVersion(user.userId, 0); setVersion(0); setFailed(true); setMessage(tr('Photo removed.', 'Foto removida.')); },
+		onSuccess: () => { writeAvatarVersion(user.userId, 0); setSessionAvatar(null); setVersion(0); setFailed(true); setMessage(tr('Photo removed.', 'Foto removida.')); },
 		onError: (error) => setMessage(error.message)
 	});
 

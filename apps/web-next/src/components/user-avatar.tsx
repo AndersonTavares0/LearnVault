@@ -53,7 +53,7 @@ export function UserAvatar({
 	versionOverride,
 	onFailed
 }: {
-	user: Pick<User, 'userId' | 'username' | 'displayName'> | null | undefined;
+	user: Pick<User, 'userId' | 'username' | 'displayName' | 'avatarVersion'> | null | undefined;
 	size?: keyof typeof SIZE_CLASSES;
 	className?: string;
 	versionOverride?: number;
@@ -80,12 +80,14 @@ export function UserAvatar({
 		return () => window.removeEventListener(AVATAR_EVENT, onChange);
 	}, [userId]);
 
-	const version = versionOverride !== undefined ? versionOverride : storedVersion;
+	const knownVersion = storedVersion > 0 ? storedVersion : user?.avatarVersion;
+	const version = versionOverride !== undefined ? versionOverride : (knownVersion ?? 0);
 	const label = userDisplayLabel(user);
 	const initials = initialsOf(label);
 	const hasFailed = failed !== null && failed.userId === userId && failed.version === version;
-	// Try the user-scoped avatar URL even without a stored version (new device or after sign-out).
-	const showImg = versionOverride !== 0 && !hasFailed && typeof transport.userAvatarUrl === 'function';
+	// Skip the request when the server already confirmed there is no photo (`null`), avoiding a 404.
+	const missingOnServer = versionOverride === undefined && storedVersion === 0 && user?.avatarVersion === null;
+	const showImg = versionOverride !== 0 && !missingOnServer && !hasFailed && typeof transport.userAvatarUrl === 'function';
 	const src = showImg ? transport.userAvatarUrl(version || undefined, userId || undefined) : '';
 
 	if (src) {

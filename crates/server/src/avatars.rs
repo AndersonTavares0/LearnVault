@@ -128,6 +128,18 @@ pub(crate) fn store_avatar(
     }
 }
 
+/// Returns the avatar's mtime version if a valid file exists, without reading image bytes.
+pub(crate) fn avatar_version(avatars_dir: &Path, user_id: &str) -> Option<i64> {
+    if !valid_user_id(user_id) {
+        return None;
+    }
+    let metadata = fs::symlink_metadata(avatar_file(avatars_dir, user_id)).ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_AVATAR_BYTES as u64 {
+        return None;
+    }
+    modified_seconds(&metadata)
+}
+
 /// Reads a user's avatar from disk, returning bytes, detected type and mtime.
 pub(crate) fn read_avatar(
     avatars_dir: &Path,
@@ -249,7 +261,7 @@ pub(crate) async fn get_avatar(State(state): State<AppState>, headers: HeaderMap
         return service_unavailable();
     };
     let avatars = avatars_dir(&state.config.database_path);
-    let user_id = user.user_id;
+    let user_id = user.user_id.clone();
 
     let outcome = tokio::task::spawn_blocking(move || {
         let _blocking_task = blocking_task;
@@ -404,11 +416,13 @@ mod tests {
 
         // Inicialmente ausente
         assert_eq!(read_avatar(&avatars, "user-1").unwrap(), None);
+        assert_eq!(avatar_version(&avatars, "user-1"), None);
 
         // Successful write
         let png = sample_png();
         let v1 = store_avatar(&avatars, "user-1", &png).unwrap();
         assert!(v1 > 0);
+        assert_eq!(avatar_version(&avatars, "user-1"), Some(v1));
 
         let (loaded, img_type, v_read) = read_avatar(&avatars, "user-1").unwrap().unwrap();
         assert_eq!(loaded, png);

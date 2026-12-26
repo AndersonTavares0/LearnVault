@@ -426,7 +426,7 @@ function SkipLink() {
 }
 
 /** Account row at the foot of the rail (Rail board): avatar, name, role and the up/down chevrons. On phones the account lives in "Você". */
-function AccountMenu({ user, collapsed = false }: { user: Pick<User, 'userId' | 'username' | 'displayName' | 'isAdmin'>; collapsed?: boolean }) {
+function AccountMenu({ user, collapsed = false }: { user: Pick<User, 'userId' | 'username' | 'displayName' | 'isAdmin' | 'avatarVersion'>; collapsed?: boolean }) {
 	useLocale();
 	const navigate = useNavigate();
 	const { requestSignOut, dialog } = useSignOutFlow(user.userId);

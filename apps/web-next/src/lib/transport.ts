@@ -48,7 +48,7 @@ export const credentialsChangeMessage = () => tr('Change your temporary password
 /** True for the localized message and for the raw code, so a caller never has to know which one it holds. */
 export const isCredentialsChange = (error: unknown): boolean => error instanceof Error && (error.message === CREDENTIALS_CHANGE_CODE || error.message === credentialsChangeMessage());
 
-export type User = { userId: string; username: string; displayName?: string | null; role: string; isAdmin: boolean; mustChangeCredentials: boolean };
+export type User = { userId: string; username: string; displayName?: string | null; role: string; isAdmin: boolean; mustChangeCredentials: boolean; avatarVersion?: number | null };
 export type LocalUser = { userId: string; username: string; displayName?: string | null; isAdmin: boolean; createdAt: number; lastSeenAt?: number | null; disabled?: boolean; allowedCourseIds: string[] | null };
 export type UserSession = { sessionId: number; createdAt: number | null; lastSeenAt: number | null; expiresAt: number; userAgent: string | null; isCurrent: boolean };
 /** A remote WebDAV source as the API reports it: never the secret, only whether one is stored. */
@@ -658,14 +658,20 @@ function normalizeRustCatalog(value: RustCatalog): Catalog {
 
 export function normalizeUser(value: unknown): User {
 	if (!value || typeof value !== 'object' || typeof (value as { username?: unknown }).username !== 'string') throw invalidPayload('user without a username.', 'usuário sem username.');
-	const user = value as { user_id?: unknown; username: string; display_name?: unknown; role?: unknown; is_admin?: unknown; must_change_credentials?: unknown };
+	const user = value as { user_id?: unknown; username: string; display_name?: unknown; role?: unknown; is_admin?: unknown; must_change_credentials?: unknown; avatar_version?: unknown };
+	const avatarVersion = user.avatar_version === null
+		? null
+		: typeof user.avatar_version === 'number' && Number.isSafeInteger(user.avatar_version) && user.avatar_version > 0
+			? user.avatar_version
+			: undefined;
 	return {
 		userId: typeof user.user_id === 'string' || typeof user.user_id === 'number' ? String(user.user_id) : '',
 		username: user.username,
 		...(user.display_name !== undefined ? { displayName: typeof user.display_name === 'string' ? user.display_name : null } : {}),
 		isAdmin: user.is_admin === true || user.role === 'admin',
 		role: user.is_admin === true || user.role === 'admin' ? 'admin' : 'user',
-		mustChangeCredentials: user.must_change_credentials === true
+		mustChangeCredentials: user.must_change_credentials === true,
+		...(avatarVersion !== undefined ? { avatarVersion } : {})
 	};
 }
 

@@ -155,6 +155,16 @@ struct UserResponse {
     display_name: Option<String>,
     is_admin: bool,
     must_change_credentials: bool,
+    avatar_version: Option<i64>,
+}
+
+async fn user_avatar_version(state: &AppState, user_id: &str) -> Option<i64> {
+    let avatars = crate::avatars::avatars_dir(&state.config.database_path);
+    let user_id = user_id.to_owned();
+    tokio::task::spawn_blocking(move || crate::avatars::avatar_version(&avatars, &user_id))
+        .await
+        .ok()
+        .flatten()
 }
 
 #[derive(Debug, Deserialize)]
@@ -255,12 +265,14 @@ pub(crate) async fn credentials(
         Err(StateError::Capacity) => return private_no_store(service_unavailable()),
         Err(_) => return private_no_store(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
     }
+    let avatar_version = user_avatar_version(&state, &user.user_id).await;
     let mut response = Json(UserResponse {
         user_id: user.user_id,
         username: request.username,
         display_name: user.display_name,
         is_admin: user.is_admin,
         must_change_credentials: false,
+        avatar_version,
     })
     .into_response();
     let Some(cookie) = session_cookie(&state, &new_token, false) else {
@@ -362,12 +374,14 @@ pub(crate) async fn login(
         Ok(false) => return no_store(invalid_credentials()),
         Err(_) => return login_unavailable(&state, &source, reserved_at).await,
     }
+    let avatar_version = user_avatar_version(&state, &user.user_id).await;
     let mut response = Json(UserResponse {
         user_id: user.user_id,
         username: user.username,
         display_name: user.display_name,
         is_admin: user.is_admin,
         must_change_credentials: user.must_change_credentials,
+        avatar_version,
     })
     .into_response();
     let Some(cookie) = session_cookie(&state, &token, false) else {
@@ -597,12 +611,14 @@ pub(crate) async fn me(State(state): State<AppState>, headers: HeaderMap) -> Res
         Err(StateError::Capacity) => return private_no_store(service_unavailable()),
         Ok(None) | Err(_) => return private_no_store(StatusCode::UNAUTHORIZED.into_response()),
     };
+    let avatar_version = user_avatar_version(&state, &user.user_id).await;
     let response = Json(UserResponse {
         user_id: user.user_id,
         username: user.username,
         display_name: user.display_name,
         is_admin: user.is_admin,
         must_change_credentials: user.must_change_credentials,
+        avatar_version,
     })
     .into_response();
     private_no_store(response)
@@ -1008,16 +1024,20 @@ pub(crate) async fn update_profile(
     })
     .await
     {
-        Ok(Ok(saved_name)) => private_no_store(
-            Json(UserResponse {
-                user_id: user.user_id,
-                username: user.username,
-                display_name: saved_name,
-                is_admin: user.is_admin,
-                must_change_credentials: user.must_change_credentials,
-            })
-            .into_response(),
-        ),
+        Ok(Ok(saved_name)) => {
+            let avatar_version = user_avatar_version(&state, &user.user_id).await;
+            private_no_store(
+                Json(UserResponse {
+                    user_id: user.user_id,
+                    username: user.username,
+                    display_name: saved_name,
+                    is_admin: user.is_admin,
+                    must_change_credentials: user.must_change_credentials,
+                    avatar_version,
+                })
+                .into_response(),
+            )
+        }
         Ok(Err(learnvault_core::Error::InvalidDisplayName)) => private_no_store(
             (
                 StatusCode::UNPROCESSABLE_ENTITY,

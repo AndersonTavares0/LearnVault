@@ -36,4 +36,15 @@ describe('UserAvatar', () => {
 		expect(container.querySelector('img')).toBeNull();
 		expect(container.querySelector('[data-initial="AN"]')).toBeTruthy();
 	});
+
+	it('skips the avatar request when the server reports avatarVersion: null and uses the server version when present', () => {
+		const url = vi.spyOn(transport, 'userAvatarUrl').mockImplementation((version, userId) => `/api/user/avatar?u=${userId ?? ''}${version ? `&v=${version}` : ''}`);
+		const { container, rerender } = render(<UserAvatar user={{ ...user, avatarVersion: null }} />);
+		expect(container.querySelector('img')).toBeNull();
+		expect(container.querySelector('[data-initial="AN"]')).toBeTruthy();
+		expect(url).not.toHaveBeenCalled();
+
+		rerender(<UserAvatar user={{ ...user, avatarVersion: 77 }} />);
+		expect(container.querySelector('img')?.getAttribute('src')).toBe('/api/user/avatar?u=u1&v=77');
+	});
 });
