@@ -33,9 +33,28 @@ describe('indexing indicator', () => {
 		expect(region.textContent).toContain('12 files seen');
 		expect(region.textContent).toContain('3 added');
 		expect(region.textContent).toContain('0 removed');
+		expect(region.textContent).toContain('Covers and durations ready for 1 of 2 courses.');
 
 		fireEvent.click(screen.getByRole('button', { name: 'Cancel indexing' }));
 		await waitFor(() => expect(cancel).toHaveBeenCalled());
+	});
+
+	it('refreshes the catalog during a run that finds lessons', async () => {
+		vi.spyOn(transport, 'indexingStatus').mockResolvedValue(running);
+		const catalog = vi.spyOn(transport, 'catalog');
+
+		renderApp('/', { user: admin });
+		await waitFor(() => expect(catalog).toHaveBeenCalledTimes(1));
+	});
+
+	it('leaves the catalog alone while a run finds nothing new', async () => {
+		vi.spyOn(transport, 'indexingStatus').mockResolvedValue({ ...running, progress: { ...running.progress, added: 0, changed: 0, moved: 0 } });
+		const catalog = vi.spyOn(transport, 'catalog');
+
+		renderApp('/', { user: admin });
+		await screen.findByRole('region', { name: 'Library indexing' });
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(catalog).not.toHaveBeenCalled();
 	});
 
 	it('reports a failed run to members without offering the admin action', async () => {
