@@ -43,6 +43,7 @@ createTest(basicLibrary)('returning to the library from a lesson focuses the cou
 	await page.goto(`${origin}/#/library`);
 	await page.getByRole('link', { name: /^Start Course/ }).press('Enter');
 	await expect(page).toHaveURL(/#\/course\/[^/]+\/.+/);
+	await expect(page.getByRole('heading', { level: 1, name: 'Ownership' })).toBeAttached();
 	await page.goBack();
 	await expect(page.getByRole('link', { name: 'Course', exact: true })).toBeFocused();
 });
