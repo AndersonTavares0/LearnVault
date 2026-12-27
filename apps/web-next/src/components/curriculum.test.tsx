@@ -8,9 +8,9 @@ import type { CatalogNode } from '@/lib/transport';
 afterEach(cleanup);
 
 describe('Curriculum', () => {
-	it('contains the sr-only current-module label inside the truncated compact module title', () => {
+	it('contains the sr-only current-module label inside the wrapping compact module title', () => {
 		const nodes: CatalogNode[] = [{
-			title: 'A very long module title that truncates in the narrow sidebar column without causing horizontal scroll',
+			title: 'A very long module title that wraps in the narrow sidebar without causing horizontal scroll',
 			path: 'c/m1',
 			role: 'module',
 			files: [],
@@ -40,6 +40,6 @@ describe('Curriculum', () => {
 		);
 		const srOnly = screen.getByText('(current module)');
 		expect(srOnly.parentElement?.className).toContain('relative');
-		expect(srOnly.parentElement?.className).toContain('truncate');
+		expect(srOnly.parentElement?.className).toContain('wrap-anywhere');
 	});
 });
