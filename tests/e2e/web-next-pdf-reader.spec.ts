@@ -90,6 +90,44 @@ test('phone PDF keeps page, search and annotation visible and moves theme into M
 	await expect.poll(() => page.locator('[data-page="1"] canvas').evaluate((canvas) => getComputedStyle(canvas).filter)).toContain('invert');
 });
 
+test('the tablet PDF toolbar keeps reading controls on one row and offers display choices by keyboard', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 800, height: 650 });
+	await openReader(page, origin);
+	const toolbar = page.getByRole('toolbar', { name: 'PDF controls' });
+	const contents = toolbar.getByRole('button', { name: 'Contents panel' });
+	const search = toolbar.getByRole('searchbox', { name: 'Search in the document' });
+	const [contentsBox, searchBox] = await Promise.all([contents.boundingBox(), search.boundingBox()]);
+	expect(searchBox!.y).toBeLessThan(contentsBox!.y + contentsBox!.height);
+	await contents.focus();
+	await page.keyboard.press('End');
+	await expect(toolbar.getByRole('button', { name: 'More reader options' })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await page.getByRole('menuitemradio', { name: 'Night theme' }).click();
+	await expect.poll(() => page.locator('[data-page="1"] canvas').evaluate((canvas) => getComputedStyle(canvas).filter)).toContain('invert');
+});
+
+test.describe('touch PDF reader', () => {
+	test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
+
+	test('touch selection keeps every PDF annotation action inside the reading area', async ({ page, origin }) => {
+		await openReader(page, origin);
+		await page.locator('[data-page="1"] .pdf-text-layer span').first().evaluate((line) => {
+			const range = document.createRange();
+			range.selectNodeContents(line);
+			const selection = window.getSelection()!;
+			selection.removeAllRanges();
+			selection.addRange(range);
+		});
+		const actions = page.getByRole('toolbar', { name: 'Actions for the selection' });
+		await expect(actions).toBeVisible();
+		const bounds = (await actions.boundingBox())!;
+		expect(bounds.x).toBeGreaterThanOrEqual(0);
+		expect(bounds.x + bounds.width).toBeLessThanOrEqual(375);
+		await actions.getByRole('button', { name: 'Add note' }).tap();
+		await expect(page.getByRole('textbox', { name: 'Note for page 1' })).toBeVisible();
+	});
+});
+
 test('continuous mode scrolls through the document and reports the page as progress', async ({ page, origin }) => {
 	const violations = collectCspViolations(page);
 	await openReader(page, origin);

@@ -206,7 +206,7 @@ Plain text buttons with the count beside them; the selected one has a `--segment
 A 4px rounded bar, `--ink-blue` on `--segment`, always beside its value in text, with `role="progressbar"` and a name; decorative repeats are `aria-hidden`. The same blue on every page: progress is the learner's. The ring carries its value in `aria-label`.
 
 ### PDF reader
-Read-only canvas with text layer, search, and per-user marks (highlight, underline, note) kept in the database; files stay untouched. A file that does not open takes the `EmptyState` shape, with a retry and the original file. After a jump of more than one page a pill offers the way back.
+Read-only canvas with text layer, search, and per-user marks (highlight, underline, note) kept in the database; files stay untouched. A file that does not open takes the `EmptyState` shape, with a retry and the original file. After a jump of more than one page a pill offers the way back. Page navigation and document search stay in the main toolbar. Below 1024px, the More menu holds reading mode and theme. The selection toolbar wraps inside the reading area to keep all actions reachable on touch screens.
 
 ### Customisation
 One validated JSON in `localStorage` (`learnvault-appearance`) applied to `<html>`; `apps/web-next/public/theme-init.js` sets theme before first paint. Keys: `theme`, `surface`, `accent`, `reward`, `radius`, `cardStyle`, `density`, `textSize`, `pageWidth`, `font`, `reduceMotion`, `sidebar`, `homeLayout`, `show*` flags. Everything has a default and resets.
