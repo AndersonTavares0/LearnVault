@@ -947,6 +947,7 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 	const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
 	const [showPath, setShowPath] = useState(false);
 	const [importingBatch, setImportingBatch] = useState(false);
+	const importPathInput = useRef<HTMLInputElement>(null);
 	const scanId = useRef(0);
 	const derivedFolderName = importPath.trim().replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() ?? '';
 	const importLabel = transportKind === 'desktop' ? tr('Choose course folder', 'Escolher pasta do curso') : tr('Import course', 'Importar curso');
@@ -961,6 +962,7 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 		setImportError('');
 		setScanError('');
 		setRowErrors({});
+		setFound([]);
 		setSelected(new Set());
 		setShowPath(false);
 		setScanning(false);
@@ -988,7 +990,12 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 				if (addedId) onImported?.(addedId);
 				if (location.pathname !== '/library') navigate('/');
 			},
-			onError: (error) => { if (transportKind === 'http') setImportError(failure(error)); else onMessage(failure(error)); }
+			onError: (error) => {
+				if (transportKind === 'http') {
+					setImportError(failure(error));
+					importPathInput.current?.focus();
+				} else onMessage(failure(error));
+			}
 		});
 	};
 
@@ -1179,21 +1186,15 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 						)}
 						{!scanning && !scanError && found.length === 0 && (
 							<p role="status" className="text-sm text-muted-foreground">
-								{tr('No new folders. Copy a course folder into the library, or type its path.', 'Nenhuma pasta nova. Copie a pasta de um curso para a biblioteca ou digite o caminho.')}
+								{tr('No new folders found.', 'Nenhuma pasta nova encontrada.')}
 							</p>
 						)}
 						{pathVisible && (
 							<div className="space-y-2">
 								<Label htmlFor="import-path">{tr('Course folder on the server', 'Pasta do curso no servidor')}</Label>
-								<Input id="import-path" value={importPath} onChange={(event) => { setImportPath(event.target.value); setImportError(''); }} placeholder="/courses/rust-from-zero" required={found.length === 0 || selected.size === 0} autoComplete="off" spellCheck={false} aria-describedby={importError ? 'import-help import-error' : 'import-help'} aria-invalid={importError ? true : undefined} />
-								<p id="import-help" className="text-sm text-muted-foreground">{tr('Type a path the server can read. The course name is taken from the folder name.', 'Digite um caminho que o servidor consiga ler. O nome do curso vem do nome da pasta.')}</p>
+								<Input ref={importPathInput} id="import-path" value={importPath} onChange={(event) => { setImportPath(event.target.value); setImportError(''); }} placeholder="/courses/rust-from-zero" required={found.length === 0 || selected.size === 0} autoComplete="off" spellCheck={false} aria-describedby={importError ? 'import-error import-help' : 'import-help'} aria-invalid={importError ? true : undefined} />
 								{importError && <p id="import-error" role="alert" className="text-sm font-medium text-destructive">{importError}</p>}
-							</div>
-						)}
-						{pathVisible && derivedFolderName && (
-							<div className="rounded-lg border border-border bg-[var(--sheet-soft)] px-3.5 py-2.5 text-sm">
-								<p className="font-medium text-foreground">{derivedFolderName}</p>
-								<p className="mt-0.5 text-xs text-muted-foreground">{tr('Read in place; files are never copied or renamed.', 'Lido no lugar; os arquivos nunca são copiados nem renomeados.')}</p>
+								<p id="import-help" className="text-sm text-muted-foreground">{derivedFolderName && !importError ? <>{tr('Course name', 'Nome do curso')} <strong className="font-medium text-foreground wrap-anywhere">{derivedFolderName}</strong></> : tr('Enter the path to an existing folder on the server.', 'Digite o caminho de uma pasta existente no servidor.')}</p>
 							</div>
 						)}
 						<div className="space-y-1.5">

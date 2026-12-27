@@ -467,6 +467,7 @@ describe('Sign in', () => {
 			fireEvent.change(within(dialog).getByLabelText('Course folder on the server'), { target: { value: '/missing/folder' } });
 			fireEvent.click(within(dialog).getByRole('button', { name: 'Import course' }));
 			expect(await within(dialog).findByRole('alert')).toHaveProperty('textContent', 'The specified folder does not exist or cannot be read on the server.');
+			expect(within(dialog).queryByText('folder', { exact: true })).toBeNull();
 		});
 
 		it('stores the typed import category under the new courseId and focuses the new course', async () => {
@@ -522,9 +523,16 @@ describe('Sign in', () => {
 
 		it('shows the path field immediately during discovery and reports scan errors instead of "No new folders"', async () => {
 			let rejectScan!: (error: Error) => void;
-			vi.spyOn(transport, 'rescan').mockImplementation(() => new Promise((_resolve, reject) => { rejectScan = reject; }));
+			vi.spyOn(transport, 'rescan')
+				.mockResolvedValueOnce({ discovered: [{ id: 'd1', folder: 'courses/go', title: 'Go Essentials' }] })
+				.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectScan = reject; }));
 			renderApp('/library', { catalog });
 			fireEvent.click(await screen.findByRole('button', { name: 'Import course' }));
+			const previous = await screen.findByRole('dialog', { name: 'Import a course' });
+			await within(previous).findByRole('checkbox', { name: /Go Essentials/ });
+			fireEvent.click(within(previous).getByRole('button', { name: 'Cancel' }));
+			await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+			fireEvent.click(screen.getByRole('button', { name: 'Import course' }));
 			const dialog = await screen.findByRole('dialog', { name: 'Import a course' });
 			expect(within(dialog).getByLabelText('Course folder on the server')).toBeTruthy();
 			expect(within(dialog).getByText('Looking for folders…')).toBeTruthy();
