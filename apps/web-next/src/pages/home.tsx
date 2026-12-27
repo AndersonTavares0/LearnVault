@@ -245,7 +245,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 								) : unstartedEntry ? (
 									<StartHereHero entry={unstartedEntry} catalog={catalog.data} profile={profile} />
 								) : (
-									<AllDoneHero course={library.entries[0].course} profile={profile} isAdmin={Boolean(user?.isAdmin)} />
+									<LibraryHero course={library.entries[0].course} profile={profile} isAdmin={Boolean(user?.isAdmin)} complete={completedCourses === library.entries.length} />
 								)}
 								{!wide && today}
 								{(studying.length > 0 || recent.isPending || recent.isError) && <UpNextQueue entries={studying} catalog={catalog.data} profile={profile} loading={recent.isPending} error={recent.isError} retry={() => void recent.refetch()} />}
@@ -622,14 +622,14 @@ function StartHereHero({ entry, catalog, profile }: { entry: CourseEntry; catalo
 	);
 }
 
-/** First step when every course in the library is finished. */
-function AllDoneHero({ course, profile, isAdmin }: { course: CatalogNode; profile: string; isAdmin: boolean }) {
+/** Library and review actions when there is no next lesson to offer. */
+function LibraryHero({ course, profile, isAdmin, complete }: { course: CatalogNode; profile: string; isAdmin: boolean; complete: boolean }) {
 	const dueQuery = useDueFlashcardCount();
 	const due = dueQuery.data ?? 0;
 	return (
-		<ClothCard course={course} profile={profile} label={tr('Course complete', 'Curso concluído')}>
+		<ClothCard course={course} profile={profile} label={complete ? tr('Course complete', 'Curso concluído') : tr('Study options', 'Opções de estudo')}>
 			<h2 className="pr-10 font-heading text-[1.625rem] leading-[1.18] font-medium tracking-[-0.015em] text-balance wrap-anywhere sm:text-[2.125rem]">
-				{tr('You finished every course here', 'Você concluiu todos os cursos daqui')}
+				{complete ? tr('You finished every course here', 'Você concluiu todos os cursos daqui') : tr('No lesson ready to resume', 'Nenhuma aula pronta para retomar')}
 			</h2>
 			<div className="mt-6 flex flex-wrap gap-2">
 				{due > 0 ? (

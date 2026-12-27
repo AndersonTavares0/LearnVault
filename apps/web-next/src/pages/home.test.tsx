@@ -334,6 +334,13 @@ describe('Sign in', () => {
 		expect(screen.getByRole('link', { name: 'Choose another course' }).getAttribute('href')).toBe('/library');
 	});
 
+	it('keeps an unindexed course distinct from a finished library', async () => {
+		renderApp('/', { catalog: { ...catalog, nodes: [course('rust', 'Rust from zero', [])] }, recent: [] });
+		expect(await screen.findByRole('heading', { name: 'No lesson ready to resume' })).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: 'You finished every course here' })).toBeNull();
+		expect(screen.getByRole('link', { name: 'Open the library' }).getAttribute('href')).toBe('/library');
+	});
+
 	it('shows all-done hero when every course is complete', async () => {
 		const spy = vi.spyOn(transport, 'dueFlashcardCount').mockResolvedValue(7);
 		try {
