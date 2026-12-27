@@ -814,10 +814,10 @@ describe('lesson page', () => {
 	it('turns the note being written into a card without saving it first', async () => {
 		vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
 		renderApp('/course/c/c%2FOne', { catalog });
-		const make = await screen.findByRole('button', { name: 'Make card' }) as HTMLButtonElement;
-		expect(make.disabled).toBe(true);
-		fireEvent.change(await screen.findByLabelText('Note at 0:00'), { target: { value: 'Draft idea' } });
-		fireEvent.click(make);
+		const draft = await screen.findByLabelText('Note at 0:00');
+		expect(screen.queryByRole('button', { name: 'Make card' })).toBeNull();
+		fireEvent.change(draft, { target: { value: 'Draft idea' } });
+		fireEvent.click(await screen.findByRole('button', { name: 'Make card' }));
 		expect((await screen.findByLabelText('Back: answer or explanation') as HTMLTextAreaElement).value).toBe('Draft idea');
 	});
 
