@@ -31,9 +31,8 @@ const NO_CAPTIONS = ['video-caption'];
 async function openCourse(page: Page, origin: string) {
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
-	await expect(page.getByText('Catalog updated.')).toBeVisible();
-	await page.getByRole('link', { name: 'Course' }).first().click();
+	// The fixture exists at startup. Wait for its card instead of racing startup indexing with a refresh.
+	await page.getByRole('link', { name: 'Course', exact: true }).first().click();
 }
 
 /** The lesson view has no app header, so a theme is chosen on the course page before the lesson opens. */
