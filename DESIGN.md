@@ -178,7 +178,7 @@ Radii scale from `--radius`: `soft` 0.75rem (default; cards 12-15px), `square` 0
 shadcn/ui on **Base UI** primitives in `apps/web-next/src/components/ui/` (Base UI satisfies the server `style-src` CSP, [ADR 0003](docs/architecture/adr/0003-react-frontend.md)).
 
 ### Buttons
-Variants default (accent fill; hover mixes toward text, never fades), outline (`--border-strong` edge), secondary, selected, ghost, destructive (solid), link. One `default` button per view; the rest are outline. Heights 40px, `sm` 36px, `xs` 32px, `lg` 48px, all 44px or more under `touch:`; focus ring 3px; press scales to 0.97.
+Variants default (accent fill; hover mixes toward text, never fades), outline (`--border-strong` edge), secondary, selected, ghost, destructive (solid), link. One `default` button per view; the rest are outline. Heights 40px, `sm` 36px, `xs` 32px, `lg` 48px, all 44px or more under `touch:`; focus ring 3px; press scales to 0.97. In forced colors, keyboard focus uses a 2px outline in the system highlight color.
 
 An action that is only text is underlined (`--border-strong` line, darker on hover). Ghost is for icon buttons and menu triggers, not for bare words.
 
