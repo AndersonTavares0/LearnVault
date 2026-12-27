@@ -101,6 +101,16 @@ describe('My learning', () => {
 		expect(resume.getByRole('link', { name: 'Resume 2 at 1:35' }).getAttribute('href')).toBe('/course/rust/m%2Fr2');
 	});
 
+	it('links to the document after the last video on the resume card', async () => {
+		const pdf: FileEntry = { name: 'Guide.pdf', path: 'm/guide/Guide.pdf', kind: 'supplementary', size: 1, mediaId: 'p1' };
+		const guide = { ...lesson('guide', 'Study guide'), files: [pdf] };
+		const nodes = [course('rust', 'Rust from zero', [lesson('r1', 'Ownership'), guide])];
+		renderApp('/', { catalog: { ...catalog, nodes }, rewards, recent: [{ mediaId: 'r1', positionSeconds: 5, completed: false, updatedAt: 2, recorded: true }] });
+		const resume = within(await screen.findByRole('region', { name: 'Continue learning' }));
+		expect(resume.getByRole('link', { name: 'Study guide' }).getAttribute('href')).toBe('/course/rust/m%2Fguide');
+		expect(resume.queryByText('This is the last lesson of the course.')).toBeNull();
+	});
+
 	it('resumes a loose PDF without giving it a lesson number', async () => {
 		const pdf = { name: 'Handout.pdf', path: 'm/Handout.pdf', kind: 'supplementary', size: 1, mediaId: 'p1' } as const;
 		const nodes = [{ ...course('rust', 'Rust from zero', [lesson('r1', 'Ownership')]), looseFiles: [pdf] }];

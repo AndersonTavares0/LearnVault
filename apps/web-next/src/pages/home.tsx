@@ -28,6 +28,7 @@ import { aboutReviewTime } from '@/lib/cards';
 import { buildGamification } from '@/lib/gamification';
 import { getLocale, tr } from '@/lib/i18n';
 import { plainTextMarkdown } from '@/lib/markdown';
+import { neighboringLessons } from '@/lib/navigation';
 import { formatNotePosition } from '@/lib/notes-export';
 import { findLessonPdf } from '@/lib/pdf';
 import { buildLibrary, type CourseEntry, type LibraryFilter } from '@/lib/library';
@@ -240,7 +241,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 						<div className="grid min-w-0 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-x-10 xl:grid-cols-[minmax(0,1fr)_19rem]">
 							<div className="contents min-w-0 flex-col gap-8 lg:flex">
 								{next ? (
-									<ResumeHero next={next} catalog={catalog.data} profile={profile} />
+									<ResumeHero next={next} profile={profile} />
 								) : unstartedEntry ? (
 									<StartHereHero entry={unstartedEntry} catalog={catalog.data} profile={profile} />
 								) : (
@@ -567,11 +568,11 @@ function resumeLabel(next: UpNext): string {
 }
 
 /** The one thing to do next, on the cloth of the book it is in: the lesson, where you stopped, and Resume. */
-function ResumeHero({ next, catalog, profile }: { next: UpNext; catalog: Catalog | undefined; profile: string }) {
+function ResumeHero({ next, profile }: { next: UpNext; profile: string }) {
 	const { courseId, course, lesson, title, index, lessons, done, position } = next;
 	const pdf = Boolean(lessonPdfId(lesson));
 	const percent = lessons.length ? Math.round((done / lessons.length) * 100) : 0;
-	const after = index < 0 ? undefined : lessons[index + 1];
+	const { next: after } = neighboringLessons([course], lesson.path);
 	return (
 		<ClothCard course={course} profile={profile} ribbon label={tr('Continue learning', 'Continuar estudando')}>
 			<h2 className="pr-10 text-sm font-medium text-muted-foreground wrap-anywhere">{tr(`Continue · ${course.title}`, `Continuar · ${course.title}`)}</h2>
@@ -593,9 +594,9 @@ function ResumeHero({ next, catalog, profile }: { next: UpNext; catalog: Catalog
 				</Link>
 				<Link to={routerPath(href('course', courseId))} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'max-sm:-mb-3 max-sm:h-11 max-sm:w-full max-sm:border-transparent max-sm:underline max-sm:underline-offset-4')}>{tr('Open course', 'Abrir curso')}</Link>
 			</div>
-			<p className="mt-5 text-sm text-muted-foreground max-sm:hidden">
-				{after ? <>{tr('After this one:', 'Depois desta:')} <Link to={routerPath(href('course', courseId, after.path))} className="rounded-sm text-foreground underline decoration-[var(--study-rule)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{displayLessonTitle(after.title, findLessonLocation(catalog ?? null, lessonMediaId(after))?.moduleTitle)}</Link></> : index >= 0 && tr('This is the last lesson of the course.', 'Esta é a última aula do curso.')}
-			</p>
+			{(after || index >= 0) && <p className="mt-5 text-sm text-muted-foreground max-sm:hidden">
+				{after ? <>{tr('After this one:', 'Depois desta:')} <Link to={routerPath(href('course', courseId, after.path))} className="rounded-sm text-foreground underline decoration-[var(--study-rule)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{after.title}</Link></> : tr('This is the last lesson of the course.', 'Esta é a última aula do curso.')}
+			</p>}
 		</ClothCard>
 	);
 }
