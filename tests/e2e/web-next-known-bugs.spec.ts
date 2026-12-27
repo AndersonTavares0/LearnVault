@@ -112,6 +112,7 @@ test('a running focus block is not credited to the next account', async ({ page,
 	await page.reload();
 	await page.getByRole('button', { name: 'Account: admin' }).click();
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
 	await signIn(page, origin, 'ana', 'a long student passphrase');
 	await page.waitForTimeout(3500); // the block ends after three seconds
 	expect(await focusSessions(page, origin)).toHaveLength(0);
