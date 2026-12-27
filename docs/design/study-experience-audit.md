@@ -1,0 +1,26 @@
+# Study experience audit
+
+The first pass prioritizes opening a library and continuing a lesson. It uses synthetic course folders with video, subtitles, audio, PDF, Markdown, long titles, and missing files. The web review covered light and dark at 375 and 1440 CSS px, with a separate 768 px keyboard pass for the transcript. The installed server was exercised from an empty library through import, and the populated study flow covered playback, seeking, progress, notes, flashcards, and review.
+
+## Priorities
+
+| Priority | Surface | Observation and decision | Effort and dependency |
+| --- | --- | --- | --- |
+| High | Lesson, transcript, curriculum | At tablet widths the transcript button reported an open panel while displaying notes. Searching the outline also changed lesson numbers, and compact rows hid the end of long titles. Open the visible tab, move keyboard focus to it, keep numbers stable, and show wrapping titles and disclosure chevrons. Delivered. | Small. Reuses the layout breakpoint, native disclosures, and the existing curriculum. |
+| High | First run, library import | A rejected folder was still shown as a course preview. Reopening the import dialog retained the previous discovery list and could hide the manual path while a new scan ran. Reset discovery on reopen, return focus to the invalid path, and keep the folder preview inline. Delivered. | Small. Uses the existing form and server validation. |
+| Medium | Audio and PDF | At phone widths the audio cover title could wrap to a single-letter line. Use compact cover art beside the full lesson title. The PDF desktop toolbar has several equally prominent groups in one row. Check the tools with window resizing, larger text, and opened side panels before changing which actions belong in More. | Audio delivered. PDF depends on a focused keyboard and zoom pass in both shells. |
+| Medium | Library and course | Search, status filters, grid alignment, start or resume, and current lesson are distinct in the rendered flow. Keep the one open-book action. Use a larger mixed library to check sorting and the return from a course before revising density. | Validate with dozens of courses before changing shared cards or navigation. |
+| Low | My learning, progress, notes, history, review, settings, You, sign-in | Populated screens already separate resuming, progress, and management. Short empty states keep a direct route back to the relevant task. Keep the established hierarchy. Check period changes, long strings, and failure states as part of each targeted change. | Small checks. A shared shell or palette change would affect every screen and needs stronger evidence. |
+
+## Shared visual rules
+
+Use the [canonical design system](../../DESIGN.md) for tokens and primitives. Literata identifies the page or lesson. Geist carries controls and study text. Use a neutral paper or charcoal canvas and reserve the accent for the learner's current position, selection, and progress. Keep one primary action in a group, 20 px phone gutters, 40 px desktop gutters, and 44 px touch controls. Allow long titles to wrap when the full title is needed to choose an item. Keep focus visible in the active panel. Loading, empty, error, and completion states must remain distinct. Keep the five mobile destinations and use the desktop rail for secondary destinations.
+
+## Reference decisions
+
+- Coursera keeps transcript access close to playback. LearnVault opens its existing in-page tab or side panel from the same control. [Coursera lecture on Mobbin](https://mobbin.com/explore/screens/d5301a09-0c85-4647-bd56-d7ef6fbc93dc)
+- Udemy keeps playback speed through lesson changes, and YouTube makes watch position visible when resuming. LearnVault already ships both patterns, so the pass tested them through real playback and navigation. [Udemy mobile player](https://support.udemy.com/hc/en-us/sections/4411124140951-Mobile-course-player), [YouTube progress bar](https://support.google.com/youtube/answer/7174115?hl=en)
+- Moodle keeps the course structure available alongside sequential navigation. LearnVault uses the same lesson numbers in its outline, search results, and next-lesson label. [Moodle course homepage](https://docs.moodle.org/503/en/course_homepage)
+- Refero's Udemy reference supports a restrained type and control hierarchy. The Why Zero case study shows an expressive education landing page, a different job from a study tool used every day. Page Flows was unavailable to inspect directly in this pass. [Udemy on Refero](https://styles.refero.design/style/c03afcbd-96ed-4b7f-8d0a-277fc0042ba7), [Why Zero case study](https://wehatevanilla.com/work/why-zero-website/)
+
+Physical phones, screen readers, packaging, and platform-specific window behavior still need the corresponding [accessibility and device checks](accessibility.md). Keep screenshots and run logs outside the repository.
