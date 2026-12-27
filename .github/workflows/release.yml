@@ -146,7 +146,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 26
           # A release must not restore a cache that an earlier run could have written (setup-node turns one on by itself).
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
@@ -214,7 +214,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 26
           # A release must not restore a cache that an earlier run could have written (setup-node turns one on by itself).
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
@@ -277,7 +277,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 26
           # A release must not restore a cache that an earlier run could have written (setup-node turns one on by itself).
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
