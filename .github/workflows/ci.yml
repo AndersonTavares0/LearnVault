@@ -144,7 +144,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.99.0 --profile minimal
+        run: rustup toolchain install
       # Same cache the Rust job saves: the server's dependencies are already compiled there.
       - name: Restore Cargo registry and target
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -153,9 +153,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: rust-${{ runner.os }}-1.99.0-workspace-${{ hashFiles('Cargo.lock') }}
+          key: rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-workspace-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            rust-${{ runner.os }}-1.99.0-workspace-
+            rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-workspace-
       - run: cargo build -p learnvault-server
       # The server serves the shell from `--web-root` on disk, not from the compiled binary, so
       # this job builds the SPA here instead of downloading `spa-build` and waiting for that job.
@@ -294,7 +294,9 @@ jobs:
       - name: Verify the canonical SPA shell
         run: test -f crates/server/web/build/200.html
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy --component llvm-tools-preview
+        run: |
+          rustup toolchain install
+          rustup component add llvm-tools-preview
       - name: Install cargo-nextest
         uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
@@ -306,9 +308,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: rust-${{ runner.os }}-1.99.0-workspace-${{ hashFiles('Cargo.lock') }}
+          key: rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-workspace-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            rust-${{ runner.os }}-1.99.0-workspace-
+            rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-workspace-
       - name: Cache cargo-llvm-cov
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -316,7 +318,7 @@ jobs:
             ~/.cargo/bin/cargo-llvm-cov
             ~/.cargo/.crates.toml
             ~/.cargo/.crates2.json
-          key: cargo-llvm-cov-${{ runner.os }}-1.99.0
+          key: cargo-llvm-cov-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov --locked
       - name: Check formatting
@@ -346,7 +348,7 @@ jobs:
           name: spa-desktop-build
           path: crates/desktop/frontend-dist
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
+        run: rustup toolchain install
       - name: Cache Cargo registry and target
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -354,9 +356,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: rust-${{ runner.os }}-1.99.0-core-desktop-${{ hashFiles('Cargo.lock') }}
+          key: rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-core-desktop-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            rust-${{ runner.os }}-1.99.0-core-
+            rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-core-
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Run core Clippy
@@ -386,7 +388,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
+        run: rustup toolchain install
       - name: Cache Cargo registry and target
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -394,9 +396,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: rust-${{ runner.os }}-1.99.0-desktop-${{ hashFiles('Cargo.lock') }}
+          key: rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-desktop-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            rust-${{ runner.os }}-1.99.0-desktop-
+            rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-desktop-
       - name: Run clippy on the desktop crate
         run: cargo clippy -p learnvault-desktop --all-targets -- -D warnings
       - name: Run desktop tests
@@ -413,7 +415,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.99.0 --profile minimal
+        run: rustup toolchain install
       - name: Install cargo-audit
         uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
