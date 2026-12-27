@@ -171,8 +171,8 @@ LearnVault is a Rust workspace with a React frontend:
 ### Prerequisites
 
 - **Rust:** the stable version pinned in `rust-toolchain.toml` (rustup installs it on first use)
-- **Node.js:** 24 (used by CI)
-- **pnpm:** 11.28.5 (set by `packageManager` in `package.json`)
+- **Node.js:** the version declared in `devEngines.runtime` in [the web app manifest](apps/web-next/package.json).
+- **pnpm:** the version pinned by `packageManager` in [the root manifest](package.json).
 
 ### Setup
 

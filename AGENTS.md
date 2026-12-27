@@ -37,9 +37,10 @@ cargo clippy --all-targets -- -D warnings
 cargo test --all
 ```
 
-Keep toolchains and dependencies on their latest stable release. The Rust version is pinned only in
-`rust-toolchain.toml`, which CI, releases and the container build read and Dependabot updates; Node.js 24 and pnpm 11.28.5 come from
-`packageManager` in `package.json`. Docker is optional.
+Keep toolchains and dependencies on their latest compatible stable releases. Rust is pinned in
+`rust-toolchain.toml`, which CI, releases and the container build read and Dependabot updates.
+Read the Node.js requirement from `devEngines.runtime` in `apps/web-next/package.json` and the
+pnpm version from `packageManager` in the root `package.json`. Docker is optional.
 
 ## Conventions
 
