@@ -225,7 +225,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 			<div className="flex flex-col gap-6 lg:gap-8">
 				<header className="flex flex-wrap items-end gap-3">
 					<div className="flex min-w-0 flex-col gap-1">
-						<h1 className="study-page-title">{user ? greeting(user.displayName?.trim() || user.username) : tr('My learning', 'Início')}</h1>
+						<h1 className="study-page-title">{user && transportKind === 'http' ? greeting(user.displayName?.trim() || user.username) : tr('My learning', 'Início')}</h1>
 						<p className="text-sm text-muted-foreground first-letter:uppercase">{new Date().toLocaleDateString(getLocale(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
 					</div>
 					<Link to="/settings#home" className={cn(quietLink, 'ml-auto max-lg:hidden')}>{tr('Customize home', 'Personalizar início')}</Link>
