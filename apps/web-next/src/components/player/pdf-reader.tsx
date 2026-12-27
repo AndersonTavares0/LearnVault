@@ -196,7 +196,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 	const url = transport.mediaUrl(file, courseId);
 	const mode = preferences.pdfView;
 	const theme = preferences.pdfTheme;
-	const bar = useRovingToolbar('mode');
+	const bar = useRovingToolbar('left');
 
 	useEffect(() => {
 		if (!loadPdfJs || !url) return;

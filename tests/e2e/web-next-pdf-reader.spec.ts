@@ -103,7 +103,9 @@ test('the tablet PDF toolbar keeps reading controls on one row and offers displa
 	const search = toolbar.getByRole('searchbox', { name: 'Search in the document' });
 	const [contentsBox, searchBox] = await Promise.all([contents.boundingBox(), search.boundingBox()]);
 	expect(searchBox!.y).toBeLessThan(contentsBox!.y + contentsBox!.height);
-	await contents.focus();
+	await toolbar.getByRole('spinbutton', { name: 'Page' }).focus();
+	await page.keyboard.press('Shift+Tab');
+	await expect(contents).toBeFocused();
 	await page.keyboard.press('End');
 	await expect(toolbar.getByRole('button', { name: 'More reader options' })).toBeFocused();
 	await page.keyboard.press('Enter');
