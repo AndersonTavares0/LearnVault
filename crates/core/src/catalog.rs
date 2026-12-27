@@ -253,8 +253,9 @@ fn assemble(nodes: &mut BTreeMap<String, PendingNode>) -> Vec<CatalogNode> {
     let children: BTreeMap<String, Vec<String>> = {
         let keys: Vec<&str> = nodes.keys().map(String::as_str).collect();
         let mut children: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        // Missing intermediate paths were inserted while reading the media rows.
         for path in &keys {
-            if let Some(parent) = deepest_existing_ancestor(path, nodes) {
+            if let Some((parent, _)) = path.rsplit_once('/') {
                 children
                     .entry(parent.to_owned())
                     .or_default()
@@ -268,13 +269,8 @@ fn assemble(nodes: &mut BTreeMap<String, PendingNode>) -> Vec<CatalogNode> {
     };
     let mut roots: Vec<String> = nodes
         .keys()
-        .filter_map(|path| {
-            if deepest_existing_ancestor(path, nodes).is_none() {
-                Some(path.clone())
-            } else {
-                None
-            }
-        })
+        .filter(|path| !path.contains('/'))
+        .cloned()
         .collect();
     roots.sort_by(|a, b| natural_cmp(a, b));
     roots
@@ -392,21 +388,6 @@ fn compare_natural_segment(a: &str, b: &str) -> std::cmp::Ordering {
                 .filter(|&c| !is_combining_mark(c))
                 .flat_map(char::to_lowercase),
         )
-}
-
-/// Deepest existing ancestor of a path, if there is one.
-///
-/// The walk looks for the ancestor by removing segments from the path starting at the deepest,
-/// reducing the search cost from O(N) to O(depth × log N).
-fn deepest_existing_ancestor(path: &str, nodes: &BTreeMap<String, PendingNode>) -> Option<String> {
-    let mut current = path;
-    while let Some((parent, _)) = current.rsplit_once('/') {
-        if nodes.contains_key(parent) {
-            return Some(parent.to_owned());
-        }
-        current = parent;
-    }
-    None
 }
 
 /// Last segment of a relative path.
