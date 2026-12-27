@@ -278,6 +278,25 @@ test('mobile settings stay usable in Portuguese and the dark theme', async ({ pa
 	}
 });
 
+test('theme previews leave room for the label at the largest text size', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 1200, height: 800 });
+	await signIn(page, origin);
+	await page.goto(`${origin}/#/settings`);
+	await page.getByRole('group', { name: 'Text size', exact: true }).getByRole('button', { name: 'Extra large', exact: true }).click();
+	const group = page.getByRole('group', { name: 'Theme', exact: true });
+	const label = await group.getByText('Theme', { exact: true }).evaluate((element) => {
+		const text = document.createRange();
+		text.selectNodeContents(element);
+		const { right, bottom } = text.getBoundingClientRect();
+		return { right, bottom };
+	});
+	const first = await group.getByRole('button', { name: 'Light', exact: true }).boundingBox();
+	expect(first).not.toBeNull();
+	expect(label.bottom <= first!.y || label.right <= first!.x).toBe(true);
+	await group.getByRole('button', { name: 'Dark', exact: true }).press('Enter');
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
 // Module rows are native disclosures: they open to show their lessons and close again.
 test('a module row opens to show its lessons and closes again', async ({ page, origin }) => {
 	await page.emulateMedia({ reducedMotion: 'reduce' });
