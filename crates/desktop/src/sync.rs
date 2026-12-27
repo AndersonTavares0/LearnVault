@@ -409,6 +409,8 @@ struct HttpResponse {
 fn http_client() -> Result<Client, SyncFailure> {
     static PROVIDER: Once = Once::new();
     PROVIDER.call_once(|| {
+        // Keep `ring` to avoid `aws-lc-rs` (CMake) and OpenSSL build dependencies.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
     Client::builder()

@@ -645,6 +645,7 @@ fn github_client() -> Result<&'static reqwest::Client, String> {
     let slot = CLIENT.get_or_init(|| {
         // The `ring` provider avoids `aws-lc-rs` (which would require CMake to build) and
         // keeps the binary free of OpenSSL.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
