@@ -1,6 +1,7 @@
 import { QueryFailure } from '@/components/query-failure';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
+import { PenLine } from 'lucide-react';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { Markdown } from '@/components/markdown';
 import { NoteEditor } from '@/components/note-editor';
@@ -42,9 +43,11 @@ const NO_DRAFT: NoteDraft = { locked: null, content: '' };
 export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCard, allNotesTo }: { mediaId: string; currentTime: number; onSeek?: (seconds: number) => void; addRequest: number; onMakeCard?: (note: Pick<StudyNote, 'content' | 'positionSeconds'>) => void; allNotesTo?: string }) {
 	const client = useQueryClient();
 	const notes = useLessonNotes(mediaId);
-	// The note editor is always open, as on the board. Its time follows the player until the first keystroke pins it.
 	const [draft, setDraft] = useDraft(`note:${mediaId}`, NO_DRAFT);
+	const [composerOpen, setComposerOpen] = useState<boolean | null>(null);
 	const [focusDraft, setFocusDraft] = useState(0);
+	const composer = useRef<HTMLDivElement>(null);
+	const composerToggle = useRef<HTMLButtonElement>(null);
 	const [editing, setEditing] = useDraft<{ id: string; content: string } | null>(`edit:${mediaId}`, null);
 	const hidden = useStore(pendingDeletes);
 	const [lastRequest, setLastRequest] = useState(addRequest);
@@ -76,7 +79,9 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 				return rest ? { ...value, content: rest } : NO_DRAFT;
 			});
 			setSaved(true);
-			requestAnimationFrame(() => document.getElementById('note-draft')?.focus());
+			if (composer.current?.contains(document.activeElement) || document.activeElement === document.body) {
+				composer.current?.querySelector('textarea')?.focus();
+			}
 			return refresh();
 		}
 	});
@@ -105,13 +110,14 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 				void client.invalidateQueries({ queryKey: ['search'] });
 			}
 		});
-		requestAnimationFrame(() => document.getElementById('note-draft')?.focus());
+		requestAnimationFrame(() => composerToggle.current?.focus());
 	};
 
 	// The `n` shortcut (or the player's note button) pins the editor to the current time and puts the cursor in it.
 	if (addRequest !== lastRequest) {
 		setLastRequest(addRequest);
 		setDraft((value) => ({ ...value, locked: onSeek ? Math.floor(currentTime) : 0 }));
+		setComposerOpen(true);
 		setFocusDraft((value) => value + 1);
 	}
 
@@ -137,42 +143,54 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 	const error = create.error?.message || update.error?.message;
 	const when = formatDuration(draftPosition);
 	const hasDraft = Boolean(draft.content.trim());
+	const showComposer = composerOpen ?? (draft.content !== '');
 
 	return (
-		<div className="space-y-3">
+		<div id="lesson-notes" className="space-y-3">
+			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+				<div className="flex flex-wrap items-center gap-x-3">
+					<h2 className="text-sm font-medium">{tr('Saved notes', 'Notas salvas')}</h2>
+					{allNotesTo && <Link to={allNotesTo} className={cn(textAction, 'text-xs text-muted-foreground')}>{tr('All course notes', 'Notas do curso')}</Link>}
+				</div>
+				<Button ref={composerToggle} type="button" variant="outline" size="sm" aria-expanded={showComposer} aria-controls={showComposer ? 'lesson-note-composer' : undefined} onClick={() => {
+					setComposerOpen(!showComposer);
+					if (!showComposer) setFocusDraft((value) => value + 1);
+				}}>
+					{!showComposer && <PenLine aria-hidden="true" />}
+					{showComposer ? tr('Close editor', 'Fechar editor') : hasDraft ? tr('Continue draft', 'Continuar rascunho') : tr('New note', 'Nova nota')}
+				</Button>
+			</div>
 			{notes.isRefetchError && <QueryFailure message={notes.error.message} retry={() => void notes.refetch()} />}
 			{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-			<NoteEditor
-				key={focusDraft}
-				id="note-draft"
-				label={onSeek ? tr(`Note at ${when}`, `Nota em ${when}`) : tr('Note text', 'Texto da nota')}
-				focusOnOpen={focusDraft > 0}
-				rows={2}
-				placeholder={tr('Write a note…', 'Escreva uma nota…')}
-				compact
-				value={draft.content}
-				onChange={(content) => {
-					setSaved(false);
-					setDraft((value) => ({ locked: content ? value.locked ?? draftPosition : null, content }));
-				}}
-				onKeyDown={onKeyDown}
-				describedBy="note-draft-hint"
-				chip={onSeek ? <span className={cn(timeChip, 'mr-1.5 touch:mr-0')}>{when}</span> : undefined}
-				footer={<>
-					<span id="note-draft-hint" className="sr-only">{tr('Ctrl+Enter or Command+Enter saves the note.', 'Ctrl+Enter ou Command+Enter salva a nota.')}</span>
-					<p role="status" className="text-xs text-muted-foreground">{saved ? tr('Note saved', 'Nota salva') : ''}</p>
-					<div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
-						{onMakeCard && hasDraft && <Button type="button" variant="ghost" size="sm" onClick={() => onMakeCard({ content: draft.content.trim(), positionSeconds: draftPosition })}>{tr('Make card', 'Virar cartão')}</Button>}
-						<Button type="button" size="sm" aria-label={creating ? tr('Saving note…', 'Salvando nota…') : tr('Save note', 'Salvar nota')} onClick={save} disabled={creating || !hasDraft}>
-							{creating ? tr('Saving…', 'Salvando…') : tr('Save note', 'Salvar nota')}
-						</Button>
-					</div>
-				</>}
-			/>
-			<div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
-				<h2 className="font-medium">{tr('Saved notes', 'Notas salvas')}</h2>
-				{allNotesTo && <Link to={allNotesTo} className={cn(textAction, 'text-xs text-muted-foreground')}>{tr('All course notes', 'Notas do curso')}</Link>}
-			</div>
+			{showComposer && <div ref={composer} id="lesson-note-composer">
+				<NoteEditor
+					key={focusDraft}
+					id="note-draft"
+					label={onSeek ? tr(`Note at ${when}`, `Nota em ${when}`) : tr('Note text', 'Texto da nota')}
+					focusOnOpen={focusDraft > 0}
+					rows={2}
+					placeholder={tr('Write a note…', 'Escreva uma nota…')}
+					compact
+					value={draft.content}
+					onChange={(content) => {
+						setSaved(false);
+						setDraft((value) => ({ locked: content ? value.locked ?? draftPosition : null, content }));
+					}}
+					onKeyDown={onKeyDown}
+					describedBy="note-draft-hint"
+					chip={onSeek ? <span className={cn(timeChip, 'mr-1.5 touch:mr-0')}>{when}</span> : undefined}
+					footer={<>
+						<span id="note-draft-hint" className="sr-only">{tr('Ctrl+Enter or Command+Enter saves the note.', 'Ctrl+Enter ou Command+Enter salva a nota.')}</span>
+						<p role="status" className="text-xs text-muted-foreground">{saved ? tr('Note saved', 'Nota salva') : ''}</p>
+						<div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+							{onMakeCard && hasDraft && <Button type="button" variant="ghost" size="sm" onClick={() => onMakeCard({ content: draft.content.trim(), positionSeconds: draftPosition })}>{tr('Make card', 'Virar cartão')}</Button>}
+							<Button type="button" size="sm" aria-label={creating ? tr('Saving note…', 'Salvando nota…') : tr('Save note', 'Salvar nota')} onClick={save} disabled={creating || !hasDraft}>
+								{creating ? tr('Saving…', 'Salvando…') : tr('Save note', 'Salvar nota')}
+							</Button>
+						</div>
+					</>}
+				/>
+			</div>}
 			{notes.isPending ? (
 				<p role="status" className="text-sm text-muted-foreground">{tr('Loading notes…', 'Carregando notas…')}</p>
 			) : notes.isError && !notes.data ? (

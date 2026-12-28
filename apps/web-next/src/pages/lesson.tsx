@@ -648,7 +648,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		subtitleLabel
 	].filter(Boolean).join(', ');
 	const titleBlock = (
-		<div className="grid gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-y-1">
+		<div className="grid items-start gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
 			<div className={cn('flex min-w-0 items-start gap-1.5', audioLesson && 'sr-only')}>
 				<h1 className="min-w-0 font-heading text-xl leading-tight font-medium tracking-[-0.015em] text-balance [overflow-wrap:anywhere] sm:pt-1 sm:text-2xl">{displayTitle}</h1>
 				{!audioLesson && favoriteButton && <span className="-my-1.5 shrink-0 sm:my-0">{favoriteButton}</span>}
@@ -656,17 +656,26 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			<p className="text-xs text-muted-foreground max-sm:-mt-2 sm:col-start-1 sm:row-start-2 sm:self-center">
 				{facts}{materialCount > 0 && <>{facts && ', '}<button type="button" onClick={showMaterials} className="inline-flex min-h-6 items-center underline decoration-[var(--border-strong)] underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{materialCount === 1 ? tr('1 material', '1 material') : tr(`${materialCount} materials`, `${materialCount} materiais`)}</button></>}
 			</p>
-			<div className="flex flex-wrap items-start gap-2 sm:col-start-2 sm:row-start-1">{markButton}{previousButton}{nextButton}</div>
-			{(canResume || (next && playableMedia)) && (
-				<div className="flex flex-wrap items-center justify-end gap-x-3 sm:col-start-2 sm:row-start-2">
+			{markButton && <div className="flex sm:col-start-2 sm:row-span-2 sm:row-start-1">{markButton}</div>}
+			{(previous || next || canResume) && (
+				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-3 sm:col-span-2">
+					{(previous || next) && (
+						<div role="group" aria-label={tr('Lesson navigation', 'Navegação da aula')} className="flex flex-wrap items-center gap-x-3 gap-y-2">
+							<div className="flex items-center gap-2">{previousButton}{nextButton}</div>
+							{next && playableMedia && <>
+								<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-1 text-sm text-secondary-foreground hover:text-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring">
+									<input type="checkbox" className="size-4 shrink-0 accent-primary" checked={preferences.autoNext} aria-describedby="lesson-autoplay-help" onChange={(event) => {
+										const autoNext = event.currentTarget.checked;
+										savePreferences({ ...preferences, autoNext });
+										if (!autoNext) setCountdown(null);
+									}} />
+									{tr('Autoplay next', 'Próxima automática')}
+								</label>
+								<span id="lesson-autoplay-help" className="sr-only">{tr('When enabled, advances five seconds after playback ends.', 'Quando ativada, avança cinco segundos após o fim da reprodução.')}</span>
+							</>}
+						</div>
+					)}
 					{canResume && <Button variant="ghost" size="sm" onClick={() => { clearHold(); player.current?.seek(resumeAt); }}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>}
-					{next && playableMedia && <label className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md text-xs whitespace-nowrap text-secondary-foreground hover:text-foreground has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 touch:min-h-11" title={tr('When playback ends, mark completed and advance after 5 s', 'Ao chegar ao fim, marca como concluída e avança em 5 s')}>
-						<input type="checkbox" className="peer sr-only" checked={preferences.autoNext} onChange={(event) => savePreferences({ ...preferences, autoNext: event.target.checked })} />
-						<span aria-hidden="true" className="relative inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full bg-input transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] peer-checked:bg-primary">
-							<span className={cn('size-3.5 translate-x-0.5 rounded-full bg-card transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]', preferences.autoNext && 'translate-x-[14px]')} />
-						</span>
-						{tr('Autoplay next', 'Próxima automática')}
-					</label>}
 				</div>
 			)}
 		</div>
