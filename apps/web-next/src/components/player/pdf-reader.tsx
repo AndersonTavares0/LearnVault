@@ -196,7 +196,7 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 	const url = transport.mediaUrl(file, courseId);
 	const mode = preferences.pdfView;
 	const theme = preferences.pdfTheme;
-	const bar = useRovingToolbar('mode');
+	const bar = useRovingToolbar('left');
 
 	useEffect(() => {
 		if (!loadPdfJs || !url) return;
@@ -250,8 +250,15 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 	useEffect(() => {
 		const element = stage.current;
 		if (!element || typeof ResizeObserver === 'undefined') return;
-		const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
+		const scroller = viewportRef.current;
+		const observer = new ResizeObserver((entries) => {
+			for (const entry of entries) {
+				if (entry.target === element) setWidth(Math.floor(entry.contentRect.width));
+				if (entry.target === scroller) setViewport(scroller.clientHeight);
+			}
+		});
 		observer.observe(element);
+		if (scroller) observer.observe(scroller);
 		return () => observer.disconnect();
 	}, []);
 
@@ -275,7 +282,8 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 	const pageWidth = Math.max(0, zoom === 'fit' ? Math.floor(width) : Math.round((base?.width ?? 0) * zoom));
 	const stride = Math.round(pageWidth * ratio) + PDF_PAGE_GAP;
 	useEffect(() => { strideRef.current = stride; }, [stride]);
-	const paint = mode === 'continuous' ? pageWindow(scrollTop, viewport, stride, pages) : { first: current - 1, last: current - 1 };
+	const continuous = mode === 'continuous';
+	const paint = continuous && pageWidth > 0 ? pageWindow(scrollTop, viewport, stride, pages) : { first: current - 1, last: current - 1 };
 
 	/** Keeps the column on `target`, so a mode or zoom change does not lose the place. */
 	const scrollTo = (target: number) => {
@@ -631,15 +639,14 @@ export function PdfReader({ file, courseId, initialPage, onPage, preferences, on
 									</div>
 								)}
 								{load.state === 'ready' && (
-									<div className="space-y-4">
-										{(mode === 'continuous' ? Array.from({ length: pages }, (_, index) => index + 1) : [current]).map((number) => (
+									<div className="space-y-4" style={continuous ? {
+										// Each skipped page contributes its height plus the gap to the next page.
+										paddingTop: paint.first * stride,
+										paddingBottom: (pages - 1 - paint.last) * stride
+									} : undefined}>
+										{Array.from({ length: paint.last - paint.first + 1 }, (_, index) => paint.first + index + 1).map((number) => (
 											<div key={number} className="mx-auto" style={{ width: pageWidth || undefined }}>
-												{number - 1 >= paint.first && number - 1 <= paint.last ? (
-													<PdfPage doc={load.doc} page={number} pages={pages} width={width} zoom={zoom} ratio={ratio} pageTheme={theme} marks={(marks.data ?? []).filter((item) => item.page === number)} hits={search?.query ?? ''} flashId={flash} />
-												) : (
-													// A placeholder with the document's page shape keeps the scrollbar still.
-													<div aria-hidden="true" className="w-full shadow-sm" style={{ aspectRatio: `1 / ${ratio}`, backgroundColor: PAGE_SURFACES[theme] }} />
-												)}
+												<PdfPage doc={load.doc} page={number} pages={pages} width={width} zoom={zoom} ratio={ratio} pageTheme={theme} marks={(marks.data ?? []).filter((item) => item.page === number)} hits={search?.query ?? ''} flashId={flash} />
 											</div>
 										))}
 									</div>

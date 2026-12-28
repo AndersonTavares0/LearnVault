@@ -46,6 +46,7 @@ describe('pdf continuous column', () => {
 		expect(pageWindow(116 * 5, 300, 116, 10)).toEqual({ first: 4, last: 8 });
 		// The end of the document never reports a page that does not exist.
 		expect(pageWindow(116 * 9, 300, 116, 10)).toEqual({ first: 8, last: 9 });
+		expect(pageWindow(116 * 19, 300, 116, 10)).toEqual({ first: 9, last: 9 });
 	});
 
 	it('paints every page before the column has a size, and nothing for an empty document', () => {
