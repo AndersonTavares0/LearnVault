@@ -266,6 +266,17 @@ describe('lesson page', () => {
 		expect(router.state.location.pathname).toBe('/course/c/c%2FTwo');
 	});
 
+	it('cancels a pending advance when autoplay is turned off', async () => {
+		renderApp('/course/c/c%2FOne', { catalog });
+		const autoplay = await screen.findByRole('checkbox', { name: 'Autoplay next' });
+		fireEvent.click(autoplay);
+		fireEvent.ended(screen.getByLabelText('Lesson player: One'));
+		expect(screen.getByText('Starts in 5 s')).toBeTruthy();
+		fireEvent.click(autoplay);
+		expect(screen.queryByText('Starts in 5 s')).toBeNull();
+		expect(screen.getByRole('heading', { level: 1, name: 'One' })).toBeTruthy();
+	});
+
 	it('stops counting down when the learner starts writing', async () => {
 		vi.spyOn(transport, 'setCompleted').mockImplementation(async (id, completed) => progress(id, completed));
 		const { router } = renderApp('/course/c/c%2FOne', { catalog });
