@@ -136,9 +136,8 @@ test('notes take formatting, show it, and are found from the course card', async
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await openVideoLesson(page, origin);
 	await page.getByRole('tab', { name: /^Notes/ }).click();
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	const field = page.getByLabel(/Note at/);
-	// The note editor is open from the start; clicking puts the cursor in it.
-	await field.click();
 	await expect(field).toBeFocused();
 	await page.keyboard.type('remember this');
 	await field.press('Control+A');
@@ -412,6 +411,7 @@ test('a note with HTML, a script and a javascript link renders as text and runs 
 	await openVideoLesson(page, origin);
 	await page.getByRole('tab', { name: /^Notes/ }).click();
 	const hostile = '<img src=x onerror="window.pwned=1"> <script>window.pwned=2</script> [click](javascript:window.pwned=3) **bold** and snake__case__name';
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	await page.getByLabel(/Note at/).fill(hostile);
 	await page.getByRole('button', { name: 'Save note' }).click();
 	await expect(page.locator('span.font-bold', { hasText: 'bold' })).toBeVisible();
@@ -480,6 +480,7 @@ test('the player shortcuts mute, change the volume and the speed, and play and p
 
 	// A shortcut typed into a field is text, not a command.
 	await page.getByRole('tab', { name: /^Notes/ }).click();
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	await page.getByLabel(/Note at/).fill('m] k');
 	expect((await state()).muted).toBe(false);
 	expect((await state()).rate).toBe(1);

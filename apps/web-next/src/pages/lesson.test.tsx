@@ -213,8 +213,7 @@ describe('lesson page', () => {
 		Object.defineProperty(video, 'error', { value: { code: 3 }, configurable: true });
 		fireEvent.error(video);
 		expect(await screen.findByRole('alert')).toBeTruthy();
-		// The note editor is open from the start, as on the board.
-		expect(await screen.findByLabelText('Note at 0:00')).toBeTruthy();
+		expect(await screen.findByRole('button', { name: 'New note' })).toBeTruthy();
 	});
 
 	it('marks the lesson completed from the page', async () => {
@@ -267,11 +266,24 @@ describe('lesson page', () => {
 		expect(router.state.location.pathname).toBe('/course/c/c%2FTwo');
 	});
 
+	it('cancels a pending advance when autoplay is turned off', async () => {
+		renderApp('/course/c/c%2FOne', { catalog });
+		const autoplay = await screen.findByRole('checkbox', { name: 'Autoplay next' });
+		fireEvent.click(autoplay);
+		fireEvent.ended(screen.getByLabelText('Lesson player: One'));
+		expect(screen.getByText('Starts in 5 s')).toBeTruthy();
+		fireEvent.click(autoplay);
+		expect(screen.queryByText('Starts in 5 s')).toBeNull();
+		expect(screen.getByRole('heading', { level: 1, name: 'One' })).toBeTruthy();
+	});
+
 	it('stops counting down when the learner starts writing', async () => {
 		vi.spyOn(transport, 'setCompleted').mockImplementation(async (id, completed) => progress(id, completed));
 		const { router } = renderApp('/course/c/c%2FOne', { catalog });
 		fireEvent.click(await screen.findByRole('checkbox', { name: 'Autoplay next' }));
+		fireEvent.click(await screen.findByRole('button', { name: 'New note' }));
 		const note = await screen.findByLabelText('Note at 0:00');
+		screen.getByRole('checkbox', { name: 'Autoplay next' }).focus();
 		vi.useFakeTimers();
 		fireEvent.ended(screen.getByLabelText('Lesson player: One'));
 		await act(async () => { vi.advanceTimersByTime(1000); });
@@ -672,10 +684,10 @@ describe('lesson page', () => {
 			expect(screen.queryByRole('region', { name: 'Break' })).toBeNull();
 		});
 
-		it('shows the note editor and the card creator open in the rail', async () => {
+		it('shows the note action and the card creator in the rail', async () => {
 			vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
 			renderApp('/course/c/c%2FOne', { catalog });
-			expect(await screen.findByLabelText('Note at 0:00')).toBeTruthy();
+			expect(await screen.findByRole('button', { name: 'New note' })).toBeTruthy();
 			fireEvent.click(screen.getByRole('tab', { name: /^Cards/ }));
 			expect(await screen.findByRole('form', { name: 'New card' })).toBeTruthy();
 		});
@@ -691,6 +703,7 @@ describe('lesson page', () => {
 			video.currentTime = 65;
 			fireEvent.timeUpdate(video);
 			// The editor follows the player's time until the first keystroke pins it.
+			fireEvent.click(await screen.findByRole('button', { name: 'New note' }));
 			fireEvent.change(await screen.findByLabelText('Note at 1:05'), { target: { value: 'Fresh' } });
 			fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
 			await waitFor(() => expect(create).toHaveBeenCalledWith('one.mp4', 65, 'Fresh'));
@@ -814,6 +827,7 @@ describe('lesson page', () => {
 	it('turns the note being written into a card without saving it first', async () => {
 		vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
 		renderApp('/course/c/c%2FOne', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'New note' }));
 		const draft = await screen.findByLabelText('Note at 0:00');
 		expect(screen.queryByRole('button', { name: 'Make card' })).toBeNull();
 		fireEvent.change(draft, { target: { value: 'Draft idea' } });
@@ -1289,6 +1303,7 @@ describe('lesson page', () => {
 			updatedAt: 1
 		}]);
 		renderApp('/course/c/c%2FOne', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'New note' }));
 		fireEvent.change(await screen.findByLabelText('Note at 0:00'), { target: { value: 'Draft from One' } });
 		fireEvent.click(screen.getByRole('tab', { name: /Cards/ }));
 		fireEvent.click(await screen.findByRole('button', { name: 'Review 1 due' }));
@@ -1367,6 +1382,7 @@ describe('lesson page', () => {
 		expect(screen.getByRole('button', { name: 'Favorite lesson' })).toBeTruthy();
 		expect(screen.getByRole('tab', { name: /^Notes/ })).toBeTruthy();
 		expect(screen.getByRole('tab', { name: /^Cards/ })).toBeTruthy();
+		fireEvent.click(await screen.findByRole('button', { name: 'New note' }));
 		expect(await screen.findByLabelText('Note text')).toBeTruthy();
 		expect(screen.queryByRole('tab', { name: /^Timestamps/ })).toBeNull();
 	});

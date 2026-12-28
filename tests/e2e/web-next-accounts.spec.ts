@@ -36,6 +36,7 @@ test('a tab of the previous account writes nothing to the new one and keeps its 
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await createAna(page.request, origin);
 	await openLesson(page, lesson);
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	await page.locator('#note-draft').fill('Private to admin');
 	await swapCookie(page, origin, 'ana', ANA);
 	const answered = page.waitForResponse((response) => response.request().method() === 'POST');

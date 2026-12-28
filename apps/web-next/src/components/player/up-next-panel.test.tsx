@@ -53,6 +53,7 @@ describe('Lesson end panel and Previous button', () => {
 
 	it('does not steal focus when the player did not have focus at lesson end', async () => {
 		renderApp('/course/c/c%2FOne', { catalog });
+		fireEvent.click(await screen.findByRole('button', { name: 'New note' }));
 		const note = await screen.findByLabelText('Note at 0:00');
 		note.focus();
 		fireEvent.ended(screen.getByLabelText('Lesson player: One'));
