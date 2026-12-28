@@ -44,6 +44,11 @@ function makeOutlined(lines: string[]): Buffer {
 }
 
 const test = createTest(async (library) => {
+	await mkdir(join(library, 'Reading', 'Long manual'), { recursive: true });
+	await writeFile(join(library, 'Reading', 'Long manual', 'Manual.pdf'), makePages([
+		'Page one: ownership.',
+		...Array.from({ length: 599 }, (_, index) => `Manual page ${index + 2}`)
+	]));
 	await mkdir(join(library, 'Reading', 'Outlined'), { recursive: true });
 	await writeFile(join(library, 'Reading', 'Outlined', 'Outlined.pdf'), makeOutlined(['Page one: ownership.', 'Page two: borrowing.', 'Page three: lifetimes.', 'Page four: traits.', 'Page five: closures.']));
 	await mkdir(join(library, 'Reading', 'Continuous'), { recursive: true });
@@ -98,7 +103,9 @@ test('the tablet PDF toolbar keeps reading controls on one row and offers displa
 	const search = toolbar.getByRole('searchbox', { name: 'Search in the document' });
 	const [contentsBox, searchBox] = await Promise.all([contents.boundingBox(), search.boundingBox()]);
 	expect(searchBox!.y).toBeLessThan(contentsBox!.y + contentsBox!.height);
-	await contents.focus();
+	await toolbar.getByRole('spinbutton', { name: 'Page' }).focus();
+	await page.keyboard.press('Shift+Tab');
+	await expect(contents).toBeFocused();
 	await page.keyboard.press('End');
 	await expect(toolbar.getByRole('button', { name: 'More reader options' })).toBeFocused();
 	await page.keyboard.press('Enter');
@@ -126,6 +133,18 @@ test.describe('touch PDF reader', () => {
 		await actions.getByRole('button', { name: 'Add note' }).tap();
 		await expect(page.getByRole('textbox', { name: 'Note for page 1' })).toBeVisible();
 	});
+});
+
+test('a long PDF keeps a small page window and can jump to its final page', async ({ page, origin }) => {
+	await openReader(page, origin, 'Long manual');
+	const pageRows = reader(page).evaluate((element) => element.querySelector('[data-page]')?.parentElement?.parentElement?.childElementCount ?? 0);
+	expect(await pageRows).toBeLessThan(12);
+	await pageField(page).fill('600');
+	await expect(page.locator('[data-page="600"] .pdf-text-layer')).toContainText('Manual page 600', { timeout: 15_000 });
+	await expect(pageField(page)).toHaveValue('600');
+	await page.getByRole('button', { name: 'Back to page 1' }).click();
+	await expect(pageField(page)).toHaveValue('1');
+	await expect(page.locator('[data-page="1"] .pdf-text-layer')).toContainText('Page one: ownership.');
 });
 
 test('continuous mode scrolls through the document and reports the page as progress', async ({ page, origin }) => {

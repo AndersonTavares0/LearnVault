@@ -35,4 +35,12 @@ Use the [canonical design system](../../DESIGN.md) for tokens and primitives. Li
 
 Grouping history by course saves unrelated lookups when choosing the next lesson. The subtitle index associates sidecars in input order and keeps the first match when stems overlap. Its memory cost grows with the number of promoted media files. These isolated timings describe the two operations on generated input, with single-run figures for Rust. Startup, I/O, total process memory, and streaming throughput require separate measurements.
 
+## Continuous reading in long PDFs
+
+A generated 600-page manual kept 600 page wrappers mounted even though only nearby canvases were painted. Keep the nearby wrappers and reserve the rest of the scroll height with spacing. At the start of that manual, Chromium mounted three wrappers at 1440 CSS px and four at 375 CSS px. Open the generated manual in continuous mode and count the direct children of the page column to reproduce the measurement. Browser tests also jump from page 1 to 600 and back. This measures DOM size for the document column.
+
+At 1440 × 900 CSS px, local Chromium headless spent a median **762.7 ms → 638.9 ms** on main-thread tasks (16% less) and **27.9 ms → 12.2 ms** on layout (56% less). The run compared the production web builds at `ac61d16` and with the page-window change. It waited for the first text layer at page 1, moved the scroller 180 px for each of 60 animation frames, and sampled the changes in `TaskDuration` and `LayoutDuration` through Chromium's Performance domain. Three alternating runs per build used fresh browser pages. This workload does not establish PDF parsing time, end-to-end RAM use, or gains on other hardware.
+
+The page controls remain directly reachable by keyboard. Firefox keeps its page number and outline available while reading. LearnVault uses its existing page field and Contents button throughout the change. [Firefox PDF viewer](https://support.mozilla.org/en-US/kb/view-pdf-files-firefox-or-choose-another-viewer)
+
 Physical phones, screen readers, packaging, and platform-specific window behavior still need the corresponding [accessibility and device checks](accessibility.md). Keep screenshots and run logs outside the repository.

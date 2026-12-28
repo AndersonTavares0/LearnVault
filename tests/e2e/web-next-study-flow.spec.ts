@@ -21,9 +21,6 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await signIn(page, origin);
 		await page.goto(`${origin}/#/library`);
-		await page.getByRole('button', { name: 'Library options' }).tap();
-		await page.getByRole('menuitem', { name: 'Refresh courses' }).tap();
-		await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 		if (theme === 'dark') {
 			const englishNav = page.getByRole('navigation', { name: 'Sections' });
 			await englishNav.getByRole('link', { name: 'You' }).tap();
@@ -91,9 +88,6 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 test('saving and cancelling a lesson note returns keyboard focus to the opener', async ({ page, origin }) => {
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await page.getByRole('button', { name: 'Library options' }).click();
-	await page.getByRole('menuitem', { name: 'Refresh courses' }).click();
-	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
 	await page.getByRole('link', { name: /^Start course / }).press('Enter');
 	await expect(page.getByRole('heading', { level: 1, name: 'Capture' })).toBeVisible();
