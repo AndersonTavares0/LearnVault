@@ -31,9 +31,8 @@ const NO_CAPTIONS = ['video-caption'];
 async function openCourse(page: Page, origin: string) {
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
-	await expect(page.getByText('Catalog updated.')).toBeVisible();
-	await page.getByRole('link', { name: 'Course' }).first().click();
+	// The fixture exists at startup. Wait for its card instead of racing startup indexing with a refresh.
+	await page.getByRole('link', { name: 'Course', exact: true }).first().click();
 }
 
 /** The lesson view has no app header, so a theme is chosen on the course page before the lesson opens. */
@@ -276,6 +275,25 @@ test('mobile settings stay usable in Portuguese and the dark theme', async ({ pa
 		await page.screenshot({ path: testInfo.outputPath(`${width}-settings-pt-dark.png`), fullPage: true });
 		await expectNoAxeViolations(page, `mobile settings pt-BR dark ${width}`);
 	}
+});
+
+test('theme previews leave room for the label at the largest text size', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 1200, height: 800 });
+	await signIn(page, origin);
+	await page.goto(`${origin}/#/settings`);
+	await page.getByRole('group', { name: 'Text size', exact: true }).getByRole('button', { name: 'Extra large', exact: true }).click();
+	const group = page.getByRole('group', { name: 'Theme', exact: true });
+	const label = await group.getByText('Theme', { exact: true }).evaluate((element) => {
+		const text = document.createRange();
+		text.selectNodeContents(element);
+		const { right, bottom } = text.getBoundingClientRect();
+		return { right, bottom };
+	});
+	const first = await group.getByRole('button', { name: 'Light', exact: true }).boundingBox();
+	expect(first).not.toBeNull();
+	expect(label.bottom <= first!.y || label.right <= first!.x).toBe(true);
+	await group.getByRole('button', { name: 'Dark', exact: true }).press('Enter');
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
 // Module rows are native disclosures: they open to show their lessons and close again.

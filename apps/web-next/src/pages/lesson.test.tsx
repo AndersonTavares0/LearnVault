@@ -165,13 +165,12 @@ describe('lesson page', () => {
 		const modules: Catalog = { complete: true, looseFiles: [], nodes: [{ title: 'Course', path: '', role: 'course', courseId: 'c', files: [], looseFiles: [], children: [inModule('Módulo 1', 'One'), inModule('Basics', 'Two'), inModule('Week 3: Loops', 'Three')] }] };
 		renderApp('/course/c/c%2FBasics%2FTwo', { catalog: modules });
 		const outline = await screen.findByRole('complementary', { name: 'Course outline' });
-		expect([...outline.querySelectorAll('summary span.truncate')].map((title) => title.textContent)).toEqual(['Módulo 1', 'Module 2 · Basics (current module)', 'Week 3: Loops']);
+		expect([...outline.querySelectorAll('summary > span:first-of-type')].map((title) => title.textContent)).toEqual(['Módulo 1', 'Module 2 · Basics (current module)', 'Week 3: Loops']);
 	});
 
 	it('finds a lesson in the course content and says when nothing matches', async () => {
 		renderApp('/course/c/c%2FOne', { catalog });
-		fireEvent.click(await screen.findByRole('tab', { name: 'Contents' }));
-		const sidebar = within(screen.getByRole('tabpanel', { name: 'Contents' }));
+		const sidebar = within(await screen.findByRole('complementary', { name: 'Course outline' }));
 		// Compact outline rows read "Open lesson <number> <title>".
 		expect(sidebar.getByRole('link', { name: /Two/ })).toBeTruthy();
 		fireEvent.change(sidebar.getByRole('searchbox', { name: 'Find a lesson' }), { target: { value: 'tw' } });
@@ -815,10 +814,10 @@ describe('lesson page', () => {
 	it('turns the note being written into a card without saving it first', async () => {
 		vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
 		renderApp('/course/c/c%2FOne', { catalog });
-		const make = await screen.findByRole('button', { name: 'Make card' }) as HTMLButtonElement;
-		expect(make.disabled).toBe(true);
-		fireEvent.change(await screen.findByLabelText('Note at 0:00'), { target: { value: 'Draft idea' } });
-		fireEvent.click(make);
+		const draft = await screen.findByLabelText('Note at 0:00');
+		expect(screen.queryByRole('button', { name: 'Make card' })).toBeNull();
+		fireEvent.change(draft, { target: { value: 'Draft idea' } });
+		fireEvent.click(await screen.findByRole('button', { name: 'Make card' }));
 		expect((await screen.findByLabelText('Back: answer or explanation') as HTMLTextAreaElement).value).toBe('Draft idea');
 	});
 

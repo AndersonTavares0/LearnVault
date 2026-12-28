@@ -25,7 +25,7 @@ import { UserSettings } from './users';
 
 
 
-const serverIds = ['users', 'sources', 'backup', 'about'];
+const serverIds = ['users', 'sources', 'backup'];
 
 export function SettingsPage() {
 	useLocale();

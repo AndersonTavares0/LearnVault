@@ -1,17 +1,29 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { transport } from '@/lib/transport';
-import { UserAvatar, writeAvatarVersion } from './user-avatar';
+import { setLocale } from '@/lib/i18n';
+import * as transportModule from '@/lib/transport';
+import { desktopLocalUser } from '@/lib/session';
+import { UserAvatar, userDisplayLabel, writeAvatarVersion } from './user-avatar';
+
+const { transport } = transportModule;
 
 const user = { userId: 'u1', username: 'ana', displayName: 'Ana Silva' };
 
 afterEach(() => {
+	setLocale('en');
 	localStorage.clear();
 	cleanup();
 	vi.restoreAllMocks();
 });
 
 describe('UserAvatar', () => {
+	it('shows the desktop library name in the active language', () => {
+		vi.spyOn(transportModule, 'transportKind', 'get').mockReturnValue('desktop');
+		expect(userDisplayLabel(desktopLocalUser)).toBe('Local library');
+		setLocale('pt-BR');
+		expect(userDisplayLabel(desktopLocalUser)).toBe('Biblioteca local');
+	});
+
 	it('uses a user-scoped avatar URL when no local version is stored and falls back to initials on error', () => {
 		const url = vi.spyOn(transport, 'userAvatarUrl').mockImplementation((version, userId) => {
 			const params = new URLSearchParams();

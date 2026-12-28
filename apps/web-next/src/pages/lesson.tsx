@@ -27,6 +27,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { usePlayerPreferences } from '@/hooks/use-player-preferences';
 import { useLocale } from '@/hooks/use-locale';
 import { usePhone } from '@/hooks/use-phone';
+import { useWide } from '@/hooks/use-wide';
 import { usePageTitle } from '@/hooks/use-page-title';
 import { useStore } from '@/hooks/use-store';
 import { courseProgress, displayLessonTitle, lessonDurationSeconds, playableLessons, lessonStudyMediaId } from '@/lib/catalog';
@@ -73,6 +74,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const player = useRef<PlayerHandle | null>(null);
 	const playerArea = useRef<HTMLDivElement>(null);
 	const tabStrip = useRef<HTMLDivElement>(null);
+	const transcriptTab = useRef<HTMLButtonElement>(null);
 	const sheetBody = useRef<HTMLDivElement>(null);
 	// From lg the lesson uses the full content width (app.css, html[data-lesson]).
 	useLayoutEffect(() => {
@@ -86,6 +88,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const [tab, setTab] = useState('notes');
 	// Phones: the study tools sit in a bottom sheet that opens from its tab strip.
 	const phone = usePhone();
+	const wide = useWide();
 	const [sheetOpen, setSheetOpen] = useState(false);
 	// Udemy-inspired separation: sticky right sidebar for Course Contents (or Live Transcript),
 	// and clean study tabs (Overview · Notes · Cards · Timestamps) below the player.
@@ -124,6 +127,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const preferredMediaId = linkedMediaId ?? preferences.lessons[lessonPreferenceKey(courseId, lessonPath)]?.mediaId;
 	const selectedMedia = lesson && !pdf && !text ? selectPlayableMedia(lesson.media, preferredMediaId) : null;
 	const audioLesson = Boolean(selectedMedia && mediaPlaybackKind(selectedMedia) === 'audio' && lesson && mediaAvailability(lesson.media) === 'playable');
+	const phoneSheet = phone && !audioLesson;
 	const cinemaActive = cinema && Boolean(selectedMedia && mediaPlaybackKind(selectedMedia) === 'video');
 	const sidebarVisible = !cinemaActive && contentOpen;
 	const mediaId = pdf?.mediaId ?? text?.mediaId ?? (lesson ? lessonStudyMediaId(lesson.media, preferredMediaId) : null);
@@ -425,7 +429,12 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			target.focus?.();
 		});
 	};
-	const activeTab = (tab === 'notes' && !hasNotes) || (tab === 'cards' && !hasCards) || (tab === 'marks' && !(hasNotes && playableMedia)) || (tab === 'transcript' && !(hasNotes && playableMedia)) ? 'overview' : tab;
+	const activeTab = (
+		(wide && (tab === 'contents' || tab === 'transcript')) ||
+		(tab === 'notes' && !hasNotes) || (tab === 'cards' && !hasCards) ||
+		((tab === 'marks' || tab === 'transcript') && !(hasNotes && playableMedia))
+	) ? 'overview' : tab;
+	const transcriptOpen = wide ? sidebarVisible && sideMode === 'transcript' : activeTab === 'transcript' && (!phoneSheet || sheetOpen);
 	const openNotes = () => {
 		if (hasNotes) {
 			setTab('notes');
@@ -435,12 +444,13 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	};
 	const toggleTranscript = () => {
 		if (!hasNotes || !playableMedia) return;
-		if (phone) {
-			setTab('transcript');
+		if (!wide) {
+			setTab(transcriptOpen ? 'notes' : 'transcript');
 			setSheetOpen(true);
+			if (!transcriptOpen) requestAnimationFrame(() => transcriptTab.current?.focus());
 			return;
 		}
-		if (sidebarVisible && sideMode === 'transcript') {
+		if (transcriptOpen) {
 			setSideMode('contents');
 			return;
 		}
@@ -469,7 +479,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 			<Input type="search" value={find} onChange={(event) => setFind(event.target.value)} placeholder={tr('Find a lesson', 'Buscar aula')} aria-label={tr('Find a lesson', 'Buscar aula')} className="pl-9" />
 		</div>
-		{found.length === 0 ? <p role="status" className="py-3 text-sm text-muted-foreground">{tr('No lesson matches.', 'Nenhuma aula corresponde.')}</p> : <Curriculum compact nodes={found} courseId={courseId} completed={completed} favorites={favoriteMedia} activePath={lessonPath} signal={needle ? { open: true, n: needle.length } : undefined} />}
+		{found.length === 0 ? <p role="status" className="py-3 text-sm text-muted-foreground">{tr('No lesson matches.', 'Nenhuma aula corresponde.')}</p> : <Curriculum key={needle} compact nodes={found} filteredFrom={needle ? course.children : undefined} courseId={courseId} completed={completed} favorites={favoriteMedia} activePath={lessonPath} />}
 
 		</div>
 	);
@@ -661,7 +671,6 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			)}
 		</div>
 	);
-	const phoneSheet = phone && !audioLesson;
 	return (
 		<div className={cn('@container/lesson space-y-3.5 lg:space-y-0', phoneSheet && 'pb-[calc(6rem+env(safe-area-inset-bottom))]')}>
 			{!pdf && !text && <ShortcutsDialog />}
@@ -703,7 +712,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							markers={hasNotes ? lessonNotes.data?.map((note) => note.positionSeconds) : undefined}
 							cinema={cinemaActive}
 							onCinema={() => setCinema(!cinema)}
-							transcriptOpen={phone ? activeTab === 'transcript' && sheetOpen : sidebarVisible && sideMode === 'transcript'}
+							transcriptOpen={transcriptOpen}
 							onTranscript={hasNotes && playableMedia ? toggleTranscript : undefined}
 							handle={(value) => { player.current = value; }}
 							audioHeading={audioLesson ? { title: displayTitle, context: [moduleTitle, position >= 0 ? tr(`Track ${position + 1} of ${sequence.length}`, `Faixa ${position + 1} de ${sequence.length}`) : null].filter(Boolean).join(' · '), action: favoriteButton } : undefined}
@@ -823,7 +832,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 								<TabsTrigger value="contents" className="lg:hidden">{tr('Contents', 'Conteúdo')}</TabsTrigger>
 								<TabsTrigger value="overview">{tr('Overview', 'Visão geral')}</TabsTrigger>
 								{hasNotes && playableMedia && <TabsTrigger value="marks">{audioLesson ? tr('Chapters', 'Capítulos') : tr('Timestamps', 'Marcadores')}{' '}<span className={tabCount}>{visibleBookmarks.length}</span></TabsTrigger>}
-								{hasNotes && playableMedia && <TabsTrigger value="transcript" className="lg:hidden">{tr('Transcript', 'Transcrição')}</TabsTrigger>}
+								{hasNotes && playableMedia && <TabsTrigger ref={transcriptTab} value="transcript" className="lg:hidden">{tr('Transcript', 'Transcrição')}</TabsTrigger>}
 							</TabsList>
 							{/* At rest the sheet is only its handle and tabs, and what they open takes no focus. */}
 							<div ref={sheetBody} hidden={phoneSheet && !sheetOpen} className={cn(phoneSheet && 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5')}>

@@ -112,6 +112,7 @@ test('a running focus block is not credited to the next account', async ({ page,
 	await page.reload();
 	await page.getByRole('button', { name: 'Account: admin' }).click();
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
 	await signIn(page, origin, 'ana', 'a long student passphrase');
 	await page.waitForTimeout(3500); // the block ends after three seconds
 	expect(await focusSessions(page, origin)).toHaveLength(0);
@@ -176,6 +177,37 @@ namesTest('subtitles load when a folder has # in its name', async ({ page, origi
 	const [lesson] = await signInWithLessons(page, origin, 4);
 	await openLesson(page, lesson);
 	await expect(page.locator('track')).toHaveCount(1);
+});
+
+namesTest('the player opens the visible transcript with the keyboard on a tablet', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 768, height: 900 });
+	const [lesson] = await signInWithLessons(page, origin, 4);
+	await openLesson(page, lesson);
+	const button = page.getByRole('button', { name: 'Transcript', exact: true });
+	await button.press('Enter');
+	await expect(button).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByRole('tab', { name: 'Transcript' })).toBeFocused();
+	await expect(page.getByRole('searchbox', { name: 'Search the transcript' })).toBeVisible();
+	await page.getByRole('button', { name: 'Play from 0:00' }).press('Enter');
+	await button.press('Enter');
+	await expect(button).toHaveAttribute('aria-pressed', 'false');
+	await expect(page.getByRole('searchbox', { name: 'Search the transcript' })).toBeHidden();
+	await button.press('Enter');
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByRole('searchbox', { name: 'Find a lesson' })).toBeVisible();
+});
+
+namesTest('the player keeps curriculum numbers when searching for lessons', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const [lesson] = await signInWithLessons(page, origin, 4);
+	await openLesson(page, lesson);
+	const search = page.getByRole('searchbox', { name: 'Find a lesson' });
+	await search.fill('3D');
+	await expect(page.getByRole('link', { name: 'Open lesson 1.2 3D view' })).toBeVisible();
+	await page.locator('summary').filter({ hasText: 'C# basics' }).click();
+	await search.fill('30');
+	await expect(page.getByRole('link', { name: 'Open lesson 1.3 30 days of code' })).toBeVisible();
 });
 
 namesTest('an audio file with # in its name uses the audio player', async ({ page, origin }) => {

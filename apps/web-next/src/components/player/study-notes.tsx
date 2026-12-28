@@ -136,6 +136,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 	const items: StudyNote[] = [...(notes.data ?? [])].filter((note) => !hidden.has(note.noteId)).sort((a, b) => a.positionSeconds - b.positionSeconds);
 	const error = create.error?.message || update.error?.message;
 	const when = formatDuration(draftPosition);
+	const hasDraft = Boolean(draft.content.trim());
 
 	return (
 		<div className="space-y-3">
@@ -146,44 +147,45 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 				id="note-draft"
 				label={onSeek ? tr(`Note at ${when}`, `Nota em ${when}`) : tr('Note text', 'Texto da nota')}
 				focusOnOpen={focusDraft > 0}
-				rows={4}
+				rows={2}
+				placeholder={tr('Write a note…', 'Escreva uma nota…')}
 				compact
 				value={draft.content}
-				onChange={(content) => setDraft((value) => ({ locked: content ? value.locked ?? draftPosition : null, content }))}
+				onChange={(content) => {
+					setSaved(false);
+					setDraft((value) => ({ locked: content ? value.locked ?? draftPosition : null, content }));
+				}}
 				onKeyDown={onKeyDown}
 				describedBy="note-draft-hint"
-				chip={onSeek ? <span className={cn(timeChip, 'mr-1.5')}>{when}</span> : undefined}
+				chip={onSeek ? <span className={cn(timeChip, 'mr-1.5 touch:mr-0')}>{when}</span> : undefined}
 				footer={<>
-					<span className="text-xs text-muted-foreground">Markdown <kbd aria-hidden="true" className="ml-1 font-mono text-2xs touch:hidden">Ctrl ↵</kbd><span id="note-draft-hint" className="sr-only">. {tr('Ctrl+Enter saves the note.', 'Ctrl+Enter salva a nota.')}</span></span>
+					<span id="note-draft-hint" className="sr-only">{tr('Ctrl+Enter or Command+Enter saves the note.', 'Ctrl+Enter ou Command+Enter salva a nota.')}</span>
+					<p role="status" className="text-xs text-muted-foreground">{saved ? tr('Note saved', 'Nota salva') : ''}</p>
 					<div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
-						{onMakeCard && <Button type="button" variant="outline" size="sm" disabled={!draft.content.trim()} onClick={() => onMakeCard({ content: draft.content.trim(), positionSeconds: draftPosition })}>{tr('Make card', 'Virar cartão')}</Button>}
-						<Button type="button" size="sm" aria-label={creating ? tr('Saving note…', 'Salvando nota…') : tr('Save note', 'Salvar nota')} onClick={save} disabled={creating || !draft.content.trim()}>
-							{creating ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}
+						{onMakeCard && hasDraft && <Button type="button" variant="ghost" size="sm" onClick={() => onMakeCard({ content: draft.content.trim(), positionSeconds: draftPosition })}>{tr('Make card', 'Virar cartão')}</Button>}
+						<Button type="button" size="sm" aria-label={creating ? tr('Saving note…', 'Salvando nota…') : tr('Save note', 'Salvar nota')} onClick={save} disabled={creating || !hasDraft}>
+							{creating ? tr('Saving…', 'Salvando…') : tr('Save note', 'Salvar nota')}
 						</Button>
 					</div>
 				</>}
 			/>
-			<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:hidden">{saved ? tr('Note saved', 'Nota salva') : ''}</p>
-			<div className="flex items-center justify-between gap-2 border-t border-[var(--study-rule)] pt-3 text-xs text-muted-foreground">
-				<span>{onSeek ? tr('In this lesson · by time', 'Nesta aula · por tempo') : tr('In this lesson', 'Nesta aula')}</span>
-				{allNotesTo && <Link to={allNotesTo} className={textAction}>{tr('All in course →', 'Todas do curso →')}</Link>}
+			<div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
+				<h2 className="font-medium">{tr('Saved notes', 'Notas salvas')}</h2>
+				{allNotesTo && <Link to={allNotesTo} className={cn(textAction, 'text-xs text-muted-foreground')}>{tr('All course notes', 'Notas do curso')}</Link>}
 			</div>
 			{notes.isPending ? (
 				<p role="status" className="text-sm text-muted-foreground">{tr('Loading notes…', 'Carregando notas…')}</p>
 			) : notes.isError && !notes.data ? (
 				<QueryFailure message={notes.error.message} retry={() => void notes.refetch()} />
 			) : items.length === 0 ? (
-				<div className="flex flex-col items-center justify-center gap-1 py-8 text-center">
-					<p className="text-sm font-medium text-foreground">{tr('No notes in this lesson', 'Nenhuma nota nesta aula')}</p>
-					{onSeek && <p className="max-w-[26ch] text-xs text-muted-foreground">{tr('Press N to take a note at the current video time.', 'Aperte N para anotar no tempo atual do vídeo.')}</p>}
-				</div>
+				<p className="text-sm text-muted-foreground">{tr('No notes in this lesson', 'Nenhuma nota nesta aula')}</p>
 			) : (
 				<ol className="flex flex-col">
 					{items.map((note) => (
-						<li key={note.noteId} className="grid grid-cols-[3.5rem_1fr] gap-2.5 border-t border-[var(--study-rule)] py-3 first:border-t-0">
+						<li key={note.noteId} className={cn('grid gap-2.5 border-t border-[var(--study-rule)] py-3', onSeek && 'grid-cols-[auto_1fr]')}>
 							{onSeek ? (
 								<button type="button" onClick={() => onSeek(note.positionSeconds)} aria-label={tr(`Play from ${formatDuration(note.positionSeconds)}`, `Reproduzir de ${formatDuration(note.positionSeconds)}`)} className="group/chip -mt-0.5 inline-flex min-h-7 min-w-11 items-start self-start rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:min-h-11"><span className={cn(timeChip, 'group-hover/chip:underline')}>{formatDuration(note.positionSeconds)}</span></button>
-							) : <span />}
+							) : null}
 							<div className="flex min-w-0 flex-col gap-1.5">
 								{editing?.id === note.noteId ? (
 									<form ref={editEditor} className="space-y-2" onSubmit={(event) => { event.preventDefault(); saveEdit(); }}>
