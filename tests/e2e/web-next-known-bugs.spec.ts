@@ -20,6 +20,7 @@ const playToEnd = (page: Page) => page.locator('video').evaluate((element: HTMLV
 test('a note being written survives an expired session', async ({ page, origin, context }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	const editor = page.locator('#note-draft');
 	await editor.fill('Ten minutes of thinking');
 	await context.clearCookies();
@@ -34,6 +35,7 @@ test('a note being written survives an expired session', async ({ page, origin, 
 test('a note being written survives a visit to another lesson', async ({ page, origin }) => {
 	const [first, second] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, first);
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	await page.locator('#note-draft').fill('Half a thought');
 	await openLesson(page, second);
 	await expect(page.getByRole('heading', { level: 1, name: 'Next' })).toBeVisible();
@@ -46,6 +48,7 @@ test('autoplay does not leave the lesson while a note is being written', async (
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
 	await page.locator('label', { hasText: 'Autoplay next' }).click();
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	await page.locator('#note-draft').fill('Still typing');
 	await playToEnd(page);
 	await expect(page.getByRole('button', { name: 'Completed', exact: true })).toBeVisible();
@@ -60,6 +63,7 @@ test('text typed while a note is being saved is kept', async ({ page, origin }) 
 		if (route.request().method() === 'POST') await new Promise((done) => setTimeout(done, 1000));
 		await route.fallback();
 	});
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	const editor = page.locator('#note-draft');
 	await editor.fill('First idea');
 	await editor.press('Control+Enter');
