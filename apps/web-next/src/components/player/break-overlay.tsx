@@ -67,7 +67,7 @@ export function BreakOverlay({ phase, mode, remainingSeconds, running, notes, re
 						<Button ref={running ? primary : undefined} className={running ? solid : ghost} variant={running ? 'default' : 'outline'} onClick={onSkip}>{running ? tr('Back to studying now', 'Voltar a estudar agora') : tr('Skip break', 'Pular pausa')}</Button>
 						<Button variant="outline" className={ghost} onClick={() => extendBreak(5)}>{tr('+5 min break', '+5 min de pausa')}</Button>
 						{notes > 0 && <Button variant="outline" className={ghost} onClick={onOpenNotes}>{notes === 1 ? tr('Re-read your 1 note', 'Reler sua 1 nota') : tr(`Re-read your ${notes} notes`, `Reler suas ${notes} notas`)}</Button>}
-						<Button variant="ghost" className="h-10 px-3 text-[#A8AAAD] hover:bg-white/10 hover:text-white" onClick={onEnd}>{tr('End session', 'Encerrar sessão')}</Button>
+						<Button variant="ghost" className="px-3 text-[#A8AAAD] underline decoration-white/40 underline-offset-4 hover:bg-white/10 hover:text-white hover:decoration-white" onClick={onEnd}>{tr('End session', 'Encerrar sessão')}</Button>
 					</div>
 				</>
 			) : (
