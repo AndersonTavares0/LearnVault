@@ -125,22 +125,31 @@ test('a student loses a course on revocation and recovers saved notes on regrant
 		await openLesson(student, lesson);
 		await student.getByRole('button', { name: 'New note', exact: true }).click();
 		const field = student.locator('#note-draft');
+		const noteResponse = (content: string) => student.waitForResponse((response) => {
+			const request = response.request();
+			return request.method() === 'POST' && new URL(request.url()).pathname === '/api/study/notes' &&
+				request.postDataJSON()?.content === content;
+		});
 		await field.fill('Student saved note');
+		const saved = noteResponse('Student saved note');
 		await field.press('Control+Enter');
-		await expect(student.getByText('Student saved note')).toBeVisible();
+		expect((await saved).status()).toBe(201);
+		const savedNotes = student.getByRole('tabpanel', { name: /^Notes/ }).locator('ol');
+		await expect(savedNotes.getByText('Student saved note')).toBeVisible();
 		expect((await studyOf(page, origin)).notes).toEqual([]);
 		await field.fill('Student pending note');
 		const revoked = await setGrants([]);
 		await expect(revoked).toBeOK();
 		expect((await revoked.json()).allowed_course_ids).toEqual([]);
-		const saved = student.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/study/notes');
+		await expect(student.getByRole('button', { name: 'Save note', exact: true })).toBeEnabled();
+		const rejected = noteResponse('Student pending note');
 		await field.press('Control+Enter');
-		expect((await saved).status()).toBe(404);
+		expect((await rejected).status()).toBe(404);
 		expect((await studyOf(student, origin)).notes).toEqual([]);
 		await expect(await setGrants([lesson.courseId])).toBeOK();
 		await student.reload();
-		await expect(student.getByText('Student saved note')).toBeVisible();
-		await expect(student.getByText('Student pending note')).toHaveCount(0);
+		await expect(savedNotes.getByText('Student saved note')).toBeVisible();
+		await expect(savedNotes.getByText('Student pending note')).toHaveCount(0);
 	} finally {
 		await viewer.close();
 	}
