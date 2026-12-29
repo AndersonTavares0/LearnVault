@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { safeStorage } from '@/app/preferences';
-import { transport, type User } from '@/lib/transport';
+import { tr } from '@/lib/i18n';
+import { transport, transportKind, type User } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 
 const avatarKey = (userId: string) => `learnvault_avatar_${userId}`;
@@ -28,6 +29,7 @@ export function writeAvatarVersion(userId: string, version: number) {
 }
 
 export function userDisplayLabel(user: Pick<User, 'username' | 'displayName'> | null | undefined): string {
+	if (user && transportKind === 'desktop') return tr('Local library', 'Biblioteca local');
 	const display = user?.displayName?.trim();
 	return display || user?.username || '';
 }

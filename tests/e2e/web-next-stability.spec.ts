@@ -17,12 +17,11 @@ test('plain sqlite backup downloads and restores without requiring a password, a
 	const csp = collectCspViolations(page);
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
-	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
 	await page.getByRole('link', { name: 'Start course' }).click();
 	await page.getByRole('tab', { name: /^Notes/ }).click();
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	await page.getByLabel(/Note at/).fill('Backup persistence note');
 	await page.getByRole('button', { name: 'Save note' }).click();
 	await expect(page.getByText('Backup persistence note', { exact: true })).toBeVisible();
@@ -84,8 +83,6 @@ test('optional encrypted backup handles wrong passphrases safely and restores wh
 	const csp = collectCspViolations(page);
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
-	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 	await page.goto(`${origin}/#/settings`);
 	await page.getByRole('button', { name: 'Backup', exact: true }).click();
 
@@ -134,8 +131,6 @@ test('progress links to watch history, player shortcuts respect focus scope, and
 	const csp = collectCspViolations(page);
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
-	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 
 	// Watch history discoverability from Progress.
 	await page.getByRole('link', { name: 'Progress', exact: true }).click();
@@ -180,8 +175,6 @@ test('anki cloze, paste import with duplicate skip, inline session edit, and tsv
 	const csp = collectCspViolations(page);
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
-	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 
 	// Empty-state Anki import on /review via paste preview (including a Cloze card and duplicate check).
 	await page.getByRole('link', { name: 'Review', exact: true }).click();
@@ -224,8 +217,6 @@ test('anki cloze, paste import with duplicate skip, inline session edit, and tsv
 test('anki import retries only the unsaved cards after a partial failure, even with duplicate skipping off', async ({ page, origin }) => {
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
-	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 	await page.getByRole('link', { name: 'Review', exact: true }).click();
 	await page.getByRole('button', { name: /Import from Anki/ }).click();
 	await page.getByRole('button', { name: 'Paste from Anki' }).click();
@@ -260,11 +251,10 @@ test('anki import retries only the unsaved cards after a partial failure, even w
 test('saving and cancelling a lesson note returns keyboard focus to the opener', async ({ page, origin }) => {
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await page.getByRole('button', { name: 'Refresh courses' }).click();
-	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 	await page.getByRole('link', { name: 'Course', exact: true }).click();
 	await page.getByRole('link', { name: /^Start course / }).press('Enter');
 	await page.getByRole('tab', { name: /^Notes/ }).press('Enter');
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	const draft = page.getByRole('textbox', { name: /Note at/ });
 	await draft.click();
 	await page.keyboard.type('Synthetic QA note');
@@ -287,7 +277,7 @@ test('saving and cancelling a lesson note returns keyboard focus to the opener',
 	await remove.press('Enter');
 	await expect(page.getByRole('alertdialog')).toHaveCount(0);
 	await expect(page.getByText('Synthetic QA note edited')).toBeHidden();
-	await expect(draft).toBeFocused();
+	await expect(page.getByRole('button', { name: 'Close editor' })).toBeFocused();
 	await page.getByRole('button', { name: 'Undo' }).click();
 	await expect(page.getByText('Synthetic QA note edited')).toBeVisible();
 	// A pointer resting where the next toast opens would pause its timer.

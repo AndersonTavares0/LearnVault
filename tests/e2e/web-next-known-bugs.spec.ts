@@ -20,6 +20,7 @@ const playToEnd = (page: Page) => page.locator('video').evaluate((element: HTMLV
 test('a note being written survives an expired session', async ({ page, origin, context }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	const editor = page.locator('#note-draft');
 	await editor.fill('Ten minutes of thinking');
 	await context.clearCookies();
@@ -34,6 +35,7 @@ test('a note being written survives an expired session', async ({ page, origin, 
 test('a note being written survives a visit to another lesson', async ({ page, origin }) => {
 	const [first, second] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, first);
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	await page.locator('#note-draft').fill('Half a thought');
 	await openLesson(page, second);
 	await expect(page.getByRole('heading', { level: 1, name: 'Next' })).toBeVisible();
@@ -46,6 +48,7 @@ test('autoplay does not leave the lesson while a note is being written', async (
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
 	await page.locator('label', { hasText: 'Autoplay next' }).click();
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	await page.locator('#note-draft').fill('Still typing');
 	await playToEnd(page);
 	await expect(page.getByRole('button', { name: 'Completed', exact: true })).toBeVisible();
@@ -60,6 +63,7 @@ test('text typed while a note is being saved is kept', async ({ page, origin }) 
 		if (route.request().method() === 'POST') await new Promise((done) => setTimeout(done, 1000));
 		await route.fallback();
 	});
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	const editor = page.locator('#note-draft');
 	await editor.fill('First idea');
 	await editor.press('Control+Enter');
@@ -112,6 +116,7 @@ test('a running focus block is not credited to the next account', async ({ page,
 	await page.reload();
 	await page.getByRole('button', { name: 'Account: admin' }).click();
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
 	await signIn(page, origin, 'ana', 'a long student passphrase');
 	await page.waitForTimeout(3500); // the block ends after three seconds
 	expect(await focusSessions(page, origin)).toHaveLength(0);
@@ -176,6 +181,37 @@ namesTest('subtitles load when a folder has # in its name', async ({ page, origi
 	const [lesson] = await signInWithLessons(page, origin, 4);
 	await openLesson(page, lesson);
 	await expect(page.locator('track')).toHaveCount(1);
+});
+
+namesTest('the player opens the visible transcript with the keyboard on a tablet', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 768, height: 900 });
+	const [lesson] = await signInWithLessons(page, origin, 4);
+	await openLesson(page, lesson);
+	const button = page.getByRole('button', { name: 'Transcript', exact: true });
+	await button.press('Enter');
+	await expect(button).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByRole('tab', { name: 'Transcript' })).toBeFocused();
+	await expect(page.getByRole('searchbox', { name: 'Search the transcript' })).toBeVisible();
+	await page.getByRole('button', { name: 'Play from 0:00' }).press('Enter');
+	await button.press('Enter');
+	await expect(button).toHaveAttribute('aria-pressed', 'false');
+	await expect(page.getByRole('searchbox', { name: 'Search the transcript' })).toBeHidden();
+	await button.press('Enter');
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByRole('searchbox', { name: 'Find a lesson' })).toBeVisible();
+});
+
+namesTest('the player keeps curriculum numbers when searching for lessons', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const [lesson] = await signInWithLessons(page, origin, 4);
+	await openLesson(page, lesson);
+	const search = page.getByRole('searchbox', { name: 'Find a lesson' });
+	await search.fill('3D');
+	await expect(page.getByRole('link', { name: 'Open lesson 1.2 3D view' })).toBeVisible();
+	await page.locator('summary').filter({ hasText: 'C# basics' }).click();
+	await search.fill('30');
+	await expect(page.getByRole('link', { name: 'Open lesson 1.3 30 days of code' })).toBeVisible();
 });
 
 namesTest('an audio file with # in its name uses the audio player', async ({ page, origin }) => {
