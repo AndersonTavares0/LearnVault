@@ -42,6 +42,7 @@ function syncFailure(code: string): string {
 		case 'sync_server_outdated': return tr('This server is too old for sync. Update the server; your queue is kept.', 'Este servidor é antigo demais para sincronizar. Atualize o servidor; sua fila foi mantida.');
 		case 'sync_rejected': return tr('The server rejected some changes; they stay queued.', 'O servidor recusou algumas mudanças; elas continuam na fila.');
 		case 'sync_in_progress': return tr('A sync is already running.', 'Já existe uma sincronização em andamento.');
+		case 'sync_cancelled': return tr('The account or server changed during sync; the next sync starts over.', 'A conta ou o servidor mudou durante a sincronização; a próxima sincronização recomeça.');
 		default: return tr('Sync failed. The queue is kept for the next attempt.', 'A sincronização falhou. A fila é mantida para a próxima tentativa.');
 	}
 }
