@@ -136,7 +136,7 @@ pub use sync::{
     push_operations_for_user, queue_bookmark_create, queue_bookmark_delete, queue_completed,
     queue_flashcard_create, queue_flashcard_delete, queue_flashcard_update, queue_note_create,
     queue_note_delete, queue_note_update, queue_position, queue_preference, queue_review,
-    queue_review_undo, store_sync_media_pairs, sync_state,
+    queue_review_undo, reset_pull_cursor, store_sync_media_pairs, sync_state,
 };
 
 /// Exposes the raw SQLite migration steps for integration tests.

@@ -5,7 +5,7 @@ use learnvault_core::{
     apply_operations, enqueue_operation, pending_count, pending_operations, pull_operations,
     push_operations, queue_bookmark_create, queue_bookmark_delete, queue_completed,
     queue_flashcard_create, queue_flashcard_delete, queue_note_create, queue_note_delete,
-    queue_position, queue_review, set_completed, sync_state,
+    queue_position, queue_review, reset_pull_cursor, set_completed, sync_state,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -1468,5 +1468,38 @@ fn apply_review_preserves_schedule_when_reviewed_early_except_again() -> TestRes
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     assert_eq!((interval_after_again, due_after_again), (0, reset_at + 600));
+    Ok(())
+}
+
+#[test]
+fn reset_pull_cursor_rewinds_cursor_and_preserves_device_id() -> TestResult {
+    let db = database();
+    let initial = sync_state(&db, OWNER)?;
+    let operation = SyncOperation {
+        seq: 12,
+        op_id: "op-reset-1".to_owned(),
+        device_id: "other-device".to_owned(),
+        client_at: 100,
+        payload: progress("m1", 30, false),
+    };
+    apply_operations(&db, OWNER, &[operation], 12)?;
+    assert_eq!(sync_state(&db, OWNER)?.pull_cursor, 12);
+
+    reset_pull_cursor(&db, OWNER)?;
+    let after_reset = sync_state(&db, OWNER)?;
+    assert_eq!(after_reset.device_id, initial.device_id);
+    assert_eq!(after_reset.pull_cursor, 0);
+
+    let replayed = SyncOperation {
+        seq: 3,
+        op_id: "op-reset-2".to_owned(),
+        device_id: "other-device".to_owned(),
+        client_at: 110,
+        payload: progress("m1", 45, false),
+    };
+    apply_operations(&db, OWNER, &[replayed], 3)?;
+    let after_replay = sync_state(&db, OWNER)?;
+    assert_eq!(after_replay.device_id, initial.device_id);
+    assert_eq!(after_replay.pull_cursor, 3);
     Ok(())
 }
