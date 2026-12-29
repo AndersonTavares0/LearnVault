@@ -39,7 +39,7 @@ export function CoursePicker({ stats, to, now }: { stats: Map<string, DeckStats>
 	const [showEmpty, setShowEmpty] = useState(false);
 	const [showAll, setShowAll] = useState(false);
 	const favoriteIds = useMemo(() => new Set(favorites.data?.courseIds ?? []), [favorites.data]);
-	const entries = useMemo(() => buildLibrary({ catalog: catalog.data, recent: recent.data ?? [], favoriteCourseIds: favoriteIds, query: '', filter: 'all', category: null }).entries, [catalog.data, recent.data, favoriteIds]);
+	const entries = useMemo(() => buildLibrary({ catalog: catalog.data, recent: recent.data ?? [], favoriteCourseIds: favoriteIds }).entries, [catalog.data, recent.data, favoriteIds]);
 	const decks = useMemo(() => {
 		const rows = entries.filter((entry) => stats.has(entry.courseId)).map((entry) => ({ id: entry.courseId, title: entry.course.title, course: entry.course as typeof entry.course | null, favorite: entry.favorite, ...stats.get(entry.courseId)! }));
 		if (stats.has(GONE)) rows.push({ id: GONE, title: tr('Lessons no longer in the library', 'Aulas que não estão mais na biblioteca'), course: null, favorite: false, ...stats.get(GONE)! });
