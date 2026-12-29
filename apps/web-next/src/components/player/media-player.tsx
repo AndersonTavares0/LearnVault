@@ -183,6 +183,9 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const unsaved = useRef<number | null>(null);
 	const appliedStart = useRef<string | null>(null);
 	const restartAt = useRef(0);
+	// Chromium pauses the element when `src` changes; this remembers that playback was on
+	// before a deliberate stream swap so the next source can start playing right away.
+	const resumeAfterSourceChange = useRef(false);
 	// Once playback got anywhere, a new saved position (often this tab's own) must not move it.
 	const underWay = useRef(false);
 	const markAt = (at: number) => {
@@ -277,6 +280,12 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 
 	const activeSource = playable && transcode ? transport.transcodeUrl(playable, courseId, transcode.offset, transcode.reencode) ?? source : source;
 	const absoluteTime = () => (media.current?.currentTime ?? 0) + (transcode?.offset ?? 0);
+	const changeTranscode = (next: { offset: number; reencode: boolean } | null) => {
+		const element = media.current;
+		resumeAfterSourceChange.current = playing || Boolean(element && !element.paused);
+		if (next === null) restartAt.current = absoluteTime();
+		setTranscode(next);
+	};
 
 	// Applies the start position once the element knows its duration. A saved one inside the
 	// last two seconds means the lesson was finished, so playback starts from the beginning.
@@ -310,7 +319,17 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		underWay.current = false;
 		lastSave.current = 0;
 		unsaved.current = null;
+		resumeAfterSourceChange.current = false;
 	}, [source]);
+	const lastActiveSource = useRef(activeSource);
+	useEffect(() => {
+		if (lastActiveSource.current === activeSource) return;
+		lastActiveSource.current = activeSource;
+		if (!resumeAfterSourceChange.current) return;
+		resumeAfterSourceChange.current = false;
+		const request = media.current?.play();
+		if (request) void request.catch(() => undefined);
+	}, [activeSource]);
 
 	const seek = (seconds: number) => {
 		const element = media.current;
@@ -318,7 +337,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		const duration = transcode ? total : element.duration;
 		const target = Math.max(0, duration > 0 ? Math.min(seconds, duration) : seconds);
 		if (transcode) {
-			if (transcode.offset !== target) setTranscode({ ...transcode, offset: target });
+			if (transcode.offset !== target) changeTranscode({ ...transcode, offset: target });
 			else element.currentTime = 0;
 		} else {
 			element.currentTime = target;
@@ -397,7 +416,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			// The start is part of the stream's address, so there is no metadata to wait for.
 			const target = resumeTarget(initialPosition, playable?.durationSeconds ?? 0);
 			if (underWay.current || target <= absoluteTime()) return;
-			setTranscode({ ...transcode, offset: target });
+			changeTranscode({ ...transcode, offset: target });
 			markAt(target);
 			setNow(target);
 			onTime(target);
@@ -518,7 +537,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		setAttempt((count) => count + 1);
 	};
 	const startTranscode = (reencode: boolean) => {
-		setTranscode({ offset: absoluteTime() || lastKnown.current || initialPosition || 0, reencode });
+		changeTranscode({ offset: absoluteTime() || lastKnown.current || initialPosition || 0, reencode });
 		setErrorCode(null);
 		setAnswer(null);
 	};
@@ -876,7 +895,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 					</DropdownMenuItem>
 				)}
 				{canTranscode && (
-					<DropdownMenuItem onClick={() => (transcode ? setTranscode(null) : startTranscode(false))} className="focus:bg-white/10 focus:text-white">
+					<DropdownMenuItem onClick={() => (transcode ? changeTranscode(null) : startTranscode(false))} className="focus:bg-white/10 focus:text-white">
 						<Zap className="size-4" aria-hidden="true" />
 						<span>{transcode ? tr('Stop transcoding', 'Sair do modo de compatibilidade') : tr('Play with transcoding', 'Usar modo de compatibilidade')}</span>
 					</DropdownMenuItem>

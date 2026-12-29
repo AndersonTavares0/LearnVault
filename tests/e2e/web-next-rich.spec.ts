@@ -389,16 +389,24 @@ test('turning transcoding on and seeking keeps the bar in step with the video', 
 		expect(transcoding, 'CI e2e-server must have ffmpeg installed so transcoding is tested').toBe(true);
 	}
 	test.skip(!transcoding, 'the server has no ffmpeg, so transcoding is not offered');
+	const video = page.locator('video');
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect.poll(() => video.evaluate((element: HTMLVideoElement) => !element.paused)).toBe(true);
 	await page.getByRole('button', { name: 'Player settings' }).click();
 	const transcode = page.getByRole('menuitem', { name: 'Play with transcoding' });
 	await expect(transcode).toBeVisible();
 	await transcode.click();
-	await expect(page.locator('video')).toHaveAttribute('src', /^\/api\/media\/transcode\?/);
+	await expect(video).toHaveAttribute('src', /^\/api\/media\/transcode\?/);
+	await expect.poll(() => video.evaluate((element: HTMLVideoElement) => !element.paused)).toBe(true);
 	await expectBarMatchesVideo(page);
 	await page.getByRole('slider', { name: 'Seek' }).focus();
 	await page.keyboard.press('ArrowRight');
+	await expect.poll(() => video.evaluate((element: HTMLVideoElement) => !element.paused)).toBe(true);
 	await expectBarMatchesVideo(page);
+	await page.getByRole('button', { name: 'Player settings' }).click();
+	await page.getByRole('menuitem', { name: 'Stop transcoding' }).click();
+	await expect(video).not.toHaveAttribute('src', /^\/api\/media\/transcode\?/);
+	await expect.poll(() => video.evaluate((element: HTMLVideoElement) => !element.paused)).toBe(true);
 	await expect(page.getByRole('slider', { name: 'Seek' })).toBeVisible();
 });
 

@@ -330,6 +330,44 @@ describe('MediaPlayer preferences', () => {
 		expect(mediaSessionMock.playbackState).toBe('none');
 	});
 
+	it('keeps playback running across transcoding on, a transcoded seek and stopping transcoding', async () => {
+		vi.spyOn(transport, 'mediaCapabilities').mockResolvedValue({ transcoding: true });
+		const { client } = renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		Object.defineProperty(video, 'paused', { value: false, configurable: true });
+		Object.defineProperty(video, 'duration', { value: 200, configurable: true });
+		const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
+		fireEvent.play(video);
+		await vi.waitFor(() => expect(client.getQueryState(['media-capabilities'])?.status).toBe('success'));
+
+		fireEvent.click(screen.getByRole('button', { name: 'Player settings' }));
+		fireEvent.click(await screen.findByRole('menuitem', { name: 'Play with transcoding' }));
+		await vi.waitFor(() => expect(video.getAttribute('src')).toContain('/api/media/transcode?'));
+		await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+
+		// Seeking in transcoding mode swaps the stream; playback continues from the new one.
+		fireEvent.change(screen.getByRole('slider', { name: 'Seek' }), { target: { value: '50' } });
+		await vi.waitFor(() => expect(video.getAttribute('src')).toContain('start=50'));
+		await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+
+		// Stopping transcoding returns to the original file at the current position and keeps playing.
+		video.currentTime = 15;
+		fireEvent.click(screen.getByRole('button', { name: 'Player settings' }));
+		fireEvent.click(await screen.findByRole('menuitem', { name: 'Stop transcoding' }));
+		await vi.waitFor(() => expect(video.getAttribute('src')).not.toContain('/api/media/transcode'));
+		await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(3));
+		fireEvent.loadedMetadata(video);
+		expect(video.currentTime).toBe(65);
+
+		// A paused element stays paused when the stream changes.
+		Object.defineProperty(video, 'paused', { value: true, configurable: true });
+		fireEvent.pause(video);
+		fireEvent.click(screen.getByRole('button', { name: 'Player settings' }));
+		fireEvent.click(await screen.findByRole('menuitem', { name: 'Play with transcoding' }));
+		await vi.waitFor(() => expect(video.getAttribute('src')).toContain('/api/media/transcode?'));
+		expect(play).toHaveBeenCalledTimes(3);
+	});
+
 	it('resumes a transcoded stream once when the saved position arrives after it started', async () => {
 		vi.spyOn(transport, 'mediaCapabilities').mockResolvedValue({ transcoding: true });
 		const saved = (positionSeconds: number) => ({ mediaId: 'one.mp4', positionSeconds, completed: false, updatedAt: 1, recorded: true });
