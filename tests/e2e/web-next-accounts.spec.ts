@@ -110,3 +110,38 @@ test('a note being edited on the Notes page waits for its owner too', async ({ p
 	await page.goto(`${origin}/#/notes`);
 	await expect(page.getByRole('textbox', { name: /note/i })).toHaveValue('Admin only, longer');
 });
+
+test('a student loses a course on revocation and recovers saved notes on regrant', async ({ page, browser, origin }) => {
+	const [lesson] = await signInWithLessons(page, origin, 2);
+	const admin = { headers: { Origin: origin } };
+	const created = await page.request.post(origin + '/api/admin/users', { ...admin, data: { username: 'ana', password: ANA, allowed_course_ids: [lesson.courseId] } });
+	await expect(created).toBeOK();
+	const { user_id: studentId } = await created.json();
+	const setGrants = (ids: string[]) => page.request.put(origin + '/api/admin/users/' + studentId + '/courses', { ...admin, data: { allowed_course_ids: ids } });
+	const viewer = await browser.newContext();
+	try {
+		const student = await viewer.newPage();
+		await signIn(student, origin, 'ana', ANA);
+		await openLesson(student, lesson);
+		await student.getByRole('button', { name: 'New note', exact: true }).click();
+		const field = student.locator('#note-draft');
+		await field.fill('Student saved note');
+		await field.press('Control+Enter');
+		await expect(student.getByText('Student saved note')).toBeVisible();
+		expect((await studyOf(page, origin)).notes).toEqual([]);
+		await field.fill('Student pending note');
+		const revoked = await setGrants([]);
+		await expect(revoked).toBeOK();
+		expect((await revoked.json()).allowed_course_ids).toEqual([]);
+		const saved = student.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/study/notes');
+		await field.press('Control+Enter');
+		expect((await saved).status()).toBe(404);
+		expect((await studyOf(student, origin)).notes).toEqual([]);
+		await expect(await setGrants([lesson.courseId])).toBeOK();
+		await student.reload();
+		await expect(student.getByText('Student saved note')).toBeVisible();
+		await expect(student.getByText('Student pending note')).toHaveCount(0);
+	} finally {
+		await viewer.close();
+	}
+});
