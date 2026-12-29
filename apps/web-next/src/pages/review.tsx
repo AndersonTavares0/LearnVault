@@ -397,11 +397,10 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 			setEditingCardId(null);
 			setDone((value) => value + 1);
 			setEndedAt(nowMs());
-		},
-		onError: () => {
-			requestAnimationFrame(() => retryRef.current?.focus());
 		}
 	});
+	// An effect, because the retry button exists only once the failure is on screen.
+	useEffect(() => { if (review.isError) retryRef.current?.focus(); }, [review.isError]);
 	const undoReview = useMutation({
 		mutationFn: async (entry: { card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean; sentToServer: boolean }) => {
 			if (!entry.sentToServer || !transport.undoFlashcardReview) return entry.card;

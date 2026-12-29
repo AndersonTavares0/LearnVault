@@ -2,7 +2,7 @@
   "name": "learnvault",
   "private": true,
   "version": "0.1.0",
-  "packageManager": "pnpm@11.28.5",
+  "packageManager": "pnpm@12.31.0",
   "license": "MIT",
   "scripts": {
     "check": "pnpm -r check",
@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@playwright/test": "1.65.1",
-    "@tauri-apps/cli": "2.12.6"
+    "@playwright/test": "1.66.1",
+    "@tauri-apps/cli": "2.13.1"
   }
 }
