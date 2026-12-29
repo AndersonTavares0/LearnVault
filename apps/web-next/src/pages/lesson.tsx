@@ -72,6 +72,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const setCompleted = useSetLessonCompleted();
 	const toggleFavorite = useToggleLessonFavorite();
 	const player = useRef<PlayerHandle | null>(null);
+	const seekTranscript = useCallback((seconds: number) => player.current?.seek(seconds), []);
 	const playerArea = useRef<HTMLDivElement>(null);
 	const tabStrip = useRef<HTMLDivElement>(null);
 	const transcriptTab = useRef<HTMLButtonElement>(null);
@@ -536,7 +537,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		/>
 	) : null;
 	const transcriptPanel = hasNotes && mediaId && playableMedia ? (
-		<Transcript key={mediaId} file={transcriptFile} courseId={courseId} mediaId={mediaId} time={time} onSeek={(seconds) => player.current?.seek(seconds)} onMakeCard={makeCard} />
+		<Transcript key={mediaId} file={transcriptFile} courseId={courseId} mediaId={mediaId} time={time} onSeek={seekTranscript} onMakeCard={makeCard} />
 	) : null;
 	const cardsPanel = hasCards && mediaId ? (
 		<Flashcards key={mediaId} mediaId={mediaId} courseId={courseId} currentTime={time} cardSeed={cardSeed} onSeek={!pdf && !text ? (seconds) => player.current?.seek(seconds) : undefined} />
