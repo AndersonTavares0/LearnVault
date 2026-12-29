@@ -469,12 +469,14 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 
 	const overlay = mobile;
 	const settled = !ready || actionsOnly || (debouncedQuery === query && !search.isPending && !search.isError);
-	const transcriptsLoading = ready && !actionsOnly && tab === 'transcripts' && transcripts.isFetching && hits.length === 0;
+	const searchesTranscripts = tab === 'all' || tab === 'transcripts';
+	const transcriptsLoading = ready && !actionsOnly && searchesTranscripts && transcripts.isFetching && items.length === 0;
 	const showPanel = open && (ready || overlay);
 	const total = items.length;
 	// Nothing chosen yet means the first row is the one Enter opens, so it is drawn as the active one.
 	const cursor = showPanel && settled && total > 0 ? Math.max(active, 0) : -1;
-	const transcriptsCapped = ready && !actionsOnly && transcriptInfo.total > TRANSCRIPT_FILES;
+	const transcriptsCapped = ready && !actionsOnly && searchesTranscripts && transcriptInfo.total > TRANSCRIPT_FILES;
+	const transcriptCoverage = tr(`Searched ${TRANSCRIPT_FILES} of ${transcriptInfo.total} subtitle files.`, `Busca feita em ${TRANSCRIPT_FILES} de ${transcriptInfo.total} legendas.`);
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (dismiss(event)) return;
@@ -593,8 +595,8 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 					{ready && settled && !transcriptsLoading && total === 0 && (
 						<div role="status" className="space-y-3 px-4 py-5 text-sm">
 							<div className="space-y-1">
-								<p className="font-medium text-foreground">{tr(`Nothing for “${trimmed}”.`, `Nada para “${trimmed}”.`)}</p>
-								<p className="text-muted-foreground">{tr('Check the spelling or try one word.', 'Confira a grafia ou tente uma só palavra.')}</p>
+								<p className="font-medium text-foreground">{transcriptsCapped ? tr(`No matches for “${trimmed}” in the content searched.`, `Nenhum resultado para “${trimmed}” no conteúdo consultado.`) : tr(`Nothing for “${trimmed}”.`, `Nada para “${trimmed}”.`)}</p>
+								<p className="text-muted-foreground">{transcriptsCapped ? transcriptCoverage : tr('Check the spelling or try one word.', 'Confira a grafia ou tente uma só palavra.')}</p>
 							</div>
 							<div className="flex flex-wrap gap-2">
 								{tab !== 'all' && <Button type="button" variant="outline" size="sm" onClick={() => { setTab('all'); setActive(-1); }}>{tr('Search everywhere', 'Buscar em tudo')}</Button>}
@@ -607,8 +609,8 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 						<p className="px-4 pt-2 text-xs text-muted-foreground tabular-nums">{total === 1 ? tr('1 result', '1 resultado') : tr(`${total} results`, `${total} resultados`)}</p>
 					)}
 					{settled && <Sections visible={visible} cursor={cursor} query={query} resume={resume} pdfNoteIds={pdfNoteIds} documentKinds={documentKinds} onPick={openItem} />}
-					{transcriptsCapped && settled && (tab === 'all' || tab === 'transcripts') && (
-						<p className="px-4 pt-2 pb-1 text-xs text-muted-foreground tabular-nums">{tr(`Searched ${TRANSCRIPT_FILES} of ${transcriptInfo.total} subtitle files.`, `Busca feita em ${TRANSCRIPT_FILES} de ${transcriptInfo.total} legendas.`)}</p>
+					{transcriptsCapped && settled && total > 0 && (
+						<p className="px-4 pt-2 pb-1 text-xs text-muted-foreground tabular-nums">{transcriptCoverage}</p>
 					)}
 				</div>
 				</>
