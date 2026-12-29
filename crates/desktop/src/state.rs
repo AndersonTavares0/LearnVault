@@ -10,7 +10,7 @@
 //! never to the database nor to the course folders.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use learnvault_core::{CourseRoot, Database, SyncOperation, SyncOperationInput};
@@ -49,6 +49,8 @@ pub struct DesktopState {
     sync_file: PathBuf,
     sync: Arc<Mutex<SyncSettings>>,
     sync_flight: Arc<SyncFlight>,
+    /// Bumped under the sync and database locks whenever the account or server changes.
+    sync_epoch: Arc<AtomicU64>,
     sync_result: Arc<Mutex<Option<SyncResultDto>>>,
     pending_update: Arc<Mutex<Option<PendingUpdate>>>,
 }
@@ -106,6 +108,7 @@ impl DesktopState {
             sync_file,
             sync: Arc::new(Mutex::new(sync)),
             sync_flight: Arc::new(SyncFlight::default()),
+            sync_epoch: Arc::new(AtomicU64::new(0)),
             sync_result: Arc::new(Mutex::new(None)),
             pending_update: Arc::new(Mutex::new(None)),
         })
@@ -595,9 +598,24 @@ impl DesktopState {
         {
             let mut settings = self.sync.lock().map_err(|_| IpcError::sync_unavailable())?;
             if settings.server_url != normalized {
-                settings.server_url = normalized;
-                settings.session.clear();
-                sync::store_settings(&self.sync_file, &settings)?;
+                // Holding the database lock while bumping the epoch prevents an in-flight
+                // run from applying a cursor or operations after the server changed.
+                let database = self
+                    .database
+                    .lock()
+                    .map_err(|_| IpcError::database_unavailable())?;
+                self.sync_epoch.fetch_add(1, Ordering::SeqCst);
+                sync::reset_cursor(&database)?;
+                let mut next = settings.clone();
+                next.server_url = normalized;
+                next.session.clear();
+                sync::store_settings(&self.sync_file, &next)?;
+                *settings = next;
+                *self
+                    .sync_result
+                    .lock()
+                    .map_err(|_| IpcError::sync_unavailable())? = None;
+                drop(database);
             }
         }
         self.sync_state()
@@ -620,8 +638,24 @@ impl DesktopState {
             if guard.server_url != settings.server_url {
                 return Err(IpcError::invalid_sync_server());
             }
-            guard.session = session;
-            sync::store_settings(&self.sync_file, &guard)?;
+            // A new session starts from the beginning of this account's journal, so a cursor
+            // left by another account cannot skip its older operations. Bumping the epoch under
+            // the database lock also cancels any run that was still using the previous session.
+            let database = self
+                .database
+                .lock()
+                .map_err(|_| IpcError::database_unavailable())?;
+            self.sync_epoch.fetch_add(1, Ordering::SeqCst);
+            sync::reset_cursor(&database)?;
+            let mut next = guard.clone();
+            next.session = session;
+            sync::store_settings(&self.sync_file, &next)?;
+            *guard = next;
+            *self
+                .sync_result
+                .lock()
+                .map_err(|_| IpcError::sync_unavailable())? = None;
+            drop(database);
         }
         self.sync_state()
     }
@@ -638,13 +672,21 @@ impl DesktopState {
         }
         {
             let mut guard = self.sync.lock().map_err(|_| IpcError::sync_unavailable())?;
-            guard.session.clear();
-            sync::store_settings(&self.sync_file, &guard)?;
+            let database = self
+                .database
+                .lock()
+                .map_err(|_| IpcError::database_unavailable())?;
+            self.sync_epoch.fetch_add(1, Ordering::SeqCst);
+            let mut next = guard.clone();
+            next.session.clear();
+            sync::store_settings(&self.sync_file, &next)?;
+            *guard = next;
+            *self
+                .sync_result
+                .lock()
+                .map_err(|_| IpcError::sync_unavailable())? = None;
+            drop(database);
         }
-        *self
-            .sync_result
-            .lock()
-            .map_err(|_| IpcError::sync_unavailable())? = None;
         self.sync_state()
     }
 
@@ -654,25 +696,43 @@ impl DesktopState {
         let Some(_flight) = self.sync_flight.try_begin() else {
             return self.summary_with_error("sync_in_progress");
         };
-        let settings = self
-            .sync
-            .lock()
-            .map_err(|_| IpcError::sync_unavailable())?
-            .clone();
-        let result = sync::run(&self.database, &settings.server_url, &settings.session);
+        let (settings, epoch) = {
+            let guard = self.sync.lock().map_err(|_| IpcError::sync_unavailable())?;
+            (guard.clone(), self.sync_epoch.load(Ordering::SeqCst))
+        };
+        let result = sync::run_checked(
+            &self.database,
+            &settings.server_url,
+            &settings.session,
+            || self.sync_epoch.load(Ordering::SeqCst) == epoch,
+        );
         let summary = match result {
             Ok(result) => result,
+            Err(SyncFailure::Cancelled) => {
+                return self.summary_with_error("sync_cancelled");
+            }
             Err(failure) => {
                 if failure == SyncFailure::Unauthorized {
-                    self.clear_session_if(&settings.server_url);
+                    self.clear_session_if(&settings.server_url, &settings.session, epoch);
+                }
+                if self.sync_epoch.load(Ordering::SeqCst) != epoch {
+                    return self.summary_with_error("sync_cancelled");
                 }
                 self.summary_with_error(failure.code())?
             }
         };
-        *self
-            .sync_result
-            .lock()
-            .map_err(|_| IpcError::sync_unavailable())? = Some(summary.clone());
+        if self.sync_epoch.load(Ordering::SeqCst) != epoch {
+            return self.summary_with_error("sync_cancelled");
+        }
+        {
+            let _guard = self.sync.lock().map_err(|_| IpcError::sync_unavailable())?;
+            if self.sync_epoch.load(Ordering::SeqCst) == epoch {
+                *self
+                    .sync_result
+                    .lock()
+                    .map_err(|_| IpcError::sync_unavailable())? = Some(summary.clone());
+            }
+        }
         Ok(summary)
     }
 
@@ -692,9 +752,11 @@ impl DesktopState {
         })
     }
 
-    fn clear_session_if(&self, server_url: &str) {
+    fn clear_session_if(&self, server_url: &str, session: &str, epoch: u64) {
         if let Ok(mut settings) = self.sync.lock()
+            && self.sync_epoch.load(Ordering::SeqCst) == epoch
             && settings.server_url == server_url
+            && settings.session == session
         {
             settings.session.clear();
             let _ = sync::store_settings(&self.sync_file, &settings);

@@ -5,7 +5,7 @@ use learnvault_core::{
     Database, KeyMode, SyncOperation, SyncOperationInput, SyncPayload, apply_operations,
     pull_operations, push_operations,
 };
-use learnvault_desktop::{IpcErrorCode, study, sync};
+use learnvault_desktop::{DesktopState, IpcErrorCode, study, sync};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -29,6 +29,18 @@ fn seed(db: &Database) {
              VALUES ('m1', 'library-1', 'curso/aula.mp4', '{key}', 1024, 1760000000, 'available');"
         ))
         .unwrap();
+}
+
+/// Seeds one media row with a shared content hash so the two databases pair it during sync.
+fn seed_sync_media(db: &Database, media_id: &str, library_id: &str) -> TestResult {
+    let key =
+        learnvault_core::paths::relative_path_key("curso/aula.mp4", KeyMode::for_host()).unwrap();
+    db.connection().execute_batch(&format!(
+        "INSERT OR IGNORE INTO library (library_id, available) VALUES ('{library_id}', 1);
+         INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability, content_hash)
+         VALUES ('{media_id}', '{library_id}', 'curso/aula.mp4', '{key}', 4096, 1760000000, 'available', 'hash-shared');"
+    ))?;
+    Ok(())
 }
 
 #[test]
@@ -753,6 +765,402 @@ fn server_restore_rewinds_persisted_pull_cursor_and_avoids_repeated_replays() ->
     assert_eq!(
         ok(sync::state(&desktop_mutex.lock().unwrap()))?.pull_cursor,
         2
+    );
+    Ok(())
+}
+
+/// Loopback server with two accounts selected by the session cookie from `POST /api/login`.
+fn spawn_account_server(
+    server_db: std::sync::Arc<std::sync::Mutex<Database>>,
+) -> (String, std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    spawn_account_server_with_hook(server_db, |_| {})
+}
+
+/// Same server, calling `on_pull` with the account before answering a pull request.
+fn spawn_account_server_with_hook(
+    server_db: std::sync::Arc<std::sync::Mutex<Database>>,
+    on_pull: impl Fn(&str) + Send + Sync + 'static,
+) -> (String, std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let addr = listener.local_addr().expect("local addr");
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let stop_thread = stop.clone();
+    let on_pull = std::sync::Arc::new(on_pull);
+
+    std::thread::spawn(move || {
+        while !stop_thread.load(Ordering::SeqCst) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                continue;
+            };
+            let _ = stream.set_nonblocking(false);
+            let server_db = server_db.clone();
+            let on_pull = on_pull.clone();
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request_line = String::new();
+                if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
+                    return;
+                }
+                let mut parts = request_line.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let target = parts.next().unwrap_or("");
+                let mut content_length = 0usize;
+                let mut cookie = String::new();
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0
+                        || line == "\r\n"
+                        || line == "\n"
+                    {
+                        break;
+                    }
+                    let lower = line.to_ascii_lowercase();
+                    if let Some(value) = lower.strip_prefix("content-length:") {
+                        content_length = value.trim().parse().unwrap_or(0);
+                    }
+                    if lower.starts_with("cookie:") {
+                        cookie = line
+                            .split_once(':')
+                            .map_or(String::new(), |(_, value)| value.trim().to_owned());
+                    }
+                }
+                let mut body_bytes = vec![0u8; content_length];
+                if content_length > 0 {
+                    let _ = reader.read_exact(&mut body_bytes);
+                }
+                let session_user = cookie.split(';').find_map(|pair| {
+                    pair.trim()
+                        .strip_prefix("learnvault_session=")
+                        .map(str::to_owned)
+                });
+                let (status, resp_body, set_cookie): (&str, String, Option<&str>) = if method
+                    == "POST"
+                    && target == "/api/login"
+                {
+                    let body: serde_json::Value =
+                        serde_json::from_slice(&body_bytes).unwrap_or_default();
+                    match body["username"].as_str() {
+                        Some("alice") => (
+                            "200 OK",
+                            r#"{"ok":true}"#.to_owned(),
+                            Some("learnvault_session=usr-a; Path=/; HttpOnly"),
+                        ),
+                        Some("bob") => (
+                            "200 OK",
+                            r#"{"ok":true}"#.to_owned(),
+                            Some("learnvault_session=usr-b; Path=/; HttpOnly"),
+                        ),
+                        _ => (
+                            "401 Unauthorized",
+                            r#"{"error":"invalid_credentials"}"#.to_owned(),
+                            None,
+                        ),
+                    }
+                } else if method == "POST" && target == "/api/logout" {
+                    ("200 OK", r#"{"ok":true}"#.to_owned(), None)
+                } else if let Some(user_id) = session_user
+                    .as_deref()
+                    .filter(|user| *user == "usr-a" || *user == "usr-b")
+                {
+                    if method == "GET" && target == "/api/sync/media" {
+                        let db = server_db.lock().unwrap();
+                        let items =
+                            learnvault_core::list_sync_media_for_user(&db, user_id, true).unwrap();
+                        (
+                            "200 OK",
+                            serde_json::json!({
+                                "protocol": learnvault_core::SYNC_PROTOCOL_VERSION,
+                                "items": items
+                            })
+                            .to_string(),
+                            None,
+                        )
+                    } else if method == "POST" && target == "/api/sync/push" {
+                        let req: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
+                        let device_id = req["device_id"].as_str().unwrap();
+                        let ops: Vec<SyncOperationInput> =
+                            serde_json::from_value(req["operations"].clone()).unwrap();
+                        let db = server_db.lock().unwrap();
+                        let outcome = learnvault_core::push_operations_for_user(
+                            &db, user_id, true, device_id, &ops,
+                        )
+                        .unwrap();
+                        ("200 OK", serde_json::to_string(&outcome).unwrap(), None)
+                    } else if method == "GET" && target.starts_with("/api/sync/pull") {
+                        let query = target.split_once('?').map_or("", |(_, q)| q);
+                        let mut device = String::new();
+                        let mut cursor = 0i64;
+                        for pair in query.split('&') {
+                            if let Some((key, value)) = pair.split_once('=') {
+                                match key {
+                                    "device" => device = value.to_owned(),
+                                    "cursor" => cursor = value.parse().unwrap_or(0),
+                                    _ => {}
+                                }
+                            }
+                        }
+                        let batch = {
+                            let db = server_db.lock().unwrap();
+                            learnvault_core::pull_operations_for_user(
+                                &db, user_id, true, &device, cursor, 200,
+                            )
+                            .unwrap()
+                        };
+                        on_pull(user_id);
+                        ("200 OK", serde_json::to_string(&batch).unwrap(), None)
+                    } else {
+                        ("404 Not Found", r#"{"error":"not_found"}"#.to_owned(), None)
+                    }
+                } else {
+                    (
+                        "401 Unauthorized",
+                        r#"{"error":"invalid_session"}"#.to_owned(),
+                        None,
+                    )
+                };
+                let cookie_header = set_cookie
+                    .map(|value| format!("Set-Cookie: {value}\r\n"))
+                    .unwrap_or_default();
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{cookie_header}Content-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
+                    resp_body.len()
+                );
+                let _ = stream.write_all(reply.as_bytes());
+            });
+        }
+    });
+
+    (format!("http://{addr}"), stop)
+}
+
+#[test]
+fn signing_in_starts_the_new_account_from_the_beginning_of_its_journal() -> TestResult {
+    let server_dir = tempfile::tempdir()?;
+    let server_db = database(&server_dir.path().join("server.sqlite"));
+    seed_sync_media(&server_db, "remote-media", "server-lib")?;
+    let note = |op_id: &str, note_id: &str, client_at: i64| SyncOperationInput {
+        op_id: op_id.to_owned(),
+        client_at,
+        payload: SyncPayload::Note {
+            note_id: note_id.to_owned(),
+            media_id: "remote-media".to_owned(),
+            position_seconds: 10,
+            content: format!("note {note_id}"),
+            created_at: client_at,
+            updated_at: client_at,
+        },
+    };
+    // Interleaved owners: B has an older operation (seq 2) before A's latest (seq 3),
+    // and a newer one (seq 4) after it. Reusing A's cursor 3 would miss seq 2.
+    learnvault_core::push_operations_for_user(
+        &server_db,
+        "usr-a",
+        true,
+        "other-device",
+        &[note("11111111-1111-4111-8111-111111111111", "note-a1", 100)],
+    )?;
+    learnvault_core::push_operations_for_user(
+        &server_db,
+        "usr-b",
+        true,
+        "other-device",
+        &[note("22222222-2222-4222-8222-222222222222", "note-b1", 110)],
+    )?;
+    learnvault_core::push_operations_for_user(
+        &server_db,
+        "usr-a",
+        true,
+        "other-device",
+        &[note("33333333-3333-4333-8333-333333333333", "note-a2", 120)],
+    )?;
+    learnvault_core::push_operations_for_user(
+        &server_db,
+        "usr-b",
+        true,
+        "other-device",
+        &[note("44444444-4444-4444-8444-444444444444", "note-b2", 130)],
+    )?;
+
+    let server_arc = std::sync::Arc::new(std::sync::Mutex::new(server_db));
+    let (url, stop) = spawn_account_server(server_arc);
+    let dir = tempfile::tempdir()?;
+    let data_dir = dir.path().join("data");
+    let config_dir = dir.path().join("config");
+    let state = DesktopState::open(&data_dir, &config_dir).map_err(|error| format!("{error:?}"))?;
+    {
+        let local_db = database(&data_dir.join("learnvault.sqlite"));
+        seed_sync_media(&local_db, "local-m1", "local-lib")?;
+    }
+
+    ok(state.sync_configure(&url))?;
+    ok(state.sync_login("alice", "secret"))?;
+    let first = ok(state.sync_now())?;
+    assert_eq!(first.pulled, 2);
+    assert_eq!(ok(state.sync_state())?.pull_cursor, 3);
+
+    ok(state.sync_logout())?;
+    ok(state.sync_login("bob", "secret"))?;
+    assert_eq!(
+        ok(state.sync_state())?.pull_cursor,
+        0,
+        "a new account starts from the beginning of its journal"
+    );
+    let second = ok(state.sync_now())?;
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+
+    assert_eq!(second.pulled, 2, "both of Bob's operations must arrive");
+    assert_eq!(ok(state.sync_state())?.pull_cursor, 4);
+    let local_db = database(&data_dir.join("learnvault.sqlite"));
+    let mut stmt = local_db
+        .connection()
+        .prepare("SELECT content FROM study_note ORDER BY content")?;
+    let notes: Vec<String> = stmt
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    assert_eq!(
+        notes,
+        vec![
+            "note note-a1",
+            "note note-a2",
+            "note note-b1",
+            "note note-b2"
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_sync_in_flight_during_an_account_switch_cannot_apply_or_advance_the_cursor() -> TestResult {
+    let server_dir = tempfile::tempdir()?;
+    let server_db = database(&server_dir.path().join("server.sqlite"));
+    seed_sync_media(&server_db, "remote-media", "server-lib")?;
+    let note = |op_id: &str, note_id: &str, client_at: i64| SyncOperationInput {
+        op_id: op_id.to_owned(),
+        client_at,
+        payload: SyncPayload::Note {
+            note_id: note_id.to_owned(),
+            media_id: "remote-media".to_owned(),
+            position_seconds: 10,
+            content: format!("note {note_id}"),
+            created_at: client_at,
+            updated_at: client_at,
+        },
+    };
+    learnvault_core::push_operations_for_user(
+        &server_db,
+        "usr-a",
+        true,
+        "other-device",
+        &[note("11111111-1111-4111-8111-111111111111", "note-a1", 100)],
+    )?;
+    learnvault_core::push_operations_for_user(
+        &server_db,
+        "usr-b",
+        true,
+        "other-device",
+        &[note("22222222-2222-4222-8222-222222222222", "note-b1", 110)],
+    )?;
+
+    let (started_tx, started_rx) = std::sync::mpsc::channel::<()>();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let release_rx = std::sync::Arc::new(std::sync::Mutex::new(release_rx));
+    let hook_release = release_rx.clone();
+    let (url, stop) = spawn_account_server_with_hook(
+        std::sync::Arc::new(std::sync::Mutex::new(server_db)),
+        move |user_id| {
+            if user_id == "usr-a" {
+                let _ = started_tx.send(());
+                if let Ok(rx) = hook_release.lock() {
+                    let _ = rx.recv();
+                }
+            }
+        },
+    );
+
+    let dir = tempfile::tempdir()?;
+    let data_dir = dir.path().join("data");
+    let config_dir = dir.path().join("config");
+    let state = DesktopState::open(&data_dir, &config_dir).map_err(|error| format!("{error:?}"))?;
+    {
+        let local_db = database(&data_dir.join("learnvault.sqlite"));
+        seed_sync_media(&local_db, "local-m1", "local-lib")?;
+    }
+    ok(state.sync_configure(&url))?;
+    ok(state.sync_login("alice", "secret"))?;
+
+    let in_flight = state.clone();
+    let sync_thread = std::thread::spawn(move || in_flight.sync_now());
+    started_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .map_err(|_| "alice pull did not start")?;
+
+    ok(state.sync_logout())?;
+    ok(state.sync_login("bob", "secret"))?;
+    release_tx.send(()).map_err(|_| "release alice pull")?;
+    let stale = ok(sync_thread.join().map_err(|_| "sync thread panicked")?)?;
+    assert_eq!(stale.error.as_deref(), Some("sync_cancelled"));
+    let after_stale = ok(state.sync_state())?;
+    assert_eq!(
+        after_stale.pull_cursor, 0,
+        "the stale run must not advance the new account's cursor"
+    );
+    assert!(
+        after_stale.signed_in,
+        "the stale run must not clear the new account's session"
+    );
+
+    let bob = ok(state.sync_now())?;
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(bob.pulled, 1);
+    assert_eq!(ok(state.sync_state())?.pull_cursor, 2);
+    let local_db = database(&data_dir.join("learnvault.sqlite"));
+    let mut stmt = local_db
+        .connection()
+        .prepare("SELECT content FROM study_note ORDER BY content")?;
+    let notes: Vec<String> = stmt
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    assert_eq!(notes, vec!["note note-b1"]);
+    Ok(())
+}
+
+#[test]
+fn changing_the_server_address_rewinds_the_pull_cursor() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let state = DesktopState::open(&dir.path().join("data"), &dir.path().join("config"))
+        .map_err(|error| format!("{error:?}"))?;
+    ok(state.sync_configure("http://127.0.0.1:8090"))?;
+    let operation = SyncOperation {
+        seq: 7,
+        op_id: "op-ghost".to_owned(),
+        device_id: "device-other".to_owned(),
+        client_at: 100,
+        payload: SyncPayload::Progress {
+            media_id: "missing".to_owned(),
+            position_seconds: 5,
+            completed: false,
+        },
+    };
+    assert_eq!(ok(state.sync_apply(&[operation], 7))?, 1);
+    assert_eq!(ok(state.sync_state())?.pull_cursor, 7);
+
+    ok(state.sync_configure("http://127.0.0.1:8090"))?;
+    assert_eq!(
+        ok(state.sync_state())?.pull_cursor,
+        7,
+        "the same server keeps its cursor"
+    );
+    ok(state.sync_configure("http://127.0.0.1:8091"))?;
+    assert_eq!(
+        ok(state.sync_state())?.pull_cursor,
+        0,
+        "a new server starts from the beginning"
     );
     Ok(())
 }

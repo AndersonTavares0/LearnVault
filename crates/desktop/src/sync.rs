@@ -81,6 +81,8 @@ pub enum SyncFailure {
     Unavailable,
     /// Local database failure.
     Local,
+    /// The configured account or server changed while the run was in flight.
+    Cancelled,
 }
 
 impl SyncFailure {
@@ -92,6 +94,7 @@ impl SyncFailure {
             Self::CredentialsRequired => "credentials_change_required",
             Self::ServerOutdated => "sync_server_outdated",
             Self::Rejected => "sync_rejected",
+            Self::Cancelled => "sync_cancelled",
             Self::Unavailable | Self::Local => "sync_unavailable",
         }
     }
@@ -264,8 +267,23 @@ pub fn run(
     server_url: &str,
     session: &str,
 ) -> Result<SyncResultDto, SyncFailure> {
+    run_checked(database, server_url, session, || true)
+}
+
+/// Like [`run`], but aborts before local writes once `current` reports the account/server
+/// changed. The check runs under the database lock, matching how account changes invalidate
+/// an in-flight run.
+pub(crate) fn run_checked(
+    database: &std::sync::Mutex<Database>,
+    server_url: &str,
+    session: &str,
+    current: impl Fn() -> bool,
+) -> Result<SyncResultDto, SyncFailure> {
     if server_url.trim().is_empty() || session.is_empty() {
         return Err(SyncFailure::NotConfigured);
+    }
+    if !current() {
+        return Err(SyncFailure::Cancelled);
     }
     let base = validate_server_url(server_url).map_err(|_| SyncFailure::NotConfigured)?;
     let origin = origin_of(&base).map_err(|_| SyncFailure::NotConfigured)?;
@@ -274,6 +292,9 @@ pub fn run(
     let remote_media = fetch_remote_media(&client, &base, &origin, session)?;
     let (state, local_to_remote, remote_to_local, new_pairs_added) = {
         let db = database.lock().map_err(|_| SyncFailure::Local)?;
+        if !current() {
+            return Err(SyncFailure::Cancelled);
+        }
         let state =
             learnvault_core::sync_state(&db, LOCAL_OWNER_ID).map_err(|_| SyncFailure::Local)?;
         let local_media =
@@ -297,6 +318,9 @@ pub fn run(
     loop {
         let operations = {
             let db = database.lock().map_err(|_| SyncFailure::Local)?;
+            if !current() {
+                return Err(SyncFailure::Cancelled);
+            }
             // Fetch pending operations in order; skip ones whose local media is not yet paired.
             learnvault_core::pending_operations(
                 &db,
@@ -349,6 +373,9 @@ pub fn run(
             };
             if !ack_ids.is_empty() {
                 let db = database.lock().map_err(|_| SyncFailure::Local)?;
+                if !current() {
+                    return Err(SyncFailure::Cancelled);
+                }
                 learnvault_core::acknowledge_operations(&db, LOCAL_OWNER_ID, &ack_ids)
                     .map_err(|_| SyncFailure::Local)?;
                 // Account for removed rows in our offset.
@@ -370,6 +397,9 @@ pub fn run(
     let mut pulled = 0_usize;
     loop {
         let batch = pull(&client, &base, &origin, session, &state.device_id, cursor)?;
+        if !current() {
+            return Err(SyncFailure::Cancelled);
+        }
         if batch.protocol < SYNC_PROTOCOL_VERSION {
             return Err(SyncFailure::ServerOutdated);
         }
@@ -382,6 +412,9 @@ pub fn run(
                 // subsequent syncs do not stay pinned at the pre-restore high-water mark.
                 {
                     let db = database.lock().map_err(|_| SyncFailure::Local)?;
+                    if !current() {
+                        return Err(SyncFailure::Cancelled);
+                    }
                     learnvault_core::reset_pull_cursor(&db, LOCAL_OWNER_ID)
                         .map_err(|_| SyncFailure::Local)?;
                 }
@@ -398,6 +431,9 @@ pub fn run(
             .collect();
         {
             let db = database.lock().map_err(|_| SyncFailure::Local)?;
+            if !current() {
+                return Err(SyncFailure::Cancelled);
+            }
             learnvault_core::apply_operations(&db, LOCAL_OWNER_ID, &translated_items, batch.cursor)
                 .map_err(|_| SyncFailure::Local)?;
         }
@@ -412,6 +448,9 @@ pub fn run(
 
     let pending = {
         let db = database.lock().map_err(|_| SyncFailure::Local)?;
+        if !current() {
+            return Err(SyncFailure::Cancelled);
+        }
         learnvault_core::pending_count(&db, LOCAL_OWNER_ID).map_err(|_| SyncFailure::Local)?
     };
     Ok(SyncResultDto {
@@ -425,6 +464,16 @@ pub fn run(
 /// Local state of the owner: device and already applied cursor.
 pub fn state(database: &Database) -> Result<SyncState, IpcError> {
     learnvault_core::sync_state(database, LOCAL_OWNER_ID).map_err(|_| IpcError::sync_unavailable())
+}
+
+/// Rewinds the stored pull cursor to zero.
+///
+/// Called when the synced account or server changes: the cursor belongs to the previous
+/// owner's journal, so reusing it could skip the new account's older operations. Replaying
+/// operations is safe because each effect carries its own version and tombstones.
+pub fn reset_cursor(database: &Database) -> Result<(), IpcError> {
+    learnvault_core::reset_pull_cursor(database, LOCAL_OWNER_ID)
+        .map_err(|_| IpcError::sync_unavailable())
 }
 
 /// Stable identity of this device.
