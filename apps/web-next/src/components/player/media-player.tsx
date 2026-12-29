@@ -203,8 +203,14 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const [now, setNow] = useState(0);
 	const [bufferedPct, setBufferedPct] = useState(0);
 	const [measured, setTotal] = useState(0);
-	// Streams without an index (transcoded or fragmented) report no finite length; the indexed duration keeps the seek bar usable.
-	const total = measured > 0 ? measured : playable?.durationSeconds ?? 0;
+	// A transcoded stream can report the duration received so far instead of the lesson length.
+	const indexedDuration = playable?.durationSeconds ?? 0;
+	const total = transcode && indexedDuration > 0 ? indexedDuration : measured || indexedDuration;
+	const updateDuration = () => {
+		if (transcode && indexedDuration > 0) return;
+		const duration = media.current?.duration;
+		if (duration && Number.isFinite(duration)) setTotal((transcode?.offset ?? 0) + duration);
+	};
 	useEffect(() => { if (total > 0) onDuration?.(total); }, [total]); // eslint-disable-line react-hooks/exhaustive-deps -- reports the length once it changes; the callback identity does not matter
 	const phone = usePhone();
 	const [idle, setIdle] = useState(false);
@@ -216,6 +222,8 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const lastPointer = useRef<{ x: number; y: number } | null>(null);
 	const [feedback, setFeedback] = useState<{ text: string; key: number } | null>(null);
 	const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const seekPointer = useRef<number | null>(null);
+	const [dragPosition, setDragPosition] = useState<number | null>(null);
 	const [seekPreview, setSeekPreview] = useState<{ pct: number; seconds: number } | null>(null);
 	const lastTap = useRef<{ time: number; side: 'left' | 'right' | 'center'; count: number } | null>(null);
 	const singleTapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -291,10 +299,12 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		setCurrentSource(source);
 		setLoop(null);
 		setTranscode(null);
+		setDragPosition(null);
 		setErrorCode(null);
 		setAnswer(null);
 	}
 	useEffect(() => {
+		seekPointer.current = null;
 		restartAt.current = 0;
 		lastKnown.current = 0;
 		underWay.current = false;
@@ -305,7 +315,8 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const seek = (seconds: number) => {
 		const element = media.current;
 		if (!element) return;
-		const target = Math.max(0, element.duration ? Math.min(seconds, (transcode?.offset ?? 0) + element.duration) : seconds);
+		const duration = transcode ? total : element.duration;
+		const target = Math.max(0, duration > 0 ? Math.min(seconds, duration) : seconds);
 		if (transcode) {
 			if (transcode.offset !== target) setTranscode({ ...transcode, offset: target });
 			else element.currentTime = 0;
@@ -449,8 +460,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const onMetadata = () => {
 		const element = media.current!;
 		element.playbackRate = speed;
-		// Keep the last known length when the element reports none (a transcoded stream can).
-		if (Number.isFinite(element.duration)) setTotal((transcode?.offset ?? 0) + element.duration);
+		updateDuration();
 		// Loading a new source leaves the element paused without a pause event, so the bar is told here.
 		setPlaying(!element.paused);
 		element.volume = volume;
@@ -616,7 +626,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			setPlayerVolume(nextVol);
 			if (kind === 'video') showFeedback(tr(`Volume ${Math.round(nextVol * 100)}%`, `Volume ${Math.round(nextVol * 100)}%`));
 		} else if (action === 'open-notes') onOpenNotes();
-		else if (typeof action === 'object' && element.duration > 0) seek(seekPercentPosition((transcode?.offset ?? 0) + element.duration, action.percent));
+		else if (typeof action === 'object' && total > 0) seek(seekPercentPosition(total, action.percent));
 	};
 
 	// The file did arrive, so the browser is what could not play it.
@@ -668,8 +678,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			setNow(at);
 			updateBuffered();
 			// A source swap can leave the length event unseen; the element still knows it.
-			const length = media.current?.duration;
-			if (length && Number.isFinite(length)) setTotal((transcode?.offset ?? 0) + length);
+			updateDuration();
 			reached(at);
 			onTime(at);
 			if (at >= 1 && shouldSavePosition(lastSave.current, performance.now(), SAVE_INTERVAL_MS)) flush();
@@ -680,7 +689,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		onLoadedData: () => setLoading(false),
 		onPlaying: () => { setLoading(false); setPlaying(true); },
 		onEmptied: () => { setLoading(false); setPlaying(false); },
-		onDurationChange: () => { const element = media.current; if (element && Number.isFinite(element.duration)) setTotal((transcode?.offset ?? 0) + element.duration); },
+		onDurationChange: updateDuration,
 		onPlay: () => { setPlaying(true); onActivity?.(); },
 		onPause: () => {
 			setPlaying(false);
@@ -734,6 +743,11 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const previewBookmark = seekPreview && span > 0
 		? timelineMarkers.find((marker) => Math.abs(marker.positionSeconds - seekPreview.seconds) <= Math.max(1, span * 0.01))
 		: null;
+	const seekPosition = dragPosition ?? now;
+	const clearSeekDrag = () => {
+		seekPointer.current = null;
+		setDragPosition(null);
+	};
 	const seekControl = (
 		<div
 			className="relative"
@@ -752,9 +766,27 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 					{formatDuration(seekPreview.seconds)}{previewBookmark ? ` · ${previewBookmark.label}` : ''}
 				</div>
 			)}
-			<input type="range" aria-label={tr('Seek', 'Posição')} min={0} max={span} step={1} disabled={total <= 0} value={total > 0 ? Math.min(Math.floor(now), span) : 0}
-				aria-valuetext={total > 0 ? `${formatDuration(now)} / ${formatDuration(total)}` : tr('Duration unavailable', 'Duração indisponível')}
-				onChange={(event) => seek(Number(event.target.value))} className={cn('player-seek block h-11 min-h-11 w-full cursor-pointer disabled:cursor-default disabled:opacity-40 lg:h-5 lg:min-h-5', onVideo && 'player-seek-video')} style={{ '--p': `${total > 0 ? Math.min(100, (now / span) * 100) : 0}%`, '--buf': `${bufferedPct}%` } as React.CSSProperties} />
+			<input type="range" aria-label={tr('Seek', 'Posição')} min={0} max={span} step={1} disabled={total <= 0} value={total > 0 ? Math.min(Math.floor(seekPosition), span) : 0}
+				aria-valuetext={total > 0 ? `${formatDuration(seekPosition)} / ${formatDuration(total)}` : tr('Duration unavailable', 'Duração indisponível')}
+				onPointerDown={(event) => {
+					if (!transcode || event.button !== 0 || seekPointer.current !== null) return;
+					event.currentTarget.setPointerCapture(event.pointerId);
+					seekPointer.current = event.pointerId;
+				}}
+				onPointerUp={(event) => {
+					if (seekPointer.current !== event.pointerId) return;
+					const position = dragPosition;
+					clearSeekDrag();
+					if (position !== null) seek(position);
+				}}
+				onLostPointerCapture={(event) => {
+					if (seekPointer.current === event.pointerId) clearSeekDrag();
+				}}
+				onChange={(event) => {
+					const position = Number(event.target.value);
+					if (seekPointer.current === null) seek(position);
+					else setDragPosition(position);
+				}} className={cn('player-seek block h-11 min-h-11 w-full cursor-pointer disabled:cursor-default disabled:opacity-40 lg:h-5 lg:min-h-5', onVideo && 'player-seek-video')} style={{ '--p': `${total > 0 ? Math.min(100, (seekPosition / span) * 100) : 0}%`, '--buf': `${bufferedPct}%` } as React.CSSProperties} />
 			{loop && loop.b !== null && span > 0 && (
 				<span
 					aria-hidden="true"
