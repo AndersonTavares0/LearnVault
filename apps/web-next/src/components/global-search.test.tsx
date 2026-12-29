@@ -400,6 +400,45 @@ describe('global search', () => {
 		const cueOption = await within(screen.getByRole('listbox')).findByRole('option', { name: /guarantees memory safety/i });
 		expect(cueOption.textContent).toContain('Intro · Rust Systems');
 	});
+
+	it('searches all available subtitle tracks of a lesson, skips missing ones, and labels multi-track hits', async () => {
+		vi.mocked(transport.search).mockResolvedValue({ notes: [], courses: [], lessons: [] });
+		const enVtt = new TextEncoder().encode('WEBVTT\n\n00:00:05.000 --> 00:00:09.000\nRust lifetimes prevent dangling references.\n');
+		const ptVtt = new TextEncoder().encode('WEBVTT\n\n00:00:05.000 --> 00:00:09.000\nEmpréstimo e tempo de vida em Rust.\n');
+		const readSlice = vi.spyOn(transport, 'readMediaSlice').mockImplementation(async (file) => {
+			if (file.path.endsWith('.pt-BR.vtt')) return { bytes: ptVtt, total: ptVtt.length };
+			return { bytes: enVtt, total: enVtt.length };
+		});
+		const catalog = {
+			complete: true,
+			looseFiles: [],
+			nodes: [{
+				title: 'Rust Systems', path: 'rust', role: 'course' as const, courseId: 'rust', files: [], looseFiles: [],
+				children: [{
+					title: 'Lifetimes', path: 'rust/lifetimes', role: 'lesson' as const,
+					files: [
+						{ name: 'lifetimes.en.vtt', path: 'rust/lifetimes.en.vtt', size: 60, mediaId: 'sub-en', kind: 'subtitle', availability: 'available' },
+						{ name: 'lifetimes.pt-BR.vtt', path: 'rust/lifetimes.pt-BR.vtt', size: 60, mediaId: 'sub-pt', kind: 'subtitle', availability: 'available' },
+						{ name: 'lifetimes.es.vtt', path: 'rust/lifetimes.es.vtt', size: 60, mediaId: 'sub-es', kind: 'subtitle', availability: 'missing' }
+					],
+					looseFiles: [], children: []
+				}]
+			}]
+		};
+		renderApp('/', { catalog });
+		fireEvent.change(searchbox(), { target: { value: 'empréstimo' } });
+		const ptHit = await within(screen.getByRole('listbox')).findByRole('option', { name: /tempo de vida em Rust/i });
+		expect(ptHit.textContent).toContain('Lifetimes · Rust Systems · pt-BR');
+		// Missing subtitle track is never fetched.
+		expect(readSlice).toHaveBeenCalledTimes(2);
+		expect(readSlice.mock.calls.map(([file]) => file.path)).toEqual(['rust/lifetimes.en.vtt', 'rust/lifetimes.pt-BR.vtt']);
+
+		// Query matching both tracks at the same timestamp renders both distinct rows with language labels.
+		fireEvent.change(searchbox(), { target: { value: 'Rust' } });
+		const enHit = await within(screen.getByRole('listbox')).findByRole('option', { name: /dangling references/i });
+		expect(enHit.textContent).toContain('Lifetimes · Rust Systems · en');
+		expect(within(screen.getByRole('listbox')).getByRole('option', { name: /tempo de vida/i }).textContent).toContain('Lifetimes · Rust Systems · pt-BR');
+	});
 });
 
 describe('lessonModule', () => {
