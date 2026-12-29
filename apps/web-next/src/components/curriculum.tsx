@@ -181,6 +181,7 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 	if (node.role === 'lesson') return <LessonRow node={node} moduleTitle={moduleTitle} {...props} />;
 	const { done, total } = courseProgress(node, props.completed);
 	const current = contains(node, props.activePath);
+	const currentModule = current && !node.children.some((child) => child.role !== 'lesson' && contains(child, props.activePath));
 	const childSiblings = node.children.map((child) => child.path);
 	const mediaIds = !props.compact && props.onBatchComplete ? moduleMediaIds(node) : [];
 	const allModuleDone = mediaIds.length > 0 && mediaIds.every((id) => props.completed.has(id));
@@ -206,6 +207,8 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 					<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 						<span className="line-clamp-2 text-sm font-semibold wrap-anywhere">{node.title}</span>
 						<span className="text-xs text-muted-foreground">
+							{currentModule && <span className="font-medium text-ink-blue-text">{tr('Current module', 'Módulo atual')}</span>}
+							{currentModule && moduleCount > 0 && ' · '}
 							{moduleCount > 0 && formatCount(moduleCount, tr('lesson', 'aula'), tr('lessons', 'aulas'))}
 							{moduleDuration > 0 && ` · ${formatTotalDuration(moduleDuration)}`}
 							{missingInside > 0 && <span className="text-due-text">{` · ${tr(`${missingInside} without media`, `${missingInside} sem mídia`)}`}</span>}
