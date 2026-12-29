@@ -655,7 +655,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 				{!audioLesson && favoriteButton && <span className="-my-1.5 shrink-0 sm:my-0">{favoriteButton}</span>}
 			</div>
 			<p className="text-xs text-muted-foreground max-sm:-mt-2 sm:col-start-1 sm:row-start-2 sm:self-center">
-				{facts}{materialCount > 0 && <>{facts && ', '}<button type="button" onClick={showMaterials} className="inline-flex min-h-6 items-center underline decoration-[var(--border-strong)] underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{materialCount === 1 ? tr('1 material', '1 material') : tr(`${materialCount} materials`, `${materialCount} materiais`)}</button></>}
+				{facts}{materialCount > 0 && <>{facts && ', '}<button type="button" onClick={showMaterials} className="inline-flex min-h-6 touch:min-h-11 items-center underline decoration-[var(--border-strong)] underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{materialCount === 1 ? tr('1 material', '1 material') : tr(`${materialCount} materials`, `${materialCount} materiais`)}</button></>}
 			</p>
 			{markButton && <div className="flex sm:col-start-2 sm:row-span-2 sm:row-start-1">{markButton}</div>}
 			{(previous || next || canResume) && (
@@ -676,7 +676,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							</>}
 						</div>
 					)}
-					{canResume && <Button variant="ghost" size="sm" onClick={() => { clearHold(); player.current?.seek(resumeAt); }}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>}
+					{canResume && <Button variant="ghost" size="sm" className="underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current" onClick={() => { clearHold(); player.current?.seek(resumeAt); }}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>}
 				</div>
 			)}
 		</div>
