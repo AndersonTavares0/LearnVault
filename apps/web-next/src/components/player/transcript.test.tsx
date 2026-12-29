@@ -36,6 +36,15 @@ describe('Transcript', () => {
 		expect(document.querySelectorAll('mark')).toHaveLength(2);
 		fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter' });
 		expect(screen.getByText('2 of 2')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Next result' }));
+		expect(screen.getByText('1 of 2')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Previous result' }));
+		expect(screen.getByText('2 of 2')).toBeTruthy();
+		fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter', shiftKey: true });
+		expect(screen.getByText('1 of 2')).toBeTruthy();
+		fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'mutable' } });
+		expect(screen.getByText('No match')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Next result' })).toBeNull();
 	});
 
 	it('explains when the lesson has no subtitle file', () => {
