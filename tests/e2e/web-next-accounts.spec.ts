@@ -20,7 +20,6 @@ const createAna = async (request: APIRequestContext, origin: string) => {
 
 /** Replaces the cookie the tabs share and tells none of them, as when the browser blocks storage. */
 const swapCookie = async (page: Page, origin: string, username: string, password: string) => {
-	await page.context().clearCookies();
 	await expect(await page.request.post(`${origin}/api/login`, { headers: { Origin: origin }, data: { username, password } })).toBeOK();
 };
 
