@@ -273,9 +273,17 @@ describe('global search', () => {
 		const { router } = renderApp('/', { catalog });
 		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
 		await waitFor(() => expect(screen.queryByText('Searching…')).toBeNull());
-		const option = await within(screen.getByRole('listbox')).findByRole('option', { name: /Reading.*Borrowing rules/i });
+		await within(screen.getByRole('listbox')).findByRole('option', { name: /Reading.*Borrowing rules/i });
 		expect(screen.getByText('Searched 60 of 62 subtitle files.')).toBeTruthy();
-		fireEvent.click(option);
+
+		fireEvent.change(searchbox(), { target: { value: 'unmatched' } });
+		const empty = await screen.findByText('No matches for “unmatched” in the content searched.');
+		expect(empty.closest('[role="status"]')?.textContent).toContain('Searched 60 of 62 subtitle files.');
+		expect(screen.queryByText('Check the spelling or try one word.')).toBeNull();
+
+		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
+		await within(screen.getByRole('listbox')).findByRole('option', { name: /Reading.*Borrowing rules/i });
+		fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: /Reading.*Borrowing rules/i }));
 		await waitFor(() => expect(router.state.location.pathname).toBe('/course/rust/rust%2FReading%20-%20Borrowing%20rules.pdf'));
 	});
 
