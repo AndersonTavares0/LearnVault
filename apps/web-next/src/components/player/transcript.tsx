@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Search } from 'lucide-react';
+import { ChevronDown, ChevronUp, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { timeChip } from '@/components/player/player-panel';
 import { lessonNotesKey } from '@/components/player/study-notes';
@@ -66,7 +66,9 @@ export function Transcript({ file, courseId, mediaId, time, onSeek, onMakeCard }
 		for (let index = 0; index < cues.length && cues[index].start <= time; index += 1) found = index;
 		return found;
 	}, [cues, time]);
-	const shown = needle ? matches[Math.min(current, matches.length - 1)] ?? -1 : -1;
+	const matchIndex = Math.min(current, matches.length - 1);
+	const shown = matches[matchIndex] ?? -1;
+	const stepMatch = (step: -1 | 1) => setCurrent((index) => (Math.min(index, matches.length - 1) + step + matches.length) % matches.length);
 	const target = shown >= 0 ? shown : follow ? playing : -1;
 	const locale = getLocale();
 
@@ -114,9 +116,15 @@ export function Transcript({ file, courseId, mediaId, time, onSeek, onMakeCard }
 			<div role="search" className="flex flex-wrap items-center gap-x-3 gap-y-1">
 				<div className="relative min-w-44 flex-1">
 					<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-					<Input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setCurrent(0); }} onKeyDown={(event) => { if (event.key === 'Enter' && matches.length > 0) { event.preventDefault(); setCurrent((value) => (value + 1) % matches.length); } }} placeholder={tr('Search the transcript', 'Buscar na transcrição')} aria-label={tr('Search the transcript', 'Buscar na transcrição')} className="pl-9" />
+					<Input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setCurrent(0); }} onKeyDown={(event) => { if (event.key === 'Enter' && matches.length > 0) { event.preventDefault(); stepMatch(event.shiftKey ? -1 : 1); } }} placeholder={tr('Search the transcript', 'Buscar na transcrição')} aria-label={tr('Search the transcript', 'Buscar na transcrição')} className="pl-9" />
 				</div>
-				{needle && <span role="status" className="text-xs text-muted-foreground tabular-nums">{matches.length === 0 ? tr('No match', 'Sem resultados') : tr(`${Math.min(current, matches.length - 1) + 1} of ${matches.length}`, `${Math.min(current, matches.length - 1) + 1} de ${matches.length}`)}</span>}
+				{needle && <div className="flex shrink-0 items-center gap-1">
+					<span role="status" className="text-xs text-muted-foreground tabular-nums">{matches.length === 0 ? tr('No match', 'Sem resultados') : tr(`${matchIndex + 1} of ${matches.length}`, `${matchIndex + 1} de ${matches.length}`)}</span>
+					{matches.length > 1 && <>
+						<Button type="button" variant="ghost" size="icon-xs" aria-label={tr('Previous result', 'Resultado anterior')} onClick={() => stepMatch(-1)}><ChevronUp aria-hidden="true" /></Button>
+						<Button type="button" variant="ghost" size="icon-xs" aria-label={tr('Next result', 'Próximo resultado')} onClick={() => stepMatch(1)}><ChevronDown aria-hidden="true" /></Button>
+					</>}
+				</div>}
 			</div>
 			<label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
 				<input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} className="size-4 accent-primary" />
