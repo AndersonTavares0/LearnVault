@@ -15,9 +15,12 @@ RUN npm install --global pnpm@12.31.0 && pnpm install --frozen-lockfile
 COPY apps/web-next ./apps/web-next
 RUN pnpm --filter learnvault-web-next run build
 
-FROM rust:1.99-alpine AS rust-build
+FROM rust:1.100-alpine AS rust-build
 RUN apk add --no-cache build-base
 WORKDIR /src
+# The pinned toolchain wins over the image's own, so a Rust release does not wait for its image.
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install
 # Dependency layer: only the manifests and empty entry points, so the third-party crates
 # (axum, the bundled SQLite) compile once and stay cached until Cargo.lock or a manifest
 # changes. The desktop crate is a workspace member but is never built here; it only has to

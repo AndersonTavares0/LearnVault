@@ -6,7 +6,7 @@ import { lessonNotesKey } from '@/components/player/study-notes';
 import { QueryFailure } from '@/components/query-failure';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { tr } from '@/lib/i18n';
+import { getLocale, tr } from '@/lib/i18n';
 import { parseCues, type Cue } from '@/lib/palette';
 import { formatDuration } from '@/lib/player';
 import { normalizeForSearch } from '@/lib/search';
@@ -68,6 +68,14 @@ export function Transcript({ file, courseId, mediaId, time, onSeek, onMakeCard }
 	}, [cues, time]);
 	const shown = needle ? matches[Math.min(current, matches.length - 1)] ?? -1 : -1;
 	const target = shown >= 0 ? shown : follow ? playing : -1;
+	const locale = getLocale();
+
+	const rows = useMemo(() => cues.map((cue, index) => (
+		<li key={`${cue.start}-${index}`} data-start={cue.start} aria-current={index === playing ? 'true' : undefined} className={cn('-mx-2 grid grid-cols-[3.5rem_1fr] gap-2 rounded-[7px] px-2 py-1.5 [contain-intrinsic-size:auto_44px] [content-visibility:auto]', index === playing && 'bg-ink-blue-soft/60', index === shown && 'bg-ink-blue-soft', playing > index && !needle && 'text-muted-foreground')}>
+			<button type="button" onClick={() => onSeek(cue.start)} aria-label={tr(`Play from ${formatDuration(cue.start)}`, `Reproduzir de ${formatDuration(cue.start)}`, locale)} className={cn(timeChip, 'self-start hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:h-8')}>{formatDuration(cue.start)}</button>
+			<p className="m-0 pt-0.5 text-sm leading-relaxed touch:pt-1">{highlight(cue.text, needle)}</p>
+		</li>
+	)), [cues, locale, needle, onSeek, playing, shown]);
 
 	useEffect(() => {
 		if (target < 0) return;
@@ -103,10 +111,12 @@ export function Transcript({ file, courseId, mediaId, time, onSeek, onMakeCard }
 
 	return (
 		<div className="space-y-2.5">
-			<div role="search" className="relative">
-				<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-				<Input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setCurrent(0); }} onKeyDown={(event) => { if (event.key === 'Enter' && matches.length > 0) { event.preventDefault(); setCurrent((value) => (value + 1) % matches.length); } }} placeholder={tr('Search the transcript', 'Buscar na transcrição')} aria-label={tr('Search the transcript', 'Buscar na transcrição')} className="px-9" />
-				{needle && <span role="status" className="absolute top-1/2 right-3 -translate-y-1/2 text-2xs text-muted-foreground">{matches.length === 0 ? tr('No match', 'Nada') : tr(`${Math.min(current, matches.length - 1) + 1} of ${matches.length}`, `${Math.min(current, matches.length - 1) + 1} de ${matches.length}`)}</span>}
+			<div role="search" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+				<div className="relative min-w-44 flex-1">
+					<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+					<Input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setCurrent(0); }} onKeyDown={(event) => { if (event.key === 'Enter' && matches.length > 0) { event.preventDefault(); setCurrent((value) => (value + 1) % matches.length); } }} placeholder={tr('Search the transcript', 'Buscar na transcrição')} aria-label={tr('Search the transcript', 'Buscar na transcrição')} className="pl-9" />
+				</div>
+				{needle && <span role="status" className="text-xs text-muted-foreground tabular-nums">{matches.length === 0 ? tr('No match', 'Sem resultados') : tr(`${Math.min(current, matches.length - 1) + 1} of ${matches.length}`, `${Math.min(current, matches.length - 1) + 1} de ${matches.length}`)}</span>}
 			</div>
 			<label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
 				<input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} className="size-4 accent-primary" />
@@ -114,12 +124,7 @@ export function Transcript({ file, courseId, mediaId, time, onSeek, onMakeCard }
 			</label>
 			{/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- only reads the text selection; every line has its own button */}
 			<ol ref={list} aria-label={tr('Transcript', 'Transcrição')} onMouseUp={pick} onKeyUp={pick} className="m-0 flex list-none flex-col gap-0.5 p-0">
-				{cues.map((cue, index) => (
-					<li key={`${cue.start}-${index}`} data-start={cue.start} aria-current={index === playing ? 'true' : undefined} className={cn('-mx-2 grid grid-cols-[3.5rem_1fr] gap-2 rounded-[7px] px-2 py-1.5 [contain-intrinsic-size:auto_44px] [content-visibility:auto]', index === playing && 'bg-ink-blue-soft/60', index === shown && 'bg-ink-blue-soft', playing > index && !needle && 'text-muted-foreground')}>
-						<button type="button" onClick={() => onSeek(cue.start)} aria-label={tr(`Play from ${formatDuration(cue.start)}`, `Reproduzir de ${formatDuration(cue.start)}`)} className={cn(timeChip, 'self-start hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:h-8')}>{formatDuration(cue.start)}</button>
-						<p className="m-0 pt-0.5 text-sm leading-relaxed touch:pt-1">{highlight(cue.text, needle)}</p>
-					</li>
-				))}
+				{rows}
 			</ol>
 			{picked && (
 				<div role="toolbar" aria-label={tr('Selection actions', 'Ações da seleção')} className="sticky bottom-2 flex w-fit gap-0.5 rounded-lg bg-[#1B1C1D] p-1 shadow-lg">

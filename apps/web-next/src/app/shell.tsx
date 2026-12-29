@@ -119,7 +119,8 @@ function MainContent({ pathname, search, bare = false }: { pathname: string; sea
 	const libraryPositions = useRef(new Map<string, number>());
 	const [libraryBatchSizes] = useState(() => new Map<string, number>());
 	useLayoutEffect(() => {
-		if (previousPath.current === pathname) return;
+		const from = previousPath.current;
+		if (from === pathname) return;
 		previousPath.current = pathname;
 		const content = main.current;
 		if (!content) return;
@@ -127,6 +128,14 @@ function MainContent({ pathname, search, bare = false }: { pathname: string; sea
 		const focusHeading = () => {
 			const heading = content.querySelector('h1');
 			if (!heading) return false;
+			// The card the learner left through, whether it opened the course or a lesson in it.
+			const left = pathname === '/library' ? /^\/course\/[^/]+/.exec(from)?.[0] : undefined;
+			const card = left && Array.from(content.querySelectorAll<HTMLAnchorElement>('h3 a[href]')).find((link) => link.getAttribute('href')!.endsWith(left));
+			if (card) {
+				content.scrollTop = savedPosition;
+				card.focus();
+				return true;
+			}
 			if (savedPosition > 0) {
 				content.scrollTop = savedPosition;
 				return true;

@@ -47,6 +47,7 @@ describe('PDF lesson', () => {
 		expect(screen.getByRole('tab', { name: /^Cards/ })).toBeTruthy();
 		expect(screen.getByRole('tab', { name: /^Notes/ })).toBeTruthy();
 		fireEvent.click(screen.getByRole('tab', { name: /^Notes/ }));
+		fireEvent.click(await screen.findByRole('button', { name: 'New note' }));
 		expect(await screen.findByLabelText('Note text')).toBeTruthy();
 		expect(screen.queryByRole('region', { name: 'Timestamps' })).toBeNull();
 		fireEvent.click(screen.getByRole('tab', { name: /^Cards/ }));
@@ -57,6 +58,7 @@ describe('PDF lesson', () => {
 		renderApp('/course/c/c%2FReading', { catalog });
 		await screen.findByLabelText('Page');
 		fireEvent.click(screen.getByRole('tab', { name: /^Notes/ }));
+		fireEvent.click(await screen.findByRole('button', { name: 'New note' }));
 		fireEvent.change(await screen.findByLabelText('Note text'), { target: { value: 'Key idea' } });
 		fireEvent.click(screen.getByRole('button', { name: 'Make card' }));
 		expect(screen.getByRole('tab', { name: /^Cards/, selected: true })).toBeTruthy();

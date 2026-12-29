@@ -54,6 +54,26 @@ describe('buildLibrary', () => {
 		expect(library.entries.find((entry) => entry.courseId === 'go')!.lastStudiedAt).toBe(0);
 	});
 
+	it('uses each course’s own recent history when choosing its next lesson', () => {
+		const nodes = Array.from({ length: 120 }, (_, index) => {
+			const id = `course-${index}`;
+			return course(id, [`${id}-1`, `${id}-2`]);
+		});
+		const recent = nodes.map((node, index) => ({
+			...progress(`${node.courseId}-1`, true),
+			updatedAt: index + 1
+		}));
+		const library = buildLibrary({ catalog: { ...catalog, nodes }, recent, favoriteCourseIds: new Set() });
+
+		expect(library.entries).toHaveLength(120);
+		expect(library.entries[37]).toMatchObject({
+			courseId: 'course-37',
+			status: 'in_progress',
+			next: { path: 'lessons/course-37-2', started: false },
+			lastStudiedAt: 38
+		});
+	});
+
 	it('handles a missing catalog', () => {
 		expect(buildLibrary({ catalog: null, recent: [], favoriteCourseIds: new Set() }).entries).toEqual([]);
 	});

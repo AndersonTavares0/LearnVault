@@ -25,6 +25,7 @@ const hostileTest = createTest(async (course) => {
 test('a note that cannot reach the server stays in the editor, says why, and saves on the next try', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 3);
 	await openLesson(page, lesson);
+	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	const editor = page.locator('#note-draft');
 	await page.route('**/api/study/notes', (route) => route.request().method() === 'POST' ? route.abort('connectionrefused') : route.fallback());
 	await editor.fill('Worth keeping');

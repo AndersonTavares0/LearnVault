@@ -9,6 +9,8 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { tr } from '@/lib/i18n';
 import { IDLE_INDEXING, transport, transportKind } from '@/lib/transport';
 
+const MID_RUN_REFRESH_MS = 5_000;
+
 /**
  * Background indexing is server-only and runs on its own. While it walks the library the
  * shell shows a small live progress line; a failure stays visible until the next run, so a
@@ -41,6 +43,20 @@ export function IndexingIndicator({ isAdmin }: { isAdmin: boolean }) {
 	}, [client, data, enabled]);
 
 	const scanRunning = data.status === 'running';
+
+	// Lessons are playable as soon as their course is catalogued, long before a first run ends. Runs
+	// that find nothing new never refetch, and one refetch per interval keeps large catalogs cheap.
+	const { added, changed, removed, moved, probed } = data.progress;
+	const found = scanRunning ? added + changed + removed + moved + probed : 0;
+	const shown = useRef({ found: 0, at: 0 });
+	useEffect(() => {
+		if (found === 0) shown.current = { found: 0, at: 0 };
+		else if (found !== shown.current.found && status.dataUpdatedAt - shown.current.at >= MID_RUN_REFRESH_MS) {
+			shown.current = { found, at: status.dataUpdatedAt };
+			void client.invalidateQueries({ queryKey: keys.catalog }, { cancelRefetch: false });
+		}
+	}, [client, found, status.dataUpdatedAt]);
+
 	const failed = data.status === 'error' && !manualRescanPending;
 	const running = scanRunning || manualRescanPending;
 	if (!enabled || (!running && !failed)) return null;
@@ -56,8 +72,10 @@ export function IndexingIndicator({ isAdmin }: { isAdmin: boolean }) {
 			: data.lastError === 'course_unavailable'
 			? tr('A course source could not be reached. Reconnect the drive or remote source.', 'Uma fonte de cursos está inacessível. Reconecte o disco ou a fonte remota.')
 			: tr('The library could not finish indexing. Previously indexed lessons are still available.', 'A indexação não terminou. As aulas já indexadas continuam disponíveis.');
-	const coverage = (scanRunning || failed) && data.coursesTotal > 0
-		? tr(`${data.coursesCompleted} of ${formatCount(data.coursesTotal, 'course', 'courses')} indexed.`, `${data.coursesCompleted} de ${formatCount(data.coursesTotal, 'curso indexado', 'cursos indexados')}.`)
+	// Courses open before their covers and durations are read, so a live count names what is still pending.
+	const coverage = data.coursesTotal === 0 ? '' : scanRunning
+		? tr(`Covers and durations ready for ${data.coursesCompleted} of ${formatCount(data.coursesTotal, 'course', 'courses')}.`, `Capas e durações prontas em ${data.coursesCompleted} de ${formatCount(data.coursesTotal, 'curso', 'cursos')}.`)
+		: failed ? tr(`${data.coursesCompleted} of ${formatCount(data.coursesTotal, 'course', 'courses')} indexed.`, `${data.coursesCompleted} de ${formatCount(data.coursesTotal, 'curso indexado', 'cursos indexados')}.`)
 		: '';
 
 	const percent = scanRunning && data.coursesTotal > 0 ? Math.min(100, Math.round((data.coursesCompleted / data.coursesTotal) * 100)) : null;
