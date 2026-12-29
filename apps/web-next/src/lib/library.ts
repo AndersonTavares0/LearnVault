@@ -27,21 +27,17 @@ export type ResumeEntry = { progress: StudyProgress; location: LessonLocation; c
 
 export type Library = {
 	entries: CourseEntry[];
-	visible: CourseEntry[];
 	counts: Record<LibraryFilter, number>;
 	categories: string[];
 	resume: ResumeEntry[];
 };
 
-/** Everything My learning shows, derived from the catalog, the study history and favourites. */
+/** Library data derived from the catalog, the study history and favourites. */
 export function buildLibrary(input: {
 	catalog: Catalog | null | undefined;
 	recent: StudyProgress[];
 	favoriteCourseIds: ReadonlySet<string>;
 	courseCategories?: CourseCategoryMap;
-	query?: string;
-	filter?: LibraryFilter;
-	category?: string | null;
 }): Library {
 	const nodes = input.catalog?.nodes ?? [];
 	const completed = new Set(input.recent.filter((item) => item.completed).map((item) => item.mediaId));
@@ -83,14 +79,6 @@ export function buildLibrary(input: {
 	});
 
 	const byId = new Map(entries.map((entry) => [entry.courseId, entry]));
-	const matching = new Set(filterCatalog(nodes, input.query ?? '').map(courseIdOf));
-	const filter = input.filter ?? 'all';
-	const visible = entries.filter((entry) =>
-		matching.has(entry.courseId) &&
-		(filter === 'all' || (filter === 'favorites' ? entry.favorite : entry.status === filter)) &&
-		(!input.category || entry.category === input.category)
-	);
-
 	const counts: Record<LibraryFilter, number> = { all: entries.length, in_progress: 0, not_started: 0, completed: 0, favorites: 0 };
 	for (const entry of entries) {
 		counts[entry.status] += 1;
@@ -113,5 +101,17 @@ export function buildLibrary(input: {
 		if (resume.length === 4) break;
 	}
 
-	return { entries, visible, counts, categories, resume };
+	return { entries, counts, categories, resume };
+}
+
+export function filterLibraryEntries(entries: CourseEntry[], query: string, filter: LibraryFilter, category: string | null): CourseEntry[] {
+	const hasQuery = Boolean(query.trim());
+	if (!hasQuery && filter === 'all' && !category) return entries;
+
+	const matching = hasQuery ? new Set(filterCatalog(entries.map((entry) => entry.course), query).map(courseIdOf)) : null;
+	return entries.filter((entry) =>
+		(!matching || matching.has(entry.courseId)) &&
+		(filter === 'all' || (filter === 'favorites' ? entry.favorite : entry.status === filter)) &&
+		(!category || entry.category === category)
+	);
 }

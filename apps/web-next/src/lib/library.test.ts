@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildLibrary } from './library';
+import { buildLibrary, filterLibraryEntries, type LibraryFilter } from './library';
 import type { Catalog, CatalogNode, FileEntry, StudyProgress } from './transport';
 
 const media = (id: string): FileEntry => ({ name: `${id}.mp4`, path: `${id}.mp4`, size: 1, mediaId: id, kind: 'media', availability: 'available' });
@@ -22,11 +22,16 @@ describe('buildLibrary', () => {
 
 	it('filters by status, favourites, category and accent-insensitive search', () => {
 		const recent = [progress('g1', true)];
-		const ids = (input: Partial<Parameters<typeof buildLibrary>[0]>) => buildLibrary({ catalog, recent, favoriteCourseIds: new Set(['art']), ...input }).visible.map((entry) => entry.courseId);
-		expect(ids({ filter: 'completed' })).toEqual(['go']);
-		expect(ids({ filter: 'favorites' })).toEqual(['art']);
-		expect(ids({ category: 'Dev' })).toEqual(['rust', 'go']);
-		expect(ids({ query: 'cóurse ru' })).toEqual(['rust']);
+		const { entries } = buildLibrary({ catalog, recent, favoriteCourseIds: new Set(['art']) });
+		const ids = (query = '', filter: LibraryFilter = 'all', category: string | null = null) =>
+			filterLibraryEntries(entries, query, filter, category).map((entry) => entry.courseId);
+		expect(ids('', 'completed')).toEqual(['go']);
+		expect(ids('', 'favorites')).toEqual(['art']);
+		expect(ids('', 'all', 'Dev')).toEqual(['rust', 'go']);
+		expect(ids('cóurse ru')).toEqual(['rust']);
+		expect(ids('course', 'completed', 'Dev')).toEqual(['go']);
+		expect(ids('course', 'favorites', 'Dev')).toEqual([]);
+		expect(ids(' ')).toEqual(['rust', 'go', 'art']);
 	});
 
 	it('lists one resume card per course, newest first, skipping completed lessons', () => {

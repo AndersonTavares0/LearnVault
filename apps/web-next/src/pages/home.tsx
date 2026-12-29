@@ -31,7 +31,7 @@ import { plainTextMarkdown } from '@/lib/markdown';
 import { neighboringLessons } from '@/lib/navigation';
 import { formatNotePosition } from '@/lib/notes-export';
 import { findLessonPdf } from '@/lib/pdf';
-import { buildLibrary, type CourseEntry, type LibraryFilter } from '@/lib/library';
+import { buildLibrary, filterLibraryEntries, type CourseEntry, type LibraryFilter } from '@/lib/library';
 import { LIBRARY_VIEW_STORAGE_KEY, parseLibraryView, persistLibrarySort, persistLibraryView, readLibrarySort, type LibrarySort, type LibraryView } from '@/lib/library-view';
 import { lessonPdfId } from '@/lib/pdf';
 import { formatDuration, studySyncSupported } from '@/lib/player';
@@ -104,8 +104,8 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 	const category = params.get('category');
 	const favoriteIds = useMemo(() => new Set(favorites.data?.courseIds ?? []), [favorites.data]);
 	const library = useMemo(
-		() => buildLibrary({ catalog: catalog.data, recent: recent.data ?? [], favoriteCourseIds: favoriteIds, courseCategories: customCategories, query, filter, category }),
-		[catalog.data, recent.data, favoriteIds, customCategories, query, filter, category]
+		() => buildLibrary({ catalog: catalog.data, recent: recent.data ?? [], favoriteCourseIds: favoriteIds, courseCategories: customCategories }),
+		[catalog.data, recent.data, favoriteIds, customCategories]
 	);
 	// Same last-opened source as ResumeHero and CourseOverview (includes PDFs and text lessons).
 	const resumeByCourse = useMemo(() => {
@@ -148,12 +148,12 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 	};
 	const sorted = useMemo(() => {
 		const collator = new Intl.Collator(getLocale(), { sensitivity: 'base', numeric: true });
-		const list = [...library.visible];
+		const list = [...filterLibraryEntries(library.entries, query, filter, category)];
 		if (sort === 'title') list.sort((a, b) => collator.compare(a.course.title, b.course.title));
 		else if (sort === 'progress') list.sort((a, b) => (b.total ? b.done / b.total : 0) - (a.total ? a.done / a.total : 0) || collator.compare(a.course.title, b.course.title));
 		else list.sort((a, b) => b.lastStudiedAt - a.lastStudiedAt || collator.compare(a.course.title, b.course.title));
 		return list;
-	}, [library.visible, sort]);
+	}, [library.entries, query, filter, category, sort]);
 
 	// Only the course studied last and still under way wears the blue ribbon.
 	const activeId = library.entries.filter((entry) => entry.status === 'in_progress').sort((a, b) => b.lastStudiedAt - a.lastStudiedAt)[0]?.courseId ?? null;
@@ -285,7 +285,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 							{tools}
 							{status}
 						</div>
-						{filtered && library.visible.length > 0 && (
+						{filtered && sorted.length > 0 && (
 							<div className="flex flex-wrap items-center justify-between gap-x-2 text-sm text-muted-foreground">
 								<span className="tabular-nums">{formatCount(sorted.length, tr('course found', 'curso encontrado'), tr('courses found', 'cursos encontrados'))}</span>
 								<Button type="button" variant="ghost" size="xs" className="min-h-11 underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current" onClick={() => setParams({}, { replace: true })}>{tr('Clear filters', 'Limpar filtros')}</Button>
@@ -297,7 +297,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 					<EmptyLibrary isAdmin={Boolean(user?.isAdmin)} onMessage={setMessage} onDiscovered={setDiscovered} onImported={setFocusCourseId} />
 				) : filter === 'favorites' && favorites.isError && !favorites.data ? (
 					<QueryFailure message={tr('Could not load your favorites.', 'Não foi possível carregar seus favoritos.')} retry={() => void favorites.refetch()} />
-				) : library.visible.length === 0 ? (
+				) : sorted.length === 0 ? (
 					<EmptyResults filter={query || category ? 'all' : filter} onClear={() => setParams({}, { replace: true })} />
 				) : view === 'shelf' ? (
 					<Shelf key={resultsKey} resultsKey={resultsKey} entries={sorted} profile={profile} canManage={Boolean(user?.isAdmin)} activeId={activeId} resumeByCourse={resumeByCourse} />
