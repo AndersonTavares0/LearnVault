@@ -154,3 +154,67 @@ test('a student loses a course on revocation and recovers saved notes on regrant
 		await viewer.close();
 	}
 });
+
+test('global search isolates notes across accounts and hides revoked courses until regrant', async ({ page, browser, origin }) => {
+	const [lesson] = await signInWithLessons(page, origin, 2);
+	const admin = { headers: { Origin: origin } };
+	await expect(await page.request.post(`${origin}/api/study/notes`, {
+		...admin,
+		data: { media_id: lesson.mediaId, position_seconds: 12, content: 'Admin secret intro note' }
+	})).toBeOK();
+
+	const created = await page.request.post(`${origin}/api/admin/users`, {
+		...admin,
+		data: { username: 'ana', password: ANA, allowed_course_ids: [lesson.courseId] }
+	});
+	await expect(created).toBeOK();
+	const { user_id: studentId } = await created.json();
+	const setGrants = (ids: string[]) => page.request.put(`${origin}/api/admin/users/${studentId}/courses`, { ...admin, data: { allowed_course_ids: ids } });
+
+	const viewer = await browser.newContext();
+	try {
+		const student = await viewer.newPage();
+		await signIn(student, origin, 'ana', ANA);
+		await expect(await student.request.post(`${origin}/api/study/notes`, {
+			headers: { Origin: origin },
+			data: { media_id: lesson.mediaId, position_seconds: 24, content: 'Student private intro note' }
+		})).toBeOK();
+
+		type SearchBody = {
+			notes: { snippet: string }[];
+			courses: { title: string }[];
+			lessons: { title: string }[];
+			flashcards?: { snippet: string }[];
+			bookmarks?: { snippet: string }[];
+		};
+		const searchAsStudent = async (query: string) => {
+			const res = await student.request.get(`${origin}/api/search?q=${encodeURIComponent(query)}`);
+			await expect(res).toBeOK();
+			return await res.json() as SearchBody;
+		};
+
+		// With access: student sees own note and lesson, never admin's private note.
+		const granted = await searchAsStudent('intro');
+		expect(granted.notes.some((n) => n.snippet.includes('Student private'))).toBe(true);
+		expect(granted.notes.some((n) => n.snippet.includes('Admin secret'))).toBe(false);
+		expect(granted.lessons.length).toBeGreaterThan(0);
+
+		// Revoked: search returns zero results across notes, courses, lessons, flashcards, and bookmarks.
+		await expect(await setGrants([])).toBeOK();
+		const revoked = await searchAsStudent('intro');
+		expect(revoked.notes).toEqual([]);
+		expect(revoked.courses).toEqual([]);
+		expect(revoked.lessons).toEqual([]);
+		expect(revoked.flashcards ?? []).toEqual([]);
+		expect(revoked.bookmarks ?? []).toEqual([]);
+
+		// Re-granted: student's own note and lesson return, admin's note stays isolated.
+		await expect(await setGrants([lesson.courseId])).toBeOK();
+		const restored = await searchAsStudent('intro');
+		expect(restored.notes.some((n) => n.snippet.includes('Student private'))).toBe(true);
+		expect(restored.notes.some((n) => n.snippet.includes('Admin secret'))).toBe(false);
+		expect(restored.lessons.length).toBeGreaterThan(0);
+	} finally {
+		await viewer.close();
+	}
+});
