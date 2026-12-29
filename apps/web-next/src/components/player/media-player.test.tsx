@@ -293,6 +293,10 @@ describe('MediaPlayer preferences', () => {
 		fireEvent.click(await screen.findByRole('menuitem', { name: 'Play with transcoding' }));
 		await vi.waitFor(() => expect(screen.getByLabelText('Lesson player: One').getAttribute('src')).toContain('start=50'));
 
+		Object.defineProperty(video, 'duration', { value: 4, configurable: true });
+		fireEvent.durationChange(video);
+		expect((screen.getByRole('slider', { name: 'Seek' }) as HTMLInputElement).max).toBe('200');
+
 		// Seek to 80 in transcoding mode; the ?t=50 effect must not snap playback back to 50.
 		fireEvent.change(screen.getByRole('slider', { name: 'Seek' }), { target: { value: '80' } });
 		await vi.waitFor(() => expect(screen.getByLabelText('Lesson player: One').getAttribute('src')).toContain('start=80'));
@@ -302,6 +306,25 @@ describe('MediaPlayer preferences', () => {
 		transcoded.currentTime = 12;
 		fireEvent.change(screen.getByRole('slider', { name: 'Seek' }), { target: { value: '80' } });
 		expect(transcoded.currentTime).toBe(0);
+
+		const slider = screen.getByRole('slider', { name: 'Seek' });
+		Object.defineProperty(slider, 'setPointerCapture', { value: vi.fn() });
+		const pointer = (type: string) => {
+			const event = new MouseEvent(type, { bubbles: true, button: 0 });
+			Object.defineProperty(event, 'pointerId', { value: 1 });
+			fireEvent(slider, event);
+		};
+		pointer('pointerdown');
+		fireEvent.change(slider, { target: { value: '120' } });
+		fireEvent.change(slider, { target: { value: '150' } });
+		expect(transcoded.getAttribute('src')).toContain('start=80');
+		pointer('pointerup');
+		expect(transcoded.getAttribute('src')).toContain('start=150');
+
+		pointer('pointerdown');
+		fireEvent.change(slider, { target: { value: '110' } });
+		pointer('lostpointercapture');
+		expect(transcoded.getAttribute('src')).toContain('start=150');
 
 		await act(() => router.navigate('/settings'));
 		expect(mediaSessionMock.playbackState).toBe('none');
