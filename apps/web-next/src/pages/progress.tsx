@@ -244,7 +244,7 @@ export function ProgressPage() {
 								<p className="text-sm text-muted-foreground">
 									<span className="font-medium text-foreground">{tr('No focus time yet', 'Ainda sem tempo de foco')}</span>{'. '}
 									{tr('Start the Pomodoro timer in a lesson and each session shows up here, day by day.', 'Inicie o cronômetro Pomodoro numa aula e cada sessão aparece aqui, dia a dia.')}{' '}
-									<Link to={focusHref} className="font-medium text-foreground underline underline-offset-4">{tr('Start a focus session', 'Iniciar uma sessão de foco')}</Link>
+									<Link to={focusHref} className="inline-flex min-h-8 touch:min-h-11 items-center rounded-sm font-medium text-foreground underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr('Start a focus session', 'Iniciar uma sessão de foco')}</Link>
 								</p>
 							) : <FocusBars period={period} days={chartDays} goal={period === 'year' ? 0 : dailyGoal} />}
 							{period !== 'week' && sessionsCapped && <p className={caption}>{tr('Counts the 100 most recent sessions.', 'Conta as 100 sessões mais recentes.')}</p>}

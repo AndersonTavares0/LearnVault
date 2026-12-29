@@ -830,7 +830,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							: 'pt-1'
 					)}>
 						{phoneSheet && (
-							<button type="button" aria-expanded={sheetOpen} aria-label={sheetOpen ? tr('Close study panel', 'Fechar painel de estudo') : tr('Open study panel', 'Abrir painel de estudo')} onClick={() => setSheetOpen(!sheetOpen)} className="relative flex h-8 w-full shrink-0 items-center justify-center rounded-t-[18px] after:absolute after:inset-x-0 after:-top-3 after:h-3 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+							<button type="button" aria-expanded={sheetOpen} aria-label={sheetOpen ? tr('Close study panel', 'Fechar painel de estudo') : tr('Open study panel', 'Abrir painel de estudo')} onClick={() => setSheetOpen(!sheetOpen)} className="relative flex min-h-11 w-full shrink-0 items-center justify-center rounded-t-[18px] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 								<i aria-hidden="true" className="h-1 w-9 rounded-full bg-border-strong" />
 							</button>
 						)}
