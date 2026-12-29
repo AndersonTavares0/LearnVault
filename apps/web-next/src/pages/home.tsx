@@ -28,6 +28,7 @@ import { aboutReviewTime } from '@/lib/cards';
 import { buildGamification } from '@/lib/gamification';
 import { getLocale, tr } from '@/lib/i18n';
 import { plainTextMarkdown } from '@/lib/markdown';
+import { neighboringLessons } from '@/lib/navigation';
 import { formatNotePosition } from '@/lib/notes-export';
 import { findLessonPdf } from '@/lib/pdf';
 import { buildLibrary, type CourseEntry, type LibraryFilter } from '@/lib/library';
@@ -225,7 +226,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 			<div className="flex flex-col gap-6 lg:gap-8">
 				<header className="flex flex-wrap items-end gap-3">
 					<div className="flex min-w-0 flex-col gap-1">
-						<h1 className="study-page-title">{user ? greeting(user.displayName?.trim() || user.username) : tr('My learning', 'Início')}</h1>
+						<h1 className="study-page-title">{user && transportKind === 'http' ? greeting(user.displayName?.trim() || user.username) : tr('My learning', 'Início')}</h1>
 						<p className="text-sm text-muted-foreground first-letter:uppercase">{new Date().toLocaleDateString(getLocale(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
 					</div>
 					<Link to="/settings#home" className={cn(quietLink, 'ml-auto max-lg:hidden')}>{tr('Customize home', 'Personalizar início')}</Link>
@@ -240,11 +241,11 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 						<div className="grid min-w-0 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-x-10 xl:grid-cols-[minmax(0,1fr)_19rem]">
 							<div className="contents min-w-0 flex-col gap-8 lg:flex">
 								{next ? (
-									<ResumeHero next={next} catalog={catalog.data} profile={profile} />
+									<ResumeHero next={next} profile={profile} />
 								) : unstartedEntry ? (
 									<StartHereHero entry={unstartedEntry} catalog={catalog.data} profile={profile} />
 								) : (
-									<AllDoneHero course={library.entries[0].course} profile={profile} isAdmin={Boolean(user?.isAdmin)} />
+									<LibraryHero course={library.entries[0].course} profile={profile} isAdmin={Boolean(user?.isAdmin)} complete={completedCourses === library.entries.length} />
 								)}
 								{!wide && today}
 								{(studying.length > 0 || recent.isPending || recent.isError) && <UpNextQueue entries={studying} catalog={catalog.data} profile={profile} loading={recent.isPending} error={recent.isError} retry={() => void recent.refetch()} />}
@@ -567,11 +568,11 @@ function resumeLabel(next: UpNext): string {
 }
 
 /** The one thing to do next, on the cloth of the book it is in: the lesson, where you stopped, and Resume. */
-function ResumeHero({ next, catalog, profile }: { next: UpNext; catalog: Catalog | undefined; profile: string }) {
+function ResumeHero({ next, profile }: { next: UpNext; profile: string }) {
 	const { courseId, course, lesson, title, index, lessons, done, position } = next;
 	const pdf = Boolean(lessonPdfId(lesson));
 	const percent = lessons.length ? Math.round((done / lessons.length) * 100) : 0;
-	const after = index < 0 ? undefined : lessons[index + 1];
+	const { next: after } = neighboringLessons([course], lesson.path);
 	return (
 		<ClothCard course={course} profile={profile} ribbon label={tr('Continue learning', 'Continuar estudando')}>
 			<h2 className="pr-10 text-sm font-medium text-muted-foreground wrap-anywhere">{tr(`Continue · ${course.title}`, `Continuar · ${course.title}`)}</h2>
@@ -593,9 +594,9 @@ function ResumeHero({ next, catalog, profile }: { next: UpNext; catalog: Catalog
 				</Link>
 				<Link to={routerPath(href('course', courseId))} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'max-sm:-mb-3 max-sm:h-11 max-sm:w-full max-sm:border-transparent max-sm:underline max-sm:underline-offset-4')}>{tr('Open course', 'Abrir curso')}</Link>
 			</div>
-			<p className="mt-5 text-sm text-muted-foreground max-sm:hidden">
-				{after ? <>{tr('After this one:', 'Depois desta:')} <Link to={routerPath(href('course', courseId, after.path))} className="rounded-sm text-foreground underline decoration-[var(--study-rule)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{displayLessonTitle(after.title, findLessonLocation(catalog ?? null, lessonMediaId(after))?.moduleTitle)}</Link></> : index >= 0 && tr('This is the last lesson of the course.', 'Esta é a última aula do curso.')}
-			</p>
+			{(after || index >= 0) && <p className="mt-5 text-sm text-muted-foreground max-sm:hidden">
+				{after ? <>{tr('After this one:', 'Depois desta:')} <Link to={routerPath(href('course', courseId, after.path))} className="rounded-sm text-foreground underline decoration-[var(--study-rule)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{after.title}</Link></> : tr('This is the last lesson of the course.', 'Esta é a última aula do curso.')}
+			</p>}
 		</ClothCard>
 	);
 }
@@ -621,14 +622,14 @@ function StartHereHero({ entry, catalog, profile }: { entry: CourseEntry; catalo
 	);
 }
 
-/** First step when every course in the library is finished. */
-function AllDoneHero({ course, profile, isAdmin }: { course: CatalogNode; profile: string; isAdmin: boolean }) {
+/** Library and review actions when there is no next lesson to offer. */
+function LibraryHero({ course, profile, isAdmin, complete }: { course: CatalogNode; profile: string; isAdmin: boolean; complete: boolean }) {
 	const dueQuery = useDueFlashcardCount();
 	const due = dueQuery.data ?? 0;
 	return (
-		<ClothCard course={course} profile={profile} label={tr('Course complete', 'Curso concluído')}>
+		<ClothCard course={course} profile={profile} label={complete ? tr('Course complete', 'Curso concluído') : tr('Study options', 'Opções de estudo')}>
 			<h2 className="pr-10 font-heading text-[1.625rem] leading-[1.18] font-medium tracking-[-0.015em] text-balance wrap-anywhere sm:text-[2.125rem]">
-				{tr('You finished every course here', 'Você concluiu todos os cursos daqui')}
+				{complete ? tr('You finished every course here', 'Você concluiu todos os cursos daqui') : tr('No lesson ready to resume', 'Nenhuma aula pronta para retomar')}
 			</h2>
 			<div className="mt-6 flex flex-wrap gap-2">
 				{due > 0 ? (
@@ -947,6 +948,7 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 	const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
 	const [showPath, setShowPath] = useState(false);
 	const [importingBatch, setImportingBatch] = useState(false);
+	const importPathInput = useRef<HTMLInputElement>(null);
 	const scanId = useRef(0);
 	const derivedFolderName = importPath.trim().replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() ?? '';
 	const importLabel = transportKind === 'desktop' ? tr('Choose course folder', 'Escolher pasta do curso') : tr('Import course', 'Importar curso');
@@ -961,6 +963,7 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 		setImportError('');
 		setScanError('');
 		setRowErrors({});
+		setFound([]);
 		setSelected(new Set());
 		setShowPath(false);
 		setScanning(false);
@@ -988,7 +991,12 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 				if (addedId) onImported?.(addedId);
 				if (location.pathname !== '/library') navigate('/');
 			},
-			onError: (error) => { if (transportKind === 'http') setImportError(failure(error)); else onMessage(failure(error)); }
+			onError: (error) => {
+				if (transportKind === 'http') {
+					setImportError(failure(error));
+					importPathInput.current?.focus();
+				} else onMessage(failure(error));
+			}
 		});
 	};
 
@@ -1179,21 +1187,15 @@ export function LibraryActions({ onMessage, onDiscovered, onImported, empty = fa
 						)}
 						{!scanning && !scanError && found.length === 0 && (
 							<p role="status" className="text-sm text-muted-foreground">
-								{tr('No new folders. Copy a course folder into the library, or type its path.', 'Nenhuma pasta nova. Copie a pasta de um curso para a biblioteca ou digite o caminho.')}
+								{tr('No new folders found.', 'Nenhuma pasta nova encontrada.')}
 							</p>
 						)}
 						{pathVisible && (
 							<div className="space-y-2">
 								<Label htmlFor="import-path">{tr('Course folder on the server', 'Pasta do curso no servidor')}</Label>
-								<Input id="import-path" value={importPath} onChange={(event) => { setImportPath(event.target.value); setImportError(''); }} placeholder="/courses/rust-from-zero" required={found.length === 0 || selected.size === 0} autoComplete="off" spellCheck={false} aria-describedby={importError ? 'import-help import-error' : 'import-help'} aria-invalid={importError ? true : undefined} />
-								<p id="import-help" className="text-sm text-muted-foreground">{tr('Type a path the server can read. The course name is taken from the folder name.', 'Digite um caminho que o servidor consiga ler. O nome do curso vem do nome da pasta.')}</p>
+								<Input ref={importPathInput} id="import-path" value={importPath} onChange={(event) => { setImportPath(event.target.value); setImportError(''); }} placeholder="/courses/rust-from-zero" required={found.length === 0 || selected.size === 0} autoComplete="off" spellCheck={false} aria-describedby={importError ? 'import-error import-help' : 'import-help'} aria-invalid={importError ? true : undefined} />
 								{importError && <p id="import-error" role="alert" className="text-sm font-medium text-destructive">{importError}</p>}
-							</div>
-						)}
-						{pathVisible && derivedFolderName && (
-							<div className="rounded-lg border border-border bg-[var(--sheet-soft)] px-3.5 py-2.5 text-sm">
-								<p className="font-medium text-foreground">{derivedFolderName}</p>
-								<p className="mt-0.5 text-xs text-muted-foreground">{tr('Read in place; files are never copied or renamed.', 'Lido no lugar; os arquivos nunca são copiados nem renomeados.')}</p>
+								<p id="import-help" className="text-sm text-muted-foreground">{derivedFolderName && !importError ? <>{tr('Course name', 'Nome do curso')} <strong className="font-medium text-foreground wrap-anywhere">{derivedFolderName}</strong></> : tr('Enter the path to an existing folder on the server.', 'Digite o caminho de uma pasta existente no servidor.')}</p>
 							</div>
 						)}
 						<div className="space-y-1.5">

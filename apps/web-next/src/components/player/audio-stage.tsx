@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { CourseCover } from '@/components/course-cover';
+import { usePhone } from '@/hooks/use-phone';
 import { tr } from '@/lib/i18n';
 import { formatDuration } from '@/lib/player';
 import { findCourse } from '@/lib/router';
@@ -15,6 +16,7 @@ type Chapter = { id: string; positionSeconds: number; label: string };
 export function AudioStage({ courseId, title, context, action, chapters = [], now = 0, onSeek, children }: { courseId: string; title: string; context?: string; action?: ReactNode; chapters?: Chapter[]; now?: number; onSeek?: (seconds: number) => void; children: ReactNode }) {
 	const catalog = useCatalog();
 	const session = useSession();
+	const phone = usePhone();
 	const course = findCourse(catalog.data ?? null, courseId);
 	const items = [...chapters].sort((a, b) => a.positionSeconds - b.positionSeconds);
 	const activeId = [...items].reverse().find((item) => item.positionSeconds <= now)?.id;
@@ -22,7 +24,7 @@ export function AudioStage({ courseId, title, context, action, chapters = [], no
 		<section className="@container/audio overflow-hidden rounded-xl border border-border bg-card">
 			<div className="grid @min-[56rem]/audio:grid-cols-[minmax(0,1fr)_340px]">
 				<div className={cn('grid content-center gap-4 p-4 sm:gap-x-7 lg:p-8', course && 'grid-cols-[4.5rem_minmax(0,1fr)] sm:grid-cols-[11rem_minmax(0,1fr)]')}>
-					{course && <CourseCover course={course} profile={session.data?.user?.userId ?? ''} className="w-full self-start sm:row-span-2" />}
+					{course && <CourseCover course={course} profile={session.data?.user?.userId ?? ''} compact={phone} className="w-full self-start sm:row-span-2" />}
 					<div className="flex min-w-0 items-start gap-3 self-end max-sm:self-center">
 						<div className="min-w-0 flex-1 space-y-1">
 							{context && <p className="text-xs text-muted-foreground">{context}</p>}

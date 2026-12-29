@@ -47,7 +47,15 @@ export function buildLibrary(input: {
 	const completed = new Set(input.recent.filter((item) => item.completed).map((item) => item.mediaId));
 	const started = new Set(input.recent.filter((item) => !item.completed && item.positionSeconds > 0).map((item) => item.mediaId));
 	const recentIds = input.recent.map((item) => item.mediaId);
+	const recentByCourse = new Map<string, string[]>();
 	const locations = findLessonLocations(input.catalog ?? null, recentIds);
+	for (const progress of input.recent) {
+		const courseId = locations.get(progress.mediaId)?.courseId;
+		if (!courseId) continue;
+		const ids = recentByCourse.get(courseId) ?? [];
+		ids.push(progress.mediaId);
+		recentByCourse.set(courseId, ids);
+	}
 	const lastStudied = new Map<string, number>();
 	for (const progress of input.recent) {
 		const location = locations.get(progress.mediaId);
@@ -58,8 +66,9 @@ export function buildLibrary(input: {
 	const entries = nodes.map((course): CourseEntry => {
 		const courseId = courseIdOf(course);
 		const { done, total } = courseProgress(course, completed);
-		const nextPath = defaultLessonPath([course], recentIds, completed);
-		const nextLesson = nextPath ? findLesson(input.catalog ?? null, courseId, nextPath) : null;
+		const nextPath = defaultLessonPath([course], recentByCourse.get(courseId) ?? [], completed);
+		const courseCatalog = input.catalog && { ...input.catalog, nodes: [course] };
+		const nextLesson = nextPath ? findLesson(courseCatalog ?? null, courseId, nextPath) : null;
 		return {
 			course,
 			courseId,
