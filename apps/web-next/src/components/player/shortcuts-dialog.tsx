@@ -12,7 +12,9 @@ export const playerShortcuts = (): [string, string][] => [
 	[tr('Fullscreen', 'Tela cheia'), 'F'],
 	[tr('Cinema mode', 'Modo cinema'), 'T'],
 	[tr('Picture-in-picture', 'Picture-in-picture'), 'P'],
+	[tr('Subtitles', 'Legendas'), 'C'],
 	[tr('Add note', 'Nova nota'), 'N'],
+	[tr('Bookmark', 'Marcador'), 'B'],
 	[tr('Jump to 0–90% of the lesson', 'Ir para 0–90% da aula'), '0–9'],
 	[tr('This list', 'Esta lista'), '?']
 ];
@@ -31,7 +33,8 @@ const shortcutGroups = (): [string, [string, string[]][]][] => [
 	[tr('Screen', 'Tela'), [
 		[tr('Fullscreen', 'Tela cheia'), ['F']],
 		[tr('Cinema mode', 'Modo cinema'), ['T']],
-		[tr('Picture-in-picture', 'Picture-in-picture'), ['P']]
+		[tr('Picture-in-picture', 'Picture-in-picture'), ['P']],
+		[tr('Subtitles', 'Legendas'), ['C']]
 	]],
 	[tr('Study', 'Estudo'), [
 		[tr('Add note', 'Nova nota no tempo'), ['N']],
