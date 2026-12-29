@@ -10,7 +10,7 @@ import { recentSearchesKey, safeStorage } from '@/app/preferences';
 import { appearanceStore, resolveTheme, updateAppearance } from '@/lib/appearance';
 import { highlightParts, matchActions, parseCues, searchCues, type Cue, type PaletteAction } from '@/lib/palette';
 import { startTimer } from '@/lib/pomodoro-store';
-import { formatDuration, subtitleFormat } from '@/lib/player';
+import { formatDuration, subtitleFormat, subtitleLanguage } from '@/lib/player';
 import { decodeText, isTextFile } from '@/lib/text-lesson';
 import { tr } from '@/lib/i18n';
 import { formatNotePosition } from '@/lib/notes-export';
@@ -35,8 +35,8 @@ type Item =
 	| { kind: 'goto'; id: string; label: string; route: string; meta?: string };
 
 type Tab = 'all' | 'lessons' | 'notes' | 'cards' | 'marks' | 'transcripts';
-type TranscriptHit = { courseId: string; courseTitle: string; lessonPath: string; lessonTitle: string; start: number; text: string };
-type Transcript = { courseId: string; courseTitle: string; lessonPath: string; lessonTitle: string; cues: Cue[] };
+type TranscriptHit = { courseId: string; courseTitle: string; lessonPath: string; lessonTitle: string; trackPath: string; trackLabel?: string; start: number; text: string };
+type Transcript = { courseId: string; courseTitle: string; lessonPath: string; lessonTitle: string; trackPath: string; trackLabel?: string; cues: Cue[] };
 
 const TRANSCRIPT_FILES = 60;
 const TRANSCRIPT_BYTES = 1_000_000;
@@ -106,14 +106,30 @@ function writeRecentSearches(key: string, items: string[]): void {
 }
 
 function collectTranscriptTargets(catalog: Catalog) {
-	const found: { courseId: string; courseTitle: string; lesson: CatalogNode; file: CatalogNode['files'][number] }[] = [];
+	const found: { courseId: string; courseTitle: string; lesson: CatalogNode; file: CatalogNode['files'][number]; trackLabel?: string }[] = [];
 	let total = 0;
 	const walk = (course: CatalogNode, node: CatalogNode) => {
-		if (node.role === 'lesson') {
-			const file = [...node.files, ...node.looseFiles].find((entry) => entry.kind === 'subtitle' && ['vtt', 'srt'].includes(subtitleFormat(entry.path)));
-			if (file && course.courseId) {
+		if (node.role === 'lesson' && course.courseId) {
+			const seen = new Set<string>();
+			const tracks = [...node.files, ...node.looseFiles].filter((entry) => {
+				if (entry.availability?.trim().toLowerCase() === 'missing') return false;
+				if (entry.kind !== 'subtitle' || !['vtt', 'srt'].includes(subtitleFormat(entry.path))) return false;
+				if (seen.has(entry.path)) return false;
+				seen.add(entry.path);
+				return true;
+			});
+			const multiTrack = tracks.length > 1;
+			for (const file of tracks) {
 				total += 1;
-				if (found.length < TRANSCRIPT_FILES) found.push({ courseId: course.courseId, courseTitle: course.title, lesson: node, file });
+				if (found.length < TRANSCRIPT_FILES) {
+					found.push({
+						courseId: course.courseId,
+						courseTitle: course.title,
+						lesson: node,
+						file,
+						trackLabel: multiTrack ? subtitleLanguage(file.name) ?? file.name : undefined
+					});
+				}
 			}
 		}
 		for (const child of node.children) walk(course, child);
@@ -122,7 +138,7 @@ function collectTranscriptTargets(catalog: Catalog) {
 	return { targets: found, total };
 }
 
-/** Reads the subtitle files (.vtt/.srt) of the first lessons in the catalog; they are the only transcripts the app has. */
+/** Reads the subtitle files (.vtt/.srt) of the first tracks in the catalog; they are the only transcripts the app has. */
 async function loadTranscripts(catalog: Catalog): Promise<Transcript[]> {
 	const { targets } = collectTranscriptTargets(catalog);
 	if (targets.length === 0) return [];
@@ -131,10 +147,10 @@ async function loadTranscripts(catalog: Catalog): Promise<Transcript[]> {
 	const worker = async () => {
 		while (next < targets.length) {
 			const index = next++;
-			const { courseId, courseTitle, lesson, file } = targets[index];
+			const { courseId, courseTitle, lesson, file, trackLabel } = targets[index];
 			try {
 				const { bytes } = await transport.readMediaSlice(file, courseId, TRANSCRIPT_BYTES);
-				loaded[index] = { courseId, courseTitle, lessonPath: lesson.path, lessonTitle: lesson.title, cues: parseCues(decodeText(bytes)) };
+				loaded[index] = { courseId, courseTitle, lessonPath: lesson.path, lessonTitle: lesson.title, trackPath: file.path, trackLabel, cues: parseCues(decodeText(bytes)) };
 			} catch {
 				loaded[index] = null;
 			}
@@ -253,7 +269,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		return map;
 	}, [catalog]);
 	const mergedLessons = useMemo(() => [...results.lessons, ...documentMatches], [results.lessons, documentMatches]);
-	const allHits = useMemo<TranscriptHit[]>(() => (ready && !actionsOnly ? (transcripts.data ?? []).flatMap((entry) => searchCues(entry.cues, query, 3).map((cue) => ({ courseId: entry.courseId, courseTitle: entry.courseTitle, lessonPath: entry.lessonPath, lessonTitle: entry.lessonTitle, start: cue.start, text: cue.text }))).slice(0, 24) : []), [ready, actionsOnly, transcripts.data, query]);
+	const allHits = useMemo<TranscriptHit[]>(() => (ready && !actionsOnly ? (transcripts.data ?? []).flatMap((entry) => searchCues(entry.cues, query, 3).map((cue) => ({ courseId: entry.courseId, courseTitle: entry.courseTitle, lessonPath: entry.lessonPath, lessonTitle: entry.lessonTitle, trackPath: entry.trackPath, trackLabel: entry.trackLabel, start: cue.start, text: cue.text }))).slice(0, 24) : []), [ready, actionsOnly, transcripts.data, query]);
 	const hits = useMemo<TranscriptHit[]>(() => (tab === 'transcripts' ? allHits : allHits.slice(0, 8)), [tab, allHits]);
 	const resume = findResume(recent.data, catalog);
 	const recentLessons = useMemo<RecentLesson[]>(() => {
@@ -652,7 +668,7 @@ function ItemRow({ item, pdfNoteIds, documentKinds, query, resume }: { item: Ite
 		const stopped = resume?.mediaId === item.lesson.mediaId ? resume.pdf ? tr(`stopped on page ${resume.position}`, `parou na página ${resume.position}`) : tr(`stopped at ${formatDuration(resume.position)}`, `parou em ${formatDuration(resume.position)}`) : '';
 		return (<>{icon(docKind ? <FileText className="size-4.5" /> : <Play className="size-4.5" />)}{body(<><span className="block"><Highlight text={item.lesson.title} query={query} /></span>{sub([item.lesson.courseTitle, lessonModule(item.lesson.path, item.lesson.courseTitle), kindLabel, stopped].filter(Boolean).join(' · '))}</>)}</>);
 	}
-	if (item.kind === 'cue') return (<>{time(formatDuration(item.hit.start))}{body(<><Marked text={`“…${item.hit.text}…”`} query={query} className="text-sm text-foreground" />{sub(`${item.hit.lessonTitle} · ${item.hit.courseTitle}`)}</>)}</>);
+	if (item.kind === 'cue') return (<>{time(formatDuration(item.hit.start))}{body(<><Marked text={`“…${item.hit.text}…”`} query={query} className="text-sm text-foreground" />{sub([item.hit.lessonTitle, item.hit.courseTitle, item.hit.trackLabel].filter(Boolean).join(' · '))}</>)}</>);
 	if (item.kind === 'recent_lesson') {
 		const { lesson } = item;
 		const stopped = lesson.position > 0 ? lesson.pdf ? tr(`page ${lesson.position}`, `página ${lesson.position}`) : formatDuration(lesson.position) : '';
@@ -704,7 +720,7 @@ const itemKey = (item: Item): string =>
 			: item.kind === 'bookmark' ? `b${item.mark.bookmarkId}`
 				: item.kind === 'course' ? `c${item.course.courseId}`
 					: item.kind === 'lesson' ? `l${item.lesson.mediaId}`
-						: item.kind === 'cue' ? `t${item.hit.courseId}${item.hit.lessonPath}${item.hit.start}`
+						: item.kind === 'cue' ? `t${item.hit.courseId}\0${item.hit.lessonPath}\0${item.hit.trackPath}\0${item.hit.start}`
 							: item.kind === 'recent_lesson' ? `r${item.lesson.courseId}${item.lesson.path}`
 								: item.kind === 'recent_query' ? `q${item.query}`
 									: item.kind === 'goto' ? `g${item.id}`
