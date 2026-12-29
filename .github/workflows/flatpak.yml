@@ -58,9 +58,7 @@ jobs:
             flatpak flatpak-builder appstream elfutils xvfb dbus-x11 \
             xdg-desktop-portal xdg-desktop-portal-gtk
       - name: Install Rust toolchain
-        run: |
-          rustup toolchain install 1.99.0 --profile minimal
-          rustup default 1.99.0
+        run: rustup toolchain install
       - name: Build the desktop binary
         run: |
           set -euo pipefail

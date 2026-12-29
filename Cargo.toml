@@ -19,7 +19,7 @@ resolver = "3"
 version = "0.0.0"
 edition = "2024"
 license = "MIT"
-rust-version = "1.99"
+rust-version = "1.101"
 
 # Argon2 is slow by security decision (m=64MiB, t=2) and dominates the time of the
 # authentication tests. Optimizing only the Argon2id path in test/dev

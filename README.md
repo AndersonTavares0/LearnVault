@@ -9,7 +9,7 @@
   [![CI Status](https://github.com/AndersonTavares0/LearnVault/actions/workflows/ci.yml/badge.svg)](https://github.com/AndersonTavares0/LearnVault/actions/workflows/ci.yml)
   [![Latest Release](https://img.shields.io/github/v/release/AndersonTavares0/LearnVault?color=1C1815&label=release)](https://github.com/AndersonTavares0/LearnVault/releases)
   [![License](https://img.shields.io/badge/license-MIT-A8761F.svg)](LICENSE)
-  [![Rust](https://img.shields.io/badge/rust-1.99.0-black?logo=rust)](https://www.rust-lang.org)
+  [![Rust](https://img.shields.io/badge/rust-stable-black?logo=rust)](https://www.rust-lang.org)
   [![React 19](https://img.shields.io/badge/react-19-149eca?logo=react)](https://react.dev)
   [![Tauri 2](https://img.shields.io/badge/tauri-2-24c8db?logo=tauri)](https://tauri.app)
 
@@ -170,9 +170,9 @@ LearnVault is a Rust workspace with a React frontend:
 
 ### Prerequisites
 
-- **Rust:** 1.99.0 (pinned by `rust-toolchain.toml`)
-- **Node.js:** 24 (used by CI)
-- **pnpm:** 11.28.5 (set by `packageManager` in `package.json`)
+- **Rust:** the stable version pinned in `rust-toolchain.toml` (rustup installs it on first use)
+- **Node.js:** the version declared in `devEngines.runtime` in [the web app manifest](apps/web-next/package.json).
+- **pnpm:** the version pinned by `packageManager` in [the root manifest](package.json).
 
 ### Setup
 
