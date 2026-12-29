@@ -702,7 +702,7 @@ function Notebook({
 								<div className="flex items-center gap-2.5 border-b border-[var(--study-rule)] pb-1.5">
 									<h2 className="flex min-w-0 items-center gap-2.5 text-base font-semibold"><CourseName id={section.id} title={section.title} /></h2>
 									<span className="shrink-0 text-xs text-muted-foreground">{countItems(section.count)}</span>
-									{queryText.trim() === '' && <Button type="button" variant="ghost" size="xs" className="ml-auto text-muted-foreground aria-expanded:bg-transparent" aria-expanded={open} onClick={() => setFolded((current) => { const next = new Set(current); if (!next.delete(section.id)) next.add(section.id); return next; })}>
+									{queryText.trim() === '' && <Button type="button" variant="ghost" size="xs" className="ml-auto text-muted-foreground underline decoration-[var(--border-strong)] underline-offset-4 hover:text-foreground hover:decoration-current aria-expanded:bg-transparent" aria-expanded={open} onClick={() => setFolded((current) => { const next = new Set(current); if (!next.delete(section.id)) next.add(section.id); return next; })}>
 										{open ? tr('Hide', 'Ocultar') : tr('Show', 'Mostrar')}<span className="sr-only"> {section.title}</span><ChevronDown aria-hidden="true" className={cn('transition-transform', open && 'rotate-180')} />
 									</Button>}
 								</div>
