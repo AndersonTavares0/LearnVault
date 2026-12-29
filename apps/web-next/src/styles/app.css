@@ -584,3 +584,11 @@ html[data-app-shell], html[data-app-shell] body { height: 100%; overflow: hidden
 [data-player][data-caption-size="medium"] video::cue { font-size: 1em; }
 [data-player][data-caption-size="large"] video::cue { font-size: 1.3em; }
 [data-player][data-caption-size="xlarge"] video::cue { font-size: 1.6em; }
+
+/* Forced colors suppress box shadows, including the utility focus rings. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}

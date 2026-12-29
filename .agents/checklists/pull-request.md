@@ -4,6 +4,8 @@
 - [ ] Branch is focused and based on current `main`.
 - [ ] The PR template has factual summary, governance impact, validation, and safety entries.
 - [ ] Required tests and affected configuration checks have run.
+- [ ] Material performance gains include before-and-after measurements in the PR description,
+      with the workload, build mode, measurement method, and scope.
 - [ ] No course files, secrets, generated output, or personal data are included.
 - [ ] Documentation, migrations, and deployment notes are updated when applicable.
 - [ ] Security, persistence, and release/update changes have independent review evidence

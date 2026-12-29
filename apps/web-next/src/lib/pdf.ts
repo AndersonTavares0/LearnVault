@@ -54,7 +54,7 @@ export function pageWindow(scrollTop: number, viewport: number, stride: number, 
 	// Before the column is measured there is no geometry to virtualize with.
 	if (!(stride > 0)) return { first: 0, last: pages - 1 };
 	const top = Math.max(0, scrollTop);
-	const first = Math.max(0, Math.floor(top / stride) - overscan);
+	const first = Math.min(pages - 1, Math.max(0, Math.floor(top / stride) - overscan));
 	const last = Math.min(pages - 1, Math.floor((top + Math.max(0, viewport)) / stride) + overscan);
 	return { first, last: Math.max(first, last) };
 }
