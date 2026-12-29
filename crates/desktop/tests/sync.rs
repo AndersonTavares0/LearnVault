@@ -682,7 +682,10 @@ fn server_restore_rewinds_persisted_pull_cursor_and_avoids_repeated_replays() ->
     let initial = sync::run(&desktop_mutex, &url, "learnvault_session=test")
         .map_err(|err| format!("initial sync failed: {err:?}"))?;
     assert_eq!(initial.pulled, 3);
-    assert_eq!(ok(sync::state(&desktop_mutex.lock().unwrap()))?.pull_cursor, 3);
+    assert_eq!(
+        ok(sync::state(&desktop_mutex.lock().unwrap()))?.pull_cursor,
+        3
+    );
 
     // Replace the server database with an older backup containing only seq 1.
     let restored_db = seed_server(&server_dir.path().join("server-restored.sqlite"))?;
@@ -709,13 +712,19 @@ fn server_restore_rewinds_persisted_pull_cursor_and_avoids_repeated_replays() ->
     let after_restore = sync::run(&desktop_mutex, &url, "learnvault_session=test")
         .map_err(|err| format!("post-restore sync failed: {err:?}"))?;
     assert_eq!(after_restore.pulled, 1);
-    assert_eq!(ok(sync::state(&desktop_mutex.lock().unwrap()))?.pull_cursor, 1);
+    assert_eq!(
+        ok(sync::state(&desktop_mutex.lock().unwrap()))?.pull_cursor,
+        1
+    );
 
     // A second sync without new server operations must not replay from cursor 0 again.
     let steady = sync::run(&desktop_mutex, &url, "learnvault_session=test")
         .map_err(|err| format!("steady sync failed: {err:?}"))?;
     assert_eq!(steady.pulled, 0);
-    assert_eq!(ok(sync::state(&desktop_mutex.lock().unwrap()))?.pull_cursor, 1);
+    assert_eq!(
+        ok(sync::state(&desktop_mutex.lock().unwrap()))?.pull_cursor,
+        1
+    );
 
     // Subsequent new operations on the restored server sync incrementally.
     learnvault_core::push_operations_for_user(
@@ -741,6 +750,9 @@ fn server_restore_rewinds_persisted_pull_cursor_and_avoids_repeated_replays() ->
     stop.store(true, std::sync::atomic::Ordering::SeqCst);
 
     assert_eq!(incremental.pulled, 1);
-    assert_eq!(ok(sync::state(&desktop_mutex.lock().unwrap()))?.pull_cursor, 2);
+    assert_eq!(
+        ok(sync::state(&desktop_mutex.lock().unwrap()))?.pull_cursor,
+        2
+    );
     Ok(())
 }
