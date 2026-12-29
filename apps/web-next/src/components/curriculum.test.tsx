@@ -8,7 +8,7 @@ import type { CatalogNode } from '@/lib/transport';
 afterEach(cleanup);
 
 describe('Curriculum', () => {
-	it('contains the sr-only current-module label inside the wrapping compact module title', () => {
+	it.each([false, true])('locates the current module with compact mode %s', (compact) => {
 		const nodes: CatalogNode[] = [{
 			title: 'A very long module title that wraps in the narrow sidebar without causing horizontal scroll',
 			path: 'c/m1',
@@ -28,7 +28,7 @@ describe('Curriculum', () => {
 			<QueryClientProvider client={new QueryClient()}>
 				<MemoryRouter>
 					<Curriculum
-						compact
+						compact={compact}
 						nodes={nodes}
 						courseId="c"
 						completed={new Set()}
@@ -38,8 +38,12 @@ describe('Curriculum', () => {
 				</MemoryRouter>
 			</QueryClientProvider>
 		);
-		const srOnly = screen.getByText('(current module)');
-		expect(srOnly.parentElement?.className).toContain('relative');
-		expect(srOnly.parentElement?.className).toContain('wrap-anywhere');
+		if (compact) {
+			const srOnly = screen.getByText('(current module)');
+			expect(srOnly.parentElement?.className).toContain('relative');
+			expect(srOnly.parentElement?.className).toContain('wrap-anywhere');
+		} else {
+			expect(screen.getByText('Current module').closest('summary')?.textContent).toContain(nodes[0].title);
+		}
 	});
 });
