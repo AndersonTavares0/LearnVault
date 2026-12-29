@@ -98,7 +98,7 @@ export function CourseCover({ course, profile, className, eager = false, ribbon 
 	return (
 		<span ref={element} aria-hidden="true" className={cn('book-cover group/cover relative block overflow-hidden', className)}>
 			<CoverArt title={course.title} courseId={courseIdOf(course)} compact={compact} />
-			{image && <CoverImage src={image} eager={eager} className="absolute top-[7%] right-[8%] left-[11%] max-h-[52%] w-[81%] rounded-[2px] object-cover object-top data-[portrait]:inset-0 data-[portrait]:size-full data-[portrait]:max-h-none data-[portrait]:rounded-none" />}
+			{image && <CoverImage src={image} eager={eager} className="absolute top-[7%] right-[8%] left-[11%] max-h-[52%] w-[81%] rounded-[2px] object-contain object-top data-[portrait]:inset-0 data-[portrait]:size-full data-[portrait]:max-h-none data-[portrait]:rounded-none data-[portrait]:object-cover" />}
 			{!compact && ribbon && <Ribbon className="right-[10%] h-[17%] max-h-8 w-[11%] max-w-4" />}
 		</span>
 	);

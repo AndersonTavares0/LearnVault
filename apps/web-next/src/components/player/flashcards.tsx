@@ -277,7 +277,7 @@ export function Flashcards({
 					{aside && (
 						<div role="status" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-[var(--sheet-soft)] py-1 pr-1 pl-3 text-xs">
 							<span className="min-w-0 flex-1 truncate">{tr('Put aside:', 'Guardado:')} {aside.front.trim() || aside.back.trim()}</span>
-							<Button type="button" variant="ghost" size="xs" onClick={() => { replace(aside); frontRef.current?.focus(); }}>{tr('Bring it back', 'Trazer de volta')}</Button>
+							<Button type="button" variant="ghost" size="xs" className="underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current" onClick={() => { replace(aside); frontRef.current?.focus(); }}>{tr('Bring it back', 'Trazer de volta')}</Button>
 						</div>
 					)}
 					<div role="radiogroup" aria-label={tr('Card type', 'Tipo de cartão')} className="flex w-fit gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
@@ -333,7 +333,7 @@ export function Flashcards({
 					<div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
 						<h2 className={caption}>{tr('In this lesson', 'Nesta aula')} <span className="tabular-nums">{all.length}</span></h2>
 						<div className="ml-auto flex flex-wrap items-center gap-x-3">
-							{due.length > 0 && !inReview && <Button variant="ghost" size="sm" className="px-2 text-xs" onClick={() => setReviewing(true)}>{tr(`Review ${due.length} due`, `Revisar ${due.length} devido${due.length === 1 ? '' : 's'}`)}</Button>}
+							{due.length > 0 && !inReview && <Button variant="ghost" size="sm" className="px-2 text-xs underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current" onClick={() => setReviewing(true)}>{tr(`Review ${due.length} due`, `Revisar ${due.length} devido${due.length === 1 ? '' : 's'}`)}</Button>}
 							{courseId && all.length > 0 && (
 								<Link to={`/review?course=${encodeURIComponent(courseId)}`} className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-muted-foreground underline decoration-[var(--border-strong)] underline-offset-4 hover:text-foreground">
 									{tr('Open deck in Review', 'Abrir baralho em Revisão')}<ArrowUpRight className="size-3.5" aria-hidden="true" />
