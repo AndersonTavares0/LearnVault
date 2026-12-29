@@ -703,13 +703,16 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 						{localGradeNotice && <p role="status" className="text-xs text-muted-foreground">{localGradeNotice}</p>}
 						{current ? (
 							<>
-								<div className="flex items-center gap-2 text-sm text-muted-foreground">
+								<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground sm:flex-nowrap">
 									<span className={cn('inline-flex h-6 shrink-0 items-center rounded-md px-2 text-xs font-medium', STAGE_CHIP[currentStage])}>{stageName(currentStage)}</span>
 									{effectiveReverse && <span className="inline-flex h-6 shrink-0 items-center rounded-md bg-[var(--segment)] px-2 text-xs font-medium text-foreground">{tr('Reversed', 'Invertido')}</span>}
 									{location && (
-										<Link to={href('course', location.courseId, location.lesson.path, current.positionSeconds).replace(/^#/, '')} className="inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded-sm touch:min-h-11 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+										<Link to={href('course', location.courseId, location.lesson.path, current.positionSeconds).replace(/^#/, '')} className="inline-flex min-h-8 min-w-0 max-sm:flex-1 items-center gap-1.5 rounded-sm touch:min-h-11 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 											<Play className="size-3.5 shrink-0" aria-hidden="true" />
-											<span className="truncate">{courseId === ALL && `${location.courseTitle} · `}{location.lesson.title}{current.positionSeconds == null ? '' : tr(` at ${formatDuration(current.positionSeconds)}`, ` em ${formatDuration(current.positionSeconds)}`)}</span>
+											<span className="min-w-0 wrap-anywhere">
+												{courseId === ALL && `${location.courseTitle} · `}{location.lesson.title}
+												{current.positionSeconds != null && <> <span className="whitespace-nowrap">{tr(`at ${formatDuration(current.positionSeconds)}`, `em ${formatDuration(current.positionSeconds)}`)}</span></>}
+											</span>
 										</Link>
 									)}
 									<div className="ml-auto flex shrink-0 items-center">
