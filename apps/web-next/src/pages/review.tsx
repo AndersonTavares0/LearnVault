@@ -716,7 +716,7 @@ function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonL
 										</Link>
 									)}
 									<div className="ml-auto flex shrink-0 items-center">
-										<Button type="button" variant="ghost" size="sm" className="max-sm:hidden" aria-expanded={Boolean(sessionEditing)} aria-keyshortcuts="E" title={tr('Edit card (E)', 'Editar cartão (E)')} onClick={() => (sessionEditing ? stopEditing() : startEditing())}>{tr('Edit', 'Editar')}</Button>
+										<Button type="button" variant="ghost" size="sm" className="max-sm:hidden underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current" aria-expanded={Boolean(sessionEditing)} aria-keyshortcuts="E" title={tr('Edit card (E)', 'Editar cartão (E)')} onClick={() => (sessionEditing ? stopEditing() : startEditing())}>{tr('Edit', 'Editar')}</Button>
 										<DropdownMenu>
 											<DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={tr('More card actions', 'Mais ações do cartão')} />}><MoreHorizontal aria-hidden="true" /></DropdownMenuTrigger>
 											<DropdownMenuContent align="end" className="min-w-56">
@@ -958,7 +958,7 @@ function NewCardDialog({ lessons, draft, onDraftChange, onClose, onCreated }: { 
 						<div className="space-y-1.5 rounded-lg bg-[var(--sheet-soft)] p-3 text-sm">
 							<div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
 								<span>{tr('Live preview', 'Pré-visualização')}</span>
-								<Button type="button" variant="ghost" size="xs" onClick={() => setAnswer((value) => !value)}>{answer ? tr('Question view', 'Ver pergunta') : tr('Answer view', 'Ver resposta')}</Button>
+								<Button type="button" variant="ghost" size="xs" className="underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current" onClick={() => setAnswer((value) => !value)}>{answer ? tr('Question view', 'Ver pergunta') : tr('Answer view', 'Ver resposta')}</Button>
 							</div>
 							<CardFace text={text.front} revealed={answer} className="font-medium" />
 						</div>
