@@ -1,7 +1,10 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { keys } from '@/app/data';
 import { setLocale } from '@/lib/i18n';
-import type { FileEntry } from '@/lib/transport';
+import { transport, type FileEntry } from '@/lib/transport';
+import { admin } from '@/test/render-app';
 import { Materials } from './materials';
 
 const file = (path: string): FileEntry => ({ path, name: path.split('/').pop()!, size: 1, kind: 'material', availability: 'available', mediaId: path });
@@ -10,6 +13,7 @@ describe('Materials', () => {
 	afterEach(() => {
 		setLocale('en');
 		cleanup();
+		vi.restoreAllMocks();
 	});
 	const files = [file('C/01 Intro/Descrição.html'), file('C/01 Intro/guide.pdf'), file('C/02 Loops/Descrição.html'), file('C/02 Loops/poster.jpg'), file('C/02 Loops/code.zip')];
 
@@ -53,5 +57,25 @@ describe('Materials', () => {
 		render(<Materials files={[file('C/vocab.apkg')]} courseId="c" />);
 		expect(screen.getByText('Baralho Anki')).toBeTruthy();
 		expect(screen.getByText('Abra no Anki; importe baralhos em texto (.txt/.tsv) em Revisão')).toBeTruthy();
+	});
+
+	it('offers Open for Markdown and text materials and opens them in TextReader', async () => {
+		const md = '# Summary\nRead this note.';
+		vi.spyOn(transport, 'readMediaSlice').mockResolvedValue({ bytes: new TextEncoder().encode(md), total: md.length });
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		client.setQueryData(keys.session, { user: admin, error: '' });
+		render(
+			<QueryClientProvider client={client}>
+				<Materials files={[file('C/summary.md'), file('C/notes.txt')]} courseId="c" />
+			</QueryClientProvider>
+		);
+
+		expect(screen.getByRole('button', { name: 'Open summary.md' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Open notes.txt' })).toBeTruthy();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Open summary.md' }));
+		const dialog = await screen.findByRole('dialog', { name: 'summary.md' });
+		expect(await within(dialog).findByRole('heading', { level: 2, name: 'Summary' })).toBeTruthy();
+		expect(within(dialog).getByText('Read this note.')).toBeTruthy();
 	});
 });

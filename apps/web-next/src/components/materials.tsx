@@ -1,16 +1,20 @@
-import { ChevronRight, Download, ExternalLink, Search } from 'lucide-react';
+import { BookOpen, ChevronRight, Download, ExternalLink, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { buttonVariants } from '@/components/ui/button';
+import { TextReader } from '@/components/player/text-reader';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { tr } from '@/lib/i18n';
 import { filterMaterials, GROUP_FROM, groupMaterials, isMinorMaterial, materialKind, materialTypeLabel } from '@/lib/materials';
+import { isTextFile } from '@/lib/text-lesson';
 import { fileStatus, transport, type FileEntry } from '@/lib/transport';
 
-function MaterialRow({ file, courseId }: { file: FileEntry; courseId: string }) {
+function MaterialRow({ file, courseId, onOpenText }: { file: FileEntry; courseId: string; onOpenText: (file: FileEntry) => void }) {
 	const url = file.availability?.trim().toLowerCase() === 'missing' ? null : transport.mediaUrl(file, courseId);
 	const status = fileStatus(file);
 	const isAnki = materialKind(file) === 'anki';
 	const isPdf = /\.pdf$/i.test(file.name);
+	const isText = isTextFile(file);
 	return (
 		<li className="flex min-h-12 items-center gap-3 px-2 py-2 text-sm">
 			<span className="min-w-0 flex-1 break-words">
@@ -26,6 +30,11 @@ function MaterialRow({ file, courseId }: { file: FileEntry; courseId: string }) 
 						<a href={url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })} aria-label={tr(`Open ${file.name}`, `Abrir ${file.name}`)}>
 							<ExternalLink className="size-3.5" aria-hidden="true" />{tr('Open', 'Abrir')}
 						</a>
+					)}
+					{isText && (
+						<Button type="button" variant="outline" size="sm" onClick={() => onOpenText(file)} aria-label={tr(`Open ${file.name}`, `Abrir ${file.name}`)}>
+							<BookOpen className="size-3.5" aria-hidden="true" />{tr('Open', 'Abrir')}
+						</Button>
 					)}
 					<a href={url} download={file.name} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })} aria-label={tr(`Download ${file.name}`, `Baixar ${file.name}`)}>
 						<Download aria-hidden="true" /><span className="max-sm:sr-only">{tr('Download', 'Baixar')}</span>
@@ -44,13 +53,14 @@ function MaterialRow({ file, courseId }: { file: FileEntry; courseId: string }) 
 export function Materials({ files, courseId }: { files: FileEntry[]; courseId: string }) {
 	const [query, setQuery] = useState('');
 	const [showAll, setShowAll] = useState(false);
+	const [reading, setReading] = useState<FileEntry | null>(null);
 	const searching = query.trim().length > 0;
 	const minor = useMemo(() => files.filter(isMinorMaterial).length, [files]);
 	const everything = showAll || searching || minor === files.length;
 	const shown = useMemo(() => filterMaterials(everything ? files : files.filter((file) => !isMinorMaterial(file)), query), [files, query, everything]);
 	const groups = useMemo(() => groupMaterials(shown), [shown]);
 	if (!files.length) return <p className="text-muted-foreground">{tr('No support materials in this course.', 'Nenhum material de apoio neste curso.')}</p>;
-	const list = (items: FileEntry[]) => <ul className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">{items.map((file) => <MaterialRow key={file.path} file={file} courseId={courseId} />)}</ul>;
+	const list = (items: FileEntry[]) => <ul className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">{items.map((file) => <MaterialRow key={file.path} file={file} courseId={courseId} onOpenText={setReading} />)}</ul>;
 	return (
 		<div className="space-y-4">
 			{files.length > GROUP_FROM && (
@@ -83,6 +93,13 @@ export function Materials({ files, courseId }: { files: FileEntry[]; courseId: s
 					))}
 				</div>
 			)}
+			<Dialog open={reading !== null} onOpenChange={(open) => { if (!open) setReading(null); }}>
+				<DialogContent className="max-h-[90dvh] max-w-3xl overflow-y-auto">
+					<DialogTitle>{reading?.name}</DialogTitle>
+					<DialogDescription className="sr-only">{tr('Read-only course text file.', 'Arquivo de texto do curso, somente leitura.')}</DialogDescription>
+					{reading && <TextReader file={reading} courseId={courseId} mediaId={reading.mediaId ?? null} />}
+				</DialogContent>
+			</Dialog>
 		</div>
 	);
 }

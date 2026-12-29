@@ -18,7 +18,7 @@ use learnvault_core::{CourseRoot, Database, SyncOperation, SyncOperationInput};
 use crate::backup;
 use crate::command::catalog_with_orders;
 use crate::config::{DesktopConfigDto, database_path};
-use crate::courses::{CourseEntry, load_courses, store_courses};
+use crate::courses::{CourseEntry, load_courses, store_courses, stored_courses};
 use crate::covers::{
     COVERS_DIR_NAME, CoverError, cover_version, read_picked_cover, remove_cover, store_cover,
 };
@@ -389,7 +389,7 @@ impl DesktopState {
         };
 
         let root = CourseRoot::resolve(&picked).map_err(|_| IpcError::course_path_invalid())?;
-        let entry = CourseEntry::from_root(root);
+        let mut entry = CourseEntry::from_root(root);
 
         // The list lock covers the write and the in-memory update: two concurrent
         // imports cannot end with memory diverging from the persisted file.
@@ -398,14 +398,24 @@ impl DesktopState {
             .courses
             .lock()
             .map_err(|_| IpcError::courses_config_unavailable())?;
+        let mut stored = stored_courses(&self.config_dir, &guard);
+        // A folder back from an absent drive keeps the identity it was registered with.
+        let known = stored
+            .iter()
+            .find(|course| course.path == entry.root.as_path())
+            .map(|course| course.id.clone());
+        if let Some(id) = &known {
+            entry.id.clone_from(id);
+        }
         if guard.iter().any(|course| course.id == entry.id) {
             return Ok(DesktopConfigDto { configured: true });
         }
-        let mut next = guard.clone();
-        next.push(entry);
-        store_courses(&self.config_dir, &next)
-            .map_err(|_| IpcError::courses_config_unavailable())?;
-        *guard = next;
+        if known.is_none() {
+            stored.push((&entry).into());
+            store_courses(&self.config_dir, &stored)
+                .map_err(|_| IpcError::courses_config_unavailable())?;
+        }
+        guard.push(entry);
 
         Ok(DesktopConfigDto { configured: true })
     }
@@ -419,15 +429,14 @@ impl DesktopState {
             .courses
             .lock()
             .map_err(|_| IpcError::courses_config_unavailable())?;
-        let next: Vec<CourseEntry> = guard
-            .iter()
-            .filter(|course| course.id != course_id)
-            .cloned()
-            .collect();
-        if next.len() != guard.len() {
-            store_courses(&self.config_dir, &next)
+        // The file also holds the courses whose drive is absent, which can be removed too.
+        let mut stored = stored_courses(&self.config_dir, &guard);
+        let before = stored.len();
+        stored.retain(|course| course.id != course_id);
+        if stored.len() != before {
+            store_courses(&self.config_dir, &stored)
                 .map_err(|_| IpcError::courses_config_unavailable())?;
-            *guard = next;
+            guard.retain(|course| course.id != course_id);
         }
         drop(guard);
         Ok(self.config_status())
@@ -1268,6 +1277,24 @@ impl DesktopState {
         })
     }
 
+    /// Brings back registered courses whose drive was absent and is connected again.
+    fn restore_returned_courses(&self) {
+        // Folders are resolved without the lock: an absent network share can take long to fail.
+        let loaded = load_courses(&self.config_dir);
+        let Ok(mut guard) = self.courses.lock() else {
+            return;
+        };
+        // A course removed while the folders were being resolved must not come back.
+        let stored = stored_courses(&self.config_dir, &guard);
+        for course in loaded {
+            if stored.iter().any(|entry| entry.id == course.id)
+                && !guard.iter().any(|known| known.id == course.id)
+            {
+                guard.push(course);
+            }
+        }
+    }
+
     /// Reads the registered course folders and applies the scan to each local catalog.
     ///
     /// It only runs by explicit action: neither startup nor import calls it.
@@ -1284,6 +1311,7 @@ impl DesktopState {
     pub fn rescan(&self) -> Result<RescanSummaryDto, IpcError> {
         let _guard = self.begin_rescan()?;
 
+        self.restore_returned_courses();
         let courses = self.courses();
         if courses.is_empty() {
             return Err(IpcError::no_courses_registered());
@@ -1339,11 +1367,7 @@ impl DesktopState {
                         summary.marked_missing += course_summary.marked_missing;
                         summary.preserved += course_summary.preserved;
                         summary.ambiguous_count += course_summary.ambiguous.len();
-                        let pending = learnvault_core::list_unprobed_media(&database, &course_id)
-                            .unwrap_or_default();
-                        if !pending.is_empty() {
-                            probe_targets.push((root, pending));
-                        }
+                        probe_targets.push((course_id, root));
                     }
                     Err(_) => {
                         summary.failed += 1;
@@ -1352,26 +1376,60 @@ impl DesktopState {
                 }
             }
         }
-        // Probe PDF page counts outside the SQLite lock.
-        let mut updates = Vec::new();
-        for (root, pending) in probe_targets {
-            for item in pending {
-                if item.needs_page_count
-                    && let Some(pages) =
+        // Probe PDF page counts outside the SQLite lock, persisting one bounded batch at a time.
+        for (course_id, root) in probe_targets {
+            let mut cursor: Option<String> = None;
+            loop {
+                let batch = {
+                    let Ok(database) = self.database.lock() else {
+                        break;
+                    };
+                    learnvault_core::list_unprobed_media(
+                        &database,
+                        &course_id,
+                        cursor.as_deref(),
+                        learnvault_core::PROBE_BATCH_LIMIT,
+                    )
+                };
+                let Ok(batch) = batch else {
+                    break;
+                };
+                let mut updates = Vec::new();
+                for item in &batch.media {
+                    let page_count = if item.needs_page_count {
                         learnvault_core::probe_pdf_page_count(root.as_path(), &item.relative_path)
-                {
-                    updates.push(learnvault_core::MediaMetadataUpdate {
-                        media_id: item.media_id,
-                        duration_seconds: None,
-                        page_count: Some(pages),
-                    });
+                    } else {
+                        None
+                    };
+                    let content_hash = if item.needs_hash {
+                        learnvault_core::probe_media_hash(root.as_path(), &item.relative_path)
+                    } else {
+                        None
+                    };
+                    if page_count.is_some() || content_hash.is_some() {
+                        updates.push(learnvault_core::MediaMetadataUpdate {
+                            media_id: item.media_id.clone(),
+                            duration_seconds: None,
+                            page_count,
+                            content_hash,
+                            size: item.size,
+                            mtime: item.mtime,
+                        });
+                    }
                 }
+                if !updates.is_empty()
+                    && let Ok(mut database) = self.database.lock()
+                {
+                    let _ = learnvault_core::update_media_metadata(&mut database, &updates);
+                }
+                if !batch.has_more {
+                    break;
+                }
+                let Some(next_cursor) = batch.cursor else {
+                    break;
+                };
+                cursor = Some(next_cursor);
             }
-        }
-        if !updates.is_empty()
-            && let Ok(mut database) = self.database.lock()
-        {
-            let _ = learnvault_core::update_media_metadata(&mut database, &updates);
         }
         Ok(summary)
     }

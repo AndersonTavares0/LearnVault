@@ -17,7 +17,7 @@ import { buildLibrary } from '@/lib/library';
 import { studySyncSupported } from '@/lib/player';
 import { href, findLessonLocations } from '@/lib/router';
 import { cn } from '@/lib/utils';
-import { useCatalog, useClaimMission, useFavorites, useFocusSessions, useFocusSummary, useRecent, useRewards } from '@/app/data';
+import { useCatalog, useClaimMission, useFavorites, useFlashcards, useFocusSessions, useFocusSummary, useRecent, useRewards } from '@/app/data';
 import { PageHeader } from '@/app/shell';
 import { transport, type FocusSessionRecord } from '@/lib/transport';
 
@@ -80,7 +80,7 @@ export function ProgressPage() {
 	const recent = useRecent();
 	const favorites = useFavorites();
 	const claim = useClaimMission();
-	const cards = useQuery({ queryKey: ['flashcards', 'all'], enabled: studySyncSupported, queryFn: () => transport.listFlashcards() });
+	const cards = useFlashcards('all');
 	const cardStats = useQuery({
 		queryKey: ['flashcards', 'stats'],
 		enabled: studySyncSupported && typeof transport.flashcardStats === 'function',
@@ -159,7 +159,7 @@ export function ProgressPage() {
 	const dailyGoal = rewards.data.dailyFocusMinutes ?? rewards.data.missions.find((mission) => mission.id === 'focus-fifty')?.target ?? DAILY_GOAL_MINUTES;
 	const resume = library.resume[0];
 	const focusHref = resume
-		? routerPath(href('course', resume.location.courseId, resume.location.lesson.path, resume.progress.positionSeconds))
+		? routerPath(href('course', resume.location.courseId, resume.location.lesson.path))
 		: routerPath(href('home'));
 	const sessionsCapped = focus.data?.yearDays === undefined && (sessions.data?.length ?? 0) >= 100;
 
@@ -206,7 +206,7 @@ export function ProgressPage() {
 				<dl className="divide-y divide-[var(--study-rule)] max-sm:border-t max-sm:border-[var(--study-rule)] sm:grid sm:grid-cols-3 sm:divide-x sm:divide-y-0">
 					<Stat label={tr('Study time', 'Tempo de estudo')} value={focus.data ? formatMinutes(periodMinutes) : '—'} note={focusFailed ? tr('focus time unavailable', 'tempo de foco indisponível') : tr(`focus timer, ${periodNote}`, `timer de foco, ${periodNote}`)} />
 					<Stat label={tr('Lessons finished', 'Aulas concluídas')} value={rewards.data.completedLessons.toLocaleString(getLocale())} note={tr('in total', 'no total')} />
-					<Stat label={tr('Cards reviewed', 'Cartões revisados')} value={cards.data ? reviewed.toLocaleString(getLocale()) : '—'} note={cards.data ? tr(`${cards.data.length} cards, ${dueCards} due`, `${cards.data.length} cartões, ${dueCards} para revisar`) : tr('cards unavailable', 'cartões indisponíveis')} />
+					<Stat label={tr('Cards reviewed', 'Cartões revisados')} value={cards.data ? reviewed.toLocaleString(getLocale()) : '—'} note={cards.data ? `${formatCount(cards.data.length, tr('card', 'cartão'), tr('cards', 'cartões'))}, ${tr(`${dueCards} due`, `${dueCards} para revisar`)}` : tr('cards unavailable', 'cartões indisponíveis')} />
 				</dl>
 			</section>
 

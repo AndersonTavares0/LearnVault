@@ -789,7 +789,7 @@ async fn rescan_returns_conflict_while_another_process_holds_its_lock() {
 
     let mut child = Command::new(std::env::current_exe().unwrap())
         .arg("--exact")
-        .arg("rescan_lock_helper")
+        .arg("catalog_http::rescan_lock_helper")
         .env("LEARNVAULT_RESCAN_LOCK_HELPER", "1")
         .env("LEARNVAULT_RESCAN_LOCK_PATH", &lock_path)
         .env("LEARNVAULT_RESCAN_LOCK_READY", &ready_path)

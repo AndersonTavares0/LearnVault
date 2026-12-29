@@ -128,6 +128,18 @@ pub(crate) fn store_avatar(
     }
 }
 
+/// Returns the avatar's mtime version if a valid file exists, without reading image bytes.
+pub(crate) fn avatar_version(avatars_dir: &Path, user_id: &str) -> Option<i64> {
+    if !valid_user_id(user_id) {
+        return None;
+    }
+    let metadata = fs::symlink_metadata(avatar_file(avatars_dir, user_id)).ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_AVATAR_BYTES as u64 {
+        return None;
+    }
+    modified_seconds(&metadata)
+}
+
 /// Reads a user's avatar from disk, returning bytes, detected type and mtime.
 pub(crate) fn read_avatar(
     avatars_dir: &Path,
@@ -195,6 +207,47 @@ async fn read_avatar_body(body: Body) -> Result<Vec<u8>, AvatarBodyError> {
     Ok(bytes)
 }
 
+fn avatar_etag(user_id: &str, version: i64) -> String {
+    format!("\"{user_id}-{version}\"")
+}
+
+fn avatar_response(
+    user_id: &str,
+    bytes: Vec<u8>,
+    image_type: ImageType,
+    version: i64,
+    headers: &HeaderMap,
+) -> Response {
+    let etag_value = avatar_etag(user_id, version);
+    let matches_etag = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|raw| {
+            raw.split(',')
+                .any(|tag| tag.trim().trim_start_matches("W/") == etag_value)
+        });
+    let mut response = if matches_etag {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        let mut response = Body::from(bytes).into_response();
+        *response.status_mut() = StatusCode::OK;
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static(image_type.content_type()),
+        );
+        response
+    };
+    let response_headers = response.headers_mut();
+    response_headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-cache"),
+    );
+    if let Ok(etag) = HeaderValue::from_str(&etag_value) {
+        response_headers.insert(header::ETAG, etag);
+    }
+    response
+}
+
 /// `GET /api/user/avatar` — serves the signed-in user's avatar image.
 pub(crate) async fn get_avatar(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let user = match authenticated_user(&state, &headers).await {
@@ -208,7 +261,7 @@ pub(crate) async fn get_avatar(State(state): State<AppState>, headers: HeaderMap
         return service_unavailable();
     };
     let avatars = avatars_dir(&state.config.database_path);
-    let user_id = user.user_id;
+    let user_id = user.user_id.clone();
 
     let outcome = tokio::task::spawn_blocking(move || {
         let _blocking_task = blocking_task;
@@ -218,28 +271,7 @@ pub(crate) async fn get_avatar(State(state): State<AppState>, headers: HeaderMap
 
     match outcome {
         Ok(Ok(Some((bytes, image_type, version)))) => {
-            if headers
-                .get(header::IF_NONE_MATCH)
-                .and_then(|v| v.to_str().ok())
-                .is_some_and(|if_none_match| if_none_match.trim_matches('"') == version.to_string())
-            {
-                return StatusCode::NOT_MODIFIED.into_response();
-            }
-            let mut response = Body::from(bytes).into_response();
-            *response.status_mut() = StatusCode::OK;
-            let response_headers = response.headers_mut();
-            response_headers.insert(
-                header::CONTENT_TYPE,
-                HeaderValue::from_static(image_type.content_type()),
-            );
-            response_headers.insert(
-                header::CACHE_CONTROL,
-                HeaderValue::from_static("private, max-age=3600"),
-            );
-            if let Ok(etag) = HeaderValue::from_str(&format!("\"{version}\"")) {
-                response_headers.insert(header::ETAG, etag);
-            }
-            response
+            avatar_response(&user.user_id, bytes, image_type, version, &headers)
         }
         Ok(Ok(None)) => json_error(StatusCode::NOT_FOUND, "avatar_not_found"),
         Ok(Err(_)) | Err(_) => internal_error("avatar_read_failed"),
@@ -384,11 +416,13 @@ mod tests {
 
         // Inicialmente ausente
         assert_eq!(read_avatar(&avatars, "user-1").unwrap(), None);
+        assert_eq!(avatar_version(&avatars, "user-1"), None);
 
         // Successful write
         let png = sample_png();
         let v1 = store_avatar(&avatars, "user-1", &png).unwrap();
         assert!(v1 > 0);
+        assert_eq!(avatar_version(&avatars, "user-1"), Some(v1));
 
         let (loaded, img_type, v_read) = read_avatar(&avatars, "user-1").unwrap().unwrap();
         assert_eq!(loaded, png);
@@ -434,6 +468,47 @@ mod tests {
         assert_eq!(
             read_avatar(&avatars, "user-oversized"),
             Err(AvatarError::Unreadable)
+        );
+    }
+
+    #[test]
+    fn avatar_response_revalidates_and_scopes_etag_to_user() {
+        let png = sample_png();
+        let headers = HeaderMap::new();
+        let ok = avatar_response("user-a", png.clone(), ImageType::Png, 42, &headers);
+        assert_eq!(ok.status(), StatusCode::OK);
+        assert_eq!(
+            ok.headers().get(header::CACHE_CONTROL).unwrap(),
+            "private, no-cache"
+        );
+        let etag_a = ok.headers().get(header::ETAG).unwrap().clone();
+        assert_eq!(etag_a, "\"user-a-42\"");
+
+        // Same user with matching ETag receives 304 with private, no-cache.
+        let mut same_user = HeaderMap::new();
+        same_user.insert(header::IF_NONE_MATCH, etag_a.clone());
+        let not_modified = avatar_response("user-a", png.clone(), ImageType::Png, 42, &same_user);
+        assert_eq!(not_modified.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(
+            not_modified.headers().get(header::CACHE_CONTROL).unwrap(),
+            "private, no-cache"
+        );
+        assert_eq!(not_modified.headers().get(header::ETAG).unwrap(), &etag_a);
+
+        // Another user with the same mtime version must never get 304 for user-a's ETag.
+        let other_user = avatar_response("user-b", png.clone(), ImageType::Png, 42, &same_user);
+        assert_eq!(other_user.status(), StatusCode::OK);
+        assert_eq!(
+            other_user.headers().get(header::ETAG).unwrap(),
+            "\"user-b-42\""
+        );
+
+        // Legacy bare timestamp ETag must not satisfy the scoped check either.
+        let mut bare_etag = HeaderMap::new();
+        bare_etag.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"42\""));
+        assert_eq!(
+            avatar_response("user-b", png, ImageType::Png, 42, &bare_etag).status(),
+            StatusCode::OK
         );
     }
 }

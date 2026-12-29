@@ -29,8 +29,9 @@ export function ResumeOrBrowse({ variant = 'default' }: { variant?: 'default' | 
 	const recent = useRecent();
 	if (recent.isPending || catalog.isPending) return null;
 	for (const item of recent.data ?? []) {
-		const location = item.completed ? null : findLessonLocation(catalog.data ?? null, item.mediaId);
-		if (location) return <Link to={routerPath(href('course', location.courseId, location.lesson.path, item.positionSeconds > 0 ? item.positionSeconds : null))} className={buttonVariants({ variant })}><span className="max-w-[20rem] truncate">{tr(`Resume ${location.courseTitle}`, `Retomar ${location.courseTitle}`)}</span></Link>;
+		if (item.completed || item.positionSeconds === 0) continue;
+		const location = findLessonLocation(catalog.data ?? null, item.mediaId);
+		if (location) return <Link to={routerPath(href('course', location.courseId, location.lesson.path))} className={buttonVariants({ variant })}><span className="max-w-[20rem] truncate">{tr(`Resume ${location.courseTitle}`, `Retomar ${location.courseTitle}`)}</span></Link>;
 	}
 	return <Link to="/library" className={buttonVariants({ variant })}>{tr('Browse your library', 'Explorar a biblioteca')}</Link>;
 }

@@ -7,6 +7,7 @@ import { transport, type Catalog, type CatalogNode, type FileEntry, type StudyNo
 import { persistFocusOutbox, readFocusOutbox } from '@/lib/focus-outbox';
 import { playerPreferencesScope } from '@/lib/player-preferences';
 import { SESSION_EXPIRED_EVENT } from '@/lib/session-guard';
+import { deleteWithUndo, flushDeletes, setDeleteOwner } from '@/lib/undo';
 import { admin, renderApp } from '@/test/render-app';
 import { keys } from './data';
 
@@ -116,6 +117,21 @@ describe('app shell', () => {
 		expect(screen.getByRole('heading', { level: 1, name: 'Library' })).toBeTruthy();
 	});
 
+	it('deduplicates concurrent session expiry checks into one /api/me call', async () => {
+		let resolveMe!: (user: null) => void;
+		const me = vi.spyOn(transport, 'me').mockImplementation(() => new Promise((resolve) => { resolveMe = resolve; }));
+		renderApp('/library');
+		await screen.findByRole('heading', { level: 1, name: 'Library' });
+		act(() => {
+			window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+			window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+			window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+		});
+		await waitFor(() => expect(me).toHaveBeenCalledTimes(1));
+		await act(async () => { resolveMe(null); });
+		expect(me).toHaveBeenCalledTimes(1);
+	});
+
 	it('scrolls the content region instead of the document', () => {
 		renderApp('/');
 		const bar = bannerOf();
@@ -214,5 +230,22 @@ describe('app shell', () => {
 		expect(css).toMatch(/html\[data-app-shell\], html\[data-app-shell\] body \{ height: 100%; overflow: hidden; \}/);
 		// No rule may lock every page: that made the sign-in button unreachable on a short viewport.
 		expect(css).not.toMatch(/^html, body \{[^}]*overflow: hidden/m);
+	});
+
+	it('subtracts pending-deleted due cards from the Review badge immediately', async () => {
+		vi.spyOn(transport, 'dueFlashcardCount').mockResolvedValue(2);
+		const { client } = renderApp('/library', { catalog });
+		client.setQueryData(['flashcards', 'all'], [
+			{ cardId: 'c1', mediaId: 'r1', positionSeconds: null, front: 'Q1', back: 'A1', intervalDays: 0, nextDue: 1, createdAt: 1, updatedAt: 1 },
+			{ cardId: 'c2', mediaId: 'r1', positionSeconds: null, front: 'Q2', back: 'A2', intervalDays: 0, nextDue: 1, createdAt: 1, updatedAt: 1 }
+		]);
+		const nav = screen.getByRole('navigation', { name: 'Main' });
+		expect(await within(nav).findByRole('link', { name: /Review\s*2/ })).toBeTruthy();
+		act(() => {
+			deleteWithUndo({ ids: ['c1'], text: 'Card deleted', failureText: 'Failed', commit: () => Promise.resolve() });
+		});
+		expect(await within(nav).findByRole('link', { name: /Review\s*1/ })).toBeTruthy();
+		await act(() => flushDeletes());
+		setDeleteOwner(null);
 	});
 });

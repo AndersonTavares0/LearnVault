@@ -364,6 +364,7 @@ fn flashcard_reviews_are_append_only() -> TestResult {
         card_id: card.card_id.clone(),
         rating: rating.to_owned(),
         reviewed_at,
+        follows: None,
     };
 
     push_operations(
@@ -1149,6 +1150,7 @@ fn reviewing_a_card_does_not_suppress_a_concurrent_offline_text_edit() -> TestRe
                 card_id: "card-concurrent".to_owned(),
                 rating: "good".to_owned(),
                 reviewed_at: 200,
+                follows: None,
             },
         )],
     )?;
@@ -1180,6 +1182,7 @@ fn reviewing_a_card_does_not_suppress_a_concurrent_offline_text_edit() -> TestRe
                 card_id: "card-concurrent".to_owned(),
                 rating: "hard".to_owned(),
                 reviewed_at: 120,
+                follows: None,
             },
         )],
     )?;
@@ -1412,6 +1415,7 @@ fn apply_review_preserves_schedule_when_reviewed_early_except_again() -> TestRes
         card_id: card.card_id.clone(),
         rating: rating.to_owned(),
         reviewed_at,
+        follows: None,
     };
 
     // First due review at `card.next_due` sets interval_days = 1, next_due = first_at + 86_400.

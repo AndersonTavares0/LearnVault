@@ -65,7 +65,7 @@ pub use course_detect::{
 pub use courses::{
     CourseRoot, CourseRootError, LEGACY_LIBRARY_ID, MAX_COURSE_DESCRIPTION_CHARS,
     course_id_from_path, course_source_folder, course_title, list_course_descriptions,
-    set_course_description,
+    preserve_unreadable, set_course_description,
 };
 pub use db::{
     CURRENT_SCHEMA_VERSION, Database, PrivateTempDir, file_has_current_schema, file_schema_version,
@@ -92,9 +92,10 @@ pub use pomodoro::{
 };
 pub use removal::{MediaRemovalImpact, MediaRemovalOutcome, media_removal_impact, remove_media};
 pub use rescan::{
-    MediaMetadataUpdate, RescanSummary, UnprobedMedia, apply_incremental_scan, apply_rescan_result,
-    apply_scan, apply_source_scan, is_pdf_path, is_probable_av_extension, list_unprobed_media,
-    probe_pdf_page_count, rescan, update_media_metadata,
+    MediaMetadataUpdate, PROBE_BATCH_LIMIT, RescanSummary, UnprobedBatch, UnprobedMedia,
+    apply_incremental_scan, apply_rescan_result, apply_scan, apply_source_scan, is_pdf_path,
+    is_probable_av_extension, list_unprobed_media, probe_media_hash, probe_pdf_page_count, rescan,
+    update_media_metadata,
 };
 pub use roots::{
     Partition, RootError, SourceRoot, demote_root, list_roots, partition_scan, promote_root,
@@ -126,13 +127,16 @@ pub use study::{
 };
 pub use sync::{
     DEFAULT_RETENTION_SECS, MAX_PULL_BATCH, MAX_SYNC_BATCH, MAX_SYNC_ID_CHARS,
-    MAX_SYNC_POSITION_SECONDS, PruneOutcome, PushOutcome, SERVER_DEVICE_ID, SyncBatch,
-    SyncOperation, SyncOperationInput, SyncPayload, SyncState, acknowledge_operations,
-    apply_operations, browser_write, enqueue_operation, journal_enabled, pending_count,
+    MAX_SYNC_POSITION_SECONDS, MediaPair, PruneOutcome, PushOperationResult, PushOperationStatus,
+    PushOutcome, SERVER_DEVICE_ID, SYNC_PROTOCOL_VERSION, SyncBatch, SyncMedia, SyncOperation,
+    SyncOperationInput, SyncPayload, SyncState, acknowledge_operations, apply_operations,
+    browser_write, enqueue_operation, journal_enabled, list_local_sync_media,
+    list_sync_media_for_user, load_sync_media_pairs, match_media, pending_count,
     pending_operations, prune_sync, pull_operations, pull_operations_for_user, push_operations,
-    queue_bookmark_create, queue_bookmark_delete, queue_completed, queue_flashcard_create,
-    queue_flashcard_delete, queue_flashcard_update, queue_note_create, queue_note_delete,
-    queue_note_update, queue_position, queue_preference, queue_review, sync_state,
+    push_operations_for_user, queue_bookmark_create, queue_bookmark_delete, queue_completed,
+    queue_flashcard_create, queue_flashcard_delete, queue_flashcard_update, queue_note_create,
+    queue_note_delete, queue_note_update, queue_position, queue_preference, queue_review,
+    queue_review_undo, store_sync_media_pairs, sync_state,
 };
 
 /// Exposes the raw SQLite migration steps for integration tests.

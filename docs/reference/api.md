@@ -4,6 +4,8 @@ The Rust server (`crates/server`) exposes the HTTP endpoints below. The React SP
 
 The course registry is stored in `courses.json` next to the database. Catalog responses never include the absolute path of a course root: courses have opaque IDs, and files are listed by relative path with their metadata. Rescans revalidate each root and reject detected tampering.
 
+A course whose folder is absent when the server starts (for example on a disconnected drive) is left out of the catalog but stays in `courses.json`. It returns with the same ID on the next rescan or automatic indexing round after the folder is back, and `DELETE /api/admin/courses/{id}` still removes it. When `courses.json`, `sources.json` or `catalog-order.json` is corrupted or has an unknown version, the server starts without that data and, before the next write, copies the original to `<name>.unreadable-N` in the same directory; if the copy fails, nothing is written. The desktop application does the same with `library.json` and `catalog-order.json`.
+
 The session cookie has the `Secure` flag by default and travels only over HTTPS. For local development without TLS, pass `--insecure-http`; never use it in production. Guarded writes accept an HTTP(S) `Origin` matching `Host`. If `Origin` is missing or unreadable as header text, the server checks the HTTP(S) `Referer` origin instead. `Host` defaults to `localhost` when absent. A failed check returns `403 csrf_failed`.
 
 `X-LearnVault-User: <user_id>` is an optional request header with the account the client believes is signed in. When the session cookie opens another account, the server returns `409 {"error":"account_changed"}` before the endpoint runs and changes nothing; read `GET /api/me` without the header to learn who is signed in. The header grants nothing: without a valid cookie the answer is still `401`. Requests without it are handled as usual.
@@ -25,10 +27,13 @@ The server answers `503` instead of queueing without limit. It runs up to 32 blo
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/api/healthz` | Public | Database readiness and running version: `{"status":"ok","version":"..."}` (`dev` on source builds) |
-| `POST` | `/api/login` | Public (same origin) | Authenticates `{ "username": "...", "password": "..." }`; returns `{ user_id, username, is_admin, must_change_credentials }` and sets the session cookie. Throttled attempts return `429` |
+| `POST` | `/api/login` | Public (same origin) | Authenticates `{ "username": "...", "password": "..." }`; returns `{ user_id, username, display_name, is_admin, must_change_credentials }` and sets the session cookie. Throttled attempts return `429` |
 | `POST` | `/api/logout` | Public (same origin) | Clears the cookie and returns an empty `204`, revoking the session if present. Returns `503` when the server is busy and `500` when the session could not be deleted; in both cases the session is still valid and the cookie is kept |
-| `GET` | `/api/me` | Session | Returns `{ user_id, username, is_admin, must_change_credentials }`; `401` without a valid session, `503` when the session could not be read, which does not end it |
+| `GET` | `/api/me` | Session | Returns `{ user_id, username, display_name, is_admin, must_change_credentials, avatar_version }`; `avatar_version` is the image mtime version, `null` when none exists, or omitted when no blocking worker is free. `401` without a valid session, `503` when the session could not be read, which does not end it |
 | `POST` | `/api/account/credentials` | Session (same origin) | Accepts `{ "current_password": "...", "username": "...", "password": "..." }`, updates credentials, revokes older sessions, and returns the account with a new session cookie; `422 invalid_credentials_format` for a rejected value |
+| `PUT` | `/api/account/profile` | Session (same origin) | Sets the display name `{ "display_name": "..." }` (up to 80 characters; `null` or blank clears it) and returns the account; `422 invalid_display_name` for a rejected value |
+| `GET` | `/api/account/sessions` | Session | Lists the account's open sessions: `{ items: [{ session_id, created_at, last_seen_at, expires_at, user_agent, is_current }] }` |
+| `DELETE` | `/api/account/sessions/{id}` | Session (same origin) | Signs out one of the account's own sessions; returns `{ "revoked": true }`, or `404` when it is not one of them |
 
 Readiness uses a separate read-only SQLite connection that waits at most 500 ms on a lock, so it does not queue behind the shared database connection that scans and writes hold. A missing, unreadable or incompatible database returns `503 {"status":"unavailable"}`, and so does a server with no spare capacity for blocking work. Responses carry `Cache-Control: no-store`.
 
@@ -49,10 +54,11 @@ Before bootstrapping or running migrations, the server checks for legacy Go data
 | `DELETE` | `/api/admin/courses/{id}` | Admin Session | Unregisters a course folder without deleting course files or study progress |
 | `POST` | `/api/admin/catalog/rescan` | Admin Session | Explicitly rescans all registered courses in a preserving manner: registers new files, confirms known ones, marks missing ones without deleting records. Without `Prefer: respond-async`, returns the result synchronously; with that preference, returns `202 { "id": "..." }` and a same-origin `Location` for polling |
 | `GET` | `/api/admin/catalog/rescan/{id}` | Admin Session | Returns `{ "complete": false }` while pending, then `{ "complete": true, "result": ... }` or a stable error. Unknown or expired IDs return `404`; terminal results are in-memory and retained for up to five minutes |
-| `GET` | `/api/indexing` | Session | Returns the current indexing job: `status` (`idle`/`running`/`done`/`cancelled`/`error`), `started_at`, `finished_at`, `progress` (`files_seen`, `added`, `changed`, `removed`, `moved`), course counters, `cancelable`, and a stable `last_error` code. Manual rescans publish progress here while registered local courses are being scanned; their terminal response is kept on the job route above. |
+| `GET` | `/api/indexing` | Session | Returns the current indexing job: `status` (`idle`/`running`/`done`/`cancelled`/`error`), `started_at`, `finished_at`, `progress` (`files_seen`, `added`, `changed`, `removed`, `moved`, `probed`), course counters, `cancelable`, and a stable `last_error` code. `probed` counts media rows whose duration or page count a committed probe batch already stored, so it advances while a long course is still being probed. Every course is catalogued and playable before the first cover or duration is read; the completed-course counter advances in that second step. Manual rescans publish progress here while registered local courses are being scanned; their terminal response is kept on the job route above. |
 | `POST` | `/api/indexing/cancel` | Admin Session | Cancels a running automatic indexing job. Returns `{ "cancelled": true }`, or `409` when no cancellable job is active, including during a manual catalog rescan |
 | `PUT` | `/api/admin/courses/{id}/cover` | Admin Session | Saves custom course cover (raw image body up to 4 MiB; PNG/JPEG/WebP). Returns `{ "cover_version": <timestamp> }` |
 | `DELETE` | `/api/admin/courses/{id}/cover` | Admin Session | Removes custom cover image atomically without modifying course folder. Returns `{ "removed": bool }` |
+| `PUT` | `/api/admin/courses/{id}/description` | Admin Session (same origin) | Sets the course description `{ "description": "..." }` (up to 2000 characters; `null` or blank clears it), for local and remote courses. Returns `{ course_id, description }`; `404 course_not_found` or `422 invalid_description` |
 | `GET` | `/api/courses/{id}/cover` | Session | Serves custom course cover with appropriate `Content-Type` and `Cache-Control: private, no-store` |
 | `GET`, `HEAD` | `/api/media?course=...&path=...` | Session | Streams approved media file with HTTP Range support (`200`/`206`/`416`) |
 | `GET` | `/api/admin/media/{id}/impact` | Admin Session | Queries impact of removing media: `{ media_id, relative_path, availability, progress_owners, already_removed }` |
@@ -146,7 +152,8 @@ ciphertext is preserved until the key is restored.
 A scanned source appears in `GET /api/catalog` as a top-level `course` node with the source's
 opaque `id`; `GET`/`HEAD /api/media?course=<source-id>&path=<relative-path>` streams its bytes with
 `206` ranges. Only paths already present in the catalog are proxied to the remote server. Remote
-courses have no custom cover, manual ordering, search indexing or on-demand transcoding yet.
+courses have no custom cover, manual ordering or on-demand transcoding yet. Search covers their course and
+lesson titles.
 
 `POST /api/admin/catalog/rescan` rescans only the local courses (and answers `400 no_courses_registered` when none is registered). The SPA requests `Prefer: respond-async`, then polls the job-specific route until the local result is terminal before calling `POST /api/admin/sources/{id}/scan` for each source whose password can be read. It accepts a synchronous `200` from older servers and treats the no-local-courses response as fine when remote sources exist, so a server with only remote sources can still be refreshed from the library page.
 
@@ -196,6 +203,7 @@ the others are still applied and the request reports the failure, and the next s
 | `GET` | `/api/rewards/summary` | Session | XP, completed lessons, weekly goal, and daily missions |
 | `POST` | `/api/rewards/missions/{mission_id}/claim` | Session | Claims a daily mission reward; returns `{ "claimed": <bool> }` |
 | `GET`, `PUT` | `/api/rewards/weekly-goal` | Session | Reads the weekly goal, or sets it with `{ "weekly_goal": <n> }` |
+| `GET`, `PUT` | `/api/rewards/daily-focus-goal` | Session | Reads the daily focus goal, or sets it with `{ "daily_focus_minutes": <n> }` (5 to 600, default 50); `422 invalid_daily_focus_goal` outside that range |
 | `GET` | `/api/study/favorites` | Session | Lists favorite courses and lessons |
 | `POST` | `/api/study/favorites/course` | Session | Sets or clears a course favorite `{ "course_id", "favorite" }` |
 | `POST` | `/api/study/favorites/lesson` | Session | Sets or clears a lesson favorite `{ "media_id", "favorite" }` |
@@ -219,13 +227,17 @@ the others are still applied and the request reports the failure, and the next s
 | `GET` | `/api/study/flashcards/due` | Session | Returns `{ "due": <n> }` for the session user's cards due now |
 | `GET` | `/api/study/flashcards/{id}/reviews?limit=<n>` | Session | Returns the card's recent reviews, newest first |
 | `POST` | `/api/study/flashcards/{id}/review` | Session | Records flashcard review grade and calculates next interval |
+| `POST` | `/api/study/flashcards/{id}/suspend` | Session | Suspends or resumes a card `{ "suspended": <bool> }`; a suspended card keeps its history and leaves the due count. Not synced to other devices |
+| `POST` | `/api/study/flashcards/{id}/reset` | Session | Makes the card new again: interval 0, due now, no lapses. The review history is kept |
+| `POST` | `/api/study/flashcards/{id}/undo` | Session | Removes the latest review and restores the schedule it replaced; `409 no_review_to_undo` when there is none |
+| `GET` | `/api/study/flashcards/stats` | Session | Counts reviews on accessible courses: `{ today, week, month, year, total }` (`week` starts on Monday; `month` and `year` are the last 30 and 365 days) |
 | `DELETE` | `/api/study/flashcards/{id}` | Session | Deletes a flashcard |
 
 Notes, bookmarks and flashcards accept `position_seconds` from 0 to 86400 (`422` otherwise) and their JSON bodies up to 64 KiB; a larger body is `413 {"error":"payload_too_large"}`. Reviewing a card that is not yet due records the review but keeps its interval and due date (only `again` resets it). `GET /api/study/flashcards` and `/due` skip cards of unregistered courses.
 
 A card may carry `position_seconds` (the lesson moment it came from), returned on every card, and stays linked to its lesson through `media_id`. Each review appends a history row with the rating, the previous interval and the next due date, in the same transaction that updates the schedule.
 
-The history endpoint is owner-scoped and read-only. `limit` defaults to 20 and is capped at `MAX_FLASHCARD_REVIEWS` (100). The response is `{ "items": [{ "review_id", "card_id", "rating", "previous_interval_days", "next_due", "reviewed_at" }], "total": <n> }`, where `total` counts the whole append-only log. The due count uses the same predicate as the review queue (`next_due <= now`) and only counts lessons the session user may still open; cards that were never reviewed are included.
+The history endpoint is owner-scoped and read-only. `limit` defaults to 20 and is capped at `MAX_FLASHCARD_REVIEWS` (100). The response is `{ "items": [{ "review_id", "card_id", "rating", "previous_interval_days", "next_due", "reviewed_at" }], "total": <n> }`, where `total` counts every review in the log. The due count uses the same predicate as the review queue (`next_due <= now`) skips suspended cards, and only counts lessons the session user may still open; cards that were never reviewed are included.
 
 ## Offline Sync
 
@@ -237,8 +249,9 @@ Media files stay in the course library.
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `POST` | `/api/sync/push` | Session | Accepts `{ "device_id": "...", "operations": [...] }` and applies each new operation, returning `{ applied, duplicated, rejected, cursor }`; an operation that breaks the REST rules (non-UUID `op_id`, negative `client_at`, empty or over-long text, `position_seconds` outside 0-86400) is counted in `rejected` and neither applied nor journaled; a `device_id` with whitespace, control characters or path separators fails the push |
-| `GET` | `/api/sync/pull?device=<id>&cursor=<seq>&limit=<n>` | Session | Returns `{ cursor, has_more, items }` (`limit` defaults to 100 and is clamped to 1-500; each item has `seq`, `op_id`, `device_id`, `client_at`, `payload`) with the operations after `cursor`, excluding the requesting device and, for non-admin users, operations on media of courses the user can no longer open (the cursor still advances past them) |
+| `POST` | `/api/sync/push` | Session | Accepts `{ "device_id": "...", "operations": [...], "protocol": 2 }` (`protocol` optional) and applies each new operation, returning `{ protocol, applied, duplicated, rejected, cursor, results }`. When `protocol` is `2`, each operation reports its own status (`applied`, `duplicate`, `forbidden`, `rejected`) in `results` without failing the rest of the batch; without `protocol`, an operation referencing media outside the user's grants refuses the whole batch with `404 media_not_found`. A `device_id` with whitespace, control characters or path separators fails the push |
+| `GET` | `/api/sync/pull?device=<id>&cursor=<seq>&limit=<n>` | Session | Returns `{ protocol, cursor, server_cursor, has_more, items }` (`limit` defaults to 100 and is clamped to 1-500; each item has `seq`, `op_id`, `device_id`, `client_at`, `payload`) with the operations after `cursor`, excluding the requesting device and, for non-admin users, operations on media of courses the user can no longer open (the cursor still advances past them). `server_cursor` is the owner's highest `seq`, letting clients detect a server restored from an older backup |
+| `GET` | `/api/sync/media` | Session | Returns `{ protocol, items }` listing available media the session user may open (`media_id`, `course_id`, `path`, `size`, `hash`) for client-side sync matching. Only course-relative paths are returned; host filesystem paths never leave the server |
 
 Writes made in a browser reach the journal too (ADR 0005). Once an owner has registered a device (any push
 or pull registers it), the server records the owner's own study writes as operations of the reserved device
@@ -263,6 +276,7 @@ with one of the payload kinds below:
 | `flashcard_updated` | `card_id`, `front`, `back`, `updated_at` |
 | `flashcard_deleted` | `card_id` |
 | `flashcard_review` | `card_id`, `rating` (string `"again"` or `"good"`, object `{"grade":"hard"}` or `{"grade":"easy"}`), `reviewed_at` |
+| `flashcard_review_undone` | `card_id`, `rating` (as in `flashcard_review`), `reviewed_at` of the undone review. Accepted, but no client sends it yet: an older peer refuses a batch or page that contains it |
 | `preference` | `video_speed`, `audio_speed` (percent of normal), `subtitle_language` |
 
 `op_id` is stable and globally unique: replaying a pushed operation is a duplicate and does
@@ -280,28 +294,33 @@ Conflict rules:
   `[0, 86400]` seconds; completion is monotonic: no incoming sync operation clears it, even a newer one;
 - **notes**: each synchronized version is identified by its `op_id`. The largest `op_id`
   (UUID v7, so the latest version) owns the note row and every other version is kept as a
-  conflict copy with the deterministic id `<note_id>~<op_id>`. No content is silently lost,
+  conflict copy with the deterministic id `<note_id>~<op_id>`. A deleted copy is not created again. No content is silently lost,
   and devices that saw the same versions converge on the same texts. Notes created before
   schema version 17 keep their row and never overwrite it;
 - **flashcards**: last write wins by `updated_at`, where a create counts as its
   `created_at`; an older create or edit never overwrites a newer one, and an edit always
   preserves the review schedule (`interval_days`, `next_due`);
-- **flashcard reviews**: append-only, applied in cursor order. A review whose card is still
-  unknown stays journaled and is applied once the card arrives;
+- **flashcard reviews**: identified by card, `reviewed_at` and `rating`, so a repeated one counts once,
+  and scheduled in the order they were made, whatever the order of arrival. An undone review never comes
+  back. A review whose card is still unknown stays journaled and is applied when the journal is pulled again from cursor 0;
 - **preferences**: last write wins by `client_at`; speeds are clamped to 50–300 and an
   invalid subtitle language is skipped.
 
 Every pushed `client_at` is clamped to the server receive time, so a device with a clock
-far ahead cannot keep winning last-write-wins until the real clock catches up. Payload
+far ahead cannot keep winning last-write-wins until the real clock catches up. A delete is never
+clamped below the instant of the note or card text it deletes. Payload
 instants (`created_at`, `updated_at`, `reviewed_at`) are reported by the device as-is.
 
 Deleting a note, bookmark or flashcard creates a `note_deleted` / `bookmark_deleted` /
 `flashcard_deleted` operation and a tombstone holding the delete instant; a create or
 update whose own instant is not newer than the tombstone is skipped, so a row deleted on
-one device is not resurrected by an older operation that arrives later.
+one device is not resurrected by an older operation that arrives later. A delete does not remove a note or
+card whose text is newer than it, and a deleted bookmark never comes back.
+
+Applying the journal again from cursor 0 changes nothing ([ADR 0007](../architecture/adr/0007-sync-replay-from-zero.md)).
 
 An operation that references media the server does not know is still recorded in the log
-and applied when the media appears; media that exists but is outside the user's course access
+and applied when the media appears and the journal is pulled again from cursor 0; media that exists but is outside the user's course access
 is refused as `404 media_not_found`. The push body accepts up to 200 operations and 4 MiB.
 
 ## Users, Avatars, Backup & Updates
@@ -310,8 +329,9 @@ is refused as `404 media_not_found`. The push body accepts up to 200 operations 
 | --- | --- | --- | --- |
 | `GET`, `POST` | `/api/admin/users` | Admin Session | Lists users, or creates one `{ username, password, allowed_course_ids? }` |
 | `PUT` | `/api/admin/users/{id}/courses` | Admin Session | Sets the courses a student may open |
+| `PATCH` | `/api/admin/users/{id}` | Admin Session (same origin) | Changes `{ display_name?, disabled? }` and returns the user. Disabling an account ends its sessions; `422 cannot_disable_self` for your own |
 | `DELETE` | `/api/admin/users/{id}` | Admin Session | Deletes a user |
-| `GET`, `PUT`, `DELETE` | `/api/user/avatar` | Session | Reads, replaces (raw image body up to 2 MiB) or removes the user's avatar |
+| `GET`, `PUT`, `DELETE` | `/api/user/avatar` | Session | Reads (`Cache-Control: private, no-cache`, user-scoped `ETag`), replaces (raw image body up to 2 MiB) or removes the user's avatar |
 | `PUT`, `DELETE` | `/api/admin/courses/{id}/order` | Admin Session | Saves or resets a manual lesson order for a course |
 | `GET` | `/api/admin/backup` | Admin Session | Downloads a transactional backup of the database; non-administrators get `403`, and concurrent restores return `503` |
 | `POST` | `/api/admin/backup/encrypted` | Admin Session, same origin | Body `{ "passphrase": "..." }` (at least 12 characters, else `400 passphrase_too_short`). Returns `learnvault-backup-<ts>.lvbackup`, the same backup encrypted as described below. A database above 1 GiB gets `413 backup_too_large` |
@@ -342,7 +362,7 @@ Restore detects the magic: a `.lvbackup` is decrypted, anything else must start 
 | Status | Code | Cause |
 | --- | --- | --- |
 | `400` | `backup_decrypt_failed` | Wrong or missing passphrase, tampered or truncated file (deliberately indistinguishable) |
-| `400` | `backup_integrity_failed` | SQLite integrity check failed or the file is unreadable |
+| `400` | `backup_integrity_failed` | The backup's SQLite integrity check failed or the file is unreadable |
 | `400` | `backup_schema_too_new` | Backup comes from a newer LearnVault |
 | `400` | `backup_not_learnvault` | Not SQLite, or not a LearnVault schema |
 | `400` | `backup_legacy` | Legacy Go database; use `migrate-go` |
@@ -353,10 +373,10 @@ Restore detects the magic: a `.lvbackup` is decrypted, anything else must start 
 | `422` | `invalid_backup_database` | Non-loopback listener would restore default `admin/admin` or forced-change credentials |
 | `503` | `server busy` | Server capacity saturated or another backup/restore is running |
 
-On success the previous database is kept next to the live one as `<name>.rollback.<timestamp>.bak` (reported as `safety_copy`; delete it manually when no longer needed), every session is deleted so everyone signs in again, and the response has the usual `private, no-store` policy. The course registry, ordering and remote-source files next to the database are not part of a backup and are not changed by a restore.
+On success the previous database is kept next to the live one as `<name>.rollback.<timestamp>.bak` (reported as `safety_copy`; delete it manually when no longer needed). If the previous database is damaged, the copy holds its raw bytes, with its write-ahead log in `<copy>-wal` when there is one, and the restore continues. Every session is deleted so everyone signs in again, and the response has the usual `private, no-store` policy. The course registry, ordering and remote-source files next to the database are not part of a backup and are not changed by a restore.
 
 ## Search
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/api/search?q=<text>&limit=<n>` | Session | Returns the session user's notes and shared course/lesson title matches, grouped as `notes`, `courses`, and `lessons`. Notes include a highlighted `snippet` and the lesson position; queries shorter than two characters return empty groups. |
+| `GET` | `/api/search?q=<text>&limit=<n>` | Session | Returns the session user's notes, flashcards and bookmarks (PDF annotations included) and shared course/lesson title matches, grouped as `notes`, `courses`, `lessons`, `flashcards` and `bookmarks`. Courses from remote sources are included. Notes include a highlighted `snippet` and the lesson position; queries shorter than two characters return empty groups. |

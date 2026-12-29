@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { transport, type SearchResults } from '@/lib/transport';
 import { renderApp } from '@/test/render-app';
@@ -52,7 +52,8 @@ describe('global search', () => {
 		expect(screen.getByRole('group', { name: 'Your notes' })).toBeTruthy();
 		fireEvent.click(screen.getByRole('tab', { name: /^Transcripts/ }));
 		expect(screen.queryByRole('group', { name: 'Your notes' })).toBeNull();
-		expect(await screen.findByText(/No results for/)).toBeTruthy();
+		expect(await screen.findByText(/Nothing for/)).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Search everywhere' })).toBeTruthy();
 	});
 
 	it('groups notes, courses and lessons and opens a note at its timestamp', async () => {
@@ -166,7 +167,9 @@ describe('global search', () => {
 		vi.mocked(transport.search).mockResolvedValue({ notes: [], courses: [], lessons: [] });
 		renderApp('/', {});
 		fireEvent.change(searchbox(), { target: { value: 'zz' } });
-		expect(await screen.findByText(/No results for/)).toBeTruthy();
+		expect(await screen.findByText('Nothing for “zz”.')).toBeTruthy();
+		expect(screen.getByText('Check the spelling or try one word.')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Open the library' })).toBeTruthy();
 
 		cleanup();
 		vi.mocked(transport.search).mockRejectedValue(new Error('offline'));
@@ -245,6 +248,121 @@ describe('global search', () => {
 		expect(screen.getByText('Handbook · Rust · Page 7')).toBeTruthy();
 		fireEvent.keyDown(searchbox(), { key: 'ArrowDown' });
 		expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
+	});
+
+	it('matches readable documents by file name client-side and reports capped subtitle search', async () => {
+		vi.mocked(transport.search).mockResolvedValue({ notes: [], courses: [], lessons: [] });
+		vi.spyOn(transport, 'readMediaSlice').mockResolvedValue({ bytes: new Uint8Array(), total: 0 });
+		const subLessons = Array.from({ length: 62 }, (_, index) => ({
+			title: `Lesson ${index + 1}`,
+			path: `rust/l-${index + 1}`,
+			role: 'lesson' as const,
+			files: [{ name: `l-${index + 1}.vtt`, path: `rust/l-${index + 1}.vtt`, size: 10, mediaId: `s-${index + 1}`, kind: 'subtitle', availability: 'available' }],
+			looseFiles: [],
+			children: []
+		}));
+		const catalog = {
+			complete: true,
+			looseFiles: [],
+			nodes: [{
+				title: 'Rust', path: 'rust', role: 'course' as const, courseId: 'rust', files: [],
+				looseFiles: [{ name: 'Reading - Borrowing rules.pdf', path: 'rust/Reading - Borrowing rules.pdf', size: 100, mediaId: 'pdf-borrow', kind: 'material', availability: 'available' }],
+				children: subLessons
+			}]
+		};
+		const { router } = renderApp('/', { catalog });
+		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
+		await waitFor(() => expect(screen.queryByText('Searching…')).toBeNull());
+		const option = await within(screen.getByRole('listbox')).findByRole('option', { name: /Reading.*Borrowing rules/i });
+		expect(screen.getByText('Searched 60 of 62 subtitle files.')).toBeTruthy();
+		fireEvent.click(option);
+		await waitFor(() => expect(router.state.location.pathname).toBe('/course/rust/rust%2FReading%20-%20Borrowing%20rules.pdf'));
+	});
+
+	it('shows Continue, Recent, Recent searches and Go to before typing and opens Playback settings', async () => {
+		localStorage.clear();
+		vi.spyOn(transport, 'dueFlashcardCount').mockResolvedValue(7);
+		const catalog = {
+			complete: true,
+			looseFiles: [],
+			nodes: [{
+				title: 'Rust', path: 'rust', role: 'course' as const, courseId: 'rust', files: [], looseFiles: [],
+				children: [
+					{ title: 'Ownership', path: 'rust/own', role: 'lesson' as const, files: [{ name: 'own.mp4', path: 'rust/own.mp4', size: 1, mediaId: 'own', kind: 'media', availability: 'available' }], looseFiles: [], children: [] },
+					{ title: 'Borrowing', path: 'rust/bor', role: 'lesson' as const, files: [{ name: 'bor.mp4', path: 'rust/bor.mp4', size: 1, mediaId: 'bor', kind: 'media', availability: 'available' }], looseFiles: [], children: [] }
+				]
+			}]
+		};
+		const { router } = renderApp('/', {
+			catalog,
+			recent: [
+				{ mediaId: 'own', positionSeconds: 45, completed: false, updatedAt: 2, recorded: true },
+				{ mediaId: 'bor', positionSeconds: 60, completed: true, updatedAt: 1, recorded: true }
+			]
+		});
+		fireEvent.click(searchbox());
+		expect(await screen.findByRole('group', { name: 'Continue' })).toBeTruthy();
+		expect(screen.getByRole('group', { name: 'Recent' })).toBeTruthy();
+		expect(screen.getByRole('group', { name: 'Go to' })).toBeTruthy();
+		// A finished lesson opens from the beginning, so its row promises no position.
+		expect(screen.getByRole('option', { name: /Borrowing/ }).textContent).not.toContain('1:00');
+		expect(await screen.findByText('7 due')).toBeTruthy();
+
+		// Enter immediately opens the first row (Continue).
+		fireEvent.keyDown(searchbox(), { key: 'Enter' });
+		await waitFor(() => expect(router.state.location.pathname).toBe('/course/rust/rust%2Fown'));
+		// The lesson finds its own saved position; `?t=` would override a newer one from another device.
+		expect(router.state.location.search).toBe('');
+
+		// Opening a search result remembers the query in Recent searches, and Clear removes it.
+		await act(async () => { await router.navigate('/'); });
+		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
+		await waitFor(() => expect(screen.queryByText('Searching…')).toBeNull());
+		const options = await within(screen.getByRole('listbox')).findAllByRole('option');
+		fireEvent.click(options[0]);
+		await act(async () => { await router.navigate('/'); });
+		fireEvent.click(searchbox());
+		expect(await screen.findByRole('group', { name: 'Recent searches' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+		expect(screen.queryByRole('group', { name: 'Recent searches' })).toBeNull();
+
+		// Playback settings action navigates to /settings#playback.
+		fireEvent.change(searchbox(), { target: { value: '> playback' } });
+		expect(await screen.findByRole('option', { name: /Playback settings/ })).toBeTruthy();
+		fireEvent.keyDown(searchbox(), { key: 'Enter' });
+		await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.hash}`).toBe('/settings#playback'));
+	});
+
+	it('does not open a stale search result on Enter before the debounce settles', async () => {
+		const search = vi.spyOn(transport, 'search').mockResolvedValue({
+			notes: [],
+			courses: [{ courseId: 'rust', title: 'Rust' }],
+			lessons: [],
+			flashcards: [],
+			bookmarks: []
+		});
+		const { router } = renderApp('/');
+		fireEvent.change(searchbox(), { target: { value: 'rust' } });
+		expect(await screen.findByRole('option', { name: /Rust/ })).toBeTruthy();
+		// Type a new query: Enter must wait for the debounce instead of opening Rust.
+		fireEvent.change(searchbox(), { target: { value: 'python' } });
+		fireEvent.keyDown(searchbox(), { key: 'Enter' });
+		expect(router.state.location.pathname).toBe('/');
+		search.mockRestore();
+	});
+
+	it('opens the import dialog from the Import course command', async () => {
+		vi.spyOn(transport, 'rescan').mockResolvedValue({ discovered: [] });
+		const catalog = {
+			complete: true,
+			looseFiles: [],
+			nodes: [{ title: 'Rust', path: 'rust', role: 'course' as const, courseId: 'rust', files: [], looseFiles: [], children: [] }]
+		};
+		renderApp('/', { catalog });
+		fireEvent.change(searchbox(), { target: { value: '> import' } });
+		expect(await screen.findByRole('option', { name: /Import course/ })).toBeTruthy();
+		fireEvent.keyDown(searchbox(), { key: 'Enter' });
+		expect(await screen.findByRole('dialog', { name: 'Import a course' })).toBeTruthy();
 	});
 });
 

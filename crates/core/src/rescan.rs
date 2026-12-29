@@ -496,6 +496,14 @@ fn unique_unclaimed<'a>(
 /// shortcut: a file changed in the middle without changing size or mtime is not detected,
 /// because the sampled hash is only computed when the metadata changes; revisit when there is
 /// an event source reliable enough to dispense with the comparison.
+/// Computes the sampled SHA-256 content hash of a confined regular file under `root`.
+///
+/// Never follows symlinks or escapes `root`. Returns `None` if the file cannot be read.
+#[must_use]
+pub fn probe_media_hash(root: &Path, relative_path: &str) -> Option<String> {
+    sampled_hash(root, relative_path)
+}
+
 fn sampled_hash(root: &Path, relative_path: &str) -> Option<String> {
     sampled_hash_with(root, relative_path, |_| {})
 }
@@ -570,6 +578,9 @@ fn size_as_integer(size: u64) -> i64 {
     i64::try_from(size).unwrap_or(i64::MAX)
 }
 
+/// Maximum number of database rows examined per probe batch.
+pub const PROBE_BATCH_LIMIT: usize = 50;
+
 /// Media file that still lacks probed duration or PDF page count.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnprobedMedia {
@@ -579,10 +590,27 @@ pub struct UnprobedMedia {
     pub relative_path: String,
     /// Classified kind of the file.
     pub kind: MediaKind,
+    /// Recorded size when the batch was read, used to reject stale probe results.
+    pub size: i64,
+    /// Recorded modification time when the batch was read, used to reject stale probe results.
+    pub mtime: i64,
     /// True when audio/video duration has not been probed yet.
     pub needs_duration: bool,
     /// True when PDF page count has not been probed yet.
     pub needs_page_count: bool,
+    /// True when the sampled content hash has not been recorded yet.
+    pub needs_hash: bool,
+}
+
+/// One bounded page of media awaiting probe, in catalog path order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnprobedBatch {
+    /// Media rows in this page that still need probing.
+    pub media: Vec<UnprobedMedia>,
+    /// Key of the last row examined, used as the cursor for the next page.
+    pub cursor: Option<String>,
+    /// True when the page was full, so another page may follow.
+    pub has_more: bool,
 }
 
 /// Probed metadata to persist onto an existing `media` row.
@@ -594,6 +622,12 @@ pub struct MediaMetadataUpdate {
     pub duration_seconds: Option<f64>,
     /// Probed page count (for PDFs).
     pub page_count: Option<i64>,
+    /// Sampled content hash (`media.content_hash`), when computed.
+    pub content_hash: Option<String>,
+    /// Size recorded when the probe started; a mismatch means the file changed.
+    pub size: i64,
+    /// Modification time recorded when the probe started; a mismatch means the file changed.
+    pub mtime: i64,
 }
 
 /// Safe single-file audio/video extensions eligible for `ffprobe` duration probing.
@@ -638,53 +672,94 @@ pub fn is_pdf_path(relative_path: &str) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
 }
 
-/// Lists available media in `library_id` that still need duration or PDF page count probing.
-pub fn list_unprobed_media(db: &Database, library_id: &str) -> Result<Vec<UnprobedMedia>> {
+/// Reads one bounded page of available media that still need duration or PDF page count probing.
+///
+/// The page is ordered by `relative_path_key` and starts after `after` (exclusive), so a caller
+/// can keep probing in batches without selecting the same rows again. Every examined row advances
+/// the cursor, including rows that need no probe and files whose probe fails.
+pub fn list_unprobed_media(
+    db: &Database,
+    library_id: &str,
+    after: Option<&str>,
+    limit: usize,
+) -> Result<UnprobedBatch> {
+    let limit = i64::try_from(limit.max(1)).unwrap_or(i64::MAX);
     let mut statement = db.connection().prepare(
-        "SELECT media_id, relative_path, size, duration_seconds, page_count
+        "SELECT media_id, relative_path, relative_path_key, size, mtime,
+                duration_seconds, page_count, content_hash
          FROM media
          WHERE library_id = ?1
            AND availability = 'available'
-           AND (duration_seconds IS NULL OR page_count IS NULL)
+           AND (duration_seconds IS NULL OR page_count IS NULL OR (content_hash IS NULL AND size > 0))
+           AND (?2 IS NULL OR relative_path_key > ?2)
            AND NOT EXISTS (SELECT 1
                              FROM media_removal r
                             WHERE r.library_id = media.library_id
                               AND r.media_id = media.media_id)
-         ORDER BY relative_path_key",
+         ORDER BY relative_path_key
+         LIMIT ?3",
     )?;
-    let rows = statement.query_map([library_id], |row| {
+    let rows = statement.query_map(rusqlite::params![library_id, after, limit], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
-            row.get::<_, i64>(2)?,
-            row.get::<_, Option<f64>>(3)?,
-            row.get::<_, Option<i64>>(4)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, i64>(4)?,
+            row.get::<_, Option<f64>>(5)?,
+            row.get::<_, Option<i64>>(6)?,
+            row.get::<_, Option<String>>(7)?,
         ))
     })?;
-    let mut out = Vec::new();
+    let mut media = Vec::new();
+    let mut cursor = None;
+    let mut examined = 0usize;
     for row in rows {
-        let (media_id, relative_path, raw_size, duration_seconds, page_count) = row?;
-        let size = u64::try_from(raw_size).unwrap_or(0);
+        let (
+            media_id,
+            relative_path,
+            relative_path_key,
+            size,
+            mtime,
+            duration_seconds,
+            page_count,
+            content_hash,
+        ) = row?;
+        examined += 1;
+        cursor = Some(relative_path_key);
+        let size_u64 = u64::try_from(size).unwrap_or(0);
         let name = relative_path.rsplit('/').next().unwrap_or(&relative_path);
-        let kind = classify(name, size);
+        let kind = classify(name, size_u64);
         let needs_duration = duration_seconds.is_none()
             && kind == MediaKind::Media
             && is_probable_av_extension(&relative_path);
         let needs_page_count = page_count.is_none() && is_pdf_path(&relative_path);
-        if needs_duration || needs_page_count {
-            out.push(UnprobedMedia {
+        let needs_hash = content_hash.is_none() && size > 0 && kind != MediaKind::Subtitle;
+        if needs_duration || needs_page_count || needs_hash {
+            media.push(UnprobedMedia {
                 media_id,
                 relative_path,
                 kind,
+                size,
+                mtime,
                 needs_duration,
                 needs_page_count,
+                needs_hash,
             });
         }
     }
-    Ok(out)
+    Ok(UnprobedBatch {
+        media,
+        has_more: examined == usize::try_from(limit).unwrap_or(usize::MAX),
+        cursor,
+    })
 }
 
 /// Persists probed `duration_seconds` / `page_count` values in one transaction.
+///
+/// Each update is tied to the size and modification time recorded when the batch was read, and
+/// to a row that is still available. A file that changed after the batch was read keeps its
+/// current metadata instead of receiving an obsolete probe result.
 pub fn update_media_metadata(db: &mut Database, updates: &[MediaMetadataUpdate]) -> Result<usize> {
     if updates.is_empty() {
         return Ok(0);
@@ -695,18 +770,34 @@ pub fn update_media_metadata(db: &mut Database, updates: &[MediaMetadataUpdate])
         let mut stmt = tx.prepare(
             "UPDATE media
                 SET duration_seconds = COALESCE(?2, duration_seconds),
-                    page_count = COALESCE(?3, page_count)
-              WHERE media_id = ?1",
+                    page_count = COALESCE(?3, page_count),
+                    content_hash = COALESCE(?4, content_hash)
+              WHERE media_id = ?1
+                AND availability = 'available'
+                AND size = ?5
+                AND mtime = ?6",
         )?;
         for item in updates {
             let duration = item
                 .duration_seconds
                 .filter(|d| d.is_finite() && *d > 0.0 && *d <= 864_000.0);
             let pages = item.page_count.filter(|p| *p > 0 && *p <= 100_000);
-            if duration.is_none() && pages.is_none() {
+            let hash = item
+                .content_hash
+                .as_deref()
+                .map(str::trim)
+                .filter(|h| !h.is_empty());
+            if duration.is_none() && pages.is_none() && hash.is_none() {
                 continue;
             }
-            updated += stmt.execute(rusqlite::params![item.media_id, duration, pages])?;
+            updated += stmt.execute(rusqlite::params![
+                item.media_id,
+                duration,
+                pages,
+                hash,
+                item.size,
+                item.mtime
+            ])?;
         }
     }
     tx.commit()?;

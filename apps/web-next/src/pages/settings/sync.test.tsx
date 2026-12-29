@@ -21,6 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	cleanup();
+	window.localStorage.clear();
 	for (const method of SYNC_METHODS) delete transport[method];
 });
 
@@ -85,8 +86,11 @@ describe('sync settings', () => {
 		expect((screen.getByRole('button', { name: 'Sync now' }) as HTMLButtonElement).disabled).toBe(true);
 
 		finish({ pushed: 2, pulled: 1, pending: 0, error: null });
-		expect(await screen.findByText('Last sync: 2 sent, 1 received, 0 pending.')).toBeTruthy();
-		expect(screen.getByText('Everything is synced.')).toBeTruthy();
+		expect(await screen.findByText('Last sync: 2 sent to server, 1 received, 0 waiting.')).toBeTruthy();
+		expect(screen.getByText('No changes waiting to upload.')).toBeTruthy();
+		expect(screen.queryByText('Everything is synced.')).toBeNull();
+		expect(screen.getByText(/Files are matched locally without sending paths or hashes/)).toBeTruthy();
+		expect(screen.getByText(/Favorites, PDF marks, focus sessions and goals are not synced/)).toBeTruthy();
 		expect((screen.getByRole('button', { name: 'Sync now' }) as HTMLButtonElement).disabled).toBe(false);
 	});
 
@@ -97,5 +101,32 @@ describe('sync settings', () => {
 		expect(await screen.findByText('Session expired. Sign in again.')).toBeTruthy();
 		expect(screen.getByText('5 change(s) waiting to upload.')).toBeTruthy();
 		expect(screen.getByRole('alert').textContent).toContain('Session expired');
+	});
+
+	it('shows an outdated server alert without dropping the queue', async () => {
+		transport.syncState = vi.fn().mockResolvedValue(state({ serverUrl: 'https://lv.example', signedIn: true, pending: 3, lastError: 'sync_server_outdated' }));
+		renderSync();
+
+		expect(await screen.findByText('This server is too old for sync. Update the server; your queue is kept.')).toBeTruthy();
+		expect(screen.getByText('3 change(s) waiting to upload.')).toBeTruthy();
+	});
+
+	it('asks for confirmation before signing in to a different account with pending items', async () => {
+		window.localStorage.setItem('learnvault.sync.lastAccount', JSON.stringify({ serverUrl: 'https://lv.example', username: 'ana' }));
+		transport.syncState = vi.fn().mockResolvedValue(state({ serverUrl: 'https://lv.example', pending: 4 }));
+		transport.syncSignIn = vi.fn().mockResolvedValue(state({ serverUrl: 'https://lv.example', signedIn: true, pending: 4 }));
+		renderSync();
+
+		expect(await screen.findByText('4 change(s) waiting to upload.')).toBeTruthy();
+		fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'bia' } });
+		fireEvent.change(screen.getByLabelText('Password', { selector: 'input' }), { target: { value: 'secret-pass' } });
+		fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+		expect(transport.syncSignIn).not.toHaveBeenCalled();
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		expect(screen.getByText(/4 change\(s\) are waiting on this device from another account/)).toBeTruthy();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Confirm and sign in' }));
+		await waitFor(() => expect(transport.syncSignIn).toHaveBeenCalledWith('bia', 'secret-pass'));
 	});
 });

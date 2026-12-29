@@ -24,6 +24,7 @@
 //! without duplicating or losing operations. Two runs never overlap: a `SyncFlight`
 //! guarantees a single run.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -32,7 +33,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use learnvault_core::{
-    Database, MAX_SYNC_BATCH, PushOutcome, SyncBatch, SyncOperation, SyncOperationInput, SyncState,
+    Database, MAX_SYNC_BATCH, PushOperationStatus, PushOutcome, SYNC_PROTOCOL_VERSION, SyncBatch,
+    SyncMedia, SyncOperation, SyncOperationInput, SyncPayload, SyncState,
 };
 use reqwest::Url;
 use reqwest::blocking::Client;
@@ -71,6 +73,8 @@ pub enum SyncFailure {
     Unauthorized,
     /// The server requires a credential change (403).
     CredentialsRequired,
+    /// The server does not speak sync protocol 2; keep the queue and wait for an update.
+    ServerOutdated,
     /// The server refused the request (other 4xx).
     Rejected,
     /// Transport failure, timeout or 5xx after the attempts.
@@ -86,6 +90,7 @@ impl SyncFailure {
             Self::NotConfigured => "not_configured",
             Self::Unauthorized => "session_expired",
             Self::CredentialsRequired => "credentials_change_required",
+            Self::ServerOutdated => "sync_server_outdated",
             Self::Rejected => "sync_rejected",
             Self::Unavailable | Self::Local => "sync_unavailable",
         }
@@ -250,8 +255,10 @@ pub fn logout(server_url: &str, session: &str) {
     );
 }
 
-/// Runs a complete sync: pushes the outbox, confirms the acceptance and pulls from the
-/// cursor until the last page without holding the SQLite lock across network requests.
+/// Runs a complete sync: verifies server protocol 2, pairs local and remote media locally,
+/// pushes mapped outbox operations with per-operation acknowledgment, and pulls from the cursor
+/// (resetting to 0 when new pairs appear or a server restore is detected) without holding the
+/// SQLite lock across network requests.
 pub fn run(
     database: &std::sync::Mutex<Database>,
     server_url: &str,
@@ -263,55 +270,130 @@ pub fn run(
     let base = validate_server_url(server_url).map_err(|_| SyncFailure::NotConfigured)?;
     let origin = origin_of(&base).map_err(|_| SyncFailure::NotConfigured)?;
     let client = http_client()?;
-    let state = {
+
+    let remote_media = fetch_remote_media(&client, &base, &origin, session)?;
+    let (state, local_to_remote, remote_to_local, new_pairs_added) = {
         let db = database.lock().map_err(|_| SyncFailure::Local)?;
-        learnvault_core::sync_state(&db, LOCAL_OWNER_ID).map_err(|_| SyncFailure::Local)?
+        let state =
+            learnvault_core::sync_state(&db, LOCAL_OWNER_ID).map_err(|_| SyncFailure::Local)?;
+        let local_media =
+            learnvault_core::list_local_sync_media(&db).map_err(|_| SyncFailure::Local)?;
+        let stored_pairs =
+            learnvault_core::load_sync_media_pairs(&db).map_err(|_| SyncFailure::Local)?;
+        let pairs = learnvault_core::match_media(&local_media, &remote_media, &stored_pairs);
+        let new_pairs_added = pairs.iter().any(|pair| !stored_pairs.contains(pair));
+        learnvault_core::store_sync_media_pairs(&db, &pairs).map_err(|_| SyncFailure::Local)?;
+        let mut local_to_remote = BTreeMap::new();
+        let mut remote_to_local = BTreeMap::new();
+        for pair in pairs {
+            local_to_remote.insert(pair.local_media_id.clone(), pair.remote_media_id.clone());
+            remote_to_local.insert(pair.remote_media_id, pair.local_media_id);
+        }
+        (state, local_to_remote, remote_to_local, new_pairs_added)
     };
 
     let mut pushed = 0_usize;
+    let mut push_cursor = 0_usize;
     loop {
         let operations = {
             let db = database.lock().map_err(|_| SyncFailure::Local)?;
-            learnvault_core::pending_operations(&db, LOCAL_OWNER_ID, MAX_SYNC_BATCH)
-                .map_err(|_| SyncFailure::Local)?
+            // Fetch pending operations in order; skip ones whose local media is not yet paired.
+            learnvault_core::pending_operations(
+                &db,
+                LOCAL_OWNER_ID,
+                push_cursor.saturating_add(MAX_SYNC_BATCH),
+            )
+            .map_err(|_| SyncFailure::Local)?
         };
-        if operations.is_empty() {
+        if operations.len() <= push_cursor {
             break;
         }
-        let full_page = operations.len() == MAX_SYNC_BATCH;
-        let outcome = push(
-            &client,
-            &base,
-            &origin,
-            session,
-            &state.device_id,
-            &operations,
-        )?;
-        let op_ids: Vec<String> = operations
-            .iter()
-            .map(|operation| operation.op_id.clone())
-            .collect();
-        {
-            let db = database.lock().map_err(|_| SyncFailure::Local)?;
-            learnvault_core::acknowledge_operations(&db, LOCAL_OWNER_ID, &op_ids)
-                .map_err(|_| SyncFailure::Local)?;
+        let page = &operations[push_cursor..];
+        let mut send_batch = Vec::with_capacity(page.len().min(MAX_SYNC_BATCH));
+        let mut unmapped_count = 0_usize;
+        for operation in page.iter().take(MAX_SYNC_BATCH) {
+            if let Some(translated) = translate_operation_input(operation, &local_to_remote) {
+                send_batch.push(translated);
+            } else {
+                unmapped_count += 1;
+            }
         }
-        pushed += outcome.applied + outcome.duplicated;
-        if !full_page {
+        push_cursor += page.len().min(MAX_SYNC_BATCH);
+        if !send_batch.is_empty() {
+            let outcome = push(
+                &client,
+                &base,
+                &origin,
+                session,
+                &state.device_id,
+                &send_batch,
+            )?;
+            if outcome.protocol < SYNC_PROTOCOL_VERSION {
+                return Err(SyncFailure::ServerOutdated);
+            }
+            let ack_ids: Vec<String> = if outcome.results.is_empty() {
+                // Should not happen on protocol 2, fallback safely without dropping rejected ops.
+                Vec::new()
+            } else {
+                outcome
+                    .results
+                    .iter()
+                    .filter(|result| {
+                        matches!(
+                            result.status,
+                            PushOperationStatus::Applied | PushOperationStatus::Duplicate
+                        )
+                    })
+                    .map(|result| result.op_id.clone())
+                    .collect()
+            };
+            if !ack_ids.is_empty() {
+                let db = database.lock().map_err(|_| SyncFailure::Local)?;
+                learnvault_core::acknowledge_operations(&db, LOCAL_OWNER_ID, &ack_ids)
+                    .map_err(|_| SyncFailure::Local)?;
+                // Account for removed rows in our offset.
+                push_cursor = push_cursor.saturating_sub(ack_ids.len());
+            }
+            pushed += outcome.applied + outcome.duplicated;
+        }
+        if page.len() < MAX_SYNC_BATCH && unmapped_count == 0 {
             break;
         }
     }
 
-    let mut cursor = state.pull_cursor;
+    let mut cursor = if new_pairs_added {
+        0
+    } else {
+        state.pull_cursor
+    };
+    let mut checked_restore = false;
     let mut pulled = 0_usize;
     loop {
         let batch = pull(&client, &base, &origin, session, &state.device_id, cursor)?;
+        if batch.protocol < SYNC_PROTOCOL_VERSION {
+            return Err(SyncFailure::ServerOutdated);
+        }
+        if !checked_restore {
+            checked_restore = true;
+            if let Some(server_cursor) = batch.server_cursor
+                && server_cursor < cursor
+            {
+                // Server was restored from an older backup; replay safely from cursor 0.
+                cursor = 0;
+                continue;
+            }
+        }
+        let translated_items: Vec<SyncOperation> = batch
+            .items
+            .iter()
+            .filter_map(|item| translate_operation(item, &remote_to_local))
+            .collect();
         {
             let db = database.lock().map_err(|_| SyncFailure::Local)?;
-            learnvault_core::apply_operations(&db, LOCAL_OWNER_ID, &batch.items, batch.cursor)
+            learnvault_core::apply_operations(&db, LOCAL_OWNER_ID, &translated_items, batch.cursor)
                 .map_err(|_| SyncFailure::Local)?;
         }
-        pulled += batch.items.len();
+        pulled += translated_items.len();
         let advanced = batch.cursor > cursor;
         cursor = batch.cursor;
         // A server that repeats the same page cannot trap the client in a loop.
@@ -493,6 +575,133 @@ fn ensure_success(response: &HttpResponse) -> Result<(), SyncFailure> {
     }
 }
 
+fn fetch_remote_media(
+    client: &Client,
+    base: &str,
+    origin: &str,
+    session: &str,
+) -> Result<Vec<SyncMedia>, SyncFailure> {
+    #[derive(Deserialize)]
+    struct ResponseBody {
+        #[serde(default)]
+        protocol: u32,
+        #[serde(default)]
+        items: Vec<SyncMedia>,
+    }
+    let url = format!("{base}/api/sync/media");
+    let response = with_retry(|| {
+        send(
+            client,
+            reqwest::Method::GET,
+            &url,
+            origin,
+            Some(session),
+            None,
+        )
+    })?;
+    if response.status == 404 {
+        return Err(SyncFailure::ServerOutdated);
+    }
+    ensure_success(&response)?;
+    let parsed: ResponseBody =
+        serde_json::from_str(&response.body).map_err(|_| SyncFailure::Rejected)?;
+    if parsed.protocol < SYNC_PROTOCOL_VERSION {
+        return Err(SyncFailure::ServerOutdated);
+    }
+    Ok(parsed.items)
+}
+
+fn translate_payload(payload: &SyncPayload, map: &BTreeMap<String, String>) -> Option<SyncPayload> {
+    let mapped = |id: &str| map.get(id).cloned();
+    Some(match payload {
+        SyncPayload::Progress {
+            media_id,
+            position_seconds,
+            completed,
+        } => SyncPayload::Progress {
+            media_id: mapped(media_id)?,
+            position_seconds: *position_seconds,
+            completed: *completed,
+        },
+        SyncPayload::Note {
+            note_id,
+            media_id,
+            position_seconds,
+            content,
+            created_at,
+            updated_at,
+        } => SyncPayload::Note {
+            note_id: note_id.clone(),
+            media_id: mapped(media_id)?,
+            position_seconds: *position_seconds,
+            content: content.clone(),
+            created_at: *created_at,
+            updated_at: *updated_at,
+        },
+        SyncPayload::Bookmark {
+            bookmark_id,
+            media_id,
+            position_seconds,
+            label,
+            created_at,
+        } => SyncPayload::Bookmark {
+            bookmark_id: bookmark_id.clone(),
+            media_id: mapped(media_id)?,
+            position_seconds: *position_seconds,
+            label: label.clone(),
+            created_at: *created_at,
+        },
+        SyncPayload::FlashcardCreated {
+            card_id,
+            media_id,
+            position_seconds,
+            front,
+            back,
+            created_at,
+            interval_days,
+            next_due,
+            updated_at,
+            text_updated_at,
+        } => SyncPayload::FlashcardCreated {
+            card_id: card_id.clone(),
+            media_id: mapped(media_id)?,
+            position_seconds: *position_seconds,
+            front: front.clone(),
+            back: back.clone(),
+            created_at: *created_at,
+            interval_days: *interval_days,
+            next_due: *next_due,
+            updated_at: *updated_at,
+            text_updated_at: *text_updated_at,
+        },
+        other => other.clone(),
+    })
+}
+
+fn translate_operation_input(
+    operation: &SyncOperationInput,
+    map: &BTreeMap<String, String>,
+) -> Option<SyncOperationInput> {
+    Some(SyncOperationInput {
+        op_id: operation.op_id.clone(),
+        client_at: operation.client_at,
+        payload: translate_payload(&operation.payload, map)?,
+    })
+}
+
+fn translate_operation(
+    operation: &SyncOperation,
+    map: &BTreeMap<String, String>,
+) -> Option<SyncOperation> {
+    Some(SyncOperation {
+        seq: operation.seq,
+        op_id: operation.op_id.clone(),
+        device_id: operation.device_id.clone(),
+        client_at: operation.client_at,
+        payload: translate_payload(&operation.payload, map)?,
+    })
+}
+
 fn push(
     client: &Client,
     base: &str,
@@ -503,10 +712,12 @@ fn push(
 ) -> Result<PushOutcome, SyncFailure> {
     #[derive(Serialize)]
     struct Body<'a> {
+        protocol: u32,
         device_id: &'a str,
         operations: &'a [SyncOperationInput],
     }
     let body = serde_json::to_string(&Body {
+        protocol: SYNC_PROTOCOL_VERSION,
         device_id,
         operations,
     })

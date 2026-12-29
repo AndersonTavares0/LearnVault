@@ -63,9 +63,9 @@ describe('production shell contract', () => {
 		const entry = assets.find((name) => name.endsWith('.js'))!;
 		const imported = [...readFileSync(join(HTTP_ROOT, entry), 'utf8').matchAll(/(?:from|import)\s*["`']\.\/([^"`']+\.js)["`']/g)].map((match) => `_app/immutable/${match[1]}`);
 		expect(imported.length).toBeGreaterThan(0);
-		// 906 kB when the screens were split (1,250 kB before). The server sends them uncompressed.
+		// 960 kB after the four interface completion packages (906 kB when the screens were split, 1,250 kB before). The server sends them uncompressed.
 		const opening = new Set([entry, ...imported]);
-		expect([...opening].reduce((sum, name) => sum + readFileSync(join(HTTP_ROOT, name)).byteLength, 0)).toBeLessThan(950_000);
+		expect([...opening].reduce((sum, name) => sum + readFileSync(join(HTTP_ROOT, name)).byteLength, 0)).toBeLessThan(1_000_000);
 	}, 60_000);
 
 	it('makes no third-party requests from the shell or styles', () => {

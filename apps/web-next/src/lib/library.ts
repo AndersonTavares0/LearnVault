@@ -47,7 +47,15 @@ export function buildLibrary(input: {
 	const completed = new Set(input.recent.filter((item) => item.completed).map((item) => item.mediaId));
 	const started = new Set(input.recent.filter((item) => !item.completed && item.positionSeconds > 0).map((item) => item.mediaId));
 	const recentIds = input.recent.map((item) => item.mediaId);
+	const recentByCourse = new Map<string, string[]>();
 	const locations = findLessonLocations(input.catalog ?? null, recentIds);
+	for (const progress of input.recent) {
+		const courseId = locations.get(progress.mediaId)?.courseId;
+		if (!courseId) continue;
+		const ids = recentByCourse.get(courseId) ?? [];
+		ids.push(progress.mediaId);
+		recentByCourse.set(courseId, ids);
+	}
 	const lastStudied = new Map<string, number>();
 	for (const progress of input.recent) {
 		const location = locations.get(progress.mediaId);
@@ -58,8 +66,9 @@ export function buildLibrary(input: {
 	const entries = nodes.map((course): CourseEntry => {
 		const courseId = courseIdOf(course);
 		const { done, total } = courseProgress(course, completed);
-		const nextPath = defaultLessonPath([course], recentIds, completed);
-		const nextLesson = nextPath ? findLesson(input.catalog ?? null, courseId, nextPath) : null;
+		const nextPath = defaultLessonPath([course], recentByCourse.get(courseId) ?? [], completed);
+		const courseCatalog = input.catalog && { ...input.catalog, nodes: [course] };
+		const nextLesson = nextPath ? findLesson(courseCatalog ?? null, courseId, nextPath) : null;
 		return {
 			course,
 			courseId,
@@ -91,11 +100,11 @@ export function buildLibrary(input: {
 	const collator = new Intl.Collator(getLocale(), { sensitivity: 'base', numeric: true });
 	const categories = [...new Set(entries.map((entry) => entry.category).filter((name): name is string => Boolean(name)))].sort((a, b) => collator.compare(a, b));
 
-	// One resume card per course, most recent first, skipping lessons already completed.
+	// One resume card per course, most recent first, skipping lessons completed or never really started.
 	const seen = new Set<string>();
 	const resume: ResumeEntry[] = [];
 	for (const progress of input.recent) {
-		if (progress.completed) continue;
+		if (progress.completed || progress.positionSeconds === 0) continue;
 		const location = locations.get(progress.mediaId);
 		if (!location || seen.has(location.courseId)) continue;
 		seen.add(location.courseId);

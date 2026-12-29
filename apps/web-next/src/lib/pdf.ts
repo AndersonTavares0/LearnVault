@@ -54,7 +54,7 @@ export function pageWindow(scrollTop: number, viewport: number, stride: number, 
 	// Before the column is measured there is no geometry to virtualize with.
 	if (!(stride > 0)) return { first: 0, last: pages - 1 };
 	const top = Math.max(0, scrollTop);
-	const first = Math.max(0, Math.floor(top / stride) - overscan);
+	const first = Math.min(pages - 1, Math.max(0, Math.floor(top / stride) - overscan));
 	const last = Math.min(pages - 1, Math.floor((top + Math.max(0, viewport)) / stride) + overscan);
 	return { first, last: Math.max(first, last) };
 }
@@ -286,8 +286,10 @@ export function activeOutlineIndex(items: OutlineItem[], page: number): number {
 	return active;
 }
 
+const EDITOR_KEY_PREFIX = 'pdfjs_internal_editor_';
+
 /** Highlight editor values for one mark, in PDF user space (points, origin at the bottom left of the page box). */
-export function markToEditorValues(item: PdfAnnotation, view: [number, number, number, number], index: number) {
+export function markToEditorValues(item: PdfAnnotation, view: [number, number, number, number], index = 0) {
 	const [x0, y0, x1, y1] = view;
 	const [w, h] = [x1 - x0, y1 - y0];
 	const hex = PDF_MARK_COLORS[item.color];
@@ -298,21 +300,48 @@ export function markToEditorValues(item: PdfAnnotation, view: [number, number, n
 		const height = item.kind === 'underline' ? rect.height * 0.15 : rect.height;
 		const [left, right, upper, lower] = [x0 + rect.x * w, x0 + (rect.x + rect.width) * w, y1 - top * h, y1 - (top + height) * h];
 		return {
-			id: `pdfjs_internal_editor_${index}_${at}`,
+			id: `${EDITOR_KEY_PREFIX}${item.annotationId || index}_${at}`,
 			value: { annotationType: 9, color, opacity: item.kind === 'underline' ? 1 : 0.4, thickness: 12, quadPoints: [left, upper, right, upper, left, lower, right, lower], outlines: [[left, upper, right, upper, right, lower, left, lower]], pageIndex: item.page - 1, rect: [left, lower, right, upper], rotation: 0, structTreeParentId: null }
 		};
 	});
 }
 
-type SavableDocument = { annotationStorage: { setValue(key: string, value: unknown): void }; getPage(number: number): Promise<{ view: number[] }>; saveDocument(): Promise<Uint8Array> };
+type SavableDocument = {
+	annotationStorage: {
+		setValue(key: string, value: unknown): void;
+		remove?(key: string): void;
+		resetModified?(): void;
+		[Symbol.iterator]?(): IterableIterator<[string, unknown]>;
+	};
+	getPage(number: number): Promise<{ view: number[] }>;
+	saveDocument(): Promise<Uint8Array>;
+};
 
 /** The PDF with the marks added as standard highlight annotations. The file on disk is untouched: pdf.js appends an incremental update to a copy in memory. */
 export async function exportAnnotatedPdf(doc: SavableDocument, items: PdfAnnotation[]): Promise<Uint8Array> {
-	const views = new Map<number, [number, number, number, number]>();
-	let index = 0;
-	for (const item of items) {
-		if (!views.has(item.page)) views.set(item.page, (await doc.getPage(item.page)).view as [number, number, number, number]);
-		for (const { id, value } of markToEditorValues(item, views.get(item.page)!, index++)) doc.annotationStorage.setValue(id, value);
+	const storage = doc.annotationStorage;
+	const iterator = storage[Symbol.iterator];
+	if (storage.remove && iterator) {
+		for (const [key] of Array.from(iterator.call(storage))) {
+			if (key.startsWith(EDITOR_KEY_PREFIX)) storage.remove(key);
+		}
 	}
-	return doc.saveDocument();
+	const views = new Map<number, [number, number, number, number]>();
+	const added: string[] = [];
+	let index = 0;
+	try {
+		for (const item of items) {
+			if (!views.has(item.page)) views.set(item.page, (await doc.getPage(item.page)).view as [number, number, number, number]);
+			for (const { id, value } of markToEditorValues(item, views.get(item.page)!, index++)) {
+				storage.setValue(id, value);
+				added.push(id);
+			}
+		}
+		return await doc.saveDocument();
+	} finally {
+		if (storage.remove) {
+			for (const id of added) storage.remove(id);
+		}
+		storage.resetModified?.();
+	}
 }

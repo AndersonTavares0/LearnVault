@@ -34,6 +34,11 @@ describe('buildLibrary', () => {
 		expect(library.resume.map((entry) => [entry.location.courseId, entry.progress.mediaId])).toEqual([['rust', 'r2'], ['art', 'a2']]);
 	});
 
+	it('does not resume a lesson whose completion was undone before it was ever watched', () => {
+		const library = buildLibrary({ catalog, recent: [progress('r2', false, 0), progress('r1', false)], favoriteCourseIds: new Set() });
+		expect(library.resume.map((entry) => entry.progress.mediaId)).toEqual(['r1']);
+	});
+
 	it('records the newest study time per course', () => {
 		const library = buildLibrary({
 			catalog,
@@ -47,6 +52,26 @@ describe('buildLibrary', () => {
 		expect(library.entries.find((entry) => entry.courseId === 'rust')!.lastStudiedAt).toBe(20);
 		expect(library.entries.find((entry) => entry.courseId === 'art')!.lastStudiedAt).toBe(30);
 		expect(library.entries.find((entry) => entry.courseId === 'go')!.lastStudiedAt).toBe(0);
+	});
+
+	it('uses each course’s own recent history when choosing its next lesson', () => {
+		const nodes = Array.from({ length: 120 }, (_, index) => {
+			const id = `course-${index}`;
+			return course(id, [`${id}-1`, `${id}-2`]);
+		});
+		const recent = nodes.map((node, index) => ({
+			...progress(`${node.courseId}-1`, true),
+			updatedAt: index + 1
+		}));
+		const library = buildLibrary({ catalog: { ...catalog, nodes }, recent, favoriteCourseIds: new Set() });
+
+		expect(library.entries).toHaveLength(120);
+		expect(library.entries[37]).toMatchObject({
+			courseId: 'course-37',
+			status: 'in_progress',
+			next: { path: 'lessons/course-37-2', started: false },
+			lastStudiedAt: 38
+		});
 	});
 
 	it('handles a missing catalog', () => {

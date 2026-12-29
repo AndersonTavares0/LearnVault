@@ -10,6 +10,8 @@ services:
       - "443:443"
     environment:
       DOMAIN: ${DOMAIN:-localhost}
+      # The Caddyfile forwards to the port the learnvault service listens on.
+      PORT: ${PORT:-8090}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

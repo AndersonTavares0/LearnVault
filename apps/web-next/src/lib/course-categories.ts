@@ -54,12 +54,14 @@ export const courseCategoriesStore = {
 export function setCourseCategory(
 	courseId: string,
 	category: string | null,
-	storage: Pick<Storage, 'setItem' | 'removeItem'> | null = browserStorage()
+	storage: Pick<Storage, 'setItem' | 'removeItem'> | null = browserStorage(),
+	legacyKey?: string
 ): CourseCategoryMap {
 	const current = { ...store.get() };
 	const clean = category?.trim() ?? '';
 	if (clean) current[courseId] = clean;
 	else delete current[courseId];
+	if (legacyKey && legacyKey !== courseId) delete current[legacyKey];
 	store.set(current);
 	persistCourseCategories(storage, current);
 	return current;
@@ -77,7 +79,7 @@ export function clearCourseCategories(storage: Pick<Storage, 'removeItem'> | nul
 /** Resolves a course's active category: learner-assigned category overrides imported sourceFolder. */
 export function resolveCourseCategory(course: Pick<CatalogNode, 'courseId' | 'path' | 'sourceFolder'>, custom: CourseCategoryMap = {}): string | null {
 	const id = course.courseId || course.path;
-	const assigned = custom[id]?.trim();
+	const assigned = custom[id]?.trim() || (course.path && custom[course.path]?.trim());
 	if (assigned) return assigned;
 	const folder = course.sourceFolder?.trim();
 	return folder || null;

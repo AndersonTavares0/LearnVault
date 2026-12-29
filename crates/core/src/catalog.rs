@@ -34,7 +34,7 @@
 //! Each node is identified by the **full relative path**, never by the title: two
 //! courses with the same name at different paths remain distinct nodes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::db::Database;
 use crate::error::Result;
@@ -253,8 +253,9 @@ fn assemble(nodes: &mut BTreeMap<String, PendingNode>) -> Vec<CatalogNode> {
     let children: BTreeMap<String, Vec<String>> = {
         let keys: Vec<&str> = nodes.keys().map(String::as_str).collect();
         let mut children: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        // Missing intermediate paths were inserted while reading the media rows.
         for path in &keys {
-            if let Some(parent) = deepest_existing_ancestor(path, nodes) {
+            if let Some((parent, _)) = path.rsplit_once('/') {
                 children
                     .entry(parent.to_owned())
                     .or_default()
@@ -268,13 +269,8 @@ fn assemble(nodes: &mut BTreeMap<String, PendingNode>) -> Vec<CatalogNode> {
     };
     let mut roots: Vec<String> = nodes
         .keys()
-        .filter_map(|path| {
-            if deepest_existing_ancestor(path, nodes).is_none() {
-                Some(path.clone())
-            } else {
-                None
-            }
-        })
+        .filter(|path| !path.contains('/'))
+        .cloned()
         .collect();
     roots.sort_by(|a, b| natural_cmp(a, b));
     roots
@@ -392,21 +388,6 @@ fn compare_natural_segment(a: &str, b: &str) -> std::cmp::Ordering {
                 .filter(|&c| !is_combining_mark(c))
                 .flat_map(char::to_lowercase),
         )
-}
-
-/// Deepest existing ancestor of a path, if there is one.
-///
-/// The walk looks for the ancestor by removing segments from the path starting at the deepest,
-/// reducing the search cost from O(N) to O(depth × log N).
-fn deepest_existing_ancestor(path: &str, nodes: &BTreeMap<String, PendingNode>) -> Option<String> {
-    let mut current = path;
-    while let Some((parent, _)) = current.rsplit_once('/') {
-        if nodes.contains_key(parent) {
-            return Some(parent.to_owned());
-        }
-        current = parent;
-    }
-    None
 }
 
 /// Last segment of a relative path.
@@ -553,13 +534,15 @@ fn has_numbered_lessons(files: &[CatalogFile]) -> bool {
     let mut sequence = std::collections::BTreeSet::new();
     for file in files.iter().filter(|file| file.kind == MediaKind::Media) {
         let stem = file_stem(&file.name);
-        let prefix = dotted_numbered_prefix(stem).or_else(|| {
-            let end = stem.find([' ', '_', '-', '.'])?;
-            let prefix = &stem[..end];
-            (prefix.ends_with(|c: char| c.is_ascii_digit())
-                && prefix.bytes().all(|byte| byte.is_ascii_alphanumeric()))
-            .then_some(prefix)
-        });
+        let prefix = dotted_numbered_prefix(stem)
+            .or_else(|| {
+                let end = stem.find([' ', '_', '-', '.'])?;
+                let prefix = &stem[..end];
+                (prefix.ends_with(|c: char| c.is_ascii_digit())
+                    && prefix.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+                .then_some(prefix)
+            })
+            .or_else(|| word_number(stem));
         let Some(prefix) = prefix else {
             return false;
         };
@@ -568,6 +551,20 @@ fn has_numbered_lessons(files: &[CatalogFile]) -> bool {
         }
     }
     sequence.len() > 1
+}
+
+/// Number of `Aula 01`, `Lesson 1 - Intro` or a bare `1`. The word is left out of the result, so
+/// different words with the same number (`Aula 01`, `Resumo 01`) stay together.
+fn word_number(stem: &str) -> Option<&str> {
+    let separators = [' ', '_', '-', '.'];
+    let start = stem.find(|c: char| c.is_ascii_digit())?;
+    let word = stem[..start].trim_end_matches(separators);
+    let digits = &stem[start..];
+    let end = digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(digits.len());
+    let ends_number = digits[end..].is_empty() || digits[end..].starts_with(separators);
+    (!word.contains(separators) && ends_number).then_some(&digits[..end])
 }
 
 /// Dotted numeric prefixes need a title separator so generic names such as `0.1.mp4` stay files.
@@ -599,20 +596,27 @@ fn promote_loose_media_to_lessons(
         return (false, loose);
     }
 
-    for file in media {
-        let stem = file_stem(&file.name).to_string();
-        let mut lesson_files = vec![file];
-        let mut index = 0;
-        while index < loose.len() {
-            let candidate = &loose[index];
-            if candidate.kind == MediaKind::Subtitle
-                && subtitle_belongs_to(&stem, file_stem(&candidate.name))
-            {
-                lesson_files.push(loose.remove(index));
-            } else {
-                index += 1;
-            }
+    let mut media_by_stem = HashMap::with_capacity(media.len());
+    for (index, file) in media.iter().enumerate() {
+        media_by_stem.entry(file_stem(&file.name)).or_insert(index);
+    }
+    let mut subtitles = vec![Vec::new(); media.len()];
+    let mut remaining = Vec::with_capacity(loose.len());
+    for candidate in loose {
+        let media_index = (candidate.kind == MediaKind::Subtitle)
+            .then(|| subtitle_media_index(file_stem(&candidate.name), &media_by_stem))
+            .flatten();
+        if let Some(index) = media_index {
+            subtitles[index].push(candidate);
+        } else {
+            remaining.push(candidate);
         }
+    }
+
+    for (index, file) in media.into_iter().enumerate() {
+        let mut lesson_files = Vec::with_capacity(1 + subtitles[index].len());
+        lesson_files.push(file);
+        lesson_files.extend(std::mem::take(&mut subtitles[index]));
         let media_file = &lesson_files[0];
         children.push(CatalogNode {
             title: file_lesson_title(&media_file.name),
@@ -624,7 +628,24 @@ fn promote_loose_media_to_lessons(
         });
     }
     children.sort_by(|left, right| natural_cmp(&left.path, &right.path));
-    (true, loose)
+    (true, remaining)
+}
+
+fn subtitle_media_index(
+    subtitle_stem: &str,
+    media_by_stem: &HashMap<&str, usize>,
+) -> Option<usize> {
+    let mut match_index = media_by_stem.get(subtitle_stem).copied();
+    for (index, _) in subtitle_stem.match_indices('.') {
+        let media_stem = &subtitle_stem[..index];
+        if subtitle_belongs_to(media_stem, subtitle_stem)
+            && let Some(candidate_index) = media_by_stem.get(media_stem)
+        {
+            match_index =
+                Some(match_index.map_or(*candidate_index, |current| current.min(*candidate_index)));
+        }
+    }
+    match_index
 }
 
 /// Prepares the subtree and files of a course for uniform presentation:
@@ -689,6 +710,83 @@ pub(crate) fn availability_of(stored: &str) -> Availability {
 /// Tells whether a path key is under some unverified area.
 fn is_under_unverified(key: &str, areas: &[String]) -> bool {
     areas.iter().any(|area| is_under_area(key, area))
+}
+
+#[cfg(test)]
+mod shaping_tests {
+    use super::{
+        Availability, Catalog, CatalogFile, CatalogScanStatus, NodeRole, shape_course_catalog,
+    };
+    use crate::scanner::MediaKind;
+
+    fn file(name: &str, kind: MediaKind) -> CatalogFile {
+        CatalogFile {
+            media_id: name.to_owned(),
+            name: name.to_owned(),
+            path: name.to_owned(),
+            size: 1,
+            mtime_seconds: 0,
+            kind,
+            availability: Availability::Available,
+            unverified: false,
+            duration_seconds: None,
+            page_count: None,
+        }
+    }
+
+    fn catalog(loose_files: Vec<CatalogFile>) -> Catalog {
+        Catalog {
+            complete: true,
+            scan_status: CatalogScanStatus::NotStarted,
+            loose_files,
+            categories: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn sidecars_attach_in_input_order_and_unmatched_files_stay_loose() {
+        let (lessons, loose) = shape_course_catalog(catalog(vec![
+            file("lesson.mp4", MediaKind::Media),
+            file("lesson.pt-BR.vtt", MediaKind::Subtitle),
+            file("lesson.en.srt", MediaKind::Subtitle),
+            file("handout.pdf", MediaKind::Material),
+            file("other.srt", MediaKind::Subtitle),
+        ]));
+
+        assert_eq!(lessons.len(), 1);
+        assert_eq!(lessons[0].role, NodeRole::Lesson);
+        assert_eq!(
+            lessons[0]
+                .files
+                .iter()
+                .map(|file| file.name.as_str())
+                .collect::<Vec<_>>(),
+            ["lesson.mp4", "lesson.pt-BR.vtt", "lesson.en.srt"]
+        );
+        assert_eq!(
+            loose
+                .iter()
+                .map(|file| file.name.as_str())
+                .collect::<Vec<_>>(),
+            ["handout.pdf", "other.srt"]
+        );
+    }
+
+    #[test]
+    fn overlapping_media_stems_keep_the_first_matching_lesson() {
+        let (lessons, loose) = shape_course_catalog(catalog(vec![
+            file("lesson.mp4", MediaKind::Media),
+            file("lesson.en.mp4", MediaKind::Media),
+            file("lesson.en.srt", MediaKind::Subtitle),
+        ]));
+
+        let lesson = lessons
+            .iter()
+            .find(|lesson| lesson.path == "lesson.mp4")
+            .unwrap();
+        assert_eq!(lesson.files.len(), 2);
+        assert!(loose.is_empty());
+    }
 }
 
 /// `media` row needed to assemble the catalog.

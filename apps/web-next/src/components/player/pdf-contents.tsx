@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 const THUMB_WIDTH = 104;
 
 type Props = {
-	doc: PDFDocumentProxy;
+	doc: PDFDocumentProxy | null;
 	page: number;
 	pages: number;
 	/** The table of contents, or `null` while it is being read. */
@@ -24,10 +24,14 @@ type Props = {
 export function PdfContents({ doc, page, pages, outline, onGo, course }: Props) {
 	const hasOutline = (outline?.length ?? 0) > 0;
 	const [chosen, setChosen] = useState<'outline' | 'pages' | 'course' | null>(null);
-	const shown = chosen ?? (outline !== null && !hasOutline ? 'pages' : 'outline');
+	const tabs: ['outline' | 'pages' | 'course', string][] = [
+		...(doc ? [['outline', tr('Outline', 'Sumário')], ['pages', tr('Pages', 'Páginas')]] as ['outline' | 'pages', string][] : []),
+		...(course ? [['course', tr('Course', 'Curso')] as ['course', string]] : [])
+	];
+	const fallback = !doc ? 'course' : outline !== null && !hasOutline ? 'pages' : 'outline';
+	const shown = chosen && tabs.some(([value]) => value === chosen) ? chosen : fallback;
 	const active = hasOutline ? activeOutlineIndex(outline!, page) : -1;
 	const list = useRef<HTMLOListElement>(null);
-	const tabs: ['outline' | 'pages' | 'course', string][] = [['outline', tr('Outline', 'Sumário')], ['pages', tr('Pages', 'Páginas')], ...(course ? [['course', tr('Course', 'Curso')] as ['course', string]] : [])];
 
 	// The thumbnails follow the current page by moving themselves, never the page around them.
 	useEffect(() => {
@@ -65,7 +69,7 @@ export function PdfContents({ doc, page, pages, outline, onGo, course }: Props) 
 						))}
 					</ol>
 				)}
-				{shown === 'pages' && outline !== null && (
+				{shown === 'pages' && doc && outline !== null && (
 					<ol ref={list} aria-label={tr('Pages', 'Páginas')} className="grid max-h-full grid-cols-2 gap-2 overflow-y-auto">
 						{Array.from({ length: pages }, (_, index) => index + 1).map((number) => (
 							<li key={number}>

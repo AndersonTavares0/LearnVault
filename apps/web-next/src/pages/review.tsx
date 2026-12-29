@@ -2,31 +2,33 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ChevronLeft, CircleHelp, Layers, MoreHorizontal, Play, Undo2 } from 'lucide-react';
 import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
-import { useCatalog, useNotes } from '@/app/data';
+import { useCatalog, useDueFlashcardCount, useFlashcards, useNotes } from '@/app/data';
 import { PageHeader } from '@/app/shell';
 import { CardExportDialog } from '@/components/card-export-dialog';
 import { CardFace } from '@/components/card-face';
 import { CardFields } from '@/components/card-fields';
 import { CardImportButton, CardImportDialog, type CourseOption } from '@/components/card-import';
 import { CardTable, STAGE_CHIP, stageName } from '@/components/card-table';
-import { ConfirmDelete } from '@/components/confirm-delete';
 import { CoursePicker, GONE, nextLabel, type DeckStats } from '@/components/course-picker';
 import { EmptyState, ResumeOrBrowse } from '@/components/empty-state';
 import { Markdown } from '@/components/markdown';
 import { OptionSelect } from '@/components/option-select';
+import { useDraft } from '@/components/player/study-drafts';
 import { QueryFailure } from '@/components/query-failure';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { showToast } from '@/components/ui/toaster';
 import { useLocale } from '@/hooks/use-locale';
-import { REVIEW_RATINGS, aboutReviewTime, cardStage, extractClozeAnswers, hasCloze, previewIntervalLabel, ratingLabel } from '@/lib/cards';
+import { REVIEW_BATCH_SIZE, REVIEW_RATINGS, aboutReviewTime, cardStage, extractClozeAnswers, hasCloze, previewIntervalLabel, ratingLabel, upcomingDueByDay } from '@/lib/cards';
 import { formatCount } from '@/lib/catalog';
 import { getLocale, tr } from '@/lib/i18n';
 import { formatDuration, studySyncSupported } from '@/lib/player';
 import { reviewSessionActive } from '@/lib/review-session';
 import { findCourse, href, indexLessonLocations, type LessonLocation } from '@/lib/router';
 import { transport, type CatalogNode, type Flashcard, type ReviewRating } from '@/lib/transport';
+import { deleteWithUndo } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 
 /** A key cap: a small bordered box with a thicker bottom edge. */
@@ -37,6 +39,9 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 const CARDS = ['flashcards', 'all'] as const;
 /** The review deck that queues every due card, across courses. */
 const ALL = '__all';
+const NO_CARD_EDIT: { front: string; back: string } | null = null;
+type NewCardDraft = { mediaId: string; front: string; back: string };
+const NO_NEW_CARD: NewCardDraft | null = null;
 
 type CardStage = ReturnType<typeof cardStage>;
 
@@ -90,20 +95,22 @@ export function ReviewPage() {
 	const catalog = useCatalog();
 	const [params] = useSearchParams();
 	const courseId = params.get('course');
-	const cards = useQuery({ queryKey: CARDS, enabled: studySyncSupported, queryFn: () => transport.listFlashcards() });
-	const dueCount = useQuery({ queryKey: ['flashcards', 'due'], enabled: studySyncSupported, queryFn: () => transport.dueFlashcardCount() });
+	const cards = useFlashcards('all');
 	const [rawNow, setNow] = useState(nowSeconds);
+	const [clockFloor, setClockFloor] = useState(0);
 	const [importOpen, setImportOpen] = useState(false);
 	const [hubExportOpen, setHubExportOpen] = useState(false);
 
 	const all = useMemo(() => cards.data ?? [], [cards.data]);
 	const now = useMemo(() => {
-		let max = rawNow;
+		let max = Math.max(rawNow, clockFloor);
 		for (const card of all) if (card.createdAt > max) max = card.createdAt;
 		return max;
-	}, [rawNow, all]);
-	const syncNow = () => {
+	}, [rawNow, clockFloor, all]);
+	const dueCount = useDueFlashcardCount(true, now);
+	const syncNow = (minSeconds?: number) => {
 		setNow(nowSeconds());
+		if (minSeconds !== undefined) setClockFloor((prev) => Math.max(prev, minSeconds));
 	};
 
 	useEffect(() => {
@@ -144,11 +151,12 @@ export function ReviewPage() {
 		const failed = cards.isError && !cards.data ? cards : catalog;
 		return <QueryFailure page message={tr('Could not load your review cards.', 'Não foi possível carregar seus cartões de revisão.')} retry={() => void failed.refetch()} />;
 	}
+	const fetching = cards.fetchStatus === 'fetching';
 	const importDialog = coursesWithLessons.length > 0 && <CardImportDialog open={importOpen} onOpenChange={setImportOpen} courses={coursesWithLessons} existingCards={all} onImported={syncNow} />;
-	if (courseId === ALL) return <Deck key={ALL} allCards={all} courseId={ALL} title={tr('All courses', 'Todos os cursos')} cards={all} now={now} lessonLocations={lessonLocations} onSyncNow={syncNow} />;
+	if (courseId === ALL) return <Deck key={ALL} allCards={all} courseId={ALL} title={tr('All courses', 'Todos os cursos')} cards={all} now={now} fetching={fetching} lessonLocations={lessonLocations} onSyncNow={syncNow} />;
 	if (courseId) {
 		const title = courseId === GONE ? tr('Lessons no longer in the library', 'Aulas que não estão mais na biblioteca') : (catalog.data?.nodes ?? []).find((node) => node.courseId === courseId)?.title ?? courseId;
-		return <Deck key={courseId} allCards={all} courseId={courseId} title={title} cards={all.filter((card) => courseOf(card) === courseId)} now={now} lessonLocations={lessonLocations} onSyncNow={syncNow} />;
+		return <Deck key={courseId} allCards={all} courseId={courseId} title={title} cards={all.filter((card) => courseOf(card) === courseId)} now={now} fetching={fetching} lessonLocations={lessonLocations} onSyncNow={syncNow} />;
 	}
 	if (all.length === 0) {
 		// The import dialog keeps its place in both returns: the first imported card must not close it.
@@ -174,7 +182,7 @@ export function ReviewPage() {
 		);
 	}
 	// The server count matches the queue; the deck sum is the offline/failed fallback.
-	const due = dueCount.data ?? [...decks.values()].reduce((sum, deck) => sum + deck.due, 0);
+	const due = dueCount.data !== undefined ? dueCount.data : [...decks.values()].reduce((sum, deck) => sum + deck.due, 0);
 	const dueDecks = [...decks.values()].filter((deck) => deck.due > 0).length || 1;
 	const nextDue = soonestDue(all, now);
 	return (
@@ -192,9 +200,16 @@ export function ReviewPage() {
 					)}
 				/>
 				{due > 0 ? (
-					<DuePanel due={due} detail={`${formatCount(dueDecks, tr('deck', 'baralho'), tr('decks', 'baralhos'))}, ${aboutReviewTime(due)}`}>
-						<Link to={`/review?course=${ALL}&start=1`} className={buttonVariants({ size: 'lg' })}>{tr(`Review all ${due}`, due === 1 ? 'Revisar agora' : `Revisar os ${due}`)}</Link>
-					</DuePanel>
+					due > REVIEW_BATCH_SIZE ? (
+						<DuePanel due={due} detail={`${formatCount(dueDecks, tr('deck', 'baralho'), tr('decks', 'baralhos'))}, ${aboutReviewTime(REVIEW_BATCH_SIZE)}, ${tr('oldest first', 'os mais antigos primeiro')}`}>
+							<Link to={`/review?course=${ALL}&start=1&limit=${REVIEW_BATCH_SIZE}`} className={buttonVariants({ size: 'lg' })}>{tr(`Review ${REVIEW_BATCH_SIZE} cards`, `Revisar ${REVIEW_BATCH_SIZE} cartões`)}</Link>
+							<Link to={`/review?course=${ALL}&start=1`} className={buttonVariants({ variant: 'outline', size: 'lg' })}>{tr(`All ${due}`, `Todos os ${due}`)}</Link>
+						</DuePanel>
+					) : (
+						<DuePanel due={due} detail={`${formatCount(dueDecks, tr('deck', 'baralho'), tr('decks', 'baralhos'))}, ${aboutReviewTime(due)}`}>
+							<Link to={`/review?course=${ALL}&start=1`} className={buttonVariants({ size: 'lg' })}>{tr(`Review all ${due}`, due === 1 ? 'Revisar agora' : `Revisar os ${due}`)}</Link>
+						</DuePanel>
+					)
 				) : (
 					<DuePanel due={0} detail={`${nextDue ? tr(`The next one is due ${nextLabel({ due: 0, next: nextDue }, now)}. `, `O próximo vence ${nextLabel({ due: 0, next: nextDue }, now)}. `) : ''}${tr('You can practice without affecting the intervals.', 'Você pode praticar sem afetar os intervalos.')}`}>
 						<ResumeOrBrowse />
@@ -204,6 +219,7 @@ export function ReviewPage() {
 			</div>
 			<CardExportDialog open={hubExportOpen} onOpenChange={setHubExportOpen} cards={all} catalog={catalog.data ?? null} now={now} />
 			<CoursePicker stats={decks} now={now} to={(id, mode) => `/review?course=${encodeURIComponent(id)}${mode ? `&${mode}=1` : ''}`} />
+			<ComingUp cards={all} now={now} />
 			<CardTable cards={all} now={now} lessonLocations={lessonLocations} />
 		</div>
 		{importDialog}
@@ -212,6 +228,35 @@ export function ReviewPage() {
 }
 
 const soonestDue = (cards: Flashcard[], now: number) => cards.reduce<number | null>((soonest, card) => (!card.suspended && card.nextDue > now && (soonest === null || card.nextDue < soonest) ? card.nextDue : soonest), null);
+
+/** Seven-day forecast under Decks; hidden when nothing is due over the coming week. */
+function ComingUp({ cards, now }: { cards: Flashcard[]; now: number }) {
+	const days = useMemo(() => upcomingDueByDay(cards, now, getLocale()), [cards, now]);
+	const total = days.reduce((sum, day) => sum + day.count, 0);
+	if (total === 0) return null;
+	const peak = Math.max(1, ...days.map((day) => day.count));
+	const summary = days.map((day) => `${day.label}: ${day.count}`).join(', ');
+	return (
+		<section aria-labelledby="coming-up-heading" className="flex flex-col gap-3">
+			<h2 id="coming-up-heading" className="text-base font-semibold">{tr('Coming up', 'Próximos dias')}</h2>
+			<p className="sr-only">{tr(`Cards due in the next 7 days: ${summary}.`, `Cartões previstos nos próximos 7 dias: ${summary}.`)}</p>
+			<div aria-hidden="true" className="grid grid-cols-7 gap-2 border-y border-[var(--study-rule)] py-4">
+				{days.map((day) => (
+					<div key={day.key} className="flex flex-col items-center gap-1.5">
+						<span className={cn('text-sm font-medium', day.count === 0 ? 'text-muted-foreground' : day.isToday ? 'text-due-text' : 'text-foreground')}>{day.count}</span>
+						<div className="flex h-10 items-end">
+							<span
+								className={cn('w-1 rounded-full', day.count === 0 ? 'bg-[var(--segment)]' : day.isToday ? 'bg-due' : 'bg-foreground')}
+								style={{ height: `${day.count === 0 ? 4 : Math.max(6, Math.round((day.count / peak) * 40))}px` }}
+							/>
+						</div>
+						<span className="text-xs text-muted-foreground">{day.label}</span>
+					</div>
+				))}
+			</div>
+		</section>
+	);
+}
 
 /** What is waiting today and the one button that starts it; calm when nothing is. */
 function DuePanel({ due, detail, children }: { due: number; detail: string; children: ReactNode }) {
@@ -242,37 +287,65 @@ function ReviewSkeleton() {
 }
 
 /** One deck: due SRS review, cram/practice mode, and card browser/editor. */
-function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNow }: { allCards: Flashcard[]; courseId: string; title: string; cards: Flashcard[]; now: number; lessonLocations: ReadonlyMap<string, LessonLocation>; onSyncNow?: () => void }) {
+function Deck({ allCards, courseId, title, cards, now, fetching = false, lessonLocations, onSyncNow }: { allCards: Flashcard[]; courseId: string; title: string; cards: Flashcard[]; now: number; fetching?: boolean; lessonLocations: ReadonlyMap<string, LessonLocation>; onSyncNow?: (minSeconds?: number) => void }) {
 	const client = useQueryClient();
 	const catalog = useCatalog();
 	const navigate = useNavigate();
 	const active = useMemo(() => cards.filter((card) => !card.suspended), [cards]);
-	const due = useMemo(() => cards.filter((card) => !card.suspended && card.nextDue <= now), [cards, now]);
+	const due = useMemo(() => cards.filter((card) => !card.suspended && card.nextDue <= now).sort((a, b) => a.nextDue - b.nextDue || a.createdAt - b.createdAt), [cards, now]);
 	// The session works through the queued cards when it started, so its count stays put.
 	const [params] = useSearchParams();
-	// `?start=1` queues what is due; `?practice=1` (a deck's "Praticar") queues every card without touching the schedule.
+	const wantsAutoStart = Boolean(params.get('start') || params.get('practice'));
+	const limitParam = Number(params.get('limit'));
+	const batchLimit = Number.isFinite(limitParam) && limitParam > 0 ? limitParam : null;
+	// `?start=1` queues what is due (oldest first, optionally capped by `limit`); `?practice=1` queues every active card without touching the schedule.
 	const autoStart = params.get('start') && due.length > 0 ? 'review' : params.get('practice') && active.length > 0 ? 'practice' : null;
-	const [queue, setQueue] = useState<string[] | null>(() => (autoStart ? (autoStart === 'review' ? due : active).map((card) => card.cardId) : null));
+	const autoList = autoStart === 'review' ? (batchLimit ? due.slice(0, batchLimit) : due) : active;
+	const [autoStarted, setAutoStarted] = useState(() => !wantsAutoStart || !fetching);
+	const [queue, setQueue] = useState<string[] | null>(() => (!fetching && autoStart ? autoList.map((card) => card.cardId) : null));
+	const [initialCount, setInitialCount] = useState<number>(() => (!fetching && autoStart ? autoList.length : 0));
 	const [tally, setTally] = useState<Partial<Record<ReviewRating, number>>>({});
 	const [missedIds, setMissedIds] = useState<string[]>([]);
-	const [undoStack, setUndoStack] = useState<{ card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean }[]>([]);
-	const [practice, setPractice] = useState(autoStart === 'practice');
+	const [undoStack, setUndoStack] = useState<{ card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean; sentToServer: boolean }[]>([]);
+	const [practice, setPractice] = useState(!fetching && autoStart === 'practice');
 	const [reverse, setReverse] = useState(false);
 	const [done, setDone] = useState(0);
 	const [startedAt, setStartedAt] = useState(nowMs);
+	// Hold auto-start while cached cards are refreshing, but never block when offline (paused) or on error (idle).
+	if (!autoStarted && !fetching) {
+		setAutoStarted(true);
+		if (autoStart) {
+			setPractice(autoStart === 'practice');
+			setQueue(autoList.map((card) => card.cardId));
+			setInitialCount(autoList.length);
+		}
+	}
 	const [endedAt, setEndedAt] = useState<number | null>(null);
 	const notes = useNotes();
 	const [revealed, setRevealed] = useState(false);
 	const [showShortcuts, setShowShortcuts] = useState(false);
-	const [sessionEditing, setSessionEditing] = useState<{ cardId: string; front: string; back: string } | null>(null);
-	const [creating, setCreating] = useState(false);
+	const [editingCardId, setEditingCardId] = useState<string | null>(null);
+	const [newCardLesson, setNewCardLesson] = useState<string | null>(null);
+	const [newCardDraft, setNewCardDraft] = useDraft<NewCardDraft | null>(`new-card:${courseId}`, NO_NEW_CARD);
+	const [localGradeNotice, setLocalGradeNotice] = useState('');
 	const [exporting, setExporting] = useState(false);
-	const [deleting, setDeleting] = useState<Flashcard | null>(null);
 	const courseLessons = useMemo(() => {
 		if (courseId === ALL || courseId === GONE) return [];
 		const course = findCourse(catalog.data ?? null, courseId);
 		return course ? collectCourseLessons(course.children) : [];
 	}, [catalog.data, courseId]);
+
+	// A card deleted elsewhere while the session runs is skipped instead of ending the session early.
+	const live = useMemo(() => (queue ?? []).filter((id) => cards.some((card) => card.cardId === id)), [queue, cards]);
+	const current = queue && done < live.length ? cards.find((card) => card.cardId === live[done]) ?? null : null;
+	const [editDraft, setEditDraft] = useDraft<{ front: string; back: string } | null>(current ? `card-edit:${current.cardId}` : 'card-edit:__none', NO_CARD_EDIT);
+	const sessionEditing = current && (editingCardId === current.cardId || editDraft !== null)
+		? { cardId: current.cardId, front: editDraft?.front ?? current.front, back: editDraft?.back ?? current.back }
+		: null;
+	const updateSessionEdit = (text: { front: string; back: string }) => {
+		if (!current) return;
+		setEditDraft(text.front === current.front && text.back === current.back ? NO_CARD_EDIT : { front: text.front, back: text.back });
+	};
 
 	const wrapper = useRef<HTMLDivElement>(null);
 	// Focus moves once the change is on screen: Show answer takes the focus as it appears, so an earlier call would lose it.
@@ -282,15 +355,24 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 		const frame = requestAnimationFrame(() => wrapper.current?.focus());
 		return () => cancelAnimationFrame(frame);
 	}, [focusRequest]);
-	const startEditing = () => { if (current) setSessionEditing({ cardId: current.cardId, front: current.front, back: current.back }); };
-	const stopEditing = () => { setSessionEditing(null); focusSession(); };
+	const startEditing = () => { if (current) setEditingCardId(current.cardId); };
+	const stopEditing = () => { setEditDraft(NO_CARD_EDIT); setEditingCardId(null); focusSession(); };
 	/** Takes a card out of the queue. A practiced card can also sit behind, so the position moves back with it. */
 	const dropFromSession = (cardId: string) => {
 		const behind = (queue ?? []).slice(0, done).filter((id) => id === cardId).length;
+		const beforeInitial = (queue ?? []).slice(0, initialCount).filter((id) => id === cardId).length;
 		setQueue((q) => (q ? q.filter((id) => id !== cardId) : q));
-		if (behind > 0) { setDone(done - behind); setUndoStack([]); }
+		if (behind > 0) {
+			setDone((value) => Math.max(0, value - behind));
+			setUndoStack([]);
+		} else {
+			setUndoStack((stack) => stack.filter((entry) => entry.card.cardId !== cardId));
+		}
+		if (beforeInitial > 0) setInitialCount((value) => Math.max(0, value - beforeInitial));
+		setMissedIds((ids) => ids.filter((id) => id !== cardId));
 		setRevealed(false);
-		setSessionEditing(null);
+		setEditDraft(NO_CARD_EDIT);
+		setEditingCardId(null);
 		focusSession();
 	};
 	const retryRef = useRef<HTMLButtonElement>(null);
@@ -298,51 +380,60 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 		mutationFn: ({ card, rating }: { card: Flashcard; rating: ReviewRating; prevDone: number }) => transport.reviewFlashcard(card.cardId, rating),
 		onSuccess: (card, { card: prevCard, rating, prevDone }) => {
 			setTally((value) => ({ ...value, [rating]: (value[rating] ?? 0) + 1 }));
-			if (rating === 'again') {
+			const queuedAgain = rating === 'again';
+			if (queuedAgain) {
 				setMissedIds((ids) => (ids.includes(card.cardId) ? ids : [...ids, card.cardId]));
+				setQueue((q) => (q ? [...q, card.cardId] : q));
+			} else {
+				setMissedIds((ids) => ids.filter((id) => id !== card.cardId));
 			}
-			setUndoStack((stack) => [...stack, { card: prevCard, rating, previousDone: prevDone, queuedAgain: false }]);
+			setUndoStack((stack) => [...stack, { card: prevCard, rating, previousDone: prevDone, queuedAgain, sentToServer: true }]);
 			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === card.cardId ? card : item)));
 			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 			void client.invalidateQueries({ queryKey: ['flashcard-reviews', card.cardId] });
 			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
 			setRevealed(false);
-			setSessionEditing(null);
+			setEditDraft(NO_CARD_EDIT);
+			setEditingCardId(null);
 			setDone((value) => value + 1);
 			setEndedAt(nowMs());
-		},
-		onError: () => {
-			requestAnimationFrame(() => retryRef.current?.focus());
 		}
 	});
+	// An effect, because the retry button exists only once the failure is on screen.
+	useEffect(() => { if (review.isError) retryRef.current?.focus(); }, [review.isError]);
 	const undoReview = useMutation({
-		mutationFn: async (entry: { card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean }) => {
-			if (practice || !transport.undoFlashcardReview) return entry.card;
+		mutationFn: async (entry: { card: Flashcard; rating: ReviewRating; previousDone: number; queuedAgain: boolean; sentToServer: boolean }) => {
+			if (!entry.sentToServer || !transport.undoFlashcardReview) return entry.card;
 			return transport.undoFlashcardReview(entry.card.cardId);
 		},
 		onSuccess: (restored, entry) => {
-			if (!practice) {
+			if (entry.sentToServer) {
 				client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === restored.cardId ? restored : item)));
 				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 				void client.invalidateQueries({ queryKey: ['flashcard-reviews', restored.cardId] });
 				void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
-			} else if (entry.queuedAgain) {
+			}
+			if (entry.queuedAgain) {
 				setQueue((q) => (q && q.length > 0 ? q.slice(0, -1) : q));
 			}
 			setUndoStack((stack) => stack.slice(0, -1));
-			setTally((value) => {
-				const next = { ...value };
-				const count = next[entry.rating] ?? 0;
-				if (count <= 1) delete next[entry.rating];
-				else next[entry.rating] = count - 1;
-				return next;
-			});
-			if (entry.rating === 'again' && !practice) {
+			if (practice || entry.sentToServer) {
+				setTally((value) => {
+					const next = { ...value };
+					const count = next[entry.rating] ?? 0;
+					if (count <= 1) delete next[entry.rating];
+					else next[entry.rating] = count - 1;
+					return next;
+				});
+			}
+			if (entry.rating === 'again' && entry.sentToServer) {
 				setMissedIds((ids) => ids.filter((id) => id !== entry.card.cardId));
 			}
-			setSessionEditing(null);
+			setEditDraft(NO_CARD_EDIT);
+			setEditingCardId(null);
 			setRevealed(false);
 			setDone(entry.previousDone);
+			setLocalGradeNotice('');
 			focusSession();
 		}
 	});
@@ -350,6 +441,7 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 		mutationFn: (cardId: string) => transport.resetFlashcard!(cardId),
 		onSuccess: (updated) => {
 			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.map((item) => (item.cardId === updated.cardId ? updated : item)));
+			onSyncNow?.(updated.nextDue);
 			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 			void client.invalidateQueries({ queryKey: ['flashcard-reviews', updated.cardId] });
 			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
@@ -362,15 +454,25 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 			stopEditing();
 		}
 	});
-	const remove = useMutation({
-		mutationFn: (cardId: string) => transport.deleteFlashcard(cardId),
-		onSuccess: (_, cardId) => {
-			client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
-			void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
-			setDeleting(null);
-			dropFromSession(cardId);
-		}
-	});
+	const deleteSessionCard = (card: Flashcard) => {
+		const { cardId, mediaId } = card;
+		dropFromSession(cardId);
+		deleteWithUndo({
+			ids: [cardId],
+			text: tr('Card deleted', 'Cartão excluído'),
+			failureText: tr('Could not delete the card. It is back in the list.', 'Não foi possível excluir o cartão. Ele voltou para a lista.'),
+			commit: async (options) => {
+				await (options?.unloading ? transport.deleteFlashcard(cardId, { keepalive: true }) : transport.deleteFlashcard(cardId));
+				client.setQueryData<Flashcard[]>(CARDS, (list = []) => list.filter((item) => item.cardId !== cardId));
+				client.setQueryData<Flashcard[]>(['flashcards', mediaId], (list) => list?.filter((item) => item.cardId !== cardId));
+				if (!card.suspended && card.nextDue <= now) {
+					client.setQueryData<number>(['flashcards', 'due'], (prev) => (prev === undefined ? prev : Math.max(0, prev - 1)));
+				}
+				void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
+				void client.invalidateQueries({ queryKey: ['search'] });
+			}
+		});
+	};
 	const suspendSessionCard = useMutation({
 		mutationFn: (cardId: string) => transport.suspendFlashcard!(cardId, true),
 		onSuccess: (updated) => {
@@ -380,9 +482,6 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 		}
 	});
 
-	// A card deleted elsewhere while the session runs is skipped instead of ending the session early.
-	const live = useMemo(() => (queue ?? []).filter((id) => cards.some((card) => card.cardId === id)), [queue, cards]);
-	const current = queue && done < live.length ? cards.find((card) => card.cardId === live[done]) ?? null : null;
 	// The button that was focused disappears when the answer shows or the last card is graded, so focus moves to the session itself and 1-4 keep working.
 	const finished = !current;
 	useEffect(() => { if (revealed || finished) wrapper.current?.focus(); }, [revealed, finished]);
@@ -394,16 +493,29 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 	}, [inSession]);
 	const location = current ? (lessonLocations.get(current.mediaId) ?? null) : null;
 	const leave = () => {
+		const savedCount = Object.values(tally).reduce((sum, n) => sum + (n ?? 0), 0);
+		const remaining = Math.max(0, live.length - done);
+		if (!practice && current && savedCount > 0 && remaining > 0) {
+			showToast({
+				text: tr(
+					`${formatCount(savedCount, 'card', 'cards')} saved. ${remaining} left for later.`,
+					`${formatCount(savedCount, 'cartão salvo', 'cartões salvos')}. ${remaining === 1 ? '1 ficou para depois.' : `${remaining} ficaram para depois.`}`
+				)
+			});
+		}
 		review.reset();
 		undoReview.reset();
 		setQueue(null);
+		setInitialCount(0);
 		setPractice(false);
 		setDone(0);
 		setRevealed(false);
 		setTally({});
 		setMissedIds([]);
 		setUndoStack([]);
-		setSessionEditing(null);
+		setLocalGradeNotice('');
+		setEditDraft(NO_CARD_EDIT);
+		setEditingCardId(null);
 		// Drops start/practice from the address, so a reload does not start the session again.
 		void navigate(courseId === ALL ? '/review' : `/review?course=${encodeURIComponent(courseId)}`, { replace: true });
 	};
@@ -413,6 +525,7 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 		undoReview.reset();
 		setPractice(isPractice);
 		setQueue(list.map((card) => card.cardId));
+		setInitialCount(list.length);
 		setStartedAt(nowMs());
 		setEndedAt(null);
 		setDone(0);
@@ -420,13 +533,15 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 		setTally({});
 		setMissedIds([]);
 		setUndoStack([]);
-		setSessionEditing(null);
+		setLocalGradeNotice('');
+		setEditDraft(NO_CARD_EDIT);
+		setEditingCardId(null);
 	};
 	const lastUndo = undoStack.at(-1) ?? null;
-	const canUndo = Boolean(lastUndo) && !review.isPending && !undoReview.isPending && (practice || typeof transport.undoFlashcardReview === 'function');
+	const canUndo = Boolean(lastUndo) && !review.isPending && !undoReview.isPending && (!lastUndo!.sentToServer || typeof transport.undoFlashcardReview === 'function');
 	const handleUndo = () => {
 		if (!lastUndo || review.isPending || undoReview.isPending) return;
-		if (!practice && typeof transport.undoFlashcardReview !== 'function') return;
+		if (lastUndo.sentToServer && typeof transport.undoFlashcardReview !== 'function') return;
 		undoReview.mutate(lastUndo);
 	};
 	const rate = (rating: ReviewRating) => {
@@ -434,11 +549,23 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 		undoReview.reset();
 		suspendSessionCard.reset();
 		resetCard.reset();
+		setLocalGradeNotice('');
 		if (practice) {
 			const queuedAgain = rating === 'again';
 			if (queuedAgain) setQueue((q) => (q ? [...q, current.cardId] : q));
-			setUndoStack((stack) => [...stack, { card: current, rating, previousDone: done, queuedAgain }]);
+			setUndoStack((stack) => [...stack, { card: current, rating, previousDone: done, queuedAgain, sentToServer: false }]);
 			setTally((value) => ({ ...value, [rating]: (value[rating] ?? 0) + 1 }));
+			setRevealed(false);
+			setDone((value) => value + 1);
+			setEndedAt(nowMs());
+			return;
+		}
+		// Core ignores Good/Hard/Easy before nextDue (and would double-increment lapses on Again), so re-review before nextDue stays local practice.
+		if (current.nextDue > now) {
+			const queuedAgain = rating === 'again';
+			if (queuedAgain) setQueue((q) => (q ? [...q, current.cardId] : q));
+			setUndoStack((stack) => [...stack, { card: current, rating, previousDone: done, queuedAgain, sentToServer: false }]);
+			setLocalGradeNotice(tr('Practiced locally — this grade was not sent because the card is not due yet.', 'Praticado localmente — esta avaliação não foi enviada porque o cartão ainda não venceu.'));
 			setRevealed(false);
 			setDone((value) => value + 1);
 			setEndedAt(nowMs());
@@ -448,7 +575,9 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 	};
 	const onKeyDown = (event: KeyboardEvent) => {
 		const targetEl = event.target as HTMLElement | null;
-		const inField = Boolean(targetEl?.closest('input, textarea, select'));
+		// Portal menus and dialogs bubble through React; ignore keys pressed outside the session DOM.
+		if (!targetEl || !wrapper.current?.contains(targetEl)) return;
+		const inField = Boolean(targetEl.closest('input, textarea, select'));
 		if (sessionEditing) {
 			if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
 				event.preventDefault();
@@ -491,17 +620,6 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 		else if (revealed && event.key === '4') { event.preventDefault(); rate('easy'); }
 	};
 
-	const confirmDelete = (
-		<ConfirmDelete
-			open={deleting !== null}
-			onOpenChange={(open) => { if (!open) { setDeleting(null); remove.reset(); focusSession(); } }}
-			title={tr('Delete this card?', 'Excluir este cartão?')}
-			description={remove.isError ? tr('Could not delete the card. It is still here; try again.', 'Não foi possível excluir o cartão. Ele continua aqui; tente de novo.') : tr('The card is removed for good. The lesson and your progress stay as they are.', 'O cartão será removido para sempre. A aula e o progresso continuam como estão.')}
-			label={tr('Delete card', 'Excluir cartão')}
-			pending={remove.isPending}
-			onConfirm={() => { if (deleting) remove.mutate(deleting.cardId); }}
-		/>
-	);
 	const submitSessionEdit = (event: FormEvent) => {
 		event.preventDefault();
 		if (sessionEditing && sessionEditing.front.trim() && sessionEditing.back.trim() && !saveEdit.isPending) {
@@ -523,10 +641,14 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 		const aheadNew = ahead.filter((card) => cardStage(card, now) === 'new').length;
 		const aheadLearning = ahead.filter((card) => cardStage(card, now) !== 'new' && card.intervalDays < 7).length;
 		const deckTitle = courseId === ALL ? tr('All decks', 'Todos os baralhos') : title;
-		const lessonNote = current ? (notes.data ?? []).filter((note) => note.mediaId === current.mediaId && note.content.trim()).sort((a, b) => Math.abs(a.positionSeconds - (current.positionSeconds ?? 0)) - Math.abs(b.positionSeconds - (current.positionSeconds ?? 0)) || b.updatedAt - a.updatedAt)[0] : undefined;
+		const rawNote = current ? (notes.data ?? []).filter((note) => note.mediaId === current.mediaId && note.content.trim()).sort((a, b) => Math.abs(a.positionSeconds - (current.positionSeconds ?? 0)) - Math.abs(b.positionSeconds - (current.positionSeconds ?? 0)) || b.updatedAt - a.updatedAt)[0] : undefined;
+		const lessonNote = rawNote && current && rawNote.content.trim() !== current.back.trim() && rawNote.content.trim() !== current.front.trim() ? rawNote : undefined;
 		const lastCard = cards.find((card) => card.cardId === live[live.length - 1]);
 		const lastLocation = lastCard ? (lessonLocations.get(lastCard.mediaId) ?? null) : null;
+		const reviewedCount = practice ? done : Object.values(tally).reduce((sum, n) => sum + (n ?? 0), 0);
 		const missed = tally.again ?? 0;
+		const inAgainPass = !practice && Boolean(current) && initialCount > 0 && done >= initialCount;
+		const againLeft = Math.max(0, total - done);
 		const minutes = Math.max(1, Math.round(((endedAt ?? startedAt) - startedAt) / 60_000));
 		const tomorrow = cards.filter((card) => !card.suspended && card.nextDue <= now + 86_400).length;
 		const actionFailed = undoReview.isError || suspendSessionCard.isError || resetCard.isError;
@@ -538,14 +660,20 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 					<Button variant="ghost" onClick={leave}><ChevronLeft aria-hidden="true" />{tr('Leave review', 'Sair da revisão')}</Button>
 					<p className="hidden min-w-0 truncate text-sm sm:block"><span className="font-medium">{deckTitle}</span><span className="text-muted-foreground"> · {practice ? tr('practice, schedule unchanged', 'prática, agenda mantida') : tr('due today', 'para hoje')}</span></p>
 					<div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
-						{current && (
+						{current && !inAgainPass && (
 							<span className="hidden gap-2.5 text-xs whitespace-nowrap text-muted-foreground md:flex">
 								<span>{aheadNew} {tr('new', 'novos')}</span>
 								<span>{aheadLearning} {tr('learning', 'aprendendo')}</span>
 								<span>{ahead.length - aheadNew - aheadLearning} {tr('to review', 'a revisar')}</span>
 							</span>
 						)}
-						{total > 0 && <span className="text-sm font-medium whitespace-nowrap">{tr(`${current ? done + 1 : total} of ${total}`, `${current ? done + 1 : total} de ${total}`)}</span>}
+						{total > 0 && (
+							<span className="text-sm font-medium whitespace-nowrap">
+								{inAgainPass
+									? tr(`Again: ${againLeft} left`, againLeft === 1 ? 'De novo: falta 1' : `De novo: faltam ${againLeft}`)
+									: tr(`${current ? done + 1 : total} of ${total}`, `${current ? done + 1 : total} de ${total}`)}
+							</span>
+						)}
 						{canUndo && (
 							<Button type="button" variant="ghost" size="sm" disabled={undoReview.isPending} aria-label={tr('Undo last review', 'Desfazer última revisão')} aria-keyshortcuts="Z" title={tr('Undo last review (Z)', 'Desfazer última revisão (Z)')} onClick={handleUndo}>
 								<Undo2 aria-hidden="true" /><span className="hidden sm:inline">{tr('Undo', 'Desfazer')}</span>
@@ -572,6 +700,7 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 								</ul>
 							</div>
 						)}
+						{localGradeNotice && <p role="status" className="text-xs text-muted-foreground">{localGradeNotice}</p>}
 						{current ? (
 							<>
 								<div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -591,9 +720,9 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 												<DropdownMenuItem className="sm:hidden" onClick={startEditing}>{tr('Edit card', 'Editar cartão')}</DropdownMenuItem>
 												<DropdownMenuCheckboxItem checked={reverse} onCheckedChange={setReverse}>{tr('Show the back first', 'Mostrar o verso primeiro')}</DropdownMenuCheckboxItem>
 												<DropdownMenuSeparator />
-												{typeof transport.suspendFlashcard === 'function' && <DropdownMenuItem disabled={suspendSessionCard.isPending} onClick={() => suspendSessionCard.mutate(current.cardId)}>{tr('Suspend', 'Suspender')}</DropdownMenuItem>}
-												{typeof transport.resetFlashcard === 'function' && <DropdownMenuItem disabled={resetCard.isPending} onClick={() => resetCard.mutate(current.cardId)}>{tr('Start this card over', 'Recomeçar este cartão')}</DropdownMenuItem>}
-												<DropdownMenuItem variant="destructive" onClick={() => setDeleting(current)}>{tr('Delete', 'Excluir')}</DropdownMenuItem>
+												{typeof transport.suspendFlashcard === 'function' && <DropdownMenuItem disabled={suspendSessionCard.isPending || review.isPending || undoReview.isPending} onClick={() => suspendSessionCard.mutate(current.cardId)}>{tr('Suspend', 'Suspender')}</DropdownMenuItem>}
+												{typeof transport.resetFlashcard === 'function' && <DropdownMenuItem disabled={resetCard.isPending || review.isPending || undoReview.isPending} onClick={() => resetCard.mutate(current.cardId)}>{tr('Start this card over', 'Recomeçar este cartão')}</DropdownMenuItem>}
+												<DropdownMenuItem variant="destructive" disabled={review.isPending || undoReview.isPending} onClick={() => deleteSessionCard(current)}>{tr('Delete', 'Excluir')}</DropdownMenuItem>
 											</DropdownMenuContent>
 										</DropdownMenu>
 									</div>
@@ -602,7 +731,7 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 								<article className="flex min-h-[max(16rem,46dvh)] flex-1 flex-col rounded-[var(--radius-xl)] border border-border bg-card p-5 sm:px-12 sm:py-10" aria-live="polite">
 									{sessionEditing && sessionEditing.cardId === current.cardId ? (
 										<form onSubmit={submitSessionEdit} className="my-auto space-y-3" aria-label={tr('Edit card', 'Editar cartão')}>
-											<CardFields id="session-edit" focusOnOpen value={sessionEditing} onChange={(text) => setSessionEditing({ ...sessionEditing, ...text })} />
+											<CardFields id="session-edit" focusOnOpen value={sessionEditing} onChange={updateSessionEdit} />
 											{saveEdit.error && <p role="alert" className="text-sm text-destructive">{tr('Could not save the card. Your text is still here; try again.', 'Não foi possível salvar o cartão. O texto continua aqui; tente de novo.')}</p>}
 											<div className="flex items-center justify-between gap-2">
 												<span className="hidden text-xs text-muted-foreground sm:inline">{tr('Ctrl+Enter saves · Esc cancels', 'Ctrl+Enter salva · Esc cancela')}</span>
@@ -671,11 +800,11 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 						) : (
 							<div className="flex flex-col gap-5 py-6 sm:py-10">
 								<h1 className="font-heading text-[1.625rem] leading-tight font-medium">{practice ? tr('Session done', 'Sessão concluída') : tr('Session done', 'Revisão de hoje feita')}</h1>
-								{done > 0 ? (
+								{reviewedCount > 0 ? (
 									<>
 										<div className="grid grid-cols-3 gap-3 border-y border-[var(--study-rule)] py-4">
-											<div><p className="text-xl font-semibold">{done}</p><p className="text-xs text-muted-foreground">{done === 1 ? tr('card reviewed', 'cartão revisado') : tr('cards reviewed', 'cartões revisados')}</p></div>
-											<div><p className="text-xl font-semibold">{Math.round(((done - missed) / done) * 100)}%</p><p className="text-xs text-muted-foreground">{tr('correct', 'acertos')}</p></div>
+											<div><p className="text-xl font-semibold">{reviewedCount}</p><p className="text-xs text-muted-foreground">{reviewedCount === 1 ? tr('card reviewed', 'cartão revisado') : tr('cards reviewed', 'cartões revisados')}</p></div>
+											<div><p className="text-xl font-semibold">{Math.round(((reviewedCount - missed) / reviewedCount) * 100)}%</p><p className="text-xs text-muted-foreground">{tr('correct', 'acertos')}</p></div>
 											<div><p className="text-xl font-semibold">{minutes} min</p><p className="text-xs text-muted-foreground">{tr('time', 'tempo')}</p></div>
 										</div>
 										<ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
@@ -683,9 +812,26 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 										</ul>
 									</>
 								) : <p className="text-sm text-muted-foreground">{tr('No cards were left to review in this session.', 'Não sobrou nenhum cartão para revisar nesta sessão.')}</p>}
+								{!practice && missedCards.length > 0 && (
+									<p className="text-sm text-muted-foreground">
+										{tr(
+											missedCards.length === 1 ? '1 card comes back in 10 min' : `${missedCards.length} cards come back in 10 min`,
+											missedCards.length === 1 ? '1 cartão volta em 10 min' : `${missedCards.length} cartões voltam em 10 min`
+										)}
+									</p>
+								)}
 								{!practice && tomorrow > 0 && <p className="text-sm">{tr(`Tomorrow: ${formatCount(tomorrow, 'card', 'cards')}.`, `Amanhã: ${formatCount(tomorrow, 'cartão', 'cartões')}.`)}</p>}
 								<div className="flex flex-wrap gap-2 max-sm:flex-col">
-									<Button size="lg" onClick={leave}>{courseId === ALL ? tr('Back to Review', 'Voltar à Revisão') : tr('Back to the deck', 'Voltar ao baralho')}</Button>
+									{!practice && due.length > 0 ? (
+										<>
+											<Button size="lg" onClick={() => startSession(due.slice(0, REVIEW_BATCH_SIZE), false)}>
+												{tr(`Review ${Math.min(REVIEW_BATCH_SIZE, due.length)} more`, `Revisar mais ${Math.min(REVIEW_BATCH_SIZE, due.length)}`)}
+											</Button>
+											<Button size="lg" variant="outline" onClick={leave}>{courseId === ALL ? tr('Back to Review', 'Voltar à Revisão') : tr('Back to the deck', 'Voltar ao baralho')}</Button>
+										</>
+									) : (
+										<Button size="lg" onClick={leave}>{courseId === ALL ? tr('Back to Review', 'Voltar à Revisão') : tr('Back to the deck', 'Voltar ao baralho')}</Button>
+									)}
 									{!practice && missedCards.length > 0 && <Button size="lg" variant="outline" onClick={() => startSession(missedCards, true)}>{tr(`Practice the ${missedCards.length} I missed`, `Praticar os ${missedCards.length} que errei`)}</Button>}
 									{active.length > 0 && <Button size="lg" variant="outline" onClick={() => startSession(active, true)}>{tr('Practice all cards', 'Praticar todos')}</Button>}
 									{lastLocation && <Link to={href('course', lastLocation.courseId, lastLocation.lesson.path, null).replace(/^#/, '')} className={cn(buttonVariants({ size: 'lg', variant: 'ghost' }), 'max-w-full')}><span className="truncate">{tr(`Back to ${lastLocation.lesson.title}`, `Voltar para ${lastLocation.lesson.title}`)}</span></Link>}
@@ -694,10 +840,11 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 						)}
 					</div>
 				</div>
-				{confirmDelete}
 			</div>
 		);
 	}
+
+	if (!autoStarted && fetching) return <ReviewSkeleton />;
 
 	// Every deck together has no page of its own: the hub is that page.
 	if (courseId === ALL) return <Navigate to="/review" replace />;
@@ -717,7 +864,7 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 				description={(['new', 'learning', 'due', 'mastered'] as const).filter((stage) => stages[stage] > 0).map((stage) => `${stages[stage]} ${{ new: tr('new', 'novos'), learning: tr('learning', 'aprendendo'), due: tr('to review', 'a revisar'), mastered: tr('mastered', 'dominados') }[stage]}`).join(' · ')}
 				actions={
 					<>
-						{courseLessons.length > 0 && <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setCreating(true)}>{tr('New card', 'Novo cartão')}</Button>}
+						{courseLessons.length > 0 && <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setNewCardLesson(courseLessons[0].mediaId)}>{tr('New card', 'Novo cartão')}</Button>}
 						{courseLessons.length > 0 && <CardImportButton fixedCourse={{ title, lessons: courseLessons }} existingCards={cards} onImported={onSyncNow} />}
 						{cards.length > 0 && <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setExporting(true)}>{tr('Export', 'Exportar')}</Button>}
 					</>
@@ -730,8 +877,18 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 			) : (
 				<>
 					<div className="flex flex-col gap-2">
-						<DuePanel due={due.length} detail={due.length > 0 ? aboutReviewTime(due.length) : nextDue ? tr(`The next one is due ${nextLabel({ due: 0, next: nextDue }, now)}.`, `O próximo vence ${nextLabel({ due: 0, next: nextDue }, now)}.`) : tr('Every card here is suspended.', 'Todos os cartões daqui estão suspensos.')}>
-							{due.length > 0 && <Button size="lg" onClick={() => startSession(due, false)}>{tr('Start review', 'Começar revisão')}</Button>}
+						<DuePanel
+							due={due.length}
+							detail={due.length > REVIEW_BATCH_SIZE
+								? `${aboutReviewTime(REVIEW_BATCH_SIZE)}, ${tr('oldest first', 'os mais antigos primeiro')}`
+								: due.length > 0 ? aboutReviewTime(due.length) : nextDue ? tr(`The next one is due ${nextLabel({ due: 0, next: nextDue }, now)}.`, `O próximo vence ${nextLabel({ due: 0, next: nextDue }, now)}.`) : tr('Every card here is suspended.', 'Todos os cartões daqui estão suspensos.')}
+						>
+							{due.length > REVIEW_BATCH_SIZE ? (
+								<>
+									<Button size="lg" onClick={() => startSession(due.slice(0, REVIEW_BATCH_SIZE), false)}>{tr(`Review ${REVIEW_BATCH_SIZE} cards`, `Revisar ${REVIEW_BATCH_SIZE} cartões`)}</Button>
+									<Button size="lg" variant="outline" onClick={() => startSession(due, false)}>{tr(`All ${due.length}`, `Todos os ${due.length}`)}</Button>
+								</>
+							) : due.length > 0 && <Button size="lg" onClick={() => startSession(due, false)}>{tr('Start review', 'Começar revisão')}</Button>}
 							{active.length > 0 && <Button size="lg" variant="outline" onClick={() => startSession(active, true)}>{tr(`Practice all (${active.length})`, `Praticar todos (${active.length})`)}</Button>}
 						</DuePanel>
 						{hasReversible && (
@@ -747,17 +904,28 @@ function Deck({ allCards, courseId, title, cards, now, lessonLocations, onSyncNo
 					<CardTable cards={cards} now={now} lessonLocations={lessonLocations} />
 				</>
 			)}
-			{creating && <NewCardDialog lessons={courseLessons} onClose={() => setCreating(false)} onCreated={onSyncNow} />}
+			{(newCardLesson !== null || newCardDraft !== null) && courseLessons.length > 0 && (
+				<NewCardDialog
+					lessons={courseLessons}
+					draft={newCardDraft ?? { mediaId: newCardLesson ?? courseLessons[0].mediaId, front: '', back: '' }}
+					onDraftChange={(next) => {
+						setNewCardLesson(next.mediaId);
+						setNewCardDraft(next.front || next.back ? next : NO_NEW_CARD);
+					}}
+					onClose={() => { setNewCardLesson(null); setNewCardDraft(NO_NEW_CARD); }}
+					onCreated={onSyncNow}
+				/>
+			)}
 			<CardExportDialog open={exporting} onOpenChange={setExporting} cards={allCards} catalog={catalog.data ?? null} now={now} initialDeckId={courseId} />
 		</div>
 	);
 }
 
 /** Writes a card straight into a deck; it belongs to the lesson picked here. */
-function NewCardDialog({ lessons, onClose, onCreated }: { lessons: { mediaId: string; title: string }[]; onClose: () => void; onCreated?: () => void }) {
+function NewCardDialog({ lessons, draft, onDraftChange, onClose, onCreated }: { lessons: { mediaId: string; title: string }[]; draft: NewCardDraft; onDraftChange: (next: NewCardDraft) => void; onClose: () => void; onCreated?: () => void }) {
 	const client = useQueryClient();
-	const [mediaId, setMediaId] = useState(lessons[0].mediaId);
-	const [text, setText] = useState({ front: '', back: '' });
+	const mediaId = lessons.some((lesson) => lesson.mediaId === draft.mediaId) ? draft.mediaId : lessons[0].mediaId;
+	const text = { front: draft.front, back: draft.back };
 	const [answer, setAnswer] = useState(false);
 	// The answers of the blanks are the back when none is written.
 	const back = text.back.trim() || extractClozeAnswers(text.front).map((item) => item.answer).join(' · ').trim();
@@ -779,10 +947,10 @@ function NewCardDialog({ lessons, onClose, onCreated }: { lessons: { mediaId: st
 					{lessons.length > 1 && (
 						<div className="space-y-1.5">
 							<Label htmlFor="new-card-lesson">{tr('Lesson', 'Aula')}</Label>
-							<OptionSelect id="new-card-lesson" aria-label={tr('Lesson', 'Aula')} className="w-full" value={mediaId} onChange={setMediaId} items={lessons.map((lesson) => ({ value: lesson.mediaId, label: lesson.title }))} />
+							<OptionSelect id="new-card-lesson" aria-label={tr('Lesson', 'Aula')} className="w-full" value={mediaId} onChange={(nextMediaId) => onDraftChange({ ...draft, mediaId: nextMediaId })} items={lessons.map((lesson) => ({ value: lesson.mediaId, label: lesson.title }))} />
 						</div>
 					)}
-					<CardFields id="new-card" focusOnOpen value={text} onChange={setText} />
+					<CardFields id="new-card" focusOnOpen value={text} onChange={(nextText) => onDraftChange({ ...draft, mediaId, ...nextText })} />
 					{text.front.trim() && (hasCloze(text.front) || /[*_`]/.test(text.front)) && (
 						<div className="space-y-1.5 rounded-lg bg-[var(--sheet-soft)] p-3 text-sm">
 							<div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">

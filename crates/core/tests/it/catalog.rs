@@ -916,6 +916,45 @@ fn numbered_videos_inside_a_nested_folder_are_individual_lessons() -> TestResult
 }
 
 #[test]
+fn videos_named_by_a_word_and_number_or_only_a_number_are_individual_lessons() -> TestResult {
+    let shape = |names: &[&str]| -> Result<CatalogNode, Box<dyn std::error::Error>> {
+        let db = library_db()?;
+        for name in names {
+            media(&db, name, &format!("Part 1/Module 1/{name}"))?;
+        }
+        let (mut children, _) = shape_course_catalog(build_catalog(&db, LIB)?);
+        Ok(children.remove(0).children.remove(0))
+    };
+    for names in [
+        ["Aula 01.mp4", "Aula 02.mp4", "Aula 10.mp4"],
+        ["1.mp4", "2.mp4", "10.mp4"],
+        ["Lição 1 - A.mp4", "Lição 2 - B.mp4", "Lição 3 - C.mp4"],
+        ["video1.mp4", "video2.mp4", "video3.mp4"],
+    ] {
+        let module = shape(&names)?;
+        assert_eq!(module.role, NodeRole::Module, "{names:?}");
+        let ids: Vec<&str> = module
+            .children
+            .iter()
+            .map(|lesson| lesson.files[0].media_id.as_str())
+            .collect();
+        assert_eq!(ids, names, "every file keeps its identity");
+    }
+    for names in [
+        ["Aula 01.mp4", "Resumo 01.mp4"],
+        ["Aula 01 parte 1.mp4", "Aula 01 parte 2.mp4"],
+        ["Aula 720p.mp4", "Aula 1080p.mp4"],
+        ["Aula 01.mp4", "Bonus.mp4"],
+        ["Minha aula 1.mp4", "Minha aula 2.mp4"],
+    ] {
+        let lesson = shape(&names)?;
+        assert_eq!(lesson.role, NodeRole::Lesson, "{names:?}");
+        assert_eq!(lesson.files.len(), 2, "{names:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn dotted_numbered_videos_inside_a_nested_folder_are_individual_lessons() -> TestResult {
     let db = library_db()?;
     for (id, file) in [

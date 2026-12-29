@@ -10,6 +10,7 @@
 # 6. Check the healthcheck and the migrations after start
 # 7. On failure: roll back to the previous image and database automatically
 # 8. Record a structured history in /data/update-history.json
+# 9. Keep the new image for later `docker compose up` runs, or say which version to pin
 set -eu
 
 CONTAINER="${LEARNVAULT_CONTAINER:-learnvault}"
@@ -333,6 +334,18 @@ fi
 if [ "$healthy" -eq 1 ]; then
     log "SUCCESS: LearnVault updated to version ${NEW_ACTIVE_VERSION} and validated!"
     record_history "success" "$CURRENT_VERSION" "$NEW_ACTIVE_VERSION" "Update completed successfully"
+    # The digest above lives only in this command's environment, while a later `docker compose up -d`
+    # uses the image the project names. Move a floating tag locally; never rewrite an operator's pin.
+    project_image=$(unset LEARNVAULT_IMAGE; docker compose config --images "$CONTAINER" || true)
+    case "$project_image" in
+        "$NEW_IMAGE"|"${IMAGE_REPO}:${TARGET_VERSION}") exit 0 ;;
+        "${IMAGE_REPO}:latest"|"${IMAGE_REPO}:stable"|"${IMAGE_REPO}:${TARGET_VERSION%.*}")
+            if docker tag "$NEW_IMAGE" "$project_image"; then
+                log "Local tag ${project_image} now points at version ${TARGET_VERSION}."
+                exit 0
+            fi ;;
+    esac
+    log "ACTION NEEDED: the Compose project still selects ${project_image:-an unknown image}. Set LEARNVAULT_IMAGE=${IMAGE_REPO}:${TARGET_VERSION} in .env before the next 'docker compose up -d'; an older image may refuse the migrated database."
     exit 0
 else
     # 6. AUTOMATIC ROLLBACK ON FAILURE

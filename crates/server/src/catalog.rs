@@ -541,7 +541,6 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
     };
 
     if prefers_async(&headers) {
-        let courses = state.courses_snapshot();
         let file_lock = match acquire_rescan_file_lock(&state).await {
             Ok(file) => file,
             Err(RescanFailure::Busy) => return rescan_busy(),
@@ -555,7 +554,6 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
         let worker_state = state.clone();
         let worker_id = id.clone();
         tokio::spawn(async move {
-            let covers_dir = crate::covers::covers_dir(&worker_state.config.database_path);
             #[cfg(test)]
             let test_worker_gate = {
                 worker_state
@@ -569,6 +567,8 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
             if let Some(gate) = test_worker_gate {
                 gate.notified().await;
             }
+            worker_state.restore_returned_courses().await;
+            let courses = worker_state.courses_snapshot();
             if !courses.is_empty() {
                 worker_state.indexer.start_manual(courses.len()).await;
             }
@@ -582,7 +582,7 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
                 let mut summary = if courses.is_empty() {
                     empty_rescan_response(Vec::new())
                 } else {
-                    run_rescan_courses(&worker_state, &courses, &covers_dir)
+                    run_rescan_courses(&worker_state, &courses)
                         .await
                         .map_err(|_| "rescan_failed")?
                 };
@@ -619,6 +619,7 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
         return response;
     }
 
+    state.restore_returned_courses().await;
     let courses = state.courses_snapshot();
     let discovered = match discover_courses(&state, &courses).await {
         Ok(found) => found,
@@ -641,7 +642,6 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
         return private_no_store(Json(empty_rescan_response(discovered)).into_response());
     }
 
-    let covers_dir = crate::covers::covers_dir(&state.config.database_path);
     let _file_lock = match acquire_rescan_file_lock(&state).await {
         Ok(file) => file,
         Err(RescanFailure::Busy) => return rescan_busy(),
@@ -655,7 +655,7 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
     let worker = tokio::spawn(async move {
         let _local_lock = _local_lock;
         let _file_lock = _file_lock;
-        let result = run_rescan_courses(&worker_state, &courses, &covers_dir).await;
+        let result = run_rescan_courses(&worker_state, &courses).await;
         let error = match &result {
             Err(_) => Some("indexing_failed"),
             Ok(summary) if summary.failed_courses > 0 => Some("indexing_failed"),
@@ -805,7 +805,6 @@ pub(crate) async fn rescan_job(
 async fn run_rescan_courses(
     state: &AppState,
     courses: &[RegisteredCourse],
-    covers_dir: &Path,
 ) -> Result<RescanResponse, RescanFailure> {
     let mut aggregate = RescanSummary {
         complete: true,
@@ -815,6 +814,7 @@ async fn run_rescan_courses(
     let mut progress = crate::indexing::IndexingProgress::default();
     let mut completed = 0usize;
     let mut last_error = None;
+    let mut pending = Vec::new();
 
     for course in courses {
         let scan_permit = state
@@ -847,7 +847,6 @@ async fn run_rescan_courses(
             .ok_or(RescanFailure::Capacity)?;
         let course_id = course.id.clone();
         let registered_root = course.root.clone();
-        let covers_dir = covers_dir.to_path_buf();
         let applied = tokio::task::spawn_blocking(move || {
             let _db_permit = db_permit;
             let result = learnvault_core::apply_rescan_result(
@@ -856,14 +855,6 @@ async fn run_rescan_courses(
                 outcome,
                 root.as_ref().unwrap_or(&registered_root).as_path(),
             );
-            drop(database);
-            if let (Ok(_), Some(root)) = (&result, &root) {
-                let _ = crate::covers::auto_detect_course_cover(
-                    &covers_dir,
-                    &course_id,
-                    root.as_path(),
-                );
-            }
             result.map(|summary| (summary, root))
         })
         .await
@@ -871,9 +862,6 @@ async fn run_rescan_courses(
 
         match applied {
             Ok((summary, resolved_root)) => {
-                if let Some(root) = resolved_root {
-                    crate::indexing::probe_course_media(state, &course.id, root.as_path()).await;
-                }
                 aggregate.scan_id = aggregate.scan_id.max(summary.scan_id);
                 aggregate.complete = aggregate.complete && summary.complete;
                 aggregate.inserted += summary.inserted;
@@ -885,7 +873,10 @@ async fn run_rescan_courses(
                 progress.changed += summary.changed as u64;
                 progress.removed += summary.marked_missing as u64;
                 progress.moved += summary.moved as u64;
-                completed += 1;
+                match resolved_root {
+                    Some(root) => pending.push((&course.id, root)),
+                    None => completed += 1,
+                }
                 if course_scan_failed || !summary.complete {
                     aggregate.complete = false;
                     last_error = Some("course_unavailable");
@@ -901,6 +892,16 @@ async fn run_rescan_courses(
                 });
             }
         }
+        state
+            .indexer
+            .publish_manual(progress.clone(), completed, last_error)
+            .await;
+    }
+
+    // As in the automatic run, covers and durations come after every course is in the catalog.
+    for (course_id, root) in pending {
+        progress.probed += crate::indexing::enrich_course(state, course_id, &root).await;
+        completed += 1;
         state
             .indexer
             .publish_manual(progress.clone(), completed, last_error)

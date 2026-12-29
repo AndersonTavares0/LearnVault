@@ -1861,7 +1861,12 @@ pub(crate) async fn undo_flashcard_review(
         if let Some(media_id) = learnvault_core::flashcard_media_id(db, &card_id)? {
             require_media_access(db, &owner, admin, &media_id)?;
         }
-        learnvault_core::undo_flashcard_review(db, &owner, &card_id)
+        learnvault_core::browser_write(
+            db,
+            &owner,
+            || learnvault_core::undo_flashcard_review(db, &owner, &card_id),
+            |device| learnvault_core::queue_review_undo(db, &owner, device, &card_id),
+        )
     })
     .await
     {

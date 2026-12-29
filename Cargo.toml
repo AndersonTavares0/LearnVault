@@ -19,14 +19,21 @@ resolver = "3"
 version = "0.0.0"
 edition = "2024"
 license = "MIT"
-rust-version = "1.99"
+rust-version = "1.101"
+
+# Keep full file/line backtraces in local dev and CI tests while avoiding multi-GB
+# DWARF debuginfo across ~45 integration binaries and third-party crates.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 # Argon2 is slow by security decision (m=64MiB, t=2) and dominates the time of the
 # authentication tests. Optimizing only the Argon2id path in test/dev
 # builds cuts the cost per hash from ~1.3s to ~60ms, without changing parameters
 # or releases. `blake2` is Argon2id's compression function and accounts for the
-# bulk of the remaining time; `debug = false` avoids generating debug
-# information that the tests do not consume.
+# bulk of the remaining time.
 [profile.dev.package.argon2]
 opt-level = 3
 debug = false
@@ -34,3 +41,6 @@ debug = false
 [profile.dev.package.blake2]
 opt-level = 3
 debug = false
+
+[profile.release]
+strip = "debuginfo"

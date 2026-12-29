@@ -214,7 +214,9 @@ described below. The desktop application is single-user and has no accounts.
 ## 9. Supply chain
 
 - `Cargo.lock` and `pnpm-lock.yaml` are committed and installs use frozen lockfiles.
-  `rust-toolchain.toml` pins Rust. `packageManager` selects pnpm and CI selects Node 24.
+  [`rust-toolchain.toml`](../../rust-toolchain.toml) pins Rust and `packageManager` in the
+  [root manifest](../../package.json) pins pnpm. CI uses the Node.js major declared in
+  `devEngines.runtime` in the [web app manifest](../../apps/web-next/package.json).
 - GitHub code scanning runs CodeQL for JavaScript and TypeScript through the repository's default setup
   (no workflow file), on pull requests, pushes to the default branch, and a weekly schedule. The ruleset does
   not require it.
@@ -260,7 +262,7 @@ described below. The desktop application is single-user and has no accounts.
 - **Desktop has no accounts and no at-rest encryption.** Anyone with access to the machine profile
   can read the local database.
 - **Remote source coverage is uneven.** WebDAV and SMB credentials are encrypted at rest with the
-  same store, but remote sources have no custom cover, manual ordering, search indexing or
+  same store, but remote sources have no custom cover, manual ordering or
   transcoding. SMB uses NTLM only (no Kerberos) and no end-to-end test against a real SMB server
   runs in CI; URL validation, error mapping and credential non-disclosure are covered by unit tests.
 
