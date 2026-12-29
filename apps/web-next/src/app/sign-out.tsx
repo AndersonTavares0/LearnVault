@@ -26,12 +26,17 @@ export function useSignOutFlow(userId: string): { requestSignOut: () => void; di
 			setDeleteFailed(true);
 			return;
 		}
-		signOut.mutate(undefined, { onSuccess: () => {
-			pauseTimer(); // away from the desk, the block must not finish by itself
-			clearUserLocalData(userId);
-			studyDrafts.set({ owner: null, values: {} });
-			navigate('/login', { replace: true });
-		} });
+		// Awaited here because callbacks given to mutate() are dropped when the learner moves to another page
+		// before the server answers, which left the account on screen after its session had ended.
+		try {
+			await signOut.mutateAsync();
+		} catch {
+			return; // the dialog below reports it
+		}
+		pauseTimer(); // away from the desk, the block must not finish by itself
+		clearUserLocalData(userId);
+		studyDrafts.set({ owner: null, values: {} });
+		navigate('/login', { replace: true });
 	};
 	const requestSignOut = () => {
 		const counts = { sessions: focusSync.get().pending.length, positions: progressOutbox.get().length, drafts: hasDrafts() };

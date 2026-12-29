@@ -46,6 +46,7 @@ describe('lesson StudyNotes', () => {
 		vi.spyOn(transport, 'listNotes').mockResolvedValue([]);
 		vi.spyOn(transport, 'createNote').mockResolvedValue(note('n1', 'Remember this'));
 		renderNotes();
+		fireEvent.click(screen.getByRole('button', { name: 'New note' }));
 		const field = await screen.findByLabelText(/Note at/);
 		fireEvent.change(field, { target: { value: 'Remember this' } });
 		const save = screen.getByRole('button', { name: 'Save note' });
@@ -54,7 +55,7 @@ describe('lesson StudyNotes', () => {
 		await waitFor(() => expect(document.activeElement).toBe(field));
 	});
 
-	it('deletes a note with Undo and restores focus to the editor', async () => {
+	it('deletes a note with Undo and restores focus to New note', async () => {
 		setDeleteOwner(admin.userId);
 		vi.spyOn(transport, 'listNotes').mockResolvedValue([note('n1', 'Keep this')]);
 		const remove = vi.spyOn(transport, 'deleteNote').mockResolvedValue(undefined);
@@ -63,8 +64,7 @@ describe('lesson StudyNotes', () => {
 		del.focus();
 		fireEvent.click(del);
 		expect(screen.queryByText('Keep this')).toBeNull();
-		const field = screen.getByLabelText(/Note at/);
-		await waitFor(() => expect(document.activeElement).toBe(field));
+		await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'New note' })));
 		fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
 		expect(await screen.findByText('Keep this')).toBeTruthy();
 		expect(remove).not.toHaveBeenCalled();

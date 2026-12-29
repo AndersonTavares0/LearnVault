@@ -19,7 +19,7 @@ resolver = "3"
 version = "0.0.0"
 edition = "2024"
 license = "MIT"
-rust-version = "1.99"
+rust-version = "1.101"
 
 # Keep full file/line backtraces in local dev and CI tests while avoiding multi-GB
 # DWARF debuginfo across ~45 integration binaries and third-party crates.
