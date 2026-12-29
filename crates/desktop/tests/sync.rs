@@ -297,6 +297,15 @@ fn spawn_test_server(
     server_db: std::sync::Arc<std::sync::Mutex<Database>>,
     outdated: bool,
 ) -> (String, std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    spawn_test_server_for_user(server_db, outdated, "usr-1", true)
+}
+
+fn spawn_test_server_for_user(
+    server_db: std::sync::Arc<std::sync::Mutex<Database>>,
+    outdated: bool,
+    user_id: &str,
+    is_admin: bool,
+) -> (String, std::sync::Arc<std::sync::atomic::AtomicBool>) {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -306,6 +315,7 @@ fn spawn_test_server(
     let addr = listener.local_addr().expect("local addr");
     let stop = std::sync::Arc::new(AtomicBool::new(false));
     let stop_thread = stop.clone();
+    let user_id = user_id.to_owned();
 
     std::thread::spawn(move || {
         while !stop_thread.load(Ordering::SeqCst) {
@@ -345,7 +355,8 @@ fn spawn_test_server(
                 ("404 Not Found", r#"{"error":"not_found"}"#.to_owned())
             } else if method == "GET" && target == "/api/sync/media" {
                 let db = server_db.lock().unwrap();
-                let items = learnvault_core::list_sync_media_for_user(&db, "usr-1", true).unwrap();
+                let items =
+                    learnvault_core::list_sync_media_for_user(&db, &user_id, is_admin).unwrap();
                 (
                     "200 OK",
                     serde_json::json!({
@@ -360,9 +371,10 @@ fn spawn_test_server(
                 let ops: Vec<SyncOperationInput> =
                     serde_json::from_value(req["operations"].clone()).unwrap();
                 let db = server_db.lock().unwrap();
-                let outcome =
-                    learnvault_core::push_operations_for_user(&db, "usr-1", true, device_id, &ops)
-                        .unwrap();
+                let outcome = learnvault_core::push_operations_for_user(
+                    &db, &user_id, is_admin, device_id, &ops,
+                )
+                .unwrap();
                 ("200 OK", serde_json::to_string(&outcome).unwrap())
             } else if method == "GET" && target.starts_with("/api/sync/pull") {
                 let query = target.split_once('?').map_or("", |(_, q)| q);
@@ -379,7 +391,7 @@ fn spawn_test_server(
                 }
                 let db = server_db.lock().unwrap();
                 let batch = learnvault_core::pull_operations_for_user(
-                    &db, "usr-1", true, &device, cursor, 200,
+                    &db, &user_id, is_admin, &device, cursor, 200,
                 )
                 .unwrap();
                 ("200 OK", serde_json::to_string(&batch).unwrap())
@@ -504,5 +516,92 @@ fn outdated_server_keeps_outbox_intact() -> TestResult {
     stop.store(true, std::sync::atomic::Ordering::SeqCst);
     assert_eq!(err, sync::SyncFailure::ServerOutdated);
     assert_eq!(ok(sync::pending_count(&desktop_mutex.lock().unwrap()))?, 1);
+    Ok(())
+}
+
+#[test]
+fn revoked_course_note_stays_queued_until_access_is_restored() -> TestResult {
+    let desktop_dir = tempfile::tempdir()?;
+    let desktop_db = database(&desktop_dir.path().join("desktop.sqlite"));
+    let key1 =
+        learnvault_core::paths::relative_path_key("curso/aula1.mp4", KeyMode::for_host()).unwrap();
+    desktop_db.connection().execute_batch(&format!(
+        "INSERT INTO library (library_id, available) VALUES ('local-lib', 1);
+         INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability, content_hash)
+         VALUES ('local-m1', 'local-lib', 'curso/aula1.mp4', '{key1}', 4096, 1760000000, 'available', 'hash-shared');"
+    ))?;
+
+    let server_dir = tempfile::tempdir()?;
+    let mut server_db = database(&server_dir.path().join("server.sqlite"));
+    server_db.connection().execute_batch(&format!(
+        "INSERT INTO user (user_id, username, password_hash, is_admin, created_at)
+         VALUES ('student-1', 'student', 'hash', 0, 1760000000);
+         INSERT INTO library (library_id, available) VALUES ('server-lib', 1);
+         INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability, content_hash)
+         VALUES ('server-m1', 'server-lib', 'curso/aula1.mp4', '{key1}', 4096, 1760000000, 'available', 'hash-shared');"
+    ))?;
+    learnvault_core::set_user_course_access(
+        &mut server_db,
+        "student-1",
+        Some(&["server-lib".to_owned()]),
+    )?;
+
+    let server_arc = std::sync::Arc::new(std::sync::Mutex::new(server_db));
+    let (url, stop) = spawn_test_server_for_user(server_arc.clone(), false, "student-1", false);
+    let desktop_mutex = std::sync::Mutex::new(desktop_db);
+
+    // Initial sync while the student has access pairs the course media.
+    let initial = sync::run(&desktop_mutex, &url, "learnvault_session=test")
+        .map_err(|err| format!("initial sync failed: {err:?}"))?;
+    assert_eq!(initial.pending, 0);
+
+    // Revoke course access on the server, then record an offline note on desktop.
+    learnvault_core::set_user_course_access(
+        &mut server_arc.lock().unwrap(),
+        "student-1",
+        Some(&[]),
+    )?;
+    let note = ok(study::create_note(
+        &desktop_mutex.lock().unwrap(),
+        "local-m1",
+        45,
+        "offline note during revocation",
+    ))?;
+
+    let while_revoked = sync::run(&desktop_mutex, &url, "learnvault_session=test")
+        .map_err(|err| format!("revoked sync failed: {err:?}"))?;
+    assert_eq!(while_revoked.pushed, 0);
+    assert_eq!(while_revoked.pending, 1);
+    assert_eq!(ok(sync::pending_count(&desktop_mutex.lock().unwrap()))?, 1);
+
+    let server_notes_while_revoked: i64 = server_arc.lock().unwrap().connection().query_row(
+        "SELECT COUNT(*) FROM study_note WHERE owner_id = 'student-1'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(server_notes_while_revoked, 0);
+
+    // Restore course access and sync again: the queued note must flush to the server.
+    learnvault_core::set_user_course_access(
+        &mut server_arc.lock().unwrap(),
+        "student-1",
+        Some(&["server-lib".to_owned()]),
+    )?;
+    let after_restore = sync::run(&desktop_mutex, &url, "learnvault_session=test")
+        .map_err(|err| format!("restored sync failed: {err:?}"))?;
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+
+    assert_eq!(after_restore.pushed, 1);
+    assert_eq!(after_restore.pending, 0);
+    assert_eq!(ok(sync::pending_count(&desktop_mutex.lock().unwrap()))?, 0);
+
+    let (saved_media, saved_content): (String, String) =
+        server_arc.lock().unwrap().connection().query_row(
+            "SELECT media_id, content FROM study_note WHERE owner_id = 'student-1' AND note_id = ?1",
+            [&note.note_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+    assert_eq!(saved_media, "server-m1");
+    assert_eq!(saved_content, "offline note during revocation");
     Ok(())
 }
