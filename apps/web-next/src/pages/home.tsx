@@ -288,7 +288,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 						{filtered && library.visible.length > 0 && (
 							<div className="flex flex-wrap items-center justify-between gap-x-2 text-sm text-muted-foreground">
 								<span className="tabular-nums">{formatCount(sorted.length, tr('course found', 'curso encontrado'), tr('courses found', 'cursos encontrados'))}</span>
-								<Button type="button" variant="ghost" size="xs" className="min-h-11" onClick={() => setParams({}, { replace: true })}>{tr('Clear filters', 'Limpar filtros')}</Button>
+								<Button type="button" variant="ghost" size="xs" className="min-h-11 underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current" onClick={() => setParams({}, { replace: true })}>{tr('Clear filters', 'Limpar filtros')}</Button>
 							</div>
 						)}
 					</div>
