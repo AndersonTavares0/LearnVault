@@ -332,4 +332,34 @@ describe('MediaPlayer preferences', () => {
 		await act(() => client.refetchQueries({ queryKey: ['progress', 'one.mp4'] }));
 		expect(src()).toContain('start=120');
 	});
+
+	it('creates a timestamp bookmark on B and toggles subtitles on C while player has focus', async () => {
+		const createBookmark = vi.spyOn(transport, 'createBookmark').mockResolvedValue({
+			bookmarkId: 'bm-1', mediaId: 'one.mp4', positionSeconds: 42, label: 'Marker at 0:42', createdAt: 1
+		});
+		renderApp('/course/c/c%2FOne', { catalog });
+		const player = await screen.findByRole('group', { name: 'Media player' });
+		const video = screen.getByLabelText('Lesson player: One') as HTMLVideoElement;
+		Object.defineProperty(video, 'duration', { value: 200, configurable: true });
+		video.currentTime = 42;
+		fireEvent.loadedMetadata(video);
+
+		const keyShortcuts = player.getAttribute('aria-keyshortcuts') ?? '';
+		expect(keyShortcuts).toContain(' b ');
+		expect(keyShortcuts).toContain(' c ');
+
+		// Pressing B drops a timestamp bookmark at the current playback time.
+		fireEvent.keyDown(player, { key: 'b' });
+		await vi.waitFor(() => expect(createBookmark).toHaveBeenCalledWith('one.mp4', 42, 'Marker at 0:42'));
+
+		// Pressing C toggles subtitles on/off and updates the button state.
+		const subsButton = screen.getByRole('button', { name: 'Subtitles' });
+		expect(subsButton.getAttribute('title')).toBe('Subtitles (C)');
+		expect(subsButton.getAttribute('aria-keyshortcuts')).toBe('c');
+		const before = subsButton.getAttribute('aria-pressed');
+		fireEvent.keyDown(player, { key: 'c' });
+		expect(subsButton.getAttribute('aria-pressed')).toBe(before === 'true' ? 'false' : 'true');
+		fireEvent.keyDown(player, { key: 'C' });
+		expect(subsButton.getAttribute('aria-pressed')).toBe(before);
+	});
 });

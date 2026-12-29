@@ -183,7 +183,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 						<span id="note-draft-hint" className="sr-only">{tr('Ctrl+Enter or Command+Enter saves the note.', 'Ctrl+Enter ou Command+Enter salva a nota.')}</span>
 						<p role="status" className="text-xs text-muted-foreground">{saved ? tr('Note saved', 'Nota salva') : ''}</p>
 						<div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
-							{onMakeCard && hasDraft && <Button type="button" variant="ghost" size="sm" onClick={() => onMakeCard({ content: draft.content.trim(), positionSeconds: draftPosition })}>{tr('Make card', 'Virar cartão')}</Button>}
+							{onMakeCard && hasDraft && <Button type="button" variant="ghost" size="sm" className="underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current" onClick={() => onMakeCard({ content: draft.content.trim(), positionSeconds: draftPosition })}>{tr('Make card', 'Virar cartão')}</Button>}
 							<Button type="button" size="sm" aria-label={creating ? tr('Saving note…', 'Salvando nota…') : tr('Save note', 'Salvar nota')} onClick={save} disabled={creating || !hasDraft}>
 								{creating ? tr('Saving…', 'Salvando…') : tr('Save note', 'Salvar nota')}
 							</Button>
@@ -209,7 +209,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 									<form ref={editEditor} className="space-y-2" onSubmit={(event) => { event.preventDefault(); saveEdit(); }}>
 										<NoteEditor id={`edit-${note.noteId}`} label={tr('Note text', 'Texto da nota')} focusOnOpen rows={4} value={editing.content} onChange={(content) => setEditing({ ...editing, content })} onKeyDown={onEditKeyDown} />
 										<div className="flex justify-end gap-2">
-											<Button type="button" variant="ghost" onClick={() => closeEdit(note.noteId)} disabled={update.isPending}>{tr('Cancel', 'Cancelar')}</Button>
+											<Button type="button" variant="outline" onClick={() => closeEdit(note.noteId)} disabled={update.isPending}>{tr('Cancel', 'Cancelar')}</Button>
 											<Button type="submit" disabled={update.isPending || !editing.content.trim()}>{update.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}</Button>
 										</div>
 									</form>

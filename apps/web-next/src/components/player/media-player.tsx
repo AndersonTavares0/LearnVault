@@ -579,6 +579,22 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		if (event.key.toLowerCase() === 'f' && kind === 'video') { event.preventDefault(); toggleFullscreen(); return; }
 		if (event.key.toLowerCase() === 't' && kind === 'video' && onCinema) { event.preventDefault(); onCinema(); return; }
 		if (event.key.toLowerCase() === 'p' && kind === 'video' && supportsPip) { event.preventDefault(); void togglePip(); return; }
+		if (event.key.toLowerCase() === 'c' && captions.src) {
+			event.preventDefault();
+			const nextOn = !captionsOn;
+			toggleCaptions();
+			if (kind === 'video') showFeedback(nextOn ? tr('Subtitles on', 'Legendas ativadas') : tr('Subtitles off', 'Legendas desativadas'));
+			return;
+		}
+		if (event.key.toLowerCase() === 'b' && mediaId) {
+			event.preventDefault();
+			if (!addBookmark.isPending) {
+				const at = Math.floor(absoluteTime());
+				addBookmark.mutate({ positionSeconds: at, label: tr(`Marker at ${formatDuration(at)}`, `Marcador em ${formatDuration(at)}`) });
+				if (kind === 'video') showFeedback(tr(`Marked ${formatDuration(at)}`, `Marcado ${formatDuration(at)}`));
+			}
+			return;
+		}
 		// Space on a focused button presses that button.
 		if ((target.tagName === 'BUTTON' || target.closest('[role="button"]')) && event.key === ' ') return;
 		const action = playerShortcutAction(event.key, true);
@@ -880,9 +896,9 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 				</div>
 				<div className="flex flex-wrap items-center gap-1 sm:ml-auto">
 					<Button variant="outline" size="sm" aria-pressed={Boolean(loop)} onClick={cycleLoop}>{loop ? tr('Clear A–B', 'Limpar A–B') : tr('Loop A–B', 'Repetir A–B')}</Button>
-					{mediaId && <Button variant="ghost" size="icon-sm" className={audioButton} disabled={addBookmark.isPending} onClick={() => addBookmark.mutate({ positionSeconds: Math.floor(now), label: tr(`Marker at ${formatDuration(now)}`, `Marcador em ${formatDuration(now)}`) })} aria-label={tr('Add timestamp here', 'Marcar este ponto')}><Bookmark /></Button>}
+					{mediaId && <Button variant="ghost" size="icon-sm" className={audioButton} disabled={addBookmark.isPending} onClick={() => addBookmark.mutate({ positionSeconds: Math.floor(now), label: tr(`Marker at ${formatDuration(now)}`, `Marcador em ${formatDuration(now)}`) })} aria-label={tr('Add timestamp here', 'Marcar este ponto')} title={tr('Add timestamp here (B)', 'Marcar este ponto (B)')} aria-keyshortcuts="b"><Bookmark /></Button>}
 					<Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={muted} onClick={toggleMute} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} title={muted ? tr('Unmute (M)', 'Ativar o som (M)') : tr('Mute (M)', 'Silenciar (M)')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
-					{captions.src && <Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')}><Captions /></Button>}
+					{captions.src && <Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')} title={tr('Subtitles (C)', 'Legendas (C)')} aria-keyshortcuts="c"><Captions /></Button>}
 					{onTranscript && <Button variant="ghost" size="icon-sm" className={audioButton} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
 					{settingsMenu}
 				</div>
@@ -923,7 +939,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => setPlayerVolume(Number(event.target.value))} style={{ '--p': `${muted ? 0 : volume * 100}%` } as React.CSSProperties} className={cn('player-seek hidden h-9 w-20 cursor-pointer touch:h-11 sm:block', onVideo && 'player-seek-video')} />
 				<span className="mx-0.5 text-xs max-[359px]:hidden sm:mx-2"><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}{total > 0 && <span className={onVideo ? 'text-white/70' : 'text-muted-foreground'}> / {formatDuration(total)}</span>}</span>
 				<div className="ml-auto flex flex-wrap items-center justify-end">
-					{captions.src && <Button variant="ghost" size="icon-sm" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')} title={tr('Subtitles', 'Legendas')}><Captions /></Button>}
+					{captions.src && <Button variant="ghost" size="icon-sm" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')} title={tr('Subtitles (C)', 'Legendas (C)')} aria-keyshortcuts="c"><Captions /></Button>}
 					{onTranscript && <Button variant="ghost" size="icon-sm" className={cn(look, 'max-sm:hidden')} aria-pressed={transcriptOpen} onClick={onTranscript} aria-label={tr('Transcript', 'Transcrição')} title={tr('Transcript', 'Transcrição')}><ScrollText /></Button>}
 					{loopText && (
 						<Button variant="ghost" size="sm" className={look} aria-pressed onClick={cycleLoop}><Repeat />{loopText}</Button>
@@ -1007,7 +1023,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			data-controls-hidden={onVideo && !controlsVisible ? '' : undefined}
 			aria-label={tr('Media player', 'Player de mídia')}
 			aria-describedby="player-shortcuts"
-			aria-keyshortcuts="Space ArrowLeft ArrowRight ArrowUp ArrowDown k j l [ ] f p m n 0 1 2 3 4 5 6 7 8 9 ?"
+			aria-keyshortcuts="Space ArrowLeft ArrowRight ArrowUp ArrowDown k j l [ ] f t p c m n b 0 1 2 3 4 5 6 7 8 9 ?"
 			className={cn(
 				'relative group/player focus-visible:ring-3 focus-visible:ring-ring',
 				kind === 'audio' ? 'rounded-lg' : 'overflow-hidden bg-black max-sm:rounded-none sm:rounded-xl',
