@@ -15,7 +15,10 @@ const catalog: Catalog = {
 };
 const saved = (content: string): StudyNote => ({ noteId: 'n', mediaId: 'One.mp4', positionSeconds: 0, content, createdAt: 1, updatedAt: 1 });
 const editor = () => screen.findByLabelText('Note at 0:00') as Promise<HTMLTextAreaElement>;
-const write = async (value: string) => fireEvent.change(await editor(), { target: { value } });
+const write = async (value: string) => {
+	fireEvent.click(await screen.findByRole('button', { name: 'New note' }));
+	fireEvent.change(await editor(), { target: { value } });
+};
 const leaving = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 
 beforeEach(() => {
@@ -39,11 +42,11 @@ describe('unsaved study text', () => {
 		await write('Half a thought');
 		expect(leaving()).toBe(true);
 		await act(() => router.navigate('/course/c/c%2FTwo'));
-		expect((await editor()).value).toBe('');
+		expect(await screen.findByRole('button', { name: 'New note' })).toBeTruthy();
 		await act(() => router.navigate('/course/c/c%2FOne'));
 		expect((await editor()).value).toBe('Half a thought');
 		expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('Half a thought');
-		await write('');
+		fireEvent.change(await editor(), { target: { value: '' } });
 		expect(leaving()).toBe(false);
 	});
 
@@ -55,11 +58,11 @@ describe('unsaved study text', () => {
 		expect((await editor()).value).toBe('Private');
 		cleanup();
 		renderApp('/course/c/c%2FOne', { catalog, user: { ...admin, userId: 'u2', username: 'ana' } });
-		expect((await editor()).value).toBe('');
+		expect(await screen.findByRole('button', { name: 'New note' })).toBeTruthy();
 		expect(leaving()).toBe(false);
 		cleanup();
 		renderApp('/course/c/c%2FOne', { catalog });
-		expect((await editor()).value).toBe('');
+		expect(await screen.findByRole('button', { name: 'New note' })).toBeTruthy();
 	});
 
 	it('keeps what is typed while the note before it is being saved', async () => {
@@ -69,7 +72,7 @@ describe('unsaved study text', () => {
 		await write('First idea');
 		fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
 		await waitFor(() => expect(create).toHaveBeenCalledWith('One.mp4', 0, 'First idea'));
-		await write('First idea and the second');
+		fireEvent.change(await editor(), { target: { value: 'First idea and the second' } });
 		await act(async () => finish(saved('First idea')));
 		expect(await screen.findByText('Note saved')).toBeTruthy();
 		expect((await editor()).value).toBe('and the second');

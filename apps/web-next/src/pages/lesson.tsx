@@ -27,6 +27,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { usePlayerPreferences } from '@/hooks/use-player-preferences';
 import { useLocale } from '@/hooks/use-locale';
 import { usePhone } from '@/hooks/use-phone';
+import { useWide } from '@/hooks/use-wide';
 import { usePageTitle } from '@/hooks/use-page-title';
 import { useStore } from '@/hooks/use-store';
 import { courseProgress, displayLessonTitle, lessonDurationSeconds, playableLessons, lessonStudyMediaId } from '@/lib/catalog';
@@ -71,8 +72,10 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const setCompleted = useSetLessonCompleted();
 	const toggleFavorite = useToggleLessonFavorite();
 	const player = useRef<PlayerHandle | null>(null);
+	const seekTranscript = useCallback((seconds: number) => player.current?.seek(seconds), []);
 	const playerArea = useRef<HTMLDivElement>(null);
 	const tabStrip = useRef<HTMLDivElement>(null);
+	const transcriptTab = useRef<HTMLButtonElement>(null);
 	const sheetBody = useRef<HTMLDivElement>(null);
 	// From lg the lesson uses the full content width (app.css, html[data-lesson]).
 	useLayoutEffect(() => {
@@ -86,6 +89,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const [tab, setTab] = useState('notes');
 	// Phones: the study tools sit in a bottom sheet that opens from its tab strip.
 	const phone = usePhone();
+	const wide = useWide();
 	const [sheetOpen, setSheetOpen] = useState(false);
 	// Udemy-inspired separation: sticky right sidebar for Course Contents (or Live Transcript),
 	// and clean study tabs (Overview · Notes · Cards · Timestamps) below the player.
@@ -124,6 +128,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const preferredMediaId = linkedMediaId ?? preferences.lessons[lessonPreferenceKey(courseId, lessonPath)]?.mediaId;
 	const selectedMedia = lesson && !pdf && !text ? selectPlayableMedia(lesson.media, preferredMediaId) : null;
 	const audioLesson = Boolean(selectedMedia && mediaPlaybackKind(selectedMedia) === 'audio' && lesson && mediaAvailability(lesson.media) === 'playable');
+	const phoneSheet = phone && !audioLesson;
 	const cinemaActive = cinema && Boolean(selectedMedia && mediaPlaybackKind(selectedMedia) === 'video');
 	const sidebarVisible = !cinemaActive && contentOpen;
 	const mediaId = pdf?.mediaId ?? text?.mediaId ?? (lesson ? lessonStudyMediaId(lesson.media, preferredMediaId) : null);
@@ -425,7 +430,12 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			target.focus?.();
 		});
 	};
-	const activeTab = (tab === 'notes' && !hasNotes) || (tab === 'cards' && !hasCards) || (tab === 'marks' && !(hasNotes && playableMedia)) || (tab === 'transcript' && !(hasNotes && playableMedia)) ? 'overview' : tab;
+	const activeTab = (
+		(wide && (tab === 'contents' || tab === 'transcript')) ||
+		(tab === 'notes' && !hasNotes) || (tab === 'cards' && !hasCards) ||
+		((tab === 'marks' || tab === 'transcript') && !(hasNotes && playableMedia))
+	) ? 'overview' : tab;
+	const transcriptOpen = wide ? sidebarVisible && sideMode === 'transcript' : activeTab === 'transcript' && (!phoneSheet || sheetOpen);
 	const openNotes = () => {
 		if (hasNotes) {
 			setTab('notes');
@@ -435,12 +445,13 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	};
 	const toggleTranscript = () => {
 		if (!hasNotes || !playableMedia) return;
-		if (phone) {
-			setTab('transcript');
+		if (!wide) {
+			setTab(transcriptOpen ? 'notes' : 'transcript');
 			setSheetOpen(true);
+			if (!transcriptOpen) requestAnimationFrame(() => transcriptTab.current?.focus());
 			return;
 		}
-		if (sidebarVisible && sideMode === 'transcript') {
+		if (transcriptOpen) {
 			setSideMode('contents');
 			return;
 		}
@@ -469,7 +480,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 			<Input type="search" value={find} onChange={(event) => setFind(event.target.value)} placeholder={tr('Find a lesson', 'Buscar aula')} aria-label={tr('Find a lesson', 'Buscar aula')} className="pl-9" />
 		</div>
-		{found.length === 0 ? <p role="status" className="py-3 text-sm text-muted-foreground">{tr('No lesson matches.', 'Nenhuma aula corresponde.')}</p> : <Curriculum compact nodes={found} courseId={courseId} completed={completed} favorites={favoriteMedia} activePath={lessonPath} signal={needle ? { open: true, n: needle.length } : undefined} />}
+		{found.length === 0 ? <p role="status" className="py-3 text-sm text-muted-foreground">{tr('No lesson matches.', 'Nenhuma aula corresponde.')}</p> : <Curriculum key={needle} compact nodes={found} filteredFrom={needle ? course.children : undefined} courseId={courseId} completed={completed} favorites={favoriteMedia} activePath={lessonPath} />}
 
 		</div>
 	);
@@ -526,7 +537,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		/>
 	) : null;
 	const transcriptPanel = hasNotes && mediaId && playableMedia ? (
-		<Transcript key={mediaId} file={transcriptFile} courseId={courseId} mediaId={mediaId} time={time} onSeek={(seconds) => player.current?.seek(seconds)} onMakeCard={makeCard} />
+		<Transcript key={mediaId} file={transcriptFile} courseId={courseId} mediaId={mediaId} time={time} onSeek={seekTranscript} onMakeCard={makeCard} />
 	) : null;
 	const cardsPanel = hasCards && mediaId ? (
 		<Flashcards key={mediaId} mediaId={mediaId} courseId={courseId} currentTime={time} cardSeed={cardSeed} onSeek={!pdf && !text ? (seconds) => player.current?.seek(seconds) : undefined} />
@@ -638,7 +649,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		subtitleLabel
 	].filter(Boolean).join(', ');
 	const titleBlock = (
-		<div className="grid gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-y-1">
+		<div className="grid items-start gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
 			<div className={cn('flex min-w-0 items-start gap-1.5', audioLesson && 'sr-only')}>
 				<h1 className="min-w-0 font-heading text-xl leading-tight font-medium tracking-[-0.015em] text-balance [overflow-wrap:anywhere] sm:pt-1 sm:text-2xl">{displayTitle}</h1>
 				{!audioLesson && favoriteButton && <span className="-my-1.5 shrink-0 sm:my-0">{favoriteButton}</span>}
@@ -646,22 +657,30 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			<p className="text-xs text-muted-foreground max-sm:-mt-2 sm:col-start-1 sm:row-start-2 sm:self-center">
 				{facts}{materialCount > 0 && <>{facts && ', '}<button type="button" onClick={showMaterials} className="inline-flex min-h-6 items-center underline decoration-[var(--border-strong)] underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{materialCount === 1 ? tr('1 material', '1 material') : tr(`${materialCount} materials`, `${materialCount} materiais`)}</button></>}
 			</p>
-			<div className="flex flex-wrap items-start gap-2 sm:col-start-2 sm:row-start-1">{markButton}{previousButton}{nextButton}</div>
-			{(canResume || (next && playableMedia)) && (
-				<div className="flex flex-wrap items-center justify-end gap-x-3 sm:col-start-2 sm:row-start-2">
+			{markButton && <div className="flex sm:col-start-2 sm:row-span-2 sm:row-start-1">{markButton}</div>}
+			{(previous || next || canResume) && (
+				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-3 sm:col-span-2">
+					{(previous || next) && (
+						<div role="group" aria-label={tr('Lesson navigation', 'Navegação da aula')} className="flex flex-wrap items-center gap-x-3 gap-y-2">
+							<div className="flex items-center gap-2">{previousButton}{nextButton}</div>
+							{next && playableMedia && <>
+								<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-1 text-sm text-secondary-foreground hover:text-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring">
+									<input type="checkbox" className="size-4 shrink-0 accent-primary" checked={preferences.autoNext} aria-describedby="lesson-autoplay-help" onChange={(event) => {
+										const autoNext = event.currentTarget.checked;
+										savePreferences({ ...preferences, autoNext });
+										if (!autoNext) setCountdown(null);
+									}} />
+									{tr('Autoplay next', 'Próxima automática')}
+								</label>
+								<span id="lesson-autoplay-help" className="sr-only">{tr('When enabled, advances five seconds after playback ends.', 'Quando ativada, avança cinco segundos após o fim da reprodução.')}</span>
+							</>}
+						</div>
+					)}
 					{canResume && <Button variant="ghost" size="sm" onClick={() => { clearHold(); player.current?.seek(resumeAt); }}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>}
-					{next && playableMedia && <label className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md text-xs whitespace-nowrap text-secondary-foreground hover:text-foreground has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 touch:min-h-11" title={tr('When playback ends, mark completed and advance after 5 s', 'Ao chegar ao fim, marca como concluída e avança em 5 s')}>
-						<input type="checkbox" className="peer sr-only" checked={preferences.autoNext} onChange={(event) => savePreferences({ ...preferences, autoNext: event.target.checked })} />
-						<span aria-hidden="true" className="relative inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full bg-input transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] peer-checked:bg-primary">
-							<span className={cn('size-3.5 translate-x-0.5 rounded-full bg-card transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]', preferences.autoNext && 'translate-x-[14px]')} />
-						</span>
-						{tr('Autoplay next', 'Próxima automática')}
-					</label>}
 				</div>
 			)}
 		</div>
 	);
-	const phoneSheet = phone && !audioLesson;
 	return (
 		<div className={cn('@container/lesson space-y-3.5 lg:space-y-0', phoneSheet && 'pb-[calc(6rem+env(safe-area-inset-bottom))]')}>
 			{!pdf && !text && <ShortcutsDialog />}
@@ -703,7 +722,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							markers={hasNotes ? lessonNotes.data?.map((note) => note.positionSeconds) : undefined}
 							cinema={cinemaActive}
 							onCinema={() => setCinema(!cinema)}
-							transcriptOpen={phone ? activeTab === 'transcript' && sheetOpen : sidebarVisible && sideMode === 'transcript'}
+							transcriptOpen={transcriptOpen}
 							onTranscript={hasNotes && playableMedia ? toggleTranscript : undefined}
 							handle={(value) => { player.current = value; }}
 							audioHeading={audioLesson ? { title: displayTitle, context: [moduleTitle, position >= 0 ? tr(`Track ${position + 1} of ${sequence.length}`, `Faixa ${position + 1} de ${sequence.length}`) : null].filter(Boolean).join(' · '), action: favoriteButton } : undefined}
@@ -823,7 +842,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 								<TabsTrigger value="contents" className="lg:hidden">{tr('Contents', 'Conteúdo')}</TabsTrigger>
 								<TabsTrigger value="overview">{tr('Overview', 'Visão geral')}</TabsTrigger>
 								{hasNotes && playableMedia && <TabsTrigger value="marks">{audioLesson ? tr('Chapters', 'Capítulos') : tr('Timestamps', 'Marcadores')}{' '}<span className={tabCount}>{visibleBookmarks.length}</span></TabsTrigger>}
-								{hasNotes && playableMedia && <TabsTrigger value="transcript" className="lg:hidden">{tr('Transcript', 'Transcrição')}</TabsTrigger>}
+								{hasNotes && playableMedia && <TabsTrigger ref={transcriptTab} value="transcript" className="lg:hidden">{tr('Transcript', 'Transcrição')}</TabsTrigger>}
 							</TabsList>
 							{/* At rest the sheet is only its handle and tabs, and what they open takes no focus. */}
 							<div ref={sheetBody} hidden={phoneSheet && !sheetOpen} className={cn(phoneSheet && 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5')}>

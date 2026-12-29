@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Bookmark, ChevronRight, Circle, CircleCheck, FileText, Headphones, MoreHorizontal, Star, TriangleAlert, Video } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -12,6 +12,7 @@ import { normalizeForSearch } from '@/lib/search';
 import type { CatalogNode } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { useSetLessonCompleted, useToggleLessonFavorite } from '@/app/data';
+import { useLocale } from '@/hooks/use-locale';
 
 type Props = {
 	nodes: CatalogNode[];
@@ -26,7 +27,7 @@ type Props = {
 	initialOpenPath?: string | null;
 	/** The whole course, when `nodes` holds only what a search or a filter matched: numbers stay the same and every module starts open. */
 	filteredFrom?: CatalogNode[];
-	/** Bumping `n` opens or closes every module at once (the Expand all / Collapse all buttons). */
+	/** Bumping `n` opens or closes every module at once. */
 	signal?: { open: boolean; n: number };
 	/** Tighter rows for the player sidebar: shorter lessons and modules. */
 	compact?: boolean;
@@ -110,7 +111,8 @@ const sheetChevron = 'size-4 shrink-0 text-muted-foreground transition-transform
  * support for free, #321), lessons show their number, completion state and favourite. Shared by
  * the course page and the player sidebar.
  */
-export function Curriculum(props: Props) {
+export const Curriculum = memo(function Curriculum(props: Props) {
+	useLocale();
 	const all = props.filteredFrom ?? props.nodes;
 	const numbers = lessonNumbers(all);
 	const labels = lessonLabels(all);
@@ -132,7 +134,7 @@ export function Curriculum(props: Props) {
 			))}
 		</ul>
 	);
-}
+});
 
 function ReorderControls({ title, siblingIndex, siblingPaths, parentPath, disabled, onMove }: { title: string; siblingIndex: number; siblingPaths: string[]; parentPath: string; disabled?: boolean; onMove: (parent: string, children: string[]) => void }) {
 	if (siblingPaths.length < 2) return null;
@@ -179,6 +181,7 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 	if (node.role === 'lesson') return <LessonRow node={node} moduleTitle={moduleTitle} {...props} />;
 	const { done, total } = courseProgress(node, props.completed);
 	const current = contains(node, props.activePath);
+	const currentModule = current && !node.children.some((child) => child.role !== 'lesson' && contains(child, props.activePath));
 	const childSiblings = node.children.map((child) => child.path);
 	const mediaIds = !props.compact && props.onBatchComplete ? moduleMediaIds(node) : [];
 	const allModuleDone = mediaIds.length > 0 && mediaIds.every((id) => props.completed.has(id));
@@ -191,9 +194,9 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 		<li className={cn(!props.compact && 'relative border-t border-[var(--study-rule)] first:border-t-0')}>
 			<details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="group">
 				{props.compact ? (
-				<summary className={cn('flex h-9 cursor-pointer list-none items-center gap-2 border-t border-[var(--study-rule)] px-2 text-xs text-secondary-foreground transition-colors duration-150 touch:min-h-11 group-open:border-t-0 group-open:pt-1 group-open:pb-2.5 group-open:h-auto group-open:font-semibold group-open:text-foreground hover:text-foreground [&::-webkit-details-marker]:hidden', current && 'text-foreground')}>
-					<ChevronRight className="size-4 shrink-0 text-muted-foreground group-open:hidden" aria-hidden="true" />
-					<span className="relative min-w-0 flex-1 truncate">{index !== undefined && !numberedTitle.test(normalizeForSearch(node.title)) && `${tr('Module', 'Módulo')} ${index} · `}{node.title}{current && <span className="sr-only">{tr(' (current module)', ' (módulo atual)')}</span>}</span>
+				<summary className={cn('flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-sm border-t border-[var(--study-rule)] px-2 py-1.5 text-xs text-secondary-foreground transition-colors duration-150 group-open:font-semibold group-open:text-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:min-h-11 [&::-webkit-details-marker]:hidden', current && 'text-foreground')}>
+					<ChevronRight className={sheetChevron} aria-hidden="true" />
+					<span className="relative min-w-0 flex-1 wrap-anywhere">{index !== undefined && !numberedTitle.test(normalizeForSearch(node.title)) && `${tr('Module', 'Módulo')} ${index} · `}{node.title}{current && <span className="sr-only">{tr(' (current module)', ' (módulo atual)')}</span>}</span>
 					{total > 0 && <span className="shrink-0 font-normal text-muted-foreground" aria-hidden="true">{done}/{total}</span>}
 					{total > 0 && <span className="sr-only">{tr(`${done} of ${total} done`, `${done} de ${total} concluídas`)}</span>}
 				</summary>
@@ -204,6 +207,8 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 					<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 						<span className="line-clamp-2 text-sm font-semibold wrap-anywhere">{node.title}</span>
 						<span className="text-xs text-muted-foreground">
+							{currentModule && <span className="font-medium text-ink-blue-text">{tr('Current module', 'Módulo atual')}</span>}
+							{currentModule && moduleCount > 0 && ' · '}
 							{moduleCount > 0 && formatCount(moduleCount, tr('lesson', 'aula'), tr('lessons', 'aulas'))}
 							{moduleDuration > 0 && ` · ${formatTotalDuration(moduleDuration)}`}
 							{missingInside > 0 && <span className="text-due-text">{` · ${tr(`${missingInside} without media`, `${missingInside} sem mídia`)}`}</span>}
@@ -339,12 +344,12 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 			{toggle}
 			{missing ? (
 				<div className="flex min-w-0 flex-1 items-center gap-2 text-muted-foreground">
-					<span className="min-w-0 flex-1 truncate">{labels.get(node.path)} {label}</span>
+					<span className="min-w-0 flex-1 py-1.5 wrap-anywhere">{labels.get(node.path)} {label}</span>
 					<span className="shrink-0 text-2xs">{tr('Missing media', 'Mídia ausente')}</span>
 				</div>
 			) : (
 				<Link to={href('course', courseId, node.path).replace(/^#/, '')} aria-current={active ? 'page' : undefined} className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-md touch:min-h-11 hover:underline">
-					<span className="min-w-0 flex-1 truncate"><span className="sr-only">{tr('Open lesson ', 'Abrir aula ')}</span>{labels.get(node.path)} {label}</span>
+					<span className="min-w-0 flex-1 py-1.5 wrap-anywhere"><span className="sr-only">{tr('Open lesson ', 'Abrir aula ')}</span>{labels.get(node.path)} {label}</span>
 					{compactDuration !== null && <span className="shrink-0 font-normal text-muted-foreground">{formatDuration(compactDuration)}</span>}
 					{compactPages !== null && <span className="shrink-0 font-normal text-muted-foreground">{compactPages} p.</span>}
 				</Link>

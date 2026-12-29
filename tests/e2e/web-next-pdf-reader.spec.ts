@@ -44,6 +44,11 @@ function makeOutlined(lines: string[]): Buffer {
 }
 
 const test = createTest(async (library) => {
+	await mkdir(join(library, 'Reading', 'Long manual'), { recursive: true });
+	await writeFile(join(library, 'Reading', 'Long manual', 'Manual.pdf'), makePages([
+		'Page one: ownership.',
+		...Array.from({ length: 599 }, (_, index) => `Manual page ${index + 2}`)
+	]));
 	await mkdir(join(library, 'Reading', 'Outlined'), { recursive: true });
 	await writeFile(join(library, 'Reading', 'Outlined', 'Outlined.pdf'), makeOutlined(['Page one: ownership.', 'Page two: borrowing.', 'Page three: lifetimes.', 'Page four: traits.', 'Page five: closures.']));
 	await mkdir(join(library, 'Reading', 'Continuous'), { recursive: true });
@@ -88,6 +93,58 @@ test('phone PDF keeps page, search and annotation visible and moves theme into M
 	await more.press('Enter');
 	await page.getByRole('menuitemradio', { name: 'Night theme' }).click();
 	await expect.poll(() => page.locator('[data-page="1"] canvas').evaluate((canvas) => getComputedStyle(canvas).filter)).toContain('invert');
+});
+
+test('the tablet PDF toolbar keeps reading controls on one row and offers display choices by keyboard', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 800, height: 650 });
+	await openReader(page, origin);
+	const toolbar = page.getByRole('toolbar', { name: 'PDF controls' });
+	const contents = toolbar.getByRole('button', { name: 'Contents panel' });
+	const search = toolbar.getByRole('searchbox', { name: 'Search in the document' });
+	const [contentsBox, searchBox] = await Promise.all([contents.boundingBox(), search.boundingBox()]);
+	expect(searchBox!.y).toBeLessThan(contentsBox!.y + contentsBox!.height);
+	await toolbar.getByRole('spinbutton', { name: 'Page' }).focus();
+	await page.keyboard.press('Shift+Tab');
+	await expect(contents).toBeFocused();
+	await page.keyboard.press('End');
+	await expect(toolbar.getByRole('button', { name: 'More reader options' })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await page.getByRole('menuitemradio', { name: 'Night theme' }).click();
+	await expect.poll(() => page.locator('[data-page="1"] canvas').evaluate((canvas) => getComputedStyle(canvas).filter)).toContain('invert');
+});
+
+test.describe('touch PDF reader', () => {
+	test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
+
+	test('touch selection keeps every PDF annotation action inside the reading area', async ({ page, origin }) => {
+		await openReader(page, origin);
+		await page.locator('[data-page="1"] .pdf-text-layer span').first().evaluate((line) => {
+			const range = document.createRange();
+			range.selectNodeContents(line);
+			const selection = window.getSelection()!;
+			selection.removeAllRanges();
+			selection.addRange(range);
+		});
+		const actions = page.getByRole('toolbar', { name: 'Actions for the selection' });
+		await expect(actions).toBeVisible();
+		const bounds = (await actions.boundingBox())!;
+		expect(bounds.x).toBeGreaterThanOrEqual(0);
+		expect(bounds.x + bounds.width).toBeLessThanOrEqual(375);
+		await actions.getByRole('button', { name: 'Add note' }).tap();
+		await expect(page.getByRole('textbox', { name: 'Note for page 1' })).toBeVisible();
+	});
+});
+
+test('a long PDF keeps a small page window and can jump to its final page', async ({ page, origin }) => {
+	await openReader(page, origin, 'Long manual');
+	const pageRows = reader(page).evaluate((element) => element.querySelector('[data-page]')?.parentElement?.parentElement?.childElementCount ?? 0);
+	expect(await pageRows).toBeLessThan(12);
+	await pageField(page).fill('600');
+	await expect(page.locator('[data-page="600"] .pdf-text-layer')).toContainText('Manual page 600', { timeout: 15_000 });
+	await expect(pageField(page)).toHaveValue('600');
+	await page.getByRole('button', { name: 'Back to page 1' }).click();
+	await expect(pageField(page)).toHaveValue('1');
+	await expect(page.locator('[data-page="1"] .pdf-text-layer')).toContainText('Page one: ownership.');
 });
 
 test('continuous mode scrolls through the document and reports the page as progress', async ({ page, origin }) => {
