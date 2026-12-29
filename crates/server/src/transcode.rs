@@ -545,6 +545,10 @@ fn transcode_args(start: f64, reencode: bool) -> Vec<String> {
                 .map(|argument| (*argument).to_owned()),
         );
     }
+    if reencode {
+        // Flush a fragment every 250 ms instead of waiting for the next encoder keyframe.
+        args.extend(["-frag_duration".to_owned(), "250000".to_owned()]);
+    }
     args.extend(
         [
             "-movflags",
@@ -578,6 +582,20 @@ mod tests {
         assert!(seek < input, "a busca precisa ser de entrada: {args:?}");
         assert_eq!(args[seek + 1], "95.500");
         assert!(super::transcode_args(0.0, true).iter().all(|a| a != "-ss"));
+    }
+
+    #[test]
+    fn limits_fragment_duration_only_when_reencoding() {
+        let args = super::transcode_args(0.0, true);
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "-frag_duration" && pair[1] == "250000")
+        );
+        assert!(
+            super::transcode_args(0.0, false)
+                .iter()
+                .all(|arg| arg != "-frag_duration")
+        );
     }
 
     #[test]
