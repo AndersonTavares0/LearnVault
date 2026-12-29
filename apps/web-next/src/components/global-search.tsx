@@ -45,7 +45,7 @@ const SEARCH_DEBOUNCE_MS = 180;
 const MAX_RECENT_SEARCHES = 5;
 const MAX_DOC_HITS = 12;
 
-type IndexedDocument = { courseId: string; courseTitle: string; mediaId: string; path: string; title: string; norm: string };
+type IndexedDocument = { courseId: string; courseTitle: string; mediaId: string; path: string; title: string; norm: string; docKind: 'pdf' | 'text' };
 
 const documentIndexes = new WeakMap<Catalog, IndexedDocument[]>();
 
@@ -55,24 +55,24 @@ function indexDocuments(catalog: Catalog): IndexedDocument[] {
 	if (cached) return cached;
 	const entries: IndexedDocument[] = [];
 	const seen = new Set<string>();
-	const add = (courseId: string, courseTitle: string, path: string, title: string, fileName: string, mediaId: string) => {
+	const add = (courseId: string, courseTitle: string, path: string, title: string, fileName: string, mediaId: string, docKind: 'pdf' | 'text') => {
 		const key = `${courseId}\0${path}`;
 		if (seen.has(key)) return;
 		seen.add(key);
-		entries.push({ courseId, courseTitle, mediaId, path, title, norm: normalizeForSearch(`${title} ${fileName}`) });
+		entries.push({ courseId, courseTitle, mediaId, path, title, norm: normalizeForSearch(`${title} ${fileName}`), docKind });
 	};
 	const walk = (courseId: string, courseTitle: string, node: CatalogNode) => {
 		if (node.role === 'lesson') {
 			for (const file of [...node.files, ...node.looseFiles]) {
 				if (file.availability?.trim().toLowerCase() === 'missing') continue;
 				if (isPdf(file) || isTextFile(file)) {
-					add(courseId, courseTitle, node.path, node.title || cleanMediaTitle(file.name), file.name, file.mediaId ?? file.path);
+					add(courseId, courseTitle, node.path, node.title || cleanMediaTitle(file.name), file.name, file.mediaId ?? file.path, isPdf(file) ? 'pdf' : 'text');
 				}
 			}
 		} else {
 			for (const file of node.looseFiles) {
 				if (file.availability?.trim().toLowerCase() === 'missing' || !file.mediaId) continue;
-				if (isPdf(file)) add(courseId, courseTitle, file.path, cleanMediaTitle(file.name), file.name, file.mediaId);
+				if (isPdf(file)) add(courseId, courseTitle, file.path, cleanMediaTitle(file.name), file.name, file.mediaId, 'pdf');
 			}
 		}
 		for (const child of node.children) walk(courseId, courseTitle, child);
@@ -246,8 +246,15 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		}
 		return matchedDocs;
 	}, [ready, actionsOnly, catalog, trimmed, results.lessons]);
+	const documentKinds = useMemo(() => {
+		const map = new Map<string, 'pdf' | 'text'>();
+		if (!catalog) return map;
+		for (const doc of indexDocuments(catalog)) map.set(`${doc.courseId}\0${doc.path}`, doc.docKind);
+		return map;
+	}, [catalog]);
 	const mergedLessons = useMemo(() => [...results.lessons, ...documentMatches], [results.lessons, documentMatches]);
-	const hits = useMemo<TranscriptHit[]>(() => (ready && !actionsOnly ? (transcripts.data ?? []).flatMap((entry) => searchCues(entry.cues, query, 2).map((cue) => ({ courseId: entry.courseId, courseTitle: entry.courseTitle, lessonPath: entry.lessonPath, lessonTitle: entry.lessonTitle, start: cue.start, text: cue.text }))).slice(0, 8) : []), [ready, actionsOnly, transcripts.data, query]);
+	const allHits = useMemo<TranscriptHit[]>(() => (ready && !actionsOnly ? (transcripts.data ?? []).flatMap((entry) => searchCues(entry.cues, query, 3).map((cue) => ({ courseId: entry.courseId, courseTitle: entry.courseTitle, lessonPath: entry.lessonPath, lessonTitle: entry.lessonTitle, start: cue.start, text: cue.text }))).slice(0, 24) : []), [ready, actionsOnly, transcripts.data, query]);
+	const hits = useMemo<TranscriptHit[]>(() => (tab === 'transcripts' ? allHits : allHits.slice(0, 8)), [tab, allHits]);
 	const resume = findResume(recent.data, catalog);
 	const recentLessons = useMemo<RecentLesson[]>(() => {
 		if (!catalog || !recent.data?.length) return [];
@@ -319,7 +326,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 		{ id: 'notes', label: tr('Notes', 'Notas'), count: count('notes') },
 		{ id: 'cards', label: tr('Flashcards', 'Cartões'), count: count('cards') },
 		{ id: 'marks', label: tr('Marks', 'Marcadores'), count: count('marks') },
-		{ id: 'transcripts', label: tr('Transcripts', 'Transcrições'), count: count('transcripts') }
+		{ id: 'transcripts', label: tr('Transcripts', 'Transcrições'), count: allHits.length }
 	];
 
 	useEffect(() => {
@@ -446,6 +453,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 
 	const overlay = mobile;
 	const settled = !ready || actionsOnly || (debouncedQuery === query && !search.isPending && !search.isError);
+	const transcriptsLoading = ready && !actionsOnly && tab === 'transcripts' && transcripts.isFetching && hits.length === 0;
 	const showPanel = open && (ready || overlay);
 	const total = items.length;
 	// Nothing chosen yet means the first row is the one Enter opens, so it is drawn as the active one.
@@ -564,8 +572,9 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 					)}
 					<div id="global-search-results" role="listbox" aria-label={tr('Search results', 'Resultados da busca')} className={cn('overflow-y-auto bg-popover pb-1.5', overlay ? 'max-h-[calc(100dvh-12rem)] w-full lg:max-h-[560px]' : 'absolute top-[calc(100%+0.5rem)] right-0 z-50 max-h-[min(75vh,34rem)] w-[min(34rem,calc(100vw-17rem))] rounded-[var(--radius)] border border-[var(--study-rule)] p-2 shadow-xl')}>
 					{ready && search.isPending && !actionsOnly && <p role="status" className="px-4 py-4 text-sm text-muted-foreground">{tr('Searching…', 'Buscando…')}</p>}
+					{transcriptsLoading && <p role="status" className="px-4 py-4 text-sm text-muted-foreground">{tr('Searching transcripts…', 'Buscando nas transcrições…')}</p>}
 					{ready && search.isError && !actionsOnly && <p role="alert" className="px-4 py-4 text-sm text-destructive">{tr('Search is unavailable right now.', 'A busca não está disponível agora.')}</p>}
-					{ready && settled && total === 0 && (
+					{ready && settled && !transcriptsLoading && total === 0 && (
 						<div role="status" className="space-y-3 px-4 py-5 text-sm">
 							<div className="space-y-1">
 								<p className="font-medium text-foreground">{tr(`Nothing for “${trimmed}”.`, `Nada para “${trimmed}”.`)}</p>
@@ -577,11 +586,11 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 							</div>
 						</div>
 					)}
-					{ready && settled && tab === 'transcripts' && total === 0 && transcripts.data?.length === 0 && <p className="px-4 pb-3 text-xs text-muted-foreground">{tr('No lesson in this library has subtitle files (.vtt or .srt), so there is nothing to search here.', 'Nenhuma aula desta biblioteca tem legendas (.vtt ou .srt), então não há o que buscar aqui.')}</p>}
+					{ready && settled && !transcriptsLoading && tab === 'transcripts' && total === 0 && transcripts.data?.length === 0 && <p className="px-4 pb-3 text-xs text-muted-foreground">{tr('No lesson in this library has subtitle files (.vtt or .srt), so there is nothing to search here.', 'Nenhuma aula desta biblioteca tem legendas (.vtt ou .srt), então não há o que buscar aqui.')}</p>}
 					{ready && settled && total > 0 && (
 						<p className="px-4 pt-2 text-xs text-muted-foreground tabular-nums">{total === 1 ? tr('1 result', '1 resultado') : tr(`${total} results`, `${total} resultados`)}</p>
 					)}
-					{settled && <Sections visible={visible} cursor={cursor} query={query} resume={resume} pdfNoteIds={pdfNoteIds} onPick={openItem} />}
+					{settled && <Sections visible={visible} cursor={cursor} query={query} resume={resume} pdfNoteIds={pdfNoteIds} documentKinds={documentKinds} onPick={openItem} />}
 					{transcriptsCapped && settled && (tab === 'all' || tab === 'transcripts') && (
 						<p className="px-4 pt-2 pb-1 text-xs text-muted-foreground tabular-nums">{tr(`Searched ${TRANSCRIPT_FILES} of ${transcriptInfo.total} subtitle files.`, `Busca feita em ${TRANSCRIPT_FILES} de ${transcriptInfo.total} legendas.`)}</p>
 					)}
@@ -609,7 +618,7 @@ function Kbd({ children }: { children: ReactNode }) {
 
 type Resume = ReturnType<typeof findResume>;
 
-function ItemRow({ item, pdfNoteIds, query, resume }: { item: Item; pdfNoteIds: ReadonlySet<string>; query: string; resume: Resume }): ReactNode {
+function ItemRow({ item, pdfNoteIds, documentKinds, query, resume }: { item: Item; pdfNoteIds: ReadonlySet<string>; documentKinds: ReadonlyMap<string, 'pdf' | 'text'>; query: string; resume: Resume }): ReactNode {
 	const icon = (node: ReactNode) => <span className="shrink-0 text-muted-foreground group-aria-selected/option:text-primary" aria-hidden="true">{node}</span>;
 	const body = (children: ReactNode) => <span className="min-w-0 flex-1">{children}</span>;
 	const sub = (text: string) => <span className="block text-xs text-muted-foreground">{text}</span>;
@@ -638,10 +647,12 @@ function ItemRow({ item, pdfNoteIds, query, resume }: { item: Item; pdfNoteIds: 
 	}
 	if (item.kind === 'course') return (<>{icon(<BookOpen className="size-4.5" />)}{body(<><span className="block"><Highlight text={item.course.title} query={query} /></span>{sub(tr('Course', 'Curso'))}</>)}</>);
 	if (item.kind === 'lesson') {
+		const docKind = documentKinds.get(`${item.lesson.courseId}\0${item.lesson.path}`);
+		const kindLabel = docKind === 'pdf' ? 'PDF' : docKind === 'text' ? tr('Reading', 'Leitura') : '';
 		const stopped = resume?.mediaId === item.lesson.mediaId ? resume.pdf ? tr(`stopped on page ${resume.position}`, `parou na página ${resume.position}`) : tr(`stopped at ${formatDuration(resume.position)}`, `parou em ${formatDuration(resume.position)}`) : '';
-		return (<>{icon(<Play className="size-4.5" />)}{body(<><span className="block"><Highlight text={item.lesson.title} query={query} /></span>{sub([item.lesson.courseTitle, lessonModule(item.lesson.path, item.lesson.courseTitle), stopped].filter(Boolean).join(' · '))}</>)}</>);
+		return (<>{icon(docKind ? <FileText className="size-4.5" /> : <Play className="size-4.5" />)}{body(<><span className="block"><Highlight text={item.lesson.title} query={query} /></span>{sub([item.lesson.courseTitle, lessonModule(item.lesson.path, item.lesson.courseTitle), kindLabel, stopped].filter(Boolean).join(' · '))}</>)}</>);
 	}
-	if (item.kind === 'cue') return (<>{time(formatDuration(item.hit.start))}{body(<><Marked text={`“…${item.hit.text}…”`} query={query} className="text-sm text-foreground" />{sub(item.hit.lessonTitle)}</>)}</>);
+	if (item.kind === 'cue') return (<>{time(formatDuration(item.hit.start))}{body(<><Marked text={`“…${item.hit.text}…”`} query={query} className="text-sm text-foreground" />{sub(`${item.hit.lessonTitle} · ${item.hit.courseTitle}`)}</>)}</>);
 	if (item.kind === 'recent_lesson') {
 		const { lesson } = item;
 		const stopped = lesson.position > 0 ? lesson.pdf ? tr(`page ${lesson.position}`, `página ${lesson.position}`) : formatDuration(lesson.position) : '';
@@ -662,7 +673,7 @@ function findResume(recent: readonly { mediaId: string; completed: boolean; posi
 	return null;
 }
 
-function Sections({ visible, cursor, query, resume, pdfNoteIds, onPick }: { visible: { id: string; label: string; hint?: string; action?: { label: string; onClick: () => void }; items: Item[] }[]; cursor: number; query: string; resume: Resume; pdfNoteIds: ReadonlySet<string>; onPick: (item: Item) => void }) {
+function Sections({ visible, cursor, query, resume, pdfNoteIds, documentKinds, onPick }: { visible: { id: string; label: string; hint?: string; action?: { label: string; onClick: () => void }; items: Item[] }[]; cursor: number; query: string; resume: Resume; pdfNoteIds: ReadonlySet<string>; documentKinds: ReadonlyMap<string, 'pdf' | 'text'>; onPick: (item: Item) => void }) {
 	let offset = 0;
 	return visible.map((section) => {
 		const start = offset;
@@ -671,7 +682,7 @@ function Sections({ visible, cursor, query, resume, pdfNoteIds, onPick }: { visi
 			<Group key={section.id} label={section.label} count={section.items.length} hint={section.hint} action={section.action}>
 				{section.items.map((item, position) => (
 					<Option key={itemKey(item)} id={`global-search-${start + position}`} active={cursor === start + position} hint={rowHint(item, resume)} onClick={() => onPick(item)}>
-						<ItemRow item={item} pdfNoteIds={pdfNoteIds} query={query} resume={resume} />
+						<ItemRow item={item} pdfNoteIds={pdfNoteIds} documentKinds={documentKinds} query={query} resume={resume} />
 					</Option>
 				))}
 			</Group>

@@ -364,6 +364,42 @@ describe('global search', () => {
 		fireEvent.keyDown(searchbox(), { key: 'Enter' });
 		expect(await screen.findByRole('dialog', { name: 'Import a course' })).toBeTruthy();
 	});
+
+	it('labels PDF documents, includes course title on transcript hits, and shows loading on Transcripts tab', async () => {
+		vi.mocked(transport.search).mockResolvedValue({ notes: [], courses: [], lessons: [], flashcards: [], bookmarks: [] });
+		let resolveSub!: (value: { bytes: Uint8Array; total: number }) => void;
+		vi.spyOn(transport, 'readMediaSlice').mockReturnValueOnce(new Promise((resolve) => { resolveSub = resolve; }));
+		const catalog = {
+			complete: true,
+			looseFiles: [],
+			nodes: [{
+				title: 'Rust Systems', path: 'rust', role: 'course' as const, courseId: 'rust', files: [],
+				looseFiles: [{ name: 'Ownership Guide.pdf', path: 'rust/Ownership Guide.pdf', size: 100, mediaId: 'pdf-1', kind: 'material', availability: 'available' }],
+				children: [{
+					title: 'Intro', path: 'rust/intro', role: 'lesson' as const,
+					files: [{ name: 'intro.vtt', path: 'rust/intro.vtt', size: 60, mediaId: 'sub-1', kind: 'subtitle', availability: 'available' }],
+					looseFiles: [], children: []
+				}]
+			}]
+		};
+		renderApp('/', { catalog });
+		fireEvent.change(searchbox(), { target: { value: 'ownership' } });
+		await waitFor(() => expect(screen.queryByText('Searching…')).toBeNull());
+		const pdfOption = await within(screen.getByRole('listbox')).findByRole('option', { name: /Ownership.*Guide/i });
+		expect(pdfOption.textContent).toContain('PDF');
+		expect(pdfOption.querySelector('.lucide-file-text')).toBeTruthy();
+
+		// Switch to Transcripts while subtitle fetch is still pending: shows loading instead of empty state.
+		fireEvent.click(screen.getByRole('tab', { name: /Transcripts/i }));
+		expect(screen.getByText('Searching transcripts…')).toBeTruthy();
+		expect(screen.queryByText(/Nothing for/)).toBeNull();
+
+		// Resolve subtitle fetch: transcript hit includes both lesson title and course title.
+		const vtt = new TextEncoder().encode('WEBVTT\n\n00:00:04.000 --> 00:00:08.000\nRust ownership guarantees memory safety.\n');
+		await act(async () => { resolveSub({ bytes: vtt, total: vtt.length }); });
+		const cueOption = await within(screen.getByRole('listbox')).findByRole('option', { name: /guarantees memory safety/i });
+		expect(cueOption.textContent).toContain('Intro · Rust Systems');
+	});
 });
 
 describe('lessonModule', () => {
