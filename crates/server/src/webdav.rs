@@ -441,6 +441,7 @@ fn build_client_with_proxy(
     proxy: Option<reqwest::Proxy>,
 ) -> Result<Client, ()> {
     // Same provider as the rest of the server: `ring`, without OpenSSL or CMake.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let builder = Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
