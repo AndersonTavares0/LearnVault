@@ -12,6 +12,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Prevent Cargo from generating and caching multi-GB incremental state in CI.
+  CARGO_INCREMENTAL: '0'
+
 jobs:
   change-scope:
     name: Classify changed paths
