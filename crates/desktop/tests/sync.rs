@@ -605,3 +605,142 @@ fn revoked_course_note_stays_queued_until_access_is_restored() -> TestResult {
     assert_eq!(saved_content, "offline note during revocation");
     Ok(())
 }
+
+#[test]
+fn server_restore_rewinds_persisted_pull_cursor_and_avoids_repeated_replays() -> TestResult {
+    let desktop_dir = tempfile::tempdir()?;
+    let desktop_db = database(&desktop_dir.path().join("desktop.sqlite"));
+    let key1 =
+        learnvault_core::paths::relative_path_key("curso/aula1.mp4", KeyMode::for_host()).unwrap();
+    desktop_db.connection().execute_batch(&format!(
+        "INSERT INTO library (library_id, available) VALUES ('local-lib', 1);
+         INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability, content_hash)
+         VALUES ('local-m1', 'local-lib', 'curso/aula1.mp4', '{key1}', 4096, 1760000000, 'available', 'hash-shared');"
+    ))?;
+
+    let seed_server = |path: &std::path::Path| -> Result<Database, Box<dyn std::error::Error>> {
+        let db = database(path);
+        db.connection().execute_batch(&format!(
+            "INSERT INTO library (library_id, available) VALUES ('server-lib', 1);
+             INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability, content_hash)
+             VALUES ('server-m1', 'server-lib', 'curso/aula1.mp4', '{key1}', 4096, 1760000000, 'available', 'hash-shared');"
+        ))?;
+        Ok(db)
+    };
+
+    let server_dir = tempfile::tempdir()?;
+    let server_db = seed_server(&server_dir.path().join("server-before.sqlite"))?;
+    learnvault_core::push_operations_for_user(
+        &server_db,
+        "usr-1",
+        true,
+        "browser-device",
+        &[
+            SyncOperationInput {
+                op_id: "11111111-1111-4111-8111-111111111111".to_owned(),
+                client_at: 100,
+                payload: SyncPayload::Note {
+                    note_id: "srv-note-1".to_owned(),
+                    media_id: "server-m1".to_owned(),
+                    position_seconds: 10,
+                    content: "note 1".to_owned(),
+                    created_at: 100,
+                    updated_at: 100,
+                },
+            },
+            SyncOperationInput {
+                op_id: "22222222-2222-4222-8222-222222222222".to_owned(),
+                client_at: 110,
+                payload: SyncPayload::Note {
+                    note_id: "srv-note-2".to_owned(),
+                    media_id: "server-m1".to_owned(),
+                    position_seconds: 20,
+                    content: "note 2".to_owned(),
+                    created_at: 110,
+                    updated_at: 110,
+                },
+            },
+            SyncOperationInput {
+                op_id: "33333333-3333-4333-8333-333333333333".to_owned(),
+                client_at: 120,
+                payload: SyncPayload::Note {
+                    note_id: "srv-note-3".to_owned(),
+                    media_id: "server-m1".to_owned(),
+                    position_seconds: 30,
+                    content: "note 3".to_owned(),
+                    created_at: 120,
+                    updated_at: 120,
+                },
+            },
+        ],
+    )?;
+
+    let server_arc = std::sync::Arc::new(std::sync::Mutex::new(server_db));
+    let (url, stop) = spawn_test_server(server_arc.clone(), false);
+    let desktop_mutex = std::sync::Mutex::new(desktop_db);
+
+    let initial = sync::run(&desktop_mutex, &url, "learnvault_session=test")
+        .map_err(|err| format!("initial sync failed: {err:?}"))?;
+    assert_eq!(initial.pulled, 3);
+    assert_eq!(ok(sync::state(&desktop_mutex.lock().unwrap()))?.pull_cursor, 3);
+
+    // Replace the server database with an older backup containing only seq 1.
+    let restored_db = seed_server(&server_dir.path().join("server-restored.sqlite"))?;
+    learnvault_core::push_operations_for_user(
+        &restored_db,
+        "usr-1",
+        true,
+        "browser-device",
+        &[SyncOperationInput {
+            op_id: "11111111-1111-4111-8111-111111111111".to_owned(),
+            client_at: 100,
+            payload: SyncPayload::Note {
+                note_id: "srv-note-1".to_owned(),
+                media_id: "server-m1".to_owned(),
+                position_seconds: 10,
+                content: "note 1".to_owned(),
+                created_at: 100,
+                updated_at: 100,
+            },
+        }],
+    )?;
+    *server_arc.lock().unwrap() = restored_db;
+
+    let after_restore = sync::run(&desktop_mutex, &url, "learnvault_session=test")
+        .map_err(|err| format!("post-restore sync failed: {err:?}"))?;
+    assert_eq!(after_restore.pulled, 1);
+    assert_eq!(ok(sync::state(&desktop_mutex.lock().unwrap()))?.pull_cursor, 1);
+
+    // A second sync without new server operations must not replay from cursor 0 again.
+    let steady = sync::run(&desktop_mutex, &url, "learnvault_session=test")
+        .map_err(|err| format!("steady sync failed: {err:?}"))?;
+    assert_eq!(steady.pulled, 0);
+    assert_eq!(ok(sync::state(&desktop_mutex.lock().unwrap()))?.pull_cursor, 1);
+
+    // Subsequent new operations on the restored server sync incrementally.
+    learnvault_core::push_operations_for_user(
+        &server_arc.lock().unwrap(),
+        "usr-1",
+        true,
+        "browser-device",
+        &[SyncOperationInput {
+            op_id: "44444444-4444-4444-8444-444444444444".to_owned(),
+            client_at: 130,
+            payload: SyncPayload::Note {
+                note_id: "srv-note-4".to_owned(),
+                media_id: "server-m1".to_owned(),
+                position_seconds: 40,
+                content: "note 4".to_owned(),
+                created_at: 130,
+                updated_at: 130,
+            },
+        }],
+    )?;
+    let incremental = sync::run(&desktop_mutex, &url, "learnvault_session=test")
+        .map_err(|err| format!("incremental sync failed: {err:?}"))?;
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+
+    assert_eq!(incremental.pulled, 1);
+    assert_eq!(ok(sync::state(&desktop_mutex.lock().unwrap()))?.pull_cursor, 2);
+    Ok(())
+}

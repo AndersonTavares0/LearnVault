@@ -976,6 +976,24 @@ pub fn apply_operations(
     Ok(applied)
 }
 
+/// Resets the stored pull cursor to `0` so the next pull replays from the start of the
+/// remote journal (for example after the server is restored from an older backup).
+///
+/// Preserves the existing `device_id` and creates the row if it does not exist yet.
+pub fn reset_pull_cursor(db: &Database, owner_id: &str) -> Result<()> {
+    validate_owner(owner_id)?;
+    let conn = db.connection();
+    conn.execute(
+        "INSERT INTO sync_state (owner_id, device_id, pull_cursor, updated_at)
+         VALUES (?1, ?2, 0, ?3)
+         ON CONFLICT (owner_id) DO UPDATE SET
+             pull_cursor = 0,
+             updated_at = excluded.updated_at",
+        params![owner_id, crate::ids::new_sync_id(), now_unix_seconds()],
+    )?;
+    Ok(())
+}
+
 /// Reads the owner's local state, creating the device identity on the first call.
 pub fn sync_state(db: &Database, owner_id: &str) -> Result<SyncState> {
     validate_owner(owner_id)?;

@@ -376,11 +376,19 @@ pub fn run(
         if !checked_restore {
             checked_restore = true;
             if let Some(server_cursor) = batch.server_cursor
-                && server_cursor < cursor
+                && server_cursor < state.pull_cursor
             {
-                // Server was restored from an older backup; replay safely from cursor 0.
-                cursor = 0;
-                continue;
+                // Server was restored from an older backup; persist the cursor reset so
+                // subsequent syncs do not stay pinned at the pre-restore high-water mark.
+                {
+                    let db = database.lock().map_err(|_| SyncFailure::Local)?;
+                    learnvault_core::reset_pull_cursor(&db, LOCAL_OWNER_ID)
+                        .map_err(|_| SyncFailure::Local)?;
+                }
+                if cursor > 0 {
+                    cursor = 0;
+                    continue;
+                }
             }
         }
         let translated_items: Vec<SyncOperation> = batch
