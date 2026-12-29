@@ -7,6 +7,23 @@ import { basicLibrary, collectCspViolations, createTest, expectNoAxeViolations, 
 // Folded into server.spec.ts at cutover (#340).
 const test = createTest(basicLibrary);
 
+test('shows keyboard focus on study actions in forced colors', async ({ page, origin }) => {
+	await page.emulateMedia({ forcedColors: 'active' });
+	await signIn(page, origin);
+	const start = page.getByRole('link', { name: /^Start lesson/ });
+	await expect(start).toBeVisible({ timeout: 15_000 });
+	await page.keyboard.press('Tab');
+	await start.focus();
+	await expect(start).toBeFocused();
+	await expect(start).toHaveCSS('outline-style', 'solid');
+	await start.press('Enter');
+
+	const complete = page.getByRole('button', { name: 'Mark as completed' });
+	await complete.focus();
+	await expect(complete).toBeFocused();
+	await expect(complete).toHaveCSS('outline-style', 'solid');
+});
+
 test('wraps library status filters for mobile and keeps them keyboard accessible', async ({ page, origin }) => {
 	await signIn(page, origin);
 	await page.setViewportSize({ width: 320, height: 800 });
