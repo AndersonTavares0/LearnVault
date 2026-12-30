@@ -690,6 +690,10 @@ mod windows_open_tests {
         std::fs::write(outside.join("video.mp4"), b"synthetic video")?;
         let link = root.join("Course/Alias");
         if std::os::windows::fs::symlink_dir(&outside, &link).is_err() {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "this test must not skip in CI"
+            );
             eprintln!("skipped: creating a directory link requires Windows privileges");
             return Ok(());
         }
@@ -712,6 +716,10 @@ mod windows_open_tests {
         std::fs::create_dir_all(&outside)?;
         std::fs::write(outside.join("video.mp4"), b"synthetic video")?;
         if std::os::windows::fs::symlink_dir(&outside, &root_link).is_err() {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "this test must not skip in CI"
+            );
             eprintln!("skipped: creating a directory link requires Windows privileges");
             return Ok(());
         }

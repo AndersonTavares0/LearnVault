@@ -55,6 +55,8 @@ export async function openLesson(page: Page, lesson: Lesson) {
 
 /** Sets the app theme regardless of the current or system theme. */
 export async function setTheme(page: Page, theme: 'light' | 'dark') {
+	// Reduced motion turns transitions off, so a following axe scan never measures a mid-fade colour.
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	const html = page.locator('html');
 	if ((await html.getAttribute('data-theme')) !== theme) {
 		await page.getByRole('button', { name: theme === 'dark' ? 'Switch to the dark theme' : 'Switch to the light theme' }).click();
