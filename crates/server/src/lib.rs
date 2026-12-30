@@ -13,6 +13,7 @@ mod catalog;
 mod config;
 mod courses;
 mod covers;
+mod failed_probes;
 mod health;
 mod indexing;
 mod media;
