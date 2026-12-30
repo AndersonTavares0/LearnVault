@@ -208,6 +208,13 @@ impl Database {
                     ("created_at", "BINARY"),
                 ],
             )?
+            || !index_matches(
+                &self.conn,
+                "subtitle_cue",
+                Some("subtitle_cue_media_idx"),
+                false,
+                &[("media_id", "BINARY"), ("start_ms", "BINARY")],
+            )?
         {
             return Ok(false);
         }
@@ -689,7 +696,7 @@ struct TableDefinition {
     columns: &'static [(&'static str, &'static str, bool, Option<&'static str>, i64)],
 }
 
-/// FTS5 virtual tables created by schema versions 13 and 22.
+/// FTS5 virtual tables created by schema versions 13, 22 and 26.
 const REQUIRED_FTS_TABLES: &[&str] = &[
     "study_note_fts",
     "media_fts",
@@ -697,6 +704,7 @@ const REQUIRED_FTS_TABLES: &[&str] = &[
     "flashcard_fts",
     "media_bookmark_fts",
     "pdf_annotation_fts",
+    "subtitle_cue_fts",
 ];
 
 const REQUIRED_TABLES: &[TableDefinition] = &[
@@ -1012,6 +1020,25 @@ const REQUIRED_TABLES: &[TableDefinition] = &[
             ("deleted_at", "INTEGER", true, None, 0),
         ],
     },
+    TableDefinition {
+        name: "subtitle_cue",
+        columns: &[
+            ("cue_id", "INTEGER", false, None, 1),
+            ("media_id", "TEXT", true, None, 0),
+            ("start_ms", "INTEGER", true, None, 0),
+            ("end_ms", "INTEGER", true, None, 0),
+            ("text", "TEXT", true, None, 0),
+        ],
+    },
+    TableDefinition {
+        name: "subtitle_index",
+        columns: &[
+            ("media_id", "TEXT", true, None, 1),
+            ("indexed_mtime", "INTEGER", true, None, 0),
+            ("indexed_size", "INTEGER", true, None, 0),
+            ("indexed_at", "INTEGER", true, None, 0),
+        ],
+    },
 ];
 
 fn definition_matches(conn: &Connection, definition: &TableDefinition) -> Result<bool> {
@@ -1174,6 +1201,12 @@ fn expected_checks(table: &str) -> &'static [&'static str] {
             "length(trim(course_id)) > 0 and length(course_id) <= 256",
             "description is null or length(description) <= 2000",
         ],
+        "subtitle_cue" => &[
+            "start_ms >= 0",
+            "end_ms >= start_ms",
+            "length(trim(text)) > 0",
+        ],
+        "subtitle_index" => &["indexed_mtime >= 0", "indexed_size >= 0"],
         "media_bookmark" => &[
             "position_seconds >= 0",
             "length(trim(label)) > 0 and length(label) <= 200",
@@ -1211,6 +1244,8 @@ fn expected_foreign_keys(
         "pdf_annotation" => &[("media_id", "media", "media_id", "NO ACTION")],
         "flashcard" => &[("media_id", "media", "media_id", "NO ACTION")],
         "media_bookmark" => &[("media_id", "media", "media_id", "NO ACTION")],
+        "subtitle_cue" => &[("media_id", "media", "media_id", "NO ACTION")],
+        "subtitle_index" => &[("media_id", "media", "media_id", "NO ACTION")],
         "user_course_access" => &[("user_id", "user", "user_id", "CASCADE")],
         _ => &[],
     }

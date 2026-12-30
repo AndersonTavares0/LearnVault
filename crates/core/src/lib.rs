@@ -35,6 +35,7 @@ pub mod search;
 pub mod source;
 pub mod structure;
 pub mod study;
+pub mod subtitles;
 pub mod sync;
 pub mod titles;
 
@@ -104,8 +105,8 @@ pub use roots::{
 pub use scanner::{MediaKind, ScanOutcome, ScannedFile, scan};
 pub use search::{
     MAX_SEARCH_QUERY_CHARS, MAX_SEARCH_RESULTS, MIN_SEARCH_QUERY_CHARS, SearchBookmarkHit,
-    SearchFlashcardHit, SearchLessonHit, SearchNoteHit, SearchResults, fts_query, search,
-    sync_course_index,
+    SearchFlashcardHit, SearchLessonHit, SearchNoteHit, SearchResults, SearchSubtitleHit,
+    fts_query, search, sync_course_index,
 };
 pub use source::{
     CourseSource, LocalSource, MAX_SOURCE_READ, SourceEntry, SourceError, SourceResult, scan_source,
@@ -124,6 +125,9 @@ pub use study::{
     set_lesson_favorite, study_note_media_id, study_note_media_id_for_owner, study_page,
     study_progress, study_summary, study_summary_on, undo_flashcard_review, update_flashcard,
     update_study_note,
+};
+pub use subtitles::{
+    MAX_SUBTITLE_BYTES, ParsedCue, SubtitleIndexSummary, index_subtitles, parse_subtitle_cues,
 };
 pub use sync::{
     DEFAULT_RETENTION_SECS, MAX_PULL_BATCH, MAX_SYNC_BATCH, MAX_SYNC_ID_CHARS,

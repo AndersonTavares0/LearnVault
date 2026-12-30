@@ -1,0 +1,463 @@
+//! On-demand indexing of subtitle files for global FTS5 search.
+//!
+//! Only the course's own `.vtt` and `.srt` files are read, through the confined opener
+//! shared with media streaming, and each file is capped at [`MAX_SUBTITLE_BYTES`]. The
+//! library stays read-only: the bytes are parsed into cue rows and the original file is
+//! never written, moved, renamed or duplicated.
+//!
+//! Indexing is incremental. `subtitle_index` records the `(mtime, size)` of every file
+//! that was examined; unchanged files are skipped without opening them. Files that are
+//! missing, explicitly removed, too large or no longer an indexable subtitle lose their
+//! cue rows and state. The external-content FTS5 table follows `subtitle_cue` through
+//! triggers, so deletes and replacements never leave stale matches behind.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::Path;
+
+use rusqlite::{Connection, params};
+
+use crate::db::{Database, now_unix_seconds};
+use crate::error::Result;
+use crate::media::open_confined_file;
+use crate::scanner::{MediaKind, classify};
+
+/// Maximum subtitle file size read for indexing, in bytes.
+pub const MAX_SUBTITLE_BYTES: u64 = 1_000_000;
+
+/// A single subtitle cue parsed from a course file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedCue {
+    /// Cue start in milliseconds from the beginning of the lesson.
+    pub start_ms: i64,
+    /// Cue end in milliseconds from the beginning of the lesson.
+    pub end_ms: i64,
+    /// Plain cue text (markup and control tags removed).
+    pub text: String,
+}
+
+/// Summary of one subtitle indexing pass.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SubtitleIndexSummary {
+    /// Files parsed and written in this pass.
+    pub indexed: usize,
+    /// Cue rows written across those files.
+    pub cues: usize,
+    /// Files skipped because their `(mtime, size)` already matched.
+    pub unchanged: usize,
+    /// Media rows whose stale cue/index state was removed.
+    pub cleared: usize,
+    /// Files that could not be opened or read and stay queued for the next scan.
+    pub unreadable: usize,
+}
+
+/// Indexes the subtitle files of one library in its own transaction.
+pub fn index_subtitles(
+    db: &mut Database,
+    library_id: &str,
+    root: &Path,
+) -> Result<SubtitleIndexSummary> {
+    let tx = db.conn.transaction()?;
+    let summary = index_subtitles_in(&tx, library_id, root)?;
+    tx.commit()?;
+    Ok(summary)
+}
+
+/// Indexes subtitles inside the rescan transaction, before the scan commits.
+pub(crate) fn index_subtitles_in(
+    conn: &Connection,
+    library_id: &str,
+    root: &Path,
+) -> Result<SubtitleIndexSummary> {
+    let mut summary = SubtitleIndexSummary::default();
+
+    let media = {
+        let mut statement = conn.prepare(
+            "SELECT m.media_id, m.relative_path, m.size, m.mtime,
+                    m.availability = 'available',
+                    EXISTS (SELECT 1 FROM media_removal r
+                             WHERE r.library_id = m.library_id AND r.media_id = m.media_id)
+             FROM media m
+             WHERE m.library_id = ?1
+               AND (
+                   (m.availability = 'available'
+                    AND NOT EXISTS (SELECT 1 FROM media_removal r
+                                     WHERE r.library_id = m.library_id AND r.media_id = m.media_id)
+                    AND (lower(m.relative_path) LIKE '%.vtt' OR lower(m.relative_path) LIKE '%.srt'))
+                   OR EXISTS (SELECT 1 FROM subtitle_index s WHERE s.media_id = m.media_id)
+                   OR EXISTS (SELECT 1 FROM subtitle_cue c WHERE c.media_id = m.media_id)
+               )
+             ORDER BY m.relative_path_key",
+        )?;
+        let rows = statement.query_map(params![library_id], |row| {
+            Ok(MediaRow {
+                media_id: row.get(0)?,
+                relative_path: row.get(1)?,
+                size: row.get(2)?,
+                mtime: row.get(3)?,
+                available: row.get::<_, i64>(4)? != 0,
+                removed: row.get::<_, i64>(5)? != 0,
+            })
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+
+    let states = {
+        let mut statement = conn.prepare(
+            "SELECT s.media_id, s.indexed_mtime, s.indexed_size
+             FROM subtitle_index s
+             JOIN media m ON m.media_id = s.media_id
+             WHERE m.library_id = ?1",
+        )?;
+        let rows = statement.query_map(params![library_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                (row.get::<_, i64>(1)?, row.get::<_, i64>(2)?),
+            ))
+        })?;
+        rows.collect::<rusqlite::Result<HashMap<_, _>>>()?
+    };
+
+    for row in media {
+        let indexable = row.available
+            && !row.removed
+            && row.size >= 0
+            && row.mtime >= 0
+            && classify(file_name(&row.relative_path), row.size as u64) == MediaKind::Subtitle
+            && is_indexable_subtitle(&row.relative_path);
+        if !indexable {
+            if clear_subtitle(conn, &row.media_id)? {
+                summary.cleared += 1;
+            }
+            continue;
+        }
+        if states.get(&row.media_id) == Some(&(row.mtime, row.size)) {
+            summary.unchanged += 1;
+            continue;
+        }
+        match read_subtitle_file(root, &row.relative_path) {
+            SubtitleRead::Unreadable => {
+                // Keep any previous rows and state so the next scan retries the file.
+                summary.unreadable += 1;
+            }
+            SubtitleRead::TooLarge => {
+                if clear_subtitle(conn, &row.media_id)? {
+                    summary.cleared += 1;
+                }
+                write_subtitle_state(conn, &row.media_id, row.mtime, row.size)?;
+            }
+            SubtitleRead::Parsed(cues) => {
+                replace_subtitle(conn, &row.media_id, &cues, row.mtime, row.size)?;
+                summary.indexed += 1;
+                summary.cues += cues.len();
+            }
+        }
+    }
+
+    Ok(summary)
+}
+
+struct MediaRow {
+    media_id: String,
+    relative_path: String,
+    size: i64,
+    mtime: i64,
+    available: bool,
+    removed: bool,
+}
+
+enum SubtitleRead {
+    Parsed(Vec<ParsedCue>),
+    TooLarge,
+    Unreadable,
+}
+
+fn clear_subtitle(conn: &Connection, media_id: &str) -> Result<bool> {
+    let cues = conn.execute(
+        "DELETE FROM subtitle_cue WHERE media_id = ?1",
+        params![media_id],
+    )?;
+    let state = conn.execute(
+        "DELETE FROM subtitle_index WHERE media_id = ?1",
+        params![media_id],
+    )?;
+    Ok(cues > 0 || state > 0)
+}
+
+fn replace_subtitle(
+    conn: &Connection,
+    media_id: &str,
+    cues: &[ParsedCue],
+    mtime: i64,
+    size: i64,
+) -> Result<()> {
+    conn.execute(
+        "DELETE FROM subtitle_cue WHERE media_id = ?1",
+        params![media_id],
+    )?;
+    {
+        let mut insert = conn.prepare(
+            "INSERT INTO subtitle_cue (media_id, start_ms, end_ms, text)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for cue in cues {
+            insert.execute(params![media_id, cue.start_ms, cue.end_ms, cue.text])?;
+        }
+    }
+    write_subtitle_state(conn, media_id, mtime, size)
+}
+
+fn write_subtitle_state(conn: &Connection, media_id: &str, mtime: i64, size: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO subtitle_index (media_id, indexed_mtime, indexed_size, indexed_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (media_id) DO UPDATE SET
+             indexed_mtime = excluded.indexed_mtime,
+             indexed_size = excluded.indexed_size,
+             indexed_at = excluded.indexed_at",
+        params![media_id, mtime, size, now_unix_seconds()],
+    )?;
+    Ok(())
+}
+
+fn read_subtitle_file(root: &Path, relative_path: &str) -> SubtitleRead {
+    let file = match open_confined_file(root, relative_path) {
+        Ok(file) => file,
+        Err(_) => return SubtitleRead::Unreadable,
+    };
+    let length = match file.metadata() {
+        Ok(metadata) => metadata.len(),
+        Err(_) => return SubtitleRead::Unreadable,
+    };
+    if length > MAX_SUBTITLE_BYTES {
+        return SubtitleRead::TooLarge;
+    }
+    let mut bytes = Vec::with_capacity(length as usize);
+    if file
+        .take(MAX_SUBTITLE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        return SubtitleRead::Unreadable;
+    }
+    if bytes.len() as u64 > MAX_SUBTITLE_BYTES {
+        return SubtitleRead::TooLarge;
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let format = extension(relative_path).unwrap_or_default();
+    SubtitleRead::Parsed(parse_subtitle_cues(format, &text))
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn extension(path: &str) -> Option<&str> {
+    file_name(path)
+        .rsplit_once('.')
+        .map(|(_, extension)| extension)
+}
+
+fn is_indexable_subtitle(path: &str) -> bool {
+    extension(path)
+        .is_some_and(|value| value.eq_ignore_ascii_case("vtt") || value.eq_ignore_ascii_case("srt"))
+}
+
+/// Parses `.vtt` or `.srt` text into non-empty cues with millisecond timestamps.
+///
+/// Other formats and malformed timing lines are ignored rather than failing the scan.
+#[must_use]
+pub fn parse_subtitle_cues(format: &str, text: &str) -> Vec<ParsedCue> {
+    let format = format.to_ascii_lowercase();
+    if format != "vtt" && format != "srt" {
+        return Vec::new();
+    }
+    let normalized = text
+        .trim_start_matches('\u{feff}')
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    let lines: Vec<&str> = normalized.lines().collect();
+    let mut cues = Vec::new();
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index].trim();
+        if line.is_empty() {
+            index += 1;
+            continue;
+        }
+        if format == "vtt"
+            && (line.starts_with("WEBVTT")
+                || line.starts_with("NOTE")
+                || line.starts_with("STYLE")
+                || line.starts_with("REGION"))
+        {
+            index += 1;
+            while index < lines.len() && !lines[index].trim().is_empty() {
+                index += 1;
+            }
+            continue;
+        }
+        let timing_index = if parse_timing(line).is_some() {
+            Some(index)
+        } else if index + 1 < lines.len() && parse_timing(lines[index + 1].trim()).is_some() {
+            Some(index + 1)
+        } else {
+            None
+        };
+        let Some(timing_index) = timing_index else {
+            index += 1;
+            continue;
+        };
+        let Some((start_ms, end_ms)) = parse_timing(lines[timing_index].trim()) else {
+            index = timing_index + 1;
+            continue;
+        };
+        index = timing_index + 1;
+        let mut cue_lines = Vec::new();
+        while index < lines.len() {
+            let text_line = lines[index].trim();
+            if text_line.is_empty() || parse_timing(text_line).is_some() {
+                break;
+            }
+            cue_lines.push(text_line);
+            index += 1;
+        }
+        let text = clean_cue_text(&cue_lines);
+        if !text.is_empty() && end_ms >= start_ms {
+            cues.push(ParsedCue {
+                start_ms,
+                end_ms,
+                text,
+            });
+        }
+    }
+    cues
+}
+
+fn parse_timing(line: &str) -> Option<(i64, i64)> {
+    let (start, rest) = line.split_once("-->")?;
+    let end = rest.split_whitespace().next()?;
+    let start_ms = parse_timestamp_ms(start.trim())?;
+    let end_ms = parse_timestamp_ms(end)?;
+    Some((start_ms, end_ms))
+}
+
+fn parse_timestamp_ms(value: &str) -> Option<i64> {
+    let normalized = value.replace(',', ".");
+    let parts: Vec<&str> = normalized.split(':').collect();
+    let (hours, minutes, seconds) = match parts.as_slice() {
+        [minutes, seconds] => (0_u64, parse_part(minutes)?, *seconds),
+        [hours, minutes, seconds] => (parse_part(hours)?, parse_part(minutes)?, *seconds),
+        _ => return None,
+    };
+    let (seconds, millis) = seconds.split_once('.')?;
+    let seconds: u64 = parse_part(seconds)?;
+    if minutes >= 60 || seconds >= 60 {
+        return None;
+    }
+    let millis = match millis.len() {
+        1 => parse_part(millis)? * 100,
+        2 => parse_part(millis)? * 10,
+        3 => parse_part(millis)?,
+        _ => return None,
+    };
+    let total = hours
+        .checked_mul(3_600_000)?
+        .checked_add(minutes * 60_000)?
+        .checked_add(seconds * 1_000)?
+        .checked_add(millis)?;
+    i64::try_from(total).ok()
+}
+
+fn parse_part(value: &str) -> Option<u64> {
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
+}
+
+fn clean_cue_text(lines: &[&str]) -> String {
+    let mut cleaned = lines
+        .iter()
+        .map(|line| strip_markup(line).trim().to_owned())
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>();
+    cleaned.retain(|line| !line.is_empty());
+    cleaned.join("\n")
+}
+
+fn strip_markup(value: &str) -> String {
+    let chars: Vec<char> = value.chars().collect();
+    let mut stripped = String::with_capacity(value.len());
+    let mut index = 0;
+    while index < chars.len() {
+        if chars[index] == '<' {
+            if let Some(close) = chars[index + 1..].iter().position(|&next| next == '>') {
+                index += close + 2;
+                continue;
+            }
+        } else if chars[index] == '{'
+            && chars.get(index + 1) == Some(&'\\')
+            && let Some(close) = chars[index + 2..].iter().position(|&next| next == '}')
+        {
+            index += close + 3;
+            continue;
+        }
+        stripped.push(chars[index]);
+        index += 1;
+    }
+    stripped
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ParsedCue, parse_subtitle_cues};
+
+    #[test]
+    fn parses_vtt_cues_without_header_notes_or_markup() {
+        let vtt = "WEBVTT\n\nNOTE a comment\n\n00:00:01.500 --> 00:00:03.250 align:start\n<v Ana>Olá &amp; <b>mundo</b></v>\n\n01:02.000 --> 01:04.000\nSecond\nline\n";
+        assert_eq!(
+            parse_subtitle_cues("vtt", vtt),
+            vec![
+                ParsedCue {
+                    start_ms: 1_500,
+                    end_ms: 3_250,
+                    text: "Olá & mundo".to_owned(),
+                },
+                ParsedCue {
+                    start_ms: 62_000,
+                    end_ms: 64_000,
+                    text: "Second\nline".to_owned(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_srt_cues_with_commas_and_ignores_bad_timings() {
+        let srt = "1\r\n00:00:00,250 --> 00:00:02,000\r\n{\\an8}Programação\r\n\r\n2\r\nnot a timing\r\n\r\n3\r\n00:00:05,000 --> 00:00:04,000\r\nBackwards\r\n";
+        assert_eq!(
+            parse_subtitle_cues("srt", srt),
+            vec![ParsedCue {
+                start_ms: 250,
+                end_ms: 2_000,
+                text: "Programação".to_owned(),
+            }]
+        );
+    }
+
+    #[test]
+    fn ignores_unsupported_formats_and_empty_cues() {
+        assert!(parse_subtitle_cues("ass", "Dialogue: x").is_empty());
+        assert!(
+            parse_subtitle_cues("vtt", "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<b></b>\n")
+                .is_empty()
+        );
+    }
+}
