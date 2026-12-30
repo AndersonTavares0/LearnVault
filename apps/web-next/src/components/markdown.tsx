@@ -96,7 +96,9 @@ export function Markdown({ text, className, untrustedText }: { text: string; cla
 				if (block.kind === 'list') return <MarkdownList key={index} block={block} />;
 				if (block.kind === 'code') {
 					return (
-						<pre key={index} className="max-w-full overflow-x-auto rounded-lg border border-[var(--study-rule)] bg-panel p-3 font-mono text-xs leading-relaxed text-foreground">
+						// Wide code scrolls sideways, so the keyboard needs a way in.
+						// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+						<pre key={index} tabIndex={0} className="max-w-full overflow-x-auto rounded-lg border border-[var(--study-rule)] bg-panel p-3 font-mono text-xs leading-relaxed text-foreground">
 							<code className="[overflow-wrap:normal]">{block.code}</code>
 						</pre>
 					);

@@ -32,7 +32,7 @@ describe('indexing indicator', () => {
 		expect(region.textContent).toContain('Indexing your library');
 		expect(region.textContent).toContain('12 files seen');
 		expect(region.textContent).toContain('3 added');
-		expect(region.textContent).toContain('0 removed');
+		expect(region.textContent).not.toContain('removed');
 		expect(region.textContent).toContain('Covers and durations ready for 1 of 2 courses.');
 
 		fireEvent.click(screen.getByRole('button', { name: 'Cancel indexing' }));
@@ -52,7 +52,8 @@ describe('indexing indicator', () => {
 		const catalog = vi.spyOn(transport, 'catalog');
 
 		renderApp('/', { user: admin });
-		await screen.findByRole('region', { name: 'Library indexing' });
+		const region = await screen.findByRole('region', { name: 'Library indexing' });
+		expect(region.textContent).not.toMatch(/ 0 (added|changed|removed)/);
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		expect(catalog).not.toHaveBeenCalled();
 	});
