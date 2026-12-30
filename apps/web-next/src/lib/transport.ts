@@ -38,6 +38,8 @@ const fetch = async (...call: [url: string, init?: RequestInit]): Promise<Respon
 	}
 	return response;
 };
+/** The same request, for a client that lives outside this file (lib/ai.ts). */
+export { fetch as accountFetch };
 
 /** Ends a read that hangs, where the browser can. */
 const timeoutSignal = (ms: number): RequestInit | undefined =>
