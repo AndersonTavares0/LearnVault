@@ -92,6 +92,65 @@ The application stores a custom cover itself: on the server in `covers/<id>.cove
 
 Top-level course nodes carry `cover_version` when a cover exists, and the SPA appends it as `?v=` to bust its cache. A missing cover or unknown course ID returns `404` with an empty body.
 
+## On-demand Transcription
+
+Server only, for lessons of local courses, and only when the operator
+[configured it](../operations/distribution.md#on-demand-transcription). `{id}` is the lesson's
+`media_id`. Every route needs a session without a pending credential change (`401` with an empty
+body, `403 credentials_change_required`) and can answer `503` when the server is busy. An unknown
+lesson and a course the account was not granted answer alike. Errors are `{ "error": "<code>" }`.
+Responses are `private, no-store`.
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/media/{id}/transcription` | Session | Status object below. `404 media_not_found` |
+| `POST` | `/api/media/{id}/transcription` | Admin, or `can_transcribe` with course access (same origin) | Body `{ "language": "auto" }`; `{}` means `auto`. Starts a job and returns `202` with the status object |
+| `DELETE` | `/api/media/{id}/transcription` | The job's starter or an admin (same origin) | Cancels the running job. Answers `204` after its process ended. `404 no_job`, `404 media_not_found`, `403 transcription_not_permitted` |
+| `GET` | `/api/media/{id}/transcription.vtt` | Session with course access | The finished track as `text/vtt; charset=utf-8`. `404 track_not_found` |
+| `DELETE` | `/api/admin/media/{id}/transcription` | Admin Session (same origin) | Deletes the finished track and its search entries. `204`, `404 track_not_found`, `403 transcription_not_permitted` |
+
+Status object:
+
+```json
+{
+  "available": true,
+  "can_generate": false,
+  "languages": ["auto", "de", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "ru", "zh"],
+  "track": { "language": "pt", "created_at": 1767000000, "url": "/api/media/{id}/transcription.vtt" },
+  "job": { "percent": 45, "language": "auto", "can_cancel": true },
+  "last_error": null
+}
+```
+
+- `available`: transcription is configured and this account may use it.
+- `can_generate`: a start would be accepted when no other job is running. It is `false` while this
+  lesson has a job, when the lesson has a `.vtt` or `.srt` with cues, when the file is missing,
+  removed or remote, and for non-admins once a track exists. Only an admin regenerates, and the old
+  track stays until the new one is ready.
+- `track`: the finished track, or `null`. It is `null` while the file is missing and is deleted when
+  the file's content changes. A renamed file keeps it. It stays selectable if a subtitle file is
+  added later. `language` is the requested code, or the detected one for `auto` (`auto` when
+  `whisper-cli` reported none).
+- `job`: the running job of this lesson, or `null`. `percent` is `0` while the audio is extracted.
+  Poll this route for progress.
+- `last_error`: why the last job of this lesson ended without a track, or `null`. It is kept in
+  memory until the next start: `source_changed`, `audio_extraction_failed`, `audio_too_large`,
+  `transcription_failed`, `output_too_large`, `no_speech`, `timed_out` or `internal_error`.
+  Cancelling is not an error.
+
+`POST` refusals, in the order they are checked: `403 csrf_failed`, `400 invalid_request`,
+`404 media_not_found`, `501 transcription_unavailable`, `403 transcription_not_permitted`,
+`422 invalid_language`, `422 unsupported_media`, `409 subtitle_exists`, `409 track_exists`,
+`409 transcription_busy`. The busy answer names the running lesson only to an account that may see
+its course, and `running` is `null` otherwise:
+
+```json
+{
+  "error": "transcription_busy",
+  "running": { "media_id": "...", "course_id": "...", "lesson_title": "...", "percent": 45 }
+}
+```
+
 ## Remote Course Sources (WebDAV and SMB)
 
 A remote source is a read-only course tree served by WebDAV or SMB. Administrators configure it
@@ -423,4 +482,4 @@ On success the previous database is kept next to the live one as `<name>.rollbac
 | --- | --- | --- | --- |
 | `GET` | `/api/search?q=<text>&limit=<n>` | Session | Returns the session user's notes, flashcards and bookmarks (PDF annotations included), shared course/lesson title matches and matching subtitle cues, grouped as `notes`, `courses`, `lessons`, `flashcards`, `bookmarks` and `subtitles`. Courses from remote sources are included. Notes include a highlighted `snippet` and the lesson position; queries shorter than two characters return empty groups. |
 
-The `subtitles` group lists cues from available, non-removed `.vtt` and `.srt` files sized at most 1 MB in registered local, WebDAV and SMB courses the caller can access. Remote subtitles are indexed during a source refresh within its existing time limit. Unreadable tracks and tracks that did not fit within the time limit are retried on a later refresh. Each entry has `cue_id`, `subtitle_name` (the subtitle basename), `media_id` (the owning lesson media), `course_id`, `course_title`, `lesson_path` and `lesson_title` of that owning lesson, `start_ms`, `end_ms` (milliseconds) and a highlighted `snippet`. Hits whose subtitle cannot be mapped to an available, non-removed owning lesson are omitted.
+The `subtitles` group lists cues from available, non-removed `.vtt` and `.srt` files sized at most 1 MB in registered local, WebDAV and SMB courses the caller can access. Remote subtitles are indexed during a source refresh within its existing time limit. Unreadable tracks and tracks that did not fit within the time limit are retried on a later refresh. Each entry has `cue_id`, `subtitle_name` (the subtitle basename), `media_id` (the owning lesson media), `course_id`, `course_title`, `lesson_path` and `lesson_title` of that owning lesson, `start_ms`, `end_ms` (milliseconds) and a highlighted `snippet`. Hits whose subtitle cannot be mapped to an available, non-removed owning lesson are omitted. Cues of [generated tracks](#on-demand-transcription) are listed too; their `subtitle_name` is the lesson's file name.

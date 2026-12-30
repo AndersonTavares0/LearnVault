@@ -36,6 +36,40 @@ pub struct ParsedCue {
     pub text: String,
 }
 
+/// Fingerprint of one available local audio or video file that can be transcribed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranscriptionSource {
+    /// Course containing the source file.
+    pub library_id: String,
+    /// Opaque media identity used by the player and subtitle cues.
+    pub media_id: String,
+    /// Current path inside the course root.
+    pub relative_path: String,
+    /// Current source size in bytes.
+    pub size: i64,
+    /// Current source modification time in Unix seconds.
+    pub mtime: i64,
+    /// Sampled SHA-256 content identity, when the scanner has computed it.
+    pub content_hash: Option<String>,
+}
+
+/// Durable metadata for a generated subtitle track.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneratedSubtitle {
+    /// Opaque identity of the playable media that owns this track.
+    pub media_id: String,
+    /// Source size captured when the track was generated.
+    pub size: i64,
+    /// Source modification time captured when the track was generated.
+    pub mtime: i64,
+    /// Source content identity captured when the track was generated, when available.
+    pub content_hash: Option<String>,
+    /// Whisper language code, or `auto`.
+    pub language: String,
+    /// Creation time in Unix seconds.
+    pub created_at: i64,
+}
+
 /// Summary of one subtitle indexing pass.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SubtitleIndexSummary {
@@ -75,6 +109,299 @@ pub enum RemoteSubtitleRead {
     TooLarge,
     /// The source failed or returned a short/changed response.
     Unreadable,
+}
+
+/// Finds a current local audio or video source by its stable media identity.
+pub fn transcription_source(db: &Database, media_id: &str) -> Result<Option<TranscriptionSource>> {
+    transcription_source_in(db.connection(), media_id)
+}
+
+fn transcription_source_in(
+    conn: &Connection,
+    media_id: &str,
+) -> Result<Option<TranscriptionSource>> {
+    let source = conn
+        .query_row(
+            "SELECT m.media_id, m.library_id, m.relative_path, m.size, m.mtime, m.content_hash
+             FROM media m
+             WHERE m.media_id = ?1 AND m.availability = 'available'
+               AND NOT EXISTS (SELECT 1 FROM media_removal r
+                                WHERE r.library_id = m.library_id AND r.media_id = m.media_id)",
+            [media_id],
+            |row| {
+                Ok(TranscriptionSource {
+                    media_id: row.get(0)?,
+                    library_id: row.get(1)?,
+                    relative_path: row.get(2)?,
+                    size: row.get(3)?,
+                    mtime: row.get(4)?,
+                    content_hash: row.get(5)?,
+                })
+            },
+        )
+        .optional()?;
+    Ok(source.filter(|source| {
+        source.size >= 0
+            && source.mtime >= 0
+            && classify(file_name(&source.relative_path), source.size as u64) == MediaKind::Media
+            && crate::rescan::is_probable_av_extension(&source.relative_path)
+    }))
+}
+
+/// Returns generated-track metadata without exposing cues for a missing or removed source.
+/// A changed available source invalidates the track and its FTS rows before returning `None`.
+pub fn available_generated_subtitle(
+    db: &mut Database,
+    media_id: &str,
+) -> Result<Option<GeneratedSubtitle>> {
+    let tx = db.conn.transaction()?;
+    let track = read_generated_subtitle(&tx, media_id)?;
+    let Some(track) = track else {
+        tx.commit()?;
+        return Ok(None);
+    };
+    let current = tx
+        .query_row(
+            "SELECT m.size, m.mtime, m.content_hash, m.availability,
+                    EXISTS (SELECT 1 FROM media_removal r
+                             WHERE r.library_id = m.library_id AND r.media_id = m.media_id)
+             FROM media m WHERE m.media_id = ?1",
+            [media_id],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)? != 0,
+                ))
+            },
+        )
+        .optional()?;
+    match current {
+        Some((size, mtime, content_hash, availability, false)) if availability == "available" => {
+            if same_source_fingerprint(
+                track.size,
+                track.mtime,
+                track.content_hash.as_deref(),
+                size,
+                mtime,
+                content_hash.as_deref(),
+            ) {
+                tx.commit()?;
+                Ok(Some(track))
+            } else {
+                clear_generated_subtitle_in(&tx, media_id)?;
+                tx.commit()?;
+                Ok(None)
+            }
+        }
+        _ => {
+            // Missing and explicitly removed media keep their generated rows on disk, but
+            // they remain invisible until the original lesson is available again.
+            tx.commit()?;
+            Ok(None)
+        }
+    }
+}
+
+/// Returns the generated track metadata stored for a media identity, if any.
+pub fn generated_subtitle(db: &Database, media_id: &str) -> Result<Option<GeneratedSubtitle>> {
+    read_generated_subtitle(db.connection(), media_id)
+}
+
+fn read_generated_subtitle(conn: &Connection, media_id: &str) -> Result<Option<GeneratedSubtitle>> {
+    Ok(conn
+        .query_row(
+            "SELECT media_id, size, mtime, content_hash, language, created_at
+             FROM generated_subtitle WHERE media_id = ?1",
+            [media_id],
+            |row| {
+                Ok(GeneratedSubtitle {
+                    media_id: row.get(0)?,
+                    size: row.get(1)?,
+                    mtime: row.get(2)?,
+                    content_hash: row.get(3)?,
+                    language: row.get(4)?,
+                    created_at: row.get(5)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// Returns the indexed cues stored against a playable media identity.
+pub fn generated_subtitle_cues(db: &Database, media_id: &str) -> Result<Vec<ParsedCue>> {
+    let mut statement = db.connection().prepare(
+        "SELECT start_ms, end_ms, text FROM subtitle_cue
+         WHERE media_id = ?1 ORDER BY start_ms, cue_id",
+    )?;
+    let rows = statement.query_map([media_id], |row| {
+        Ok(ParsedCue {
+            start_ms: row.get(0)?,
+            end_ms: row.get(1)?,
+            text: row.get(2)?,
+        })
+    })?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(Into::into)
+}
+
+/// Whether a physical subtitle media identity has at least one usable indexed cue.
+pub fn has_subtitle_cues(db: &Database, media_id: &str) -> Result<bool> {
+    Ok(db.connection().query_row(
+        "SELECT EXISTS (SELECT 1 FROM subtitle_cue WHERE media_id = ?1)",
+        [media_id],
+        |row| row.get::<_, i64>(0),
+    )? != 0)
+}
+
+/// Renders cues as a WebVTT document.
+#[must_use]
+pub fn render_webvtt(cues: &[ParsedCue]) -> String {
+    let time = |ms: i64| {
+        format!(
+            "{:02}:{:02}:{:02}.{:03}",
+            ms / 3_600_000,
+            ms / 60_000 % 60,
+            ms / 1_000 % 60,
+            ms % 1_000
+        )
+    };
+    let mut vtt = String::from("WEBVTT\n");
+    for cue in cues {
+        let text = cue
+            .text
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        vtt.push_str(&format!(
+            "\n{} --> {}\n{text}\n",
+            time(cue.start_ms),
+            time(cue.end_ms)
+        ));
+    }
+    vtt
+}
+
+/// Atomically replaces generated cues and metadata after rechecking the source fingerprint.
+/// Returns `false` if the source became unavailable or changed while the job ran.
+pub fn publish_generated_subtitle(
+    db: &mut Database,
+    source: &TranscriptionSource,
+    language: &str,
+    cues: &[ParsedCue],
+) -> Result<bool> {
+    let tx = db.conn.transaction()?;
+    let current = tx
+        .query_row(
+            "SELECT size, mtime, content_hash, availability,
+                    EXISTS (SELECT 1 FROM media_removal r
+                             WHERE r.library_id = media.library_id AND r.media_id = media.media_id)
+             FROM media WHERE media_id = ?1",
+            [&source.media_id],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)? != 0,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((size, mtime, content_hash, availability, false)) = current else {
+        tx.commit()?;
+        return Ok(false);
+    };
+    if availability != "available" {
+        tx.commit()?;
+        return Ok(false);
+    }
+    if !same_source_fingerprint(
+        source.size,
+        source.mtime,
+        source.content_hash.as_deref(),
+        size,
+        mtime,
+        content_hash.as_deref(),
+    ) || cues.is_empty()
+    {
+        // The stale rule of the existing track belongs to the rescan and the reader.
+        return Ok(false);
+    }
+
+    tx.execute(
+        "DELETE FROM subtitle_cue WHERE media_id = ?1",
+        [&source.media_id],
+    )?;
+    tx.execute(
+        "INSERT INTO generated_subtitle (media_id, size, mtime, content_hash, language, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (media_id) DO UPDATE SET
+             size = excluded.size, mtime = excluded.mtime,
+             content_hash = excluded.content_hash, language = excluded.language,
+             created_at = excluded.created_at",
+        params![
+            source.media_id,
+            size,
+            mtime,
+            content_hash,
+            language,
+            now_unix_seconds()
+        ],
+    )?;
+    {
+        let mut insert = tx.prepare(
+            "INSERT INTO subtitle_cue (media_id, start_ms, end_ms, text)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for cue in cues {
+            insert.execute(params![source.media_id, cue.start_ms, cue.end_ms, cue.text])?;
+        }
+    }
+    tx.commit()?;
+    Ok(true)
+}
+
+/// Deletes a generated track and its FTS rows in one transaction.
+pub fn delete_generated_subtitle(db: &mut Database, media_id: &str) -> Result<bool> {
+    let tx = db.conn.transaction()?;
+    let deleted = clear_generated_subtitle_in(&tx, media_id)?;
+    tx.commit()?;
+    Ok(deleted)
+}
+
+fn clear_generated_subtitle_in(conn: &Connection, media_id: &str) -> Result<bool> {
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM generated_subtitle WHERE media_id = ?1)",
+        [media_id],
+        |row| Ok(row.get::<_, i64>(0)? != 0),
+    )?;
+    if !exists {
+        return Ok(false);
+    }
+    conn.execute("DELETE FROM subtitle_cue WHERE media_id = ?1", [media_id])?;
+    conn.execute(
+        "DELETE FROM generated_subtitle WHERE media_id = ?1",
+        [media_id],
+    )?;
+    Ok(true)
+}
+
+fn same_source_fingerprint(
+    saved_size: i64,
+    saved_mtime: i64,
+    saved_hash: Option<&str>,
+    current_size: i64,
+    current_mtime: i64,
+    current_hash: Option<&str>,
+) -> bool {
+    match (saved_hash, current_hash) {
+        (Some(saved), Some(current)) => saved == current,
+        _ => saved_size == current_size && saved_mtime == current_mtime,
+    }
 }
 
 /// Plans remote reads from the catalog after a scan has been applied and roots promoted.
@@ -207,7 +534,8 @@ pub fn clear_unavailable_remote_subtitles(
                         OR EXISTS (SELECT 1 FROM media_removal r
                                    WHERE r.library_id = m.library_id AND r.media_id = m.media_id))
                    AND (EXISTS (SELECT 1 FROM subtitle_index s WHERE s.media_id = m.media_id)
-                        OR EXISTS (SELECT 1 FROM subtitle_cue c WHERE c.media_id = m.media_id))",
+                        OR EXISTS (SELECT 1 FROM subtitle_cue c WHERE c.media_id = m.media_id))
+                   AND NOT EXISTS (SELECT 1 FROM generated_subtitle g WHERE g.media_id = m.media_id)",
             )?;
             statement
                 .query_map(params![library_id], |row| row.get::<_, String>(0))?
@@ -236,7 +564,8 @@ pub fn clear_remote_subtitles_for_libraries(
                 "SELECT m.media_id FROM media m
                  WHERE m.library_id = ?1
                    AND (EXISTS (SELECT 1 FROM subtitle_index s WHERE s.media_id = m.media_id)
-                        OR EXISTS (SELECT 1 FROM subtitle_cue c WHERE c.media_id = m.media_id))",
+                        OR EXISTS (SELECT 1 FROM subtitle_cue c WHERE c.media_id = m.media_id))
+                   AND NOT EXISTS (SELECT 1 FROM generated_subtitle g WHERE g.media_id = m.media_id)",
             )?;
             statement
                 .query_map(params![library_id], |row| row.get::<_, String>(0))?
@@ -272,6 +601,49 @@ pub(crate) fn index_subtitles_in(
 ) -> Result<SubtitleIndexSummary> {
     let mut summary = SubtitleIndexSummary::default();
 
+    let stale_generated = {
+        let mut statement = conn.prepare(
+            "SELECT g.media_id, g.size, g.mtime, g.content_hash,
+                    m.size, m.mtime, m.content_hash, m.availability
+             FROM generated_subtitle g
+             JOIN media m ON m.media_id = g.media_id
+             WHERE m.library_id = ?1",
+        )?;
+        let rows = statement.query_map(params![library_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, i64>(5)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, String>(7)?,
+            ))
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for (media_id, saved_size, saved_mtime, saved_hash, size, mtime, hash, availability) in
+        stale_generated
+    {
+        // Missing files retain their track so reconnecting a library restores it. An available
+        // source is cleared only when both hashes differ, or when metadata differs and a hash
+        // is absent.
+        if availability == "available"
+            && !same_source_fingerprint(
+                saved_size,
+                saved_mtime,
+                saved_hash.as_deref(),
+                size,
+                mtime,
+                hash.as_deref(),
+            )
+            && clear_generated_subtitle_in(conn, &media_id)?
+        {
+            summary.cleared += 1;
+        }
+    }
+
     let media = {
         let mut statement = conn.prepare(
             "SELECT m.media_id, m.relative_path, m.size, m.mtime,
@@ -286,7 +658,8 @@ pub(crate) fn index_subtitles_in(
                                      WHERE r.library_id = m.library_id AND r.media_id = m.media_id)
                     AND (lower(m.relative_path) LIKE '%.vtt' OR lower(m.relative_path) LIKE '%.srt'))
                    OR EXISTS (SELECT 1 FROM subtitle_index s WHERE s.media_id = m.media_id)
-                   OR EXISTS (SELECT 1 FROM subtitle_cue c WHERE c.media_id = m.media_id)
+                   OR (EXISTS (SELECT 1 FROM subtitle_cue c WHERE c.media_id = m.media_id)
+                       AND NOT EXISTS (SELECT 1 FROM generated_subtitle g WHERE g.media_id = m.media_id))
                )
              ORDER BY m.relative_path_key",
         )?;

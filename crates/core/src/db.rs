@@ -1041,6 +1041,17 @@ const REQUIRED_TABLES: &[TableDefinition] = &[
             ("indexed_at", "INTEGER", true, None, 0),
         ],
     },
+    TableDefinition {
+        name: "generated_subtitle",
+        columns: &[
+            ("media_id", "TEXT", true, None, 1),
+            ("size", "INTEGER", true, None, 0),
+            ("mtime", "INTEGER", true, None, 0),
+            ("content_hash", "TEXT", false, None, 0),
+            ("language", "TEXT", true, None, 0),
+            ("created_at", "INTEGER", true, None, 0),
+        ],
+    },
 ];
 
 fn definition_matches(conn: &Connection, definition: &TableDefinition) -> Result<bool> {
@@ -1211,6 +1222,11 @@ fn expected_checks(table: &str) -> &'static [&'static str] {
             "length(trim(text)) > 0",
         ],
         "subtitle_index" => &["indexed_mtime >= 0", "indexed_size >= 0"],
+        "generated_subtitle" => &[
+            "size >= 0",
+            "mtime >= 0",
+            "length(language) > 0 and length(language) <= 16",
+        ],
         "media_bookmark" => &[
             "position_seconds >= 0",
             "length(trim(label)) > 0 and length(label) <= 200",
@@ -1250,6 +1266,7 @@ fn expected_foreign_keys(
         "media_bookmark" => &[("media_id", "media", "media_id", "NO ACTION")],
         "subtitle_cue" => &[("media_id", "media", "media_id", "NO ACTION")],
         "subtitle_index" => &[("media_id", "media", "media_id", "NO ACTION")],
+        "generated_subtitle" => &[("media_id", "media", "media_id", "NO ACTION")],
         "user_course_access" => &[("user_id", "user", "user_id", "CASCADE")],
         _ => &[],
     }

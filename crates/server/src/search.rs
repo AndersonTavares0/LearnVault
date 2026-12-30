@@ -350,7 +350,7 @@ fn title_matches_query(title: &str, query: &str) -> bool {
 }
 
 /// Lesson title from its relative path: file name without extension, cleaned like the catalog.
-fn lesson_title(path: &str) -> String {
+pub(crate) fn lesson_title(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
     learnvault_core::catalog::clean_node_title(stem)

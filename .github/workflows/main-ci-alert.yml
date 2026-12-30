@@ -1,14 +1,11 @@
 name: Main CI failure alert
 
+# One open issue per watched workflow. A new failure comments on it.
 on:
   workflow_run:
-    workflows: [CI]
-    branches: [main]
+    # Flatpak desktop only fails a release from inside `Release`; this entry covers manual runs on main.
+    workflows: [CI, Release Please, Release, Flatpak desktop, CodeQL]
     types: [completed]
-
-concurrency:
-  group: main-ci-alert
-  cancel-in-progress: false
 
 permissions:
   issues: write
@@ -16,33 +13,44 @@ permissions:
 jobs:
   alert:
     name: Open or update main CI failure issue
-    if: ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'failure' }}
+    # No `branches` filter: a published release runs on its tag. Pull request runs, forks included, never alert.
+    if: >-
+      ${{ contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion) &&
+      !startsWith(github.event.workflow_run.event, 'pull_request') &&
+      (github.event.workflow_run.head_branch == 'main' || github.event.workflow_run.event == 'release') }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    # At job level, so a successful run cannot replace a pending alert, and per workflow, so two cannot either.
+    concurrency:
+      group: main-ci-alert-${{ github.event.workflow_run.name }}
+      cancel-in-progress: false
     steps:
       - name: Notify via GitHub Issue
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
           short_sha="${HEAD_SHA:0:7}"
-          existing="$(gh issue list --repo "$REPOSITORY" --state open --label ci-main-failure --json number --jq '.[0].number // ""')"
+          prefix="ci: ${WORKFLOW_NAME} failed on main"
+          existing="$(gh issue list --repo "$REPOSITORY" --state open --label ci-main-failure --json number,title |
+            jq -r --arg prefix "$prefix" 'map(select(.title | startswith($prefix))) | .[0].number // ""')"
           body=$(cat <<EOF
-          Main branch CI failed on commit \`${HEAD_SHA}\`.
+          ${WORKFLOW_NAME} failed on commit \`${HEAD_SHA}\`.
 
           - Workflow run: ${RUN_URL}
           - Run ID: \`${RUN_ID}\`
 
-          Pause new merges until \`main\` is green again.
+          Close this issue once ${WORKFLOW_NAME} passes again.
           EOF
           )
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo "$REPOSITORY" --body "$body"
           else
             gh label create ci-main-failure --repo "$REPOSITORY" --color B60205 --description "Main branch CI failure" --force
-            gh issue create --repo "$REPOSITORY" --title "ci: main branch failed on ${short_sha}" --label ci-main-failure --body "$body"
+            gh issue create --repo "$REPOSITORY" --title "${prefix} (${short_sha})" --label ci-main-failure --body "$body"
           fi
