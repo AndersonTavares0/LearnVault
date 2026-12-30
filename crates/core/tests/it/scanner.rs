@@ -332,6 +332,10 @@ fn unreadable_directory_is_recorded_and_the_scan_continues() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
 
     if fs::read_dir(&locked).is_ok() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "this test must not skip in CI"
+        );
         eprintln!(
             "AVISO: permissões ignoradas neste ambiente (execução privilegiada); \
              o caso de diretório ilegível NÃO foi verificado nesta execução"
@@ -357,6 +361,10 @@ fn unreadable_root_returns_a_typed_error() {
     fs::set_permissions(&root, fs::Permissions::from_mode(0o000)).unwrap();
 
     if fs::read_dir(&root).is_ok() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "this test must not skip in CI"
+        );
         eprintln!(
             "AVISO: permissões ignoradas neste ambiente (execução privilegiada); \
              o caso de raiz ilegível NÃO foi verificado nesta execução"

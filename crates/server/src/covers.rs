@@ -1097,14 +1097,20 @@ mod tests {
         );
     }
 
+    /// Lets a machine without FFmpeg skip these tests, but never CI: a skip there is a false pass.
     fn has_ffmpeg() -> bool {
-        std::process::Command::new("ffmpeg")
+        let found = std::process::Command::new("ffmpeg")
             .arg("-version")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
-            .is_ok_and(|status| status.success())
+            .is_ok_and(|status| status.success());
+        assert!(
+            found || std::env::var_os("CI").is_none(),
+            "CI must install FFmpeg for the cover tests"
+        );
+        found
     }
 
     fn write_synthetic_mp4(path: &std::path::Path) {

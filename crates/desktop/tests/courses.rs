@@ -189,6 +189,10 @@ fn a_course_replaced_by_a_link_is_dropped_on_load() {
     let created = false;
 
     if !created {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "this test must not skip in CI"
+        );
         eprintln!("pulado: criar symlink/junction exige privilégio nesta plataforma");
         return;
     }
