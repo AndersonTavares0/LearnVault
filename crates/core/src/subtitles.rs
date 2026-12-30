@@ -11,11 +11,11 @@
 //! cue rows and state. The external-content FTS5 table follows `subtitle_cue` through
 //! triggers, so deletes and replacements never leave stale matches behind.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::db::{Database, now_unix_seconds};
 use crate::error::Result;
@@ -49,6 +49,207 @@ pub struct SubtitleIndexSummary {
     pub cleared: usize,
     /// Files that could not be opened or read and stay queued for the next scan.
     pub unreadable: usize,
+}
+
+/// Remote subtitle selected for an incremental read outside the database lock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteSubtitleCandidate {
+    /// Stable catalog identity, revalidated before cues are written.
+    pub media_id: String,
+    /// Final library ID after remote roots have been split.
+    pub library_id: String,
+    /// Source-relative path accepted by `CourseSource::read_range`.
+    pub relative_path: String,
+    /// Indexed fingerprint captured before the remote read.
+    pub mtime: i64,
+    /// Indexed fingerprint captured before the remote read.
+    pub size: i64,
+}
+
+/// Result of reading one remote subtitle. An unreadable item preserves its previous cues.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteSubtitleRead {
+    /// Complete bytes matching the scanned file size.
+    Bytes(Vec<u8>),
+    /// Metadata reports a file over the indexing cap; no bytes were requested.
+    TooLarge,
+    /// The source failed or returned a short/changed response.
+    Unreadable,
+}
+
+/// Plans remote reads from the catalog after a scan has been applied and roots promoted.
+/// The returned snapshots can be read without holding a database lock.
+pub fn remote_subtitle_candidates(
+    db: &Database,
+    library_ids: &[String],
+    observed_paths: &[String],
+) -> Result<Vec<RemoteSubtitleCandidate>> {
+    let conn = db.connection();
+    let observed_paths: HashSet<&str> = observed_paths.iter().map(String::as_str).collect();
+    let mut candidates = Vec::new();
+    for library_id in library_ids {
+        let mut statement = conn.prepare(
+            "SELECT m.media_id, m.relative_path, m.size, m.mtime
+             FROM media m
+             WHERE m.library_id = ?1
+               AND m.availability = 'available'
+               AND NOT EXISTS (SELECT 1 FROM media_removal r
+                                WHERE r.library_id = m.library_id AND r.media_id = m.media_id)
+               AND (lower(m.relative_path) LIKE '%.vtt' OR lower(m.relative_path) LIKE '%.srt')
+               AND NOT EXISTS (
+                   SELECT 1 FROM subtitle_index s
+                   WHERE m.mtime <> 0 AND m.size <> 0 AND s.media_id = m.media_id
+                     AND s.indexed_mtime = m.mtime AND s.indexed_size = m.size
+               )
+             ORDER BY m.relative_path_key",
+        )?;
+        let rows = statement.query_map(params![library_id], |row| {
+            Ok(RemoteSubtitleCandidate {
+                media_id: row.get(0)?,
+                library_id: library_id.clone(),
+                relative_path: row.get(1)?,
+                size: row.get(2)?,
+                mtime: row.get(3)?,
+            })
+        })?;
+        for row in rows {
+            let candidate = row?;
+            if candidate.size >= 0
+                && candidate.mtime >= 0
+                && observed_paths.contains(candidate.relative_path.as_str())
+            {
+                candidates.push(candidate);
+            }
+        }
+    }
+    Ok(candidates)
+}
+
+/// Applies one remote read after revalidating identity, path, fingerprint and removal state.
+/// A stale candidate is ignored, and transient read failures leave prior cues untouched.
+pub fn apply_remote_subtitle_read(
+    db: &mut Database,
+    candidate: &RemoteSubtitleCandidate,
+    read: RemoteSubtitleRead,
+) -> Result<bool> {
+    let tx = db.conn.transaction()?;
+    let current: Option<(String, i64, i64)> = tx
+        .query_row(
+            "SELECT m.relative_path, m.size, m.mtime
+             FROM media m
+             WHERE m.media_id = ?1 AND m.library_id = ?2
+               AND m.availability = 'available'
+               AND NOT EXISTS (SELECT 1 FROM media_removal r
+                                WHERE r.library_id = m.library_id AND r.media_id = m.media_id)",
+            params![candidate.media_id, candidate.library_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    if current.as_ref()
+        != Some(&(
+            candidate.relative_path.clone(),
+            candidate.size,
+            candidate.mtime,
+        ))
+    {
+        tx.commit()?;
+        return Ok(false);
+    }
+
+    match read {
+        RemoteSubtitleRead::Unreadable => {
+            tx.commit()?;
+            Ok(false)
+        }
+        RemoteSubtitleRead::TooLarge => {
+            clear_subtitle(&tx, &candidate.media_id)?;
+            write_subtitle_state(&tx, &candidate.media_id, candidate.mtime, candidate.size)?;
+            tx.commit()?;
+            Ok(true)
+        }
+        RemoteSubtitleRead::Bytes(bytes)
+            if (candidate.size == 0 || bytes.len() as u64 == candidate.size as u64)
+                && bytes.len() as u64 <= MAX_SUBTITLE_BYTES =>
+        {
+            let text = String::from_utf8_lossy(&bytes);
+            let format = extension(&candidate.relative_path).unwrap_or_default();
+            let cues = parse_subtitle_cues(format, &text);
+            replace_subtitle(
+                &tx,
+                &candidate.media_id,
+                &cues,
+                candidate.mtime,
+                candidate.size,
+            )?;
+            tx.commit()?;
+            Ok(true)
+        }
+        RemoteSubtitleRead::Bytes(_) => {
+            tx.commit()?;
+            Ok(false)
+        }
+    }
+}
+
+/// Removes stale cue state after a complete remote scan confirms absence/removal.
+pub fn clear_unavailable_remote_subtitles(
+    db: &mut Database,
+    library_ids: &[String],
+) -> Result<usize> {
+    let tx = db.conn.transaction()?;
+    let mut cleared = 0;
+    for library_id in library_ids {
+        let ids = {
+            let mut statement = tx.prepare(
+                "SELECT m.media_id FROM media m
+                 WHERE m.library_id = ?1
+                   AND (m.availability <> 'available'
+                        OR EXISTS (SELECT 1 FROM media_removal r
+                                   WHERE r.library_id = m.library_id AND r.media_id = m.media_id))
+                   AND (EXISTS (SELECT 1 FROM subtitle_index s WHERE s.media_id = m.media_id)
+                        OR EXISTS (SELECT 1 FROM subtitle_cue c WHERE c.media_id = m.media_id))",
+            )?;
+            statement
+                .query_map(params![library_id], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for media_id in ids {
+            if clear_subtitle(&tx, &media_id)? {
+                cleared += 1;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(cleared)
+}
+
+/// Removes every derived subtitle cue/state for libraries whose remote source was removed.
+pub fn clear_remote_subtitles_for_libraries(
+    db: &mut Database,
+    library_ids: &[String],
+) -> Result<usize> {
+    let tx = db.conn.transaction()?;
+    let mut cleared = 0;
+    for library_id in library_ids {
+        let ids = {
+            let mut statement = tx.prepare(
+                "SELECT m.media_id FROM media m
+                 WHERE m.library_id = ?1
+                   AND (EXISTS (SELECT 1 FROM subtitle_index s WHERE s.media_id = m.media_id)
+                        OR EXISTS (SELECT 1 FROM subtitle_cue c WHERE c.media_id = m.media_id))",
+            )?;
+            statement
+                .query_map(params![library_id], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for media_id in ids {
+            if clear_subtitle(&tx, &media_id)? {
+                cleared += 1;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(cleared)
 }
 
 /// Indexes the subtitle files of one library in its own transaction.
