@@ -1143,7 +1143,9 @@ fn subtitle_lesson_owners_matches_each_subtitle_to_its_own_media_in_a_lesson() -
     let after_missing = subtitle_lesson_owners(&db, LIB)?;
     assert_eq!(after_missing.len(), 1);
     assert_eq!(
-        after_missing.get("sub-a").map(|owner| owner.media_id.as_str()),
+        after_missing
+            .get("sub-a")
+            .map(|owner| owner.media_id.as_str()),
         Some("part-a")
     );
     assert!(!after_missing.contains_key("sub-b"));

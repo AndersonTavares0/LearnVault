@@ -742,8 +742,7 @@ fn collect_subtitle_lesson_owners(
                     if file.kind != MediaKind::Subtitle {
                         continue;
                     }
-                    let Some(index) =
-                        subtitle_media_index(file_stem(&file.name), &media_by_stem)
+                    let Some(index) = subtitle_media_index(file_stem(&file.name), &media_by_stem)
                     else {
                         continue;
                     };
