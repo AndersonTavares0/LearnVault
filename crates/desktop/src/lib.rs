@@ -41,7 +41,6 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-pub mod backup;
 pub mod command;
 pub mod config;
 pub mod courses;
@@ -74,8 +73,8 @@ pub use command::{
     desktop_set_completed, desktop_set_course_favorite, desktop_set_course_order,
     desktop_set_daily_focus_goal, desktop_set_lesson_favorite, desktop_set_weekly_goal,
     desktop_study_progress, desktop_study_state, desktop_study_summary, desktop_suspend_flashcard,
-    desktop_sync_configure, desktop_sync_login, desktop_sync_logout, desktop_sync_now,
-    desktop_sync_state, desktop_undo_flashcard_review, desktop_update_flashcard,
+    desktop_sync_configure, desktop_sync_discard_refused, desktop_sync_login, desktop_sync_logout,
+    desktop_sync_now, desktop_sync_state, desktop_undo_flashcard_review, desktop_update_flashcard,
     desktop_update_note, desktop_update_pdf_annotation, desktop_weekly_goal, open_in_system_player,
 };
 pub use config::{DATABASE_FILE_NAME, DesktopConfigDto, database_path};
@@ -197,7 +196,8 @@ pub fn run() {
             command::desktop_sync_configure,
             command::desktop_sync_login,
             command::desktop_sync_logout,
-            command::desktop_sync_now
+            command::desktop_sync_now,
+            command::desktop_sync_discard_refused
         ])
         .run(tauri::generate_context!())
         .expect("falha ao executar o aplicativo desktop do LearnVault");

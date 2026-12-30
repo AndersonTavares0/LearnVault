@@ -1224,6 +1224,19 @@ pub async fn desktop_sync_logout(state: State<'_, DesktopState>) -> Result<SyncS
         .map_err(|_| IpcError::sync_unavailable())?
 }
 
+/// IPC command: discards the refused changes the user confirmed.
+#[tauri::command]
+pub async fn desktop_sync_discard_refused(
+    state: State<'_, DesktopState>,
+    forbidden: i64,
+    rejected: i64,
+) -> Result<SyncStateDto, IpcError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.sync_discard_refused(forbidden, rejected))
+        .await
+        .map_err(|_| IpcError::sync_unavailable())?
+}
+
 /// IPC command: runs a sync and returns the summary, even when it fails.
 #[tauri::command]
 pub async fn desktop_sync_now(state: State<'_, DesktopState>) -> Result<SyncResultDto, IpcError> {

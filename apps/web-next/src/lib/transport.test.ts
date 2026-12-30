@@ -1749,7 +1749,7 @@ describe('desktop sync over IPC', () => {
 		const desktop = new DesktopTransport();
 
 		vi.mocked(invoke).mockResolvedValueOnce(state);
-		await expect(desktop.syncState()).resolves.toEqual({ deviceId: 'device-1', pullCursor: 12, serverUrl: 'https://lv.example', signedIn: false, pending: 3, lastError: null, lastResult: null });
+		await expect(desktop.syncState()).resolves.toEqual({ deviceId: 'device-1', pullCursor: 12, serverUrl: 'https://lv.example', signedIn: false, pending: 3, refusedForbidden: 0, refusedRejected: 0, lastError: null, lastResult: null });
 		expect(invoke).toHaveBeenLastCalledWith('desktop_sync_state');
 
 		vi.mocked(invoke).mockResolvedValueOnce(state);
@@ -1763,6 +1763,10 @@ describe('desktop sync over IPC', () => {
 		vi.mocked(invoke).mockResolvedValueOnce(state);
 		await desktop.syncSignOut();
 		expect(invoke).toHaveBeenLastCalledWith('desktop_sync_logout');
+
+		vi.mocked(invoke).mockResolvedValueOnce({ ...state, refused_forbidden: 2, refused_rejected: 1 });
+		await expect(desktop.syncDiscardRefused(2, 1)).resolves.toMatchObject({ refusedForbidden: 2, refusedRejected: 1 });
+		expect(invoke).toHaveBeenLastCalledWith('desktop_sync_discard_refused', { forbidden: 2, rejected: 1 });
 	});
 
 	it('normalizes the run summary and keeps a stable error code', async () => {
@@ -1849,7 +1853,7 @@ describe('sync payload normalization', () => {
 	it('keeps summaries and state in the camelCase contract', () => {
 		expect(normalizeSyncResult({ pushed: 2, pulled: 0, pending: 7, error: null })).toEqual({ pushed: 2, pulled: 0, pending: 7, error: null });
 		expect(normalizeSyncState({ device_id: 'd', pull_cursor: 0, server_url: '', signed_in: false, pending: 0, last_error: 'session_expired', last_result: { pushed: 0, pulled: 0, pending: 0, error: 'session_expired' } })).toEqual({
-			deviceId: 'd', pullCursor: 0, serverUrl: '', signedIn: false, pending: 0, lastError: 'session_expired', lastResult: { pushed: 0, pulled: 0, pending: 0, error: 'session_expired' }
+			deviceId: 'd', pullCursor: 0, serverUrl: '', signedIn: false, pending: 0, refusedForbidden: 0, refusedRejected: 0, lastError: 'session_expired', lastResult: { pushed: 0, pulled: 0, pending: 0, error: 'session_expired' }
 		});
 	});
 });

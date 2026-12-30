@@ -266,6 +266,8 @@ export type SyncState = {
 	serverUrl: string;
 	signedIn: boolean;
 	pending: number;
+	refusedForbidden: number;
+	refusedRejected: number;
 	lastError: string | null;
 	lastResult: SyncResult | null;
 };
@@ -405,6 +407,7 @@ export interface Transport {
 	syncSignIn?(username: string, password: string): Promise<SyncState>;
 	syncSignOut?(): Promise<SyncState>;
 	syncNow?(): Promise<SyncResult>;
+	syncDiscardRefused?(forbidden: number, rejected: number): Promise<SyncState>;
 	userAvatarUrl(version?: number | null, userId?: string): string;
 	uploadUserAvatar(file: File | Blob): Promise<{ version: number }>;
 	deleteUserAvatar(): Promise<void>;
@@ -1050,6 +1053,8 @@ export function normalizeSyncState(raw: unknown): SyncState {
 		serverUrl: state.server_url,
 		signedIn: state.signed_in,
 		pending: syncCount(state.pending),
+		refusedForbidden: syncCount(state.refused_forbidden),
+		refusedRejected: syncCount(state.refused_rejected),
 		lastError: typeof state.last_error === 'string' ? state.last_error : null,
 		lastResult: state.last_result == null ? null : normalizeSyncResult(state.last_result)
 	};
@@ -2114,6 +2119,8 @@ function desktopErrorMessage(code: string): string | null {
 		case 'invalid_sync_server': return tr('Use the server address only, with no path or login.', 'Informe só o endereço do servidor, sem caminho ou login.');
 		case 'sync_login_failed': return tr('Incorrect username or password.', 'Usuário ou senha incorretos.');
 		case 'sync_unavailable': return tr('Could not reach the sync server.', 'Não foi possível alcançar o servidor de sincronização.');
+		case 'sync_in_progress': return tr('A sync is running. Try again when it finishes.', 'Há uma sincronização em andamento. Tente novamente quando ela terminar.');
+		case 'sync_refused_changed': return tr('The refused changes are different now. Check them and try again.', 'As alterações recusadas mudaram. Confira e tente novamente.');
 		default: return null;
 	}
 }
@@ -2399,6 +2406,7 @@ export class DesktopTransport implements Transport {
 	async syncConfigure(serverUrl: string) { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_configure', { serverUrl })); } catch (cause) { throw desktopError(cause, tr('Could not save the server address.', 'Não foi possível salvar o endereço do servidor.')); } }
 	async syncSignIn(username: string, password: string) { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_login', { username, password })); } catch (cause) { throw desktopError(cause, tr('Could not sign in to the sync server.', 'Não foi possível entrar no servidor de sincronização.')); } }
 	async syncSignOut() { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_logout')); } catch (cause) { throw desktopError(cause, tr('Could not sign out.', 'Não foi possível sair.')); } }
+	async syncDiscardRefused(forbidden: number, rejected: number) { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_discard_refused', { forbidden, rejected })); } catch (cause) { throw desktopError(cause, tr('Could not discard the refused changes.', 'Não foi possível descartar as alterações recusadas.')); } }
 	async syncNow() { try { return normalizeSyncResult(await invoke<unknown>('desktop_sync_now')); } catch (cause) { throw desktopError(cause, tr('Could not sync.', 'Não foi possível sincronizar.')); } }
 	userAvatarUrl(_version?: number | null, _userId?: string) { return ''; }
 	uploadUserAvatar(_file: File | Blob): Promise<{ version: number }> { return Promise.resolve({ version: 1 }); }

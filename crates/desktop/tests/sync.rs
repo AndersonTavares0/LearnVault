@@ -619,6 +619,91 @@ fn revoked_course_note_stays_queued_until_access_is_restored() -> TestResult {
 }
 
 #[test]
+fn refused_changes_are_counted_apart_and_only_they_are_discarded() -> TestResult {
+    let server_dir = tempfile::tempdir()?;
+    let server_db = database(&server_dir.path().join("server.sqlite"));
+    seed_sync_media(&server_db, "remote-media", "server-lib")?;
+
+    let (started_tx, started_rx) = std::sync::mpsc::channel::<()>();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let release_rx = std::sync::Mutex::new(release_rx);
+    let hold = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hold_pull = hold.clone();
+    let (url, stop) = spawn_account_server_with_hook(
+        std::sync::Arc::new(std::sync::Mutex::new(server_db)),
+        move |_| {
+            if hold_pull.load(std::sync::atomic::Ordering::SeqCst) {
+                let _ = started_tx.send(());
+                if let Ok(rx) = release_rx.lock() {
+                    let _ = rx.recv();
+                }
+            }
+        },
+    );
+
+    let dir = tempfile::tempdir()?;
+    let data_dir = dir.path().join("data");
+    let state = DesktopState::open(&data_dir, &dir.path().join("config"))
+        .map_err(|error| format!("{error:?}"))?;
+    let local_db = database(&data_dir.join("learnvault.sqlite"));
+    seed_sync_media(&local_db, "local-m1", "local-lib")?;
+    // A note above the server's limit is rejected for good.
+    learnvault_core::enqueue_operation(
+        &local_db,
+        "desktop-local",
+        "desk",
+        &SyncPayload::Note {
+            note_id: "too-long".to_owned(),
+            media_id: "local-m1".to_owned(),
+            position_seconds: 1,
+            content: "a".repeat(10_001),
+            created_at: 1,
+            updated_at: 1,
+        },
+        1,
+    )?;
+    ok(state.sync_configure(&url))?;
+    ok(state.sync_login("alice", "secret"))?;
+
+    let summary = ok(state.sync_now())?;
+    assert_eq!(summary.pending, 0);
+    let synced = ok(state.sync_state())?;
+    assert_eq!((synced.pending, synced.refused_rejected), (0, 1));
+
+    // Unpaired media: waiting, not refused.
+    learnvault_core::enqueue_operation(
+        &local_db,
+        "desktop-local",
+        "desk",
+        &SyncPayload::Progress {
+            media_id: "not-on-server".to_owned(),
+            position_seconds: 5,
+            completed: false,
+        },
+        2,
+    )?;
+
+    // Discarding while a run is in flight is refused and deletes nothing.
+    hold.store(true, std::sync::atomic::Ordering::SeqCst);
+    let in_flight = state.clone();
+    let sync_thread = std::thread::spawn(move || in_flight.sync_now());
+    started_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .map_err(|_| "pull did not start")?;
+    assert!(state.sync_discard_refused(0, 1).is_err());
+    assert_eq!(ok(sync::pending_count(&local_db))?, 2);
+    hold.store(false, std::sync::atomic::Ordering::SeqCst);
+    release_tx.send(()).map_err(|_| "release pull")?;
+    ok(sync_thread.join().map_err(|_| "sync thread panicked")?)?;
+
+    let discarded = ok(state.sync_discard_refused(0, 1))?;
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!((discarded.pending, discarded.refused_rejected), (1, 0));
+    assert_eq!(ok(sync::pending_count(&local_db))?, 1);
+    Ok(())
+}
+
+#[test]
 fn server_restore_rewinds_persisted_pull_cursor_and_avoids_repeated_replays() -> TestResult {
     let desktop_dir = tempfile::tempdir()?;
     let desktop_db = database(&desktop_dir.path().join("desktop.sqlite"));

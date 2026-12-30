@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { invalidateSyncedQueries } from '@/app/data';
+import { ConfirmDelete } from '@/components/confirm-delete';
 import { PasswordField } from '@/components/password-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -62,6 +63,7 @@ export function SyncSettings() {
 	const [username, setUsername] = useState('');
 	const [password, setPassword] = useState('');
 	const [confirmAccountSwitch, setConfirmAccountSwitch] = useState(false);
+	const [confirmDiscard, setConfirmDiscard] = useState(false);
 	const data = state.data;
 
 	const url = draft ?? data?.serverUrl ?? '';
@@ -90,12 +92,21 @@ export function SyncSettings() {
 		onSuccess: () => Promise.all([state.refetch(), invalidateSyncedQueries(client)])
 	});
 
+	const discard = useMutation({
+		mutationFn: () => transport.syncDiscardRefused!(data!.refusedForbidden, data!.refusedRejected),
+		onSuccess: (next) => client.setQueryData(syncKey, next),
+		// The counts on screen may be stale: show the current ones before another try.
+		onError: () => state.refetch()
+	});
+
 	if (!data) return state.error ? <p role="alert" className="text-sm text-destructive">{state.error.message}</p> : null;
 
-	const error = state.error ?? configure.error ?? signIn.error ?? signOut.error ?? syncNow.error;
+	const error = state.error ?? configure.error ?? signIn.error ?? signOut.error ?? syncNow.error ?? discard.error;
+	const refused = data.refusedForbidden + data.refusedRejected;
+	const queued = data.pending + refused;
 	const saveServer = (event: FormEvent) => { event.preventDefault(); if (valid && !configure.isPending) configure.mutate(url); };
 	const needsAccountConfirmation = (targetUser: string) => {
-		if (data.pending <= 0) return false;
+		if (queued <= 0) return false;
 		const previous = readLastAccount();
 		if (!previous) return false;
 		return previous.serverUrl !== data.serverUrl || previous.username !== targetUser.trim().toLowerCase();
@@ -140,8 +151,8 @@ export function SyncSettings() {
 					{confirmAccountSwitch ? (
 						<div role="alert" className="space-y-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
 							<p className="text-sm">{tr(
-								`${data.pending} change(s) are waiting on this device from another account. Signing in will allow uploading them to ${username.trim()} on ${data.serverUrl}.`,
-								`${data.pending} alteração(ões) aguardam neste dispositivo de outra conta. Entrar permitirá enviá-las para ${username.trim()} em ${data.serverUrl}.`
+								`${queued} change(s) are waiting on this device from another account. Signing in will allow uploading them to ${username.trim()} on ${data.serverUrl}.`,
+								`${queued} alteração(ões) aguardam neste dispositivo de outra conta. Entrar permitirá enviá-las para ${username.trim()} em ${data.serverUrl}.`
 							)}</p>
 							<div className="flex flex-wrap gap-2">
 								<Button type="submit" disabled={signIn.isPending}>{tr('Confirm and sign in', 'Confirmar e entrar')}</Button>
@@ -169,8 +180,33 @@ export function SyncSettings() {
 				</div>
 			)}
 
+			<p role="status" aria-live="polite" className="text-sm empty:hidden">{discard.isSuccess ? tr('Refused changes discarded.', 'Alterações recusadas descartadas.') : ''}</p>
+
+			{refused > 0 && (
+				<section aria-labelledby="sync-refused-title" className="space-y-3 border-t border-[var(--study-rule)] pt-5">
+					<h3 id="sync-refused-title" className="text-sm font-semibold">{tr(`${refused} change(s) refused by the server`, `${refused} alteração(ões) recusada(s) pelo servidor`)}</h3>
+					<ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+						{data.refusedForbidden > 0 && <li>{tr(`${data.refusedForbidden}: your account has no access to the course. Each sync tries again, so they are sent if access returns.`, `${data.refusedForbidden}: sua conta não tem acesso ao curso. Cada sincronização tenta de novo, então elas são enviadas se o acesso voltar.`)}</li>}
+						{data.refusedRejected > 0 && <li>{tr(`${data.refusedRejected}: the server does not accept them, because the content is invalid or another account already sent them.`, `${data.refusedRejected}: o servidor não as aceita, porque o conteúdo é inválido ou outra conta já as enviou.`)}</li>}
+					</ul>
+					<Button variant="outline" disabled={discard.isPending || syncNow.isPending} onClick={() => setConfirmDiscard(true)}>{tr('Discard refused changes', 'Descartar alterações recusadas')}</Button>
+					<ConfirmDelete
+						open={confirmDiscard}
+						onOpenChange={setConfirmDiscard}
+						title={tr('Discard refused changes?', 'Descartar alterações recusadas?')}
+						description={tr(
+							`${refused} refused change(s) will never reach the server or your other devices, and a newer change from the server may replace them on this device. Changes still waiting are kept. This cannot be undone.`,
+							`${refused} alteração(ões) recusada(s) nunca chegarão ao servidor nem aos seus outros dispositivos, e uma alteração mais nova do servidor pode substituí-las neste dispositivo. As que aguardam envio são mantidas. Não é possível desfazer.`
+						)}
+						label={tr('Discard', 'Descartar')}
+						pending={discard.isPending}
+						onConfirm={() => { setConfirmDiscard(false); discard.mutate(); }}
+					/>
+				</section>
+			)}
+
 			<div className="space-y-1.5 border-t border-[var(--study-rule)] pt-4 text-sm text-muted-foreground">
-				<p>{tr('Progress, notes, bookmarks, flashcards, review undos and playback speeds are sent. Files are matched locally without sending paths or hashes; unmatched or refused changes stay queued.', 'Progresso, notas, marcadores, flashcards, revisões desfeitas e velocidades de reprodução são enviados. Os arquivos são pareados localmente sem enviar caminhos ou hashes; alterações sem par ou recusadas ficam na fila.')}</p>
+				<p>{tr('Progress, notes, bookmarks, flashcards, review undos and playback speeds are sent. Files are matched locally without sending paths or hashes; unmatched changes stay queued, and refused ones stay until the server accepts them or you discard them.', 'Progresso, notas, marcadores, flashcards, revisões desfeitas e velocidades de reprodução são enviados. Os arquivos são pareados localmente sem enviar caminhos ou hashes; alterações sem par ficam na fila, e as recusadas ficam até o servidor aceitar ou você descartar.')}</p>
 				<p>{tr('Favorites, PDF marks, focus sessions and goals are not synced.', 'Favoritos, marcações de PDF, sessões de foco e metas não são sincronizados.')}</p>
 			</div>
 		</div>
