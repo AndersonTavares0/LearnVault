@@ -1175,6 +1175,28 @@ pub fn queue_completed(
     })
 }
 
+/// [`queue_completed`] for a lesson studied elsewhere. The operation carries the instant of the
+/// row, so another device does not count it as study done today either.
+pub fn queue_completed_elsewhere(
+    db: &Database,
+    owner_id: &str,
+    device_id: &str,
+    media_id: &str,
+    completed: bool,
+) -> Result<StudyProgress> {
+    queue_change(db, owner_id, device_id, |conn| {
+        let progress =
+            crate::study::set_completed_elsewhere_on(conn, owner_id, media_id, completed)?;
+        let payload = SyncPayload::Progress {
+            media_id: media_id.to_owned(),
+            position_seconds: progress.position_seconds,
+            completed,
+        };
+        let client_at = progress.updated_at;
+        Ok((progress, payload, client_at))
+    })
+}
+
 /// Creates a note, marks the local version and queues the operation in one transaction.
 pub fn queue_note_create(
     db: &Database,

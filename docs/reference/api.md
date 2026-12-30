@@ -254,7 +254,7 @@ the others are still applied and the request reports the failure, and the next s
 | `GET` | `/api/study/recent` | Session | Returns recently studied lessons |
 | `GET` | `/api/study/progress?media_id=<id>` | Session | Returns `{ media_id, position_seconds, completed, updated_at, recorded }` for one lesson (`recorded: false` and a null `updated_at` when none exists); `404 media_not_found` for an unknown or inaccessible lesson |
 | `POST` | `/api/study/position` | Session | Records the resume position `{ "media_id", "position_seconds" }`; completion is preserved |
-| `POST` | `/api/study/completed` | Session | Sets completion `{ "media_id", "completed" }` |
+| `POST` | `/api/study/completed` | Session | Sets completion `{ "media_id", "completed", "elsewhere"? }`. `elsewhere: true` is for a lesson studied somewhere else: the row keeps its instant, or `0` when there was none, and no streak, mission or XP changes |
 | `GET` | `/api/study/summary` | Session | Streaks and activity: `{ current_streak, longest_streak, today, today_active, at_risk, week_active_days, completed_lessons, days: [{ day, active }], active_days_year }` |
 | `GET` | `/api/focus/sessions` | Session | Lists the user's focus sessions |
 | `POST` | `/api/focus/sessions` | Session | Records a focus session `{ id, kind, planned_seconds, actual_seconds, completed, started_at, ended_at }`; `actual_seconds` must fit in `ended_at - started_at`, and only focus sessions of at least 300 actual seconds grant XP or count toward focus missions |

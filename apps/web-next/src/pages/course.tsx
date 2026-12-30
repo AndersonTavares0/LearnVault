@@ -150,6 +150,10 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 	const [reorderMode, setReorderMode] = useState(false);
 	const client = useQueryClient();
 	const [confirmReset, setConfirmReset] = useState(false);
+	// The lesson stays set while the dialog closes, so its text does not vanish on the way out.
+	const [earlierTo, setEarlierTo] = useState<string | null>(null);
+	const [earlierCount, setEarlierCount] = useState(0);
+	const [confirmEarlier, setConfirmEarlier] = useState(false);
 	const [resetNotes, setResetNotes] = useState(false);
 	const [resetCards, setResetCards] = useState(false);
 	const [resettingExtra, setResettingExtra] = useState(false);
@@ -305,6 +309,23 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 		materials.length > 0 && formatCount(materials.length, tr('material', 'material'), tr('materials', 'materiais'))
 	].filter(Boolean);
 	const canBatchComplete = studySyncSupported && !filtering && recent.isSuccess && Boolean(recent.data) && !recent.isError && !isStudyStateTruncated(recent.data);
+	// Unfinished lessons before each lesson, in course order.
+	const earlierLessons = (path: string) => {
+		const index = lessons.findIndex((item) => item.path === path);
+		return lessons.slice(0, Math.max(0, index)).flatMap((item) => lessonMediaId(item) ?? []).filter((id) => !completed.has(id));
+	};
+	const firstOpen = lessons.findIndex((item) => { const id = lessonMediaId(item); return Boolean(id) && !completed.has(id!); });
+	const earlierOpen = new Set(firstOpen < 0 ? [] : lessons.slice(firstOpen + 1).map((item) => item.path));
+	const completeEarlier = () => {
+		const mediaIds = earlierLessons(earlierTo!);
+		setConfirmEarlier(false);
+		batchComplete.mutate({ mediaIds, completed: true, elsewhere: true }, {
+			onSuccess: () => showToast({
+				text: tr(`${formatCount(mediaIds.length, 'lesson', 'lessons')} marked as completed`, `${formatCount(mediaIds.length, 'aula marcada como concluída', 'aulas marcadas como concluídas')}`),
+				action: { label: tr('Undo', 'Desfazer'), onClick: () => batchComplete.mutate({ mediaIds, completed: false, elsewhere: true }) }
+			})
+		});
+	};
 	const clearFilters = () => { setLessonQuery(''); setStatus('all'); };
 	const tabClass = 'h-11 flex-none rounded-none px-0.5 text-sm after:inset-x-0 after:-bottom-px after:rounded-none';
 	return (
@@ -490,6 +511,8 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 												);
 											} : undefined}
 											batchPending={batchComplete.isPending}
+											earlierOpen={earlierOpen}
+											onCompleteEarlier={canBatchComplete ? (path) => { setEarlierTo(path); setEarlierCount(earlierLessons(path).length); setConfirmEarlier(true); } : undefined}
 										/>
 									)}
 								</>
@@ -533,6 +556,21 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 					{studySyncSupported && <CourseStudy lessonsShown={tab === 'content'} notes={courseNotes.length} cards={courseCards.length} due={dueCards} courseId={courseId} />}
 				</div>
 			</Tabs>
+			<AlertDialog open={confirmEarlier} onOpenChange={setConfirmEarlier}>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle>{tr('Mark the previous lessons as completed?', 'Marcar as aulas anteriores como concluídas?')}</AlertDialogTitle>
+						<AlertDialogDescription>{earlierTo !== null && tr(
+							`${formatCount(earlierCount, 'lesson', 'lessons')} before “${lessons.find((item) => item.path === earlierTo)?.title}” will be marked. Use this for what you studied elsewhere: your streak, missions and XP do not change.`,
+							`${formatCount(earlierCount, 'aula', 'aulas')} antes de “${lessons.find((item) => item.path === earlierTo)?.title}” ${earlierCount === 1 ? 'será marcada' : 'serão marcadas'}. Use para o que você estudou em outro lugar: sua sequência, missões e XP não mudam.`
+						)}</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel>{tr('Cancel', 'Cancelar')}</AlertDialogCancel>
+						<AlertDialogAction onClick={completeEarlier}>{tr('Mark as completed', 'Marcar como concluídas')}</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 			<AlertDialog open={confirmReset} onOpenChange={(open) => { setConfirmReset(open); if (!open) { setResetNotes(false); setResetCards(false); } }}>
 				<AlertDialogContent>
 					<AlertDialogHeader>

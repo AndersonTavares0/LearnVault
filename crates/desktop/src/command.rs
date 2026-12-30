@@ -318,11 +318,18 @@ pub async fn desktop_set_completed(
     state: State<'_, DesktopState>,
     media_id: String,
     completed: bool,
+    elsewhere: Option<bool>,
 ) -> Result<StudyProgressDto, IpcError> {
     let state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || state.set_completed(&media_id, completed))
-        .await
-        .map_err(|_| IpcError::study_unavailable())?
+    tauri::async_runtime::spawn_blocking(move || {
+        if elsewhere == Some(true) {
+            state.set_completed_elsewhere(&media_id, completed)
+        } else {
+            state.set_completed(&media_id, completed)
+        }
+    })
+    .await
+    .map_err(|_| IpcError::study_unavailable())?
 }
 
 /// IPC command: lists the local owner's study progress, from newest to oldest.

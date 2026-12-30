@@ -356,7 +356,8 @@ export interface Transport {
 	scanSource?(sourceId: string): Promise<SourceScanSummary>;
 	studyProgress(mediaId: string): Promise<StudyProgress>;
 	recordPosition(mediaId: string, positionSeconds: number): Promise<StudyProgress>;
-	setCompleted(mediaId: string, completed: boolean): Promise<StudyProgress>;
+	/** `elsewhere`: studied somewhere else, so it changes no streak, mission, XP or date. */
+	setCompleted(mediaId: string, completed: boolean, elsewhere?: boolean): Promise<StudyProgress>;
 	/** HTTP only: the desktop build keeps preferences in the webview storage. */
 	getPlaybackPreferences?(): Promise<PlaybackPreferences>;
 	savePlaybackPreferences?(preferences: PlaybackPreferences): Promise<PlaybackPreferences>;
@@ -1744,7 +1745,7 @@ export class HttpTransport implements Transport {
 		return normalizePlaybackPreferences(await response.json());
 	}
 	async recordPosition(mediaId: string, positionSeconds: number) { const response = await fetch('/api/study/position', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id: mediaId, position_seconds: positionSeconds }) }); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 404 ? tr('Media not found.', 'Mídia não encontrada.') : response.status === 422 ? tr('Invalid position.', 'Posição inválida.') : tr('Could not save progress.', 'Não foi possível salvar o progresso.')); return normalizeStudyProgress(await response.json()); }
-	async setCompleted(mediaId: string, completed: boolean) { const response = await fetch('/api/study/completed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id: mediaId, completed }) }); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 404 ? tr('Media not found.', 'Mídia não encontrada.') : tr('Could not update completion.', 'Não foi possível atualizar a conclusão.')); return normalizeStudyProgress(await response.json()); }
+	async setCompleted(mediaId: string, completed: boolean, elsewhere = false) { const response = await fetch('/api/study/completed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id: mediaId, completed, ...(elsewhere && { elsewhere }) }) }); if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 404 ? tr('Media not found.', 'Mídia não encontrada.') : tr('Could not update completion.', 'Não foi possível atualizar a conclusão.')); return normalizeStudyProgress(await response.json()); }
 	async studyState(cursor?: string | null, limit?: number) {
 		const query = new URLSearchParams();
 		if (limit !== undefined) query.set('limit', String(limit));
@@ -2160,7 +2161,7 @@ export class DesktopTransport implements Transport {
 	// normalization is the same and no `fetch` enters the desktop bundle.
 	async studyProgress(mediaId: string) { try { return normalizeStudyProgress(await invoke<unknown>('desktop_study_progress', { mediaId })); } catch (cause) { throw desktopError(cause, tr('Could not read progress.', 'Não foi possível ler o progresso.')); } }
 	async recordPosition(mediaId: string, positionSeconds: number) { try { return normalizeStudyProgress(await invoke<unknown>('desktop_record_position', { mediaId, positionSeconds })); } catch (cause) { throw desktopError(cause, tr('Could not save progress.', 'Não foi possível salvar o progresso.')); } }
-	async setCompleted(mediaId: string, completed: boolean) { try { return normalizeStudyProgress(await invoke<unknown>('desktop_set_completed', { mediaId, completed })); } catch (cause) { throw desktopError(cause, tr('Could not update completion status.', 'Não foi possível atualizar a conclusão.')); } }
+	async setCompleted(mediaId: string, completed: boolean, elsewhere = false) { try { return normalizeStudyProgress(await invoke<unknown>('desktop_set_completed', { mediaId, completed, ...(elsewhere && { elsewhere }) })); } catch (cause) { throw desktopError(cause, tr('Could not update completion status.', 'Não foi possível atualizar a conclusão.')); } }
 	// Without a limit given, the command uses the contract's default; that is why the argument is
 	// omitted instead of being sent as `undefined`.
 	async studyState(cursor?: string | null, limit?: number) { try { return normalizeStudyState(await invoke<unknown>('desktop_study_state', { ...(limit === undefined ? {} : { limit }), ...(cursor ? { cursor } : {}) })); } catch (cause) { throw desktopError(cause, tr('Could not load study history.', 'Não foi possível carregar o histórico de estudo.')); } }

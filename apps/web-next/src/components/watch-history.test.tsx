@@ -85,6 +85,12 @@ describe('Watch history', () => {
 		expect(screen.getAllByRole('link', { name: /^Topic / })).toHaveLength(10);
 	});
 
+	it('leaves out lessons marked as studied elsewhere', async () => {
+		renderApp('/history', { rewards, catalog, recent: [progress('r2', 95, false, 5), progress('r1', 0, true, 0)] });
+		expect(await screen.findByText('1 lesson opened')).toBeTruthy();
+		expect(screen.queryByRole('link', { name: 'Ownership' })).toBeNull();
+	});
+
 	it('explains an empty history', async () => {
 		renderApp('/history', { rewards, catalog });
 		expect(await screen.findByText('No lessons watched yet')).toBeTruthy();

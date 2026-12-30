@@ -7,8 +7,9 @@
 use learnvault_core::paths::relative_path_key;
 use learnvault_core::{
     Database, Error, KeyMode, MAX_RECENT_STUDY, StudyCursor, create_study_note, delete_study_note,
-    list_all_study_notes, list_study_notes, recent_study, record_position, set_completed,
-    study_page, study_progress, study_summary_on, update_study_note,
+    list_all_study_notes, list_study_notes, recent_study, record_position, reward_summary,
+    set_completed, set_completed_elsewhere, study_page, study_progress, study_summary_on,
+    update_study_note,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -180,6 +181,40 @@ fn marking_completed_preserves_the_position() -> TestResult {
     );
     assert!(state.completed);
     assert_eq!(row(&db, OWNER, "m1").map(|r| r.0), Some(42));
+    Ok(())
+}
+
+#[test]
+fn a_lesson_studied_elsewhere_is_completed_without_counting_as_study_done_now() -> TestResult {
+    let db = library_db()?;
+    insert_media(&db, "m1", "available")?;
+    insert_media(&db, "m2", "available")?;
+    // Watched halfway today, so today already counts and must not count twice.
+    record_position(&db, OWNER, "m2", 30)?;
+    let before = reward_summary(&db, OWNER)?;
+    let watched = row(&db, OWNER, "m2").unwrap();
+
+    set_completed_elsewhere(&db, OWNER, "m1", true)?;
+    set_completed_elsewhere(&db, OWNER, "m2", true)?;
+
+    assert_eq!(row(&db, OWNER, "m1"), Some((0, 1, 0)));
+    assert_eq!(row(&db, OWNER, "m2"), Some((30, 1, watched.2)));
+    let after = reward_summary(&db, OWNER)?;
+    assert_eq!(after.xp, before.xp);
+    assert_eq!(after.missions, before.missions);
+    assert_eq!(after.study.current_streak, before.study.current_streak);
+    assert_eq!(after.study.longest_streak, before.study.longest_streak);
+    assert_eq!(after.study.active_days_year, before.study.active_days_year);
+    assert_eq!(after.completed_lessons, 2);
+
+    set_completed_elsewhere(&db, OWNER, "m1", false)?;
+    set_completed_elsewhere(&db, OWNER, "m2", false)?;
+    assert_eq!(row(&db, OWNER, "m2"), Some(watched), "undo");
+    assert_eq!(reward_summary(&db, OWNER)?, before);
+
+    // Finishing it here later is rewarded as usual.
+    set_completed(&db, OWNER, "m1", true)?;
+    assert!(reward_summary(&db, OWNER)?.xp > before.xp);
     Ok(())
 }
 

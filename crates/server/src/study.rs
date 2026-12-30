@@ -43,6 +43,9 @@ pub(crate) struct PositionRequest {
 pub(crate) struct CompletedRequest {
     media_id: String,
     completed: bool,
+    /// Studied somewhere else: changes no streak, mission, XP or date.
+    #[serde(default)]
+    elsewhere: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1028,8 +1031,21 @@ pub(crate) async fn set_completed(
     let media_id = request.media_id;
     let lookup = media_id.clone();
     let completed = request.completed;
+    let elsewhere = request.elsewhere;
     match run_study(&state, move |db| {
         require_media_access(db, &owner, admin, &lookup)?;
+        if elsewhere {
+            return learnvault_core::browser_write(
+                db,
+                &owner,
+                || learnvault_core::set_completed_elsewhere(db, &owner, &media_id, completed),
+                |device| {
+                    learnvault_core::queue_completed_elsewhere(
+                        db, &owner, device, &media_id, completed,
+                    )
+                },
+            );
+        }
         learnvault_core::browser_write(
             db,
             &owner,

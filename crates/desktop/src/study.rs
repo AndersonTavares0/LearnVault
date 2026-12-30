@@ -86,6 +86,24 @@ pub fn set_completed(
         .map_err(study_error)
 }
 
+/// [`set_completed`] for a lesson studied elsewhere: no streak, mission, XP or new date.
+pub fn set_completed_elsewhere(
+    database: &Database,
+    media_id: &str,
+    completed: bool,
+) -> Result<StudyProgressDto, IpcError> {
+    let device = crate::sync::device(database)?;
+    learnvault_core::queue_completed_elsewhere(
+        database,
+        LOCAL_OWNER_ID,
+        &device,
+        media_id,
+        completed,
+    )
+    .map(StudyProgressDto::from)
+    .map_err(study_error)
+}
+
 /// Lists the local owner's progress, from most recently changed to oldest.
 ///
 /// With no limit given, it applies [`DEFAULT_RECENT_LIMIT`]; the core's ceiling still holds

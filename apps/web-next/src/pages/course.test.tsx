@@ -257,6 +257,28 @@ describe('course page', () => {
 		}
 	});
 
+	it('marks the lessons before one as studied elsewhere after a confirmation, with undo', async () => {
+		const setCompleted = vi.spyOn(transport, 'setCompleted').mockImplementation(async (mediaId, completed) => ({ mediaId, positionSeconds: 0, completed, updatedAt: 0, recorded: true }));
+		try {
+			renderApp('/course/rust', { catalog });
+			await screen.findByRole('heading', { level: 1, name: 'Rust from zero' });
+			await chooseFromMenu('Module actions', 'Expand all');
+			// Nothing comes before the first lesson.
+			expect(screen.queryByRole('button', { name: 'Actions for “Ownership”' })).toBeNull();
+			await chooseFromMenu('Actions for “Borrowing”', 'Mark all previous as completed…');
+			const dialog = within(await screen.findByRole('alertdialog'));
+			expect(dialog.getByText(/^1 lesson before “Borrowing”/)).toBeTruthy();
+			expect(setCompleted).not.toHaveBeenCalled();
+			fireEvent.click(dialog.getByRole('button', { name: 'Mark as completed' }));
+			await waitFor(() => expect(setCompleted.mock.calls).toEqual([['own.mp4', true, true]]));
+			expect(await screen.findByText('1 lesson marked as completed')).toBeTruthy();
+			fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+			await waitFor(() => expect(setCompleted).toHaveBeenLastCalledWith('own.mp4', false, true));
+		} finally {
+			setCompleted.mockRestore();
+		}
+	});
+
 	it('filters lessons, marks a module complete, reorders siblings, and resets progress', async () => {
 		const setCompleted = vi.spyOn(transport, 'setCompleted').mockImplementation(async (mediaId, completed) => ({
 			mediaId,
