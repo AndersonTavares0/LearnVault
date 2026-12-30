@@ -396,9 +396,10 @@ fn capability_grants_only_the_core_default_and_the_app_commands() {
     assert!(permissions.contains(&"allow-desktop-sync-login"));
     assert!(permissions.contains(&"allow-desktop-sync-logout"));
     assert!(permissions.contains(&"allow-desktop-sync-now"));
+    assert!(permissions.contains(&"allow-desktop-sync-discard-refused"));
     assert_eq!(
         permissions.len(),
-        71,
+        72,
         "the capability must not extend beyond the core, the titlebar controls and the app commands: {permissions:?}"
     );
 }
