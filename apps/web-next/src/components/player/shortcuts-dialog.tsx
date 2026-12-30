@@ -15,6 +15,8 @@ export const playerShortcuts = (): [string, string][] => [
 	[tr('Subtitles', 'Legendas'), 'C'],
 	[tr('Add note', 'Nova nota'), 'N'],
 	[tr('Bookmark', 'Marcador'), 'B'],
+	[tr('Previous lesson', 'Aula anterior'), 'Shift+P'],
+	[tr('Next lesson', 'Próxima aula'), 'Shift+N'],
 	[tr('Jump to 0–90% of the lesson', 'Ir para 0–90% da aula'), '0–9'],
 	[tr('This list', 'Esta lista'), '?']
 ];
@@ -39,6 +41,8 @@ const shortcutGroups = (): [string, [string, string[]][]][] => [
 	[tr('Study', 'Estudo'), [
 		[tr('Add note', 'Nova nota no tempo'), ['N']],
 		[tr('Bookmark', 'Marcador'), ['B']],
+		[tr('Previous lesson', 'Aula anterior'), ['Shift', 'P']],
+		[tr('Next lesson', 'Próxima aula'), ['Shift', 'N']],
 		[tr('Search everything', 'Buscar em tudo'), [/Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? '⌘' : 'Ctrl', 'K']],
 		[tr('This list', 'Esta lista'), ['?']]
 	]]

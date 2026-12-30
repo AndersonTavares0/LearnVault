@@ -39,6 +39,11 @@ describe('PlaybackSettings', () => {
 		fireEvent.click(autoNext);
 		expect(storedFor('u1').autoNext).toBe(true);
 
+		const pauseWhileTyping = screen.getByRole('switch', { name: /Pause playback while typing a note/ }) as HTMLInputElement;
+		expect(pauseWhileTyping.checked).toBe(true);
+		fireEvent.click(pauseWhileTyping);
+		expect(storedFor('u1').pauseWhileTypingNote).toBe(false);
+
 		const captions = screen.getByRole('switch', { name: /Show subtitles when there are any/ }) as HTMLInputElement;
 		expect(captions.checked).toBe(true);
 		fireEvent.click(captions);

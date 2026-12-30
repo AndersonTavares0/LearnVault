@@ -56,6 +56,10 @@ const AUTO_NEXT_SECONDS = 5;
 const tabCount = 'text-2xs text-muted-foreground';
 /** Writing in a field, or text of this lesson not saved yet: autoplay stays out of the way. */
 const isWriting = (mediaId: string) => hasDraft(mediaId) || Boolean(document.activeElement?.matches('textarea, [contenteditable="true"], input:not([type="range"], [type="checkbox"], [type="radio"])'));
+/** Navigation shortcuts stay quiet while typing or when a dialog/menu owns the keyboard. */
+const canRunLessonShortcut = (target: EventTarget | null) =>
+	!(target instanceof HTMLElement) ||
+	!target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]');
 
 /**
  * Lesson page, laid out as a study workspace: the player, its title and the study
@@ -77,6 +81,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const setCompleted = useSetLessonCompleted();
 	const toggleFavorite = useToggleLessonFavorite();
 	const player = useRef<PlayerHandle | null>(null);
+	const pausedForNoteRef = useRef(false);
 	const seekTranscript = useCallback((seconds: number) => player.current?.seek(seconds), []);
 	const playerArea = useRef<HTMLDivElement>(null);
 	const tabStrip = useRef<HTMLDivElement>(null);
@@ -372,7 +377,46 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		setSideMode('contents');
 	}
 
+	useEffect(() => {
+		pausedForNoteRef.current = false;
+	}, [mediaId]);
+
+	const handleNoteTypingStart = useCallback(() => {
+		if (!preferences.pauseWhileTypingNote || pausedForNoteRef.current) return;
+		if (player.current?.isPlaying()) {
+			pausedForNoteRef.current = true;
+			player.current.pause();
+		}
+	}, [preferences.pauseWhileTypingNote]);
+
+	const handleNoteTypingEnd = useCallback(() => {
+		if (!pausedForNoteRef.current) return;
+		pausedForNoteRef.current = false;
+		if (preferences.pauseWhileTypingNote && !breakPhase && !endPanel) {
+			player.current?.play();
+		}
+	}, [preferences.pauseWhileTypingNote, breakPhase, endPanel]);
+
+	const previousPath = previous?.path ?? null;
 	const nextPath = next?.path ?? null;
+	useEffect(() => {
+		if (!previousPath && !nextPath) return;
+		const onKey = (event: globalThis.KeyboardEvent) => {
+			if (event.defaultPrevented || !event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+			if (!canRunLessonShortcut(event.target)) return;
+			const key = event.key.toLowerCase();
+			if (key === 'n' && nextPath) {
+				event.preventDefault();
+				navigate(path(href('course', courseId, nextPath)));
+			} else if (key === 'p' && previousPath) {
+				event.preventDefault();
+				navigate(path(href('course', courseId, previousPath)));
+			}
+		};
+		document.addEventListener('keydown', onKey);
+		return () => document.removeEventListener('keydown', onKey);
+	}, [courseId, navigate, previousPath, nextPath]);
+
 	useEffect(() => {
 		if (countdown === null) return;
 		if (countdown === 0) {
@@ -524,17 +568,29 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		<Button
 			variant="outline"
 			size="icon"
+			className="shrink-0"
 			title={previous.title}
+			aria-keyshortcuts="Shift+P"
 			aria-label={tr(`Previous: ${labels.get(previous.path) ?? previous.title}`, `Anterior: ${labels.get(previous.path) ?? previous.title}`)}
 			onClick={() => goTo(previous.path)}
 		>
 			<ArrowLeft aria-hidden="true" />
 		</Button>
 	);
+	const nextLabel = next ? labels.get(next.path) : undefined;
 	const nextButton = next && (
-		<Button className="max-sm:flex-1" title={next.title} onClick={() => goTo(next.path)}>{tr('Next', 'Próxima')}: {labels.get(next.path)}<span className="sr-only"> {next.title}</span><ArrowRight aria-hidden="true" /></Button>
+		<Button
+			className="min-w-0 max-w-full max-sm:flex-1 sm:max-w-[24rem]"
+			title={nextLabel ? `${nextLabel} · ${next.title}` : next.title}
+			aria-keyshortcuts="Shift+N"
+			onClick={() => goTo(next.path)}
+		>
+			<span className="min-w-0 truncate">{tr('Next', 'Próxima')}: {nextLabel ? `${nextLabel} ` : ''}{next.title}</span>
+			<ArrowRight className="shrink-0" aria-hidden="true" />
+		</Button>
 	);
 	const makeCard = (content: string, at: number | null) => {
+		pausedForNoteRef.current = false;
 		player.current?.pause();
 		setTab('cards');
 		setSheetOpen(true);
@@ -559,6 +615,8 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			onSeek={!pdf && !text ? (seconds) => player.current?.seek(seconds) : undefined}
 			addRequest={noteRequest}
 			onMakeCard={hasCards ? (note) => makeCard(note.content, !pdf && !text ? note.positionSeconds : null) : undefined}
+			onTypingStart={!pdf && !text && playableMedia ? handleNoteTypingStart : undefined}
+			onTypingEnd={!pdf && !text && playableMedia ? handleNoteTypingEnd : undefined}
 			allNotesTo={`/notes?course=${encodeURIComponent(courseId)}`}
 		/>
 	) : null;
@@ -679,7 +737,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		subtitleLabel
 	].filter(Boolean).join(', ');
 	const titleBlock = (
-		<div className="grid items-start gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+		<div className="grid grid-cols-[minmax(0,1fr)] items-start gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
 			<div className={cn('flex min-w-0 items-start gap-1.5', audioLesson && 'sr-only')}>
 				<h1 className="min-w-0 font-heading text-xl leading-tight font-medium tracking-[-0.015em] text-balance [overflow-wrap:anywhere] sm:pt-1 sm:text-2xl">{displayTitle}</h1>
 				{!audioLesson && favoriteButton && <span className="-my-1.5 shrink-0 sm:my-0">{favoriteButton}</span>}
@@ -689,10 +747,10 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			</p>
 			{markButton && <div className="flex sm:col-start-2 sm:row-span-2 sm:row-start-1">{markButton}</div>}
 			{(previous || next || canResume) && (
-				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-3 sm:col-span-2">
+				<div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-3 sm:col-span-2">
 					{(previous || next) && (
-						<div role="group" aria-label={tr('Lesson navigation', 'Navegação da aula')} className="flex flex-wrap items-center gap-x-3 gap-y-2">
-							<div className="flex items-center gap-2">{previousButton}{nextButton}</div>
+						<div role="group" aria-label={tr('Lesson navigation', 'Navegação da aula')} className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2">
+							<div className="flex min-w-0 max-w-full items-center gap-2">{previousButton}{nextButton}</div>
 							{next && playableMedia && <>
 								<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-1 text-sm text-secondary-foreground hover:text-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring">
 									<input type="checkbox" className="size-4 shrink-0 accent-primary" checked={preferences.autoNext} aria-describedby="lesson-autoplay-help" onChange={(event) => {
@@ -744,7 +802,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							onPreferencesChange={savePreferences}
 							onPosition={recordPosition}
 							onEnded={finished}
-							onActivity={() => { setEndPanel(false); setCountdown(null); }}
+							onActivity={() => { pausedForNoteRef.current = false; setEndPanel(false); setCountdown(null); }}
 							onTime={setTime}
 							onDuration={setDuration}
 							onOpenNotes={openNotes}

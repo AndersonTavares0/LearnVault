@@ -29,6 +29,7 @@ describe('player preferences', () => {
 			volume: 1,
 			muted: false,
 			captionsOn: true,
+			pauseWhileTypingNote: true,
 			captionSize: 'medium',
 			textSize: 'medium',
 			lessons: {},
@@ -93,6 +94,7 @@ describe('player preferences', () => {
 			volume: 1.2,
 			muted: 'yes',
 			captionsOn: null,
+			pauseWhileTypingNote: 'no',
 			captionSize: 'huge',
 			textSize: 3,
 			lessons: { broken: { mediaId: 12, subtitleId: 42 }, [lessonPreferenceKey('c', 'l')]: { textPercent: 101 } }
@@ -104,7 +106,7 @@ describe('player preferences', () => {
 	it('keeps volume, subtitles, text size and the place in a text', () => {
 		const storage = new MemoryStorage();
 		const preferences = updateLessonPreference(
-			{ ...createDefaultPlayerPreferences(), volume: 0, muted: true, captionsOn: false, captionSize: 'xlarge' as const, textSize: 'small' as const },
+			{ ...createDefaultPlayerPreferences(), volume: 0, muted: true, captionsOn: false, pauseWhileTypingNote: false, captionSize: 'xlarge' as const, textSize: 'small' as const },
 			'course-1', 'reading.md', { textPercent: 45 }
 		);
 		expect(writePlayerPreferences(storage, 'http-user:user-a', preferences)).toBe(true);

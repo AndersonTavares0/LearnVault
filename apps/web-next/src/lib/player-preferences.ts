@@ -43,6 +43,8 @@ export type PlayerPreferences = {
 	muted: boolean;
 	/** Shows subtitles when a lesson has them; `subtitleId: null` on a lesson still turns them off there. */
 	captionsOn: boolean;
+	/** Pause playback while typing a note, resuming on save or cancel if it was playing. */
+	pauseWhileTypingNote: boolean;
 	captionSize: ReadingSize;
 	/** Text size of a text lesson. */
 	textSize: ReadingSize;
@@ -52,7 +54,7 @@ export type PlayerPreferences = {
 };
 
 export function createDefaultPlayerPreferences(): PlayerPreferences {
-	return { audioSpeed: 1, videoSpeed: 1, autoNext: false, subtitleLanguage: '', pdfView: 'continuous', pdfTheme: 'paper', volume: 1, muted: false, captionsOn: true, captionSize: 'medium', textSize: 'medium', lessons: {}, courseSpeeds: {} };
+	return { audioSpeed: 1, videoSpeed: 1, autoNext: false, subtitleLanguage: '', pdfView: 'continuous', pdfTheme: 'paper', volume: 1, muted: false, captionsOn: true, pauseWhileTypingNote: true, captionSize: 'medium', textSize: 'medium', lessons: {}, courseSpeeds: {} };
 }
 
 /** Web preferences are separated per user; the desktop has a fixed local profile. */
@@ -139,6 +141,7 @@ function normalizePreferences(value: unknown): PlayerPreferences {
 		volume: within(value.volume, 1) ? value.volume : 1,
 		muted: value.muted === true,
 		captionsOn: value.captionsOn !== false,
+		pauseWhileTypingNote: value.pauseWhileTypingNote !== false,
 		captionSize: readingSize(value.captionSize),
 		textSize: readingSize(value.textSize),
 		lessons,

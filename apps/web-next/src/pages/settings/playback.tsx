@@ -54,6 +54,12 @@ export function PlaybackSettings({ userId }: { userId?: string | null }) {
 				onChange={(autoNext) => save({ ...preferences, autoNext })}
 			/>
 			<SwitchCard
+				label={tr('Pause playback while typing a note', 'Pausar reprodução ao escrever uma nota')}
+				help={tr('Resumes when you save or cancel, if it was playing before. Kept in this browser.', 'Retoma ao salvar ou cancelar, se estava tocando antes. Guardado neste navegador.')}
+				checked={preferences.pauseWhileTypingNote}
+				onChange={(pauseWhileTypingNote) => save({ ...preferences, pauseWhileTypingNote })}
+			/>
+			<SwitchCard
 				label={tr('Show subtitles when there are any', 'Mostrar legendas quando houver')}
 				help={tr('Kept in this browser.', 'Guardado neste navegador.')}
 				checked={preferences.captionsOn}
