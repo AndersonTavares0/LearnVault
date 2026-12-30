@@ -38,6 +38,7 @@ pub mod study;
 pub mod subtitles;
 pub mod sync;
 pub mod titles;
+pub mod transcript;
 
 mod migrations;
 
@@ -146,6 +147,8 @@ pub use sync::{
     queue_note_delete, queue_note_update, queue_position, queue_preference, queue_review,
     queue_review_undo, reset_pull_cursor, store_sync_media_pairs, sync_state,
 };
+
+pub use transcript::{LessonTranscript, lesson_transcript};
 
 /// Exposes the raw SQLite migration steps for integration tests.
 #[doc(hidden)]

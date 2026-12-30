@@ -119,6 +119,28 @@ described below. The desktop application is single-user and has no accounts.
 - The update status requires a valid session. Only administrators can force a refresh or read the update
   history, and the SPA hides the update surface from non-admins.
 
+### AI study help
+
+Off unless an administrator sets `AI_BASE_URL` and `AI_MODEL` in the environment; no route changes them
+(`crates/server/src/ai.rs`, `crates/server/tests/it/ai_http.rs`).
+
+- Asking needs a session, the same origin, the administrator role or `can_use_ai`, and the course grant of
+  the lesson.
+- What leaves the server: the question, the turns of the open conversation sent by the client, and transcript
+  excerpts of that one lesson. Never notes, account names, file paths or other lessons.
+- The destination is the administrator's choice, so loopback and private addresses are allowed. Plain HTTP is
+  accepted only for them, checked on every resolved address; link-local, multicast and unspecified addresses
+  are refused. Redirects are not followed and proxy variables are ignored.
+- The key is read from the environment or a file and appears in no response, log or error. Upstream error
+  bodies are never read back to the client.
+- Question, history, request body, upstream bytes, connect time, idle time and total time are bounded. An
+  account has one request in flight and the server four; others are refused at once. A client that leaves
+  cancels the upstream request. No database lock or media slot is held during the call.
+- Questions, answers and transcripts are neither stored nor logged.
+- Transcripts and model output are untrusted. A transcript can steer what the model writes (prompt
+  injection), but the model has no tools and its output triggers no action: it is text for the reader, and
+  suggested flashcards are saved only when the reader approves them.
+
 ## 5. Media and the course library
 
 - The client never sends a filesystem path. HTTP media requests identify a course and a relative path;
@@ -167,7 +189,8 @@ described below. The desktop application is single-user and has no accounts.
   `apps/web-next/eslint.config.js`). Notes, titles, and file names render as text. Markdown is parsed
   into React elements by `apps/web-next/src/lib/markdown.ts`; there is no raw HTML rendering path.
 - There are no third-party requests: no CDN, web fonts, analytics, or telemetry. Fonts are bundled.
-  The browser makes no outbound request. The server's update check is on by default. Disable it with
+  The browser makes no outbound request. The only other server request is [AI study help](#ai-study-help),
+  when configured. The server's update check is on by default. Disable it with
   `--no-update-check` or `LEARNVAULT_UPDATE_CHECK=off` (`false` also works; unset or empty leaves it on).
   The flag wins over the variable.
 - Browser storage holds preferences and caches only. Session tokens and secrets are never written to
@@ -235,8 +258,10 @@ described below. The desktop application is single-user and has no accounts.
 ## 10. Data, privacy, and retention
 
 - There is no analytics, telemetry, or crash reporting. The server contacts GitHub only for the release
-  check, and the desktop only for its update manifest and, if configured, its sync server.
-- All study data lives in the local SQLite database. Nothing is uploaded anywhere by default.
+  check and, if AI study help is configured, the API the administrator chose; the desktop only its update
+  manifest and, if configured, its sync server.
+- All study data lives in the local SQLite database. Nothing is uploaded anywhere by default. With AI
+  study help configured, the text listed in section 4 is sent when a user asks.
 - Backups are generated on demand and downloadable by an admin only. An admin can also download a
   passphrase-encrypted `.lvbackup` (Argon2id 64 MiB/3/1 into ChaCha20-Poly1305, header as AAD; format in
   `docs/reference/api.md`) and restore a plain or encrypted backup into the running server.
@@ -281,6 +306,7 @@ keep them green.
 | CSP and security headers on the SPA and API | `crates/server/tests/spa_http.rs` |
 | Owner isolation for notes, progress, bookmarks, flashcards, search | `crates/core/tests/*`, `crates/server/tests/*_http.rs` |
 | Media confinement | `crates/core/tests/media.rs` |
+| AI permission, egress contents, limits and cancellation | `crates/server/tests/it/ai_http.rs` |
 | Catalog access filtering | `crates/server/tests/catalog_http.rs` |
 | Desktop IPC and capability surface | `crates/desktop/tests/ipc.rs`, `crates/desktop/capabilities/default.json` |
 | No raw HTML injection in the SPA | `pnpm --filter learnvault-web-next lint` |

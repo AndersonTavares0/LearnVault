@@ -1,3 +1,4 @@
+mod ai_http;
 mod auth_http;
 mod avatar_http;
 mod backup_http;

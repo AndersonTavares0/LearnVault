@@ -180,6 +180,8 @@ Environment variables and CLI flags (a flag overrides its variable):
 | `ADMIN_PASSWORD` or `ADMIN_PASSWORD_FILE` | none | unset | Initial admin password. The `_FILE` form reads the password from a file. Setting both forms is an error. There is no password flag. |
 | `COOKIE_SECURE` | `--insecure-http` | `true` | Session cookie `Secure` flag; the flag sets it to `false` for local HTTP only |
 | `LEARNVAULT_UPDATE_CHECK` | `--no-update-check` | on | Unset or blank enables checks. After trimming, `on` and `true` enable and `off` and `false` disable, case-insensitively. Other values fail startup unless the CLI flag disables checks. |
+| `AI_BASE_URL`, `AI_MODEL` | none | unset (off) | OpenAI-compatible API and model for [AI study help](#ai-study-help). Set both or neither. |
+| `AI_API_KEY` or `AI_API_KEY_FILE` | none | unset | Optional key sent as a bearer token. The `_FILE` form reads it from a file. Setting both forms is an error. |
 | `TRUSTED_PROXY_IPS` | none | empty | Comma-separated literal IP addresses of trusted reverse proxies, used only for login throttling (see below) |
 
 Creating the first administrator on a network listener requires explicit credentials. A loopback-only first start may create temporary `admin/admin` credentials. A session with a pending credential change can read `/api/me` and update credentials at `/api/account/credentials`.
@@ -187,6 +189,25 @@ Creating the first administrator on a network listener requires explicit credent
 The server ignores `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` for WebDAV remote sources and connects directly to the validated address, so the server must be able to reach each source without a proxy (see [Remote Course Sources](../reference/api.md#remote-course-sources-webdav-and-smb)).
 
 Course folders stay external and read-only on every platform. Installers never copy them.
+
+## AI Study Help
+
+Students can ask about the open lesson and get suggested flashcards from its transcript once the server points to an OpenAI-compatible chat completions API. A local [Ollama](https://ollama.com) keeps the text on your machine:
+
+```sh
+AI_BASE_URL=http://127.0.0.1:11434/v1
+AI_MODEL=llama3.2
+```
+
+- `AI_BASE_URL` is the base that `/chat/completions` is appended to. Plain `http://` is accepted only for loopback and private addresses (a host name must resolve only to such addresses); anything else needs `https://`. An invalid or partial configuration stops the server at startup.
+- The key never reaches the browser and can be changed only in the environment.
+- The server connects directly, ignoring `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`, and follows no redirect.
+- What is sent: the question, the turns of the open conversation and transcript excerpts of the open lesson. A hosted provider receives that text under its own terms.
+- A request sends up to about 5,000 tokens. Ollama defaults to a 4,096-token context and silently drops what does not fit, so start it with `OLLAMA_CONTEXT_LENGTH=8192`.
+- Inside a container, `127.0.0.1` is the container itself; use the private address or service name of the machine that runs the model.
+- A reverse proxy must not buffer `/api/ai/ask`. The server asks nginx not to with `X-Accel-Buffering: no`.
+
+Then grant "Use AI" to each student account; administrators always have it. See the [API reference](../reference/api.md#ai-study-help).
 
 ## Reverse Proxy and Login Rate Limiting
 

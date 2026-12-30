@@ -239,6 +239,48 @@ A card may carry `position_seconds` (the lesson moment it came from), returned o
 
 The history endpoint is owner-scoped and read-only. `limit` defaults to 20 and is capped at `MAX_FLASHCARD_REVIEWS` (100). The response is `{ "items": [{ "review_id", "card_id", "rating", "previous_interval_days", "next_due", "reviewed_at" }], "total": <n> }`, where `total` counts every review in the log. The due count uses the same predicate as the review queue (`next_due <= now`) skips suspended cards, and only counts lessons the session user may still open; cards that were never reviewed are included.
 
+## AI Study Help
+
+Optional and off by default: it exists only when the server has `AI_BASE_URL` and `AI_MODEL` (see [configuration](../operations/distribution.md#ai-study-help)). An account may use it when it is an administrator or has `can_use_ai`, and only for lessons of courses it may open. The desktop application does not offer it. Conversations are not stored; the client keeps the turns and saves notes and flashcards with the usual study routes.
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/ai?media_id=<id>` | Session | Returns `{ "available": bool, "host": string \| null, "transcript": bool \| null }`. `available` is true when the server is configured and the account may ask; only then is `host` the destination (`host` or `host:port`) that receives lesson text, to be shown before the first question. `media_id` is optional; with it and `available`, `transcript` says whether the lesson has one, and an unknown or ungranted lesson is `404 media_not_found` |
+| `POST` | `/api/ai/ask` | Session (same origin) | Accepts `{ "media_id", "question", "position_seconds"?, "history"?: [{ "role": "user" \| "assistant", "content" }] }` and streams the answer as server-sent events |
+| `POST` | `/api/ai/flashcards` | Session (same origin) | Accepts `{ "media_id", "position_seconds"? }` and returns `{ "cards": [{ "front", "back" }] }` with 1 to 5 suggestions, 1 to 4,000 characters a side. Nothing is saved |
+
+`question` has 1 to 2,000 characters after trimming. `history` has at most 12 turns, oldest first; the server sends the newest ones that fit in 8,000 characters. `position_seconds` is a non-negative integer (default `0`). The body limit is 64 KiB.
+
+The answer is `200 text/event-stream`. It uses `POST`, so read it with `fetch`, not `EventSource`. Each event is one `data:` line holding JSON; other lines, including `:` keep-alive comments, carry nothing:
+
+```text
+data: {"type":"delta","text":"Ownership moves the value "}
+
+data: {"type":"delta","text":"[02:15]."}
+
+data: {"type":"done","truncated":false}
+```
+
+The last event is `done` (`truncated` is true when the model stopped at its length limit) or `{"type":"error","error":"<code>"}`. A stream that ends without either was cut off. Closing the request cancels the upstream call. Answers cite moments as `[mm:ss]`, where minutes go past 59 (`[75:09]`); the text is untrusted, so make only times inside the lesson seekable and render it without raw HTML or remote images.
+
+Errors are `{"error":"<code>"}` with `Cache-Control: private, no-store`:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| `401` | (empty body) | No session |
+| `403` | `credentials_change_required`, `csrf_failed`, `ai_forbidden` | The account may not ask, or the origin differs |
+| `404` | `ai_not_configured`, `media_not_found` | AI is off, or the lesson is unknown, removed, unavailable or not granted |
+| `413` | `payload_too_large` | Body over 64 KiB |
+| `422` | `invalid_ai_request`, `no_transcript` | Bad or out-of-range body, or the lesson has no indexed subtitle or transcript |
+| `429` | `ai_request_in_progress`, `ai_busy` | This account already has a request in flight, or the server has four. Answered at once, never queued |
+| `502` | `ai_upstream_failed`, `ai_response_too_large`, `ai_invalid_response` | The upstream was unreachable, refused, redirected or malformed; sent over 2 MiB; or returned no usable cards |
+| `504` | `ai_upstream_timeout` | The upstream was silent for 120 s or took over 300 s |
+| `503` | | The server has no free worker, as on other routes |
+
+`ai_upstream_failed`, `ai_upstream_timeout` and `ai_response_too_large` can arrive as an HTTP error or, once the stream started, as its last event.
+
+The transcript is one track: the first sidecar subtitle of the lesson (by path) with indexed cues, else the track generated for the video. A transcript of up to 12,000 characters is sent whole; a longer one is cut to the cues around the current position and, for questions, around those matching its words.
+
 ## Offline Sync
 
 The desktop keeps an offline queue and reconciles it with the server through an operation
