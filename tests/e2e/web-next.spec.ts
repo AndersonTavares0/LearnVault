@@ -239,7 +239,7 @@ test('Space activates the focused Close button during flashcard review', async (
 });
 
 test('customizing the look passes axe for every accent and breaks no CSP rule', async ({ page, origin }) => {
-	// Ten full-page axe scans take about 25 s alone, too close to the 30 s default with four workers.
+	// Six full-page axe scans take about 15 s alone, too close to the 30 s default with four workers.
 	test.slow();
 	const violations = collectCspViolations(page);
 	// Reduced motion turns transitions off, so axe measures settled colours, not mid-fade ones.
@@ -278,7 +278,7 @@ test('customizing the look passes axe for every accent and breaks no CSP rule', 
 });
 
 test('every surface palette passes axe on the light and the dark page', async ({ page, origin }) => {
-	// Ten full-page axe scans take about 25 s alone, too close to the 30 s default with four workers.
+	// Six full-page axe scans take about 15 s alone, too close to the 30 s default with four workers.
 	test.slow();
 	// Reduced motion turns transitions off, so axe measures settled colours, not mid-fade ones.
 	await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -286,7 +286,7 @@ test('every surface palette passes axe on the light and the dark page', async ({
 	await page.goto(`${origin}/#/settings`);
 	await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 
-	const surfaces = [['Reading room', 'paper'], ['Warm paper', 'warm'], ['Cool stone', 'stone'], ['Crisp contrast', 'crisp'], ['Kindle sepia', 'sepia']];
+	const surfaces = [['Reading room', 'paper'], ['Crisp contrast', 'crisp'], ['Kindle sepia', 'sepia']];
 	for (const theme of ['Light', 'Dark']) {
 		await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: theme }).click();
 		await expect(page.locator('html')).toHaveAttribute('data-theme', theme.toLowerCase());

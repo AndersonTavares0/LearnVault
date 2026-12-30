@@ -42,6 +42,7 @@ export function SettingsPage() {
 	const [newSource, setNewSource] = useState(false);
 
 	const allSections = [
+		...(server && admin ? [{ id: 'users', label: tr('Users', 'Usuários') }, { id: 'sources', label: tr('Remote sources', 'Fontes remotas') }, { id: 'backup', label: tr('Backup', 'Backup') }] : []),
 		{ id: 'appearance', label: tr('Appearance', 'Aparência') },
 		{ id: 'profile', label: tr('Profile', 'Perfil') },
 		...(studySyncSupported ? [{ id: 'study', label: tr('Study habits', 'Hábitos de estudo') }] : []),
@@ -49,7 +50,6 @@ export function SettingsPage() {
 		{ id: 'focus', label: tr('Focus timer', 'Timer de foco') },
 		...(!server || admin ? [{ id: 'updates', label: tr('Updates', 'Atualizações') }] : []),
 		...(!server ? [{ id: 'sync', label: tr('Sync', 'Sincronização') }] : []),
-		...(server && admin ? [{ id: 'users', label: tr('Users', 'Usuários') }, { id: 'sources', label: tr('Remote sources', 'Fontes remotas') }, { id: 'backup', label: tr('Backup', 'Backup') }] : []),
 		{ id: 'about', label: tr('About', 'Sobre') }
 	];
 	const sections = locked ? allSections.filter((section) => section.id === 'profile') : allSections;
@@ -92,8 +92,8 @@ export function SettingsPage() {
 					<SettingsSelect label={tr('Settings section', 'Seção dos ajustes')} options={sections.map((section) => ({ value: section.id, label: section.label }))} value={active} onChange={goTo} className="w-full" />
 				</div>
 				<div className="hidden lg:block">
-					{[{ title: tr('You', 'Você'), items: sections.filter((section) => !serverIds.includes(section.id)) }, { title: tr('Server · administrator', 'Servidor · administrador'), items: sections.filter((section) => serverIds.includes(section.id)) }].map((group, index) => group.items.length > 0 && (
-						<ul key={group.title} className={cn('space-y-0.5', index > 0 && 'mt-5')} aria-label={group.title}>
+					{[{ title: tr('Server · administrator', 'Servidor · administrador'), items: sections.filter((section) => serverIds.includes(section.id)) }, { title: tr('You', 'Você'), items: sections.filter((section) => !serverIds.includes(section.id)) }].map((group) => group.items.length > 0 && (
+						<ul key={group.title} className={"space-y-0.5 not-first:mt-5"} aria-label={group.title}>
 							<li aria-hidden="true" className="px-3 pb-1 text-xs text-muted-foreground">{group.title}</li>
 							{group.items.map((section) => (
 								<li key={section.id}>
@@ -107,6 +107,19 @@ export function SettingsPage() {
 				</div>
 			</nav>
 			<div className="min-w-0 max-w-[720px] space-y-7">
+			{!locked && server && admin && (
+				<>
+					<Section id="users" title={tr('Accounts and course access', 'Contas e acesso a cursos')} actions={<Button variant="outline" aria-expanded={newUser} onClick={() => setNewUser(true)}>{tr('Invite person', 'Convidar pessoa')}</Button>} description={tr('Each account has its own progress, notes, flashcards and favourites.', 'Cada conta tem seu próprio progresso, notas, flashcards e favoritos.')}>
+						<UserSettings courses={catalog.data?.nodes ?? []} creating={newUser} onCreatingChange={setNewUser} />
+					</Section>
+					<Section id="sources" title={tr('Remote sources', 'Fontes remotas')} actions={<Button variant="outline" aria-expanded={newSource} onClick={() => setNewSource(true)}>{tr('Add source', 'Adicionar fonte')}</Button>} description={tr('Read-only WebDAV or SMB folders outside this machine.', 'Pastas WebDAV ou SMB somente leitura fora desta máquina.')}>
+						<SourceSettings adding={newSource} onAddingChange={setNewSource} />
+					</Section>
+					<Section id="backup" title={tr('Backup', 'Backup')} description={tr('Download a consistent copy of the database (progress, notes, accounts), optionally encrypted, or restore one. Course files are not included.', 'Baixe uma cópia consistente do banco (progresso, notas, contas), com criptografia opcional, ou restaure uma. Os arquivos dos cursos não entram.')}>
+						<BackupSettings />
+					</Section>
+				</>
+			)}
 			<Section id="appearance" title={tr('Appearance', 'Aparência')} description={tr('Language, colour and what My learning shows. Kept in this browser only.', 'Idioma, cor e o que o Início mostra. Guardado só neste navegador.')}>
 				<AppearanceSettings />
 			</Section>
@@ -142,19 +155,6 @@ export function SettingsPage() {
 				<Section id="sync" title={tr('Sync', 'Sincronização')} description={tr('Keep progress, notes and flashcards in step with a LearnVault server. Changes made offline wait on this device until the next sync.', 'Mantenha progresso, notas e flashcards em dia com um servidor LearnVault. Alterações feitas sem conexão esperam neste dispositivo até a próxima sincronização.')}>
 					<SyncSettings />
 				</Section>
-			)}
-			{server && admin && (
-				<>
-					<Section id="users" title={tr('Accounts and course access', 'Contas e acesso a cursos')} actions={<Button variant="outline" aria-expanded={newUser} onClick={() => setNewUser(true)}>{tr('Invite person', 'Convidar pessoa')}</Button>} description={tr('Each account has its own progress, notes, flashcards and favourites.', 'Cada conta tem seu próprio progresso, notas, flashcards e favoritos.')}>
-						<UserSettings courses={catalog.data?.nodes ?? []} creating={newUser} onCreatingChange={setNewUser} />
-					</Section>
-					<Section id="sources" title={tr('Remote sources', 'Fontes remotas')} actions={<Button variant="outline" aria-expanded={newSource} onClick={() => setNewSource(true)}>{tr('Add source', 'Adicionar fonte')}</Button>} description={tr('Read-only WebDAV or SMB folders outside this machine.', 'Pastas WebDAV ou SMB somente leitura fora desta máquina.')}>
-						<SourceSettings adding={newSource} onAddingChange={setNewSource} />
-					</Section>
-					<Section id="backup" title={tr('Backup', 'Backup')} description={tr('Download a consistent copy of the database (progress, notes, accounts), optionally encrypted, or restore one. Course files are not included.', 'Baixe uma cópia consistente do banco (progresso, notas, contas), com criptografia opcional, ou restaure uma. Os arquivos dos cursos não entram.')}>
-						<BackupSettings />
-					</Section>
-				</>
 			)}
 			<Section id="about" title={tr('About', 'Sobre')}>
 				<AboutSettings />

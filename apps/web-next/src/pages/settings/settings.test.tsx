@@ -118,6 +118,13 @@ describe('settings', () => {
 		delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
 	});
 
+	it('puts administration first', async () => {
+		renderApp('/settings', { catalog, user: admin });
+		await screen.findByRole('heading', { name: 'Accounts and course access' });
+		const ids = [...document.querySelectorAll('#main section[id]')].map((section) => section.id);
+		expect(ids.slice(0, 4)).toEqual(['users', 'sources', 'backup', 'appearance']);
+	});
+
 	it('falls back to Appearance for a section the account cannot access', async () => {
 		renderApp('/settings#users', { catalog, user: student });
 		expect(await screen.findByRole('heading', { name: 'Appearance' })).toBeTruthy();

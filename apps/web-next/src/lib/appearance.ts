@@ -9,21 +9,18 @@ export const APPEARANCE_STORAGE_KEY = 'learnvault-appearance';
 
 /** Each preset has the colour used on the light page and a lighter one for the dark page. */
 export const ACCENT_PRESETS = [
-	// Graphite, the default; near-white on the dark page. `tone` is what the page, panels and
-	// tints are mixed from on the light page: mixing from a near-black would darken them and turn them pink.
-	{ id: 'ink', hex: '#2A2B2E', dark: '#E9EAEB', tone: '#2A2B2E' },
+	// Graphite, the default; near-white on the dark page.
+	{ id: 'ink', hex: '#2A2B2E', dark: '#E9EAEB' },
 	{ id: 'cobalt', hex: '#2353B8', dark: '#7AA2F7' },
 	{ id: 'terracotta', hex: '#B2472D', dark: '#F08A6B' },
 	{ id: 'plum', hex: '#7A3B7B', dark: '#C58BD0' }
 ] as const;
 
 export const THEMES = ['light', 'dark', 'system'] as const;
-export const SURFACES = ['paper', 'warm', 'stone', 'crisp', 'sepia'] as const;
+export const SURFACES = ['paper', 'crisp', 'sepia'] as const;
 
 export const SURFACE_SWATCHES: Record<(typeof SURFACES)[number], { light: string; dark: string; edgeLight: string; edgeDark: string }> = {
 	paper: { light: '#F7F7F5', dark: '#141516', edgeLight: '#E5E5E2', edgeDark: '#2C2E31' },
-	warm: { light: '#FBF7F1', dark: '#161719', edgeLight: '#E7D8C6', edgeDark: '#36383C' },
-	stone: { light: '#F4F5F7', dark: '#0E1014', edgeLight: '#DCE0E8', edgeDark: '#2B313E' },
 	crisp: { light: '#FFFFFF', dark: '#060607', edgeLight: '#E5E7EB', edgeDark: '#27272A' },
 	sepia: { light: '#F4ECD8', dark: '#18130D', edgeLight: '#DFD1B4', edgeDark: '#3B2F22' }
 };
@@ -83,8 +80,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
 };
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
-/** The removed green and petrol accent presets (light, dark): a saved choice falls back to the default accent. */
-const REMOVED_GREEN = ['#2F6B3F', '#6FBF86', '#115E59', '#4EC0B3'];
+/** The surfaces removed because another one looks almost the same: a saved choice opens as that one. `public/theme-init.js` repeats this map. */
+const REMOVED_SURFACES: Record<string, Appearance['surface']> = { warm: 'sepia', stone: 'paper' };
 
 const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T => ((allowed as readonly unknown[]).includes(value) ? (value as T) : fallback);
 const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
@@ -95,8 +92,8 @@ export function parseAppearance(value: unknown): Appearance {
 	const d = DEFAULT_APPEARANCE;
 	return {
 		theme: pick(raw.theme, THEMES, d.theme),
-		surface: pick(raw.surface, SURFACES, d.surface),
-		accent: typeof raw.accent === 'string' && HEX.test(raw.accent) && !REMOVED_GREEN.includes(raw.accent.toUpperCase()) ? raw.accent.toUpperCase() : d.accent,
+		surface: pick(REMOVED_SURFACES[String(raw.surface)] ?? raw.surface, SURFACES, d.surface),
+		accent: closestAccent(raw.accent),
 		reward: pick(raw.reward, REWARD_COLORS, d.reward),
 		radius: pick(raw.radius, RADII, d.radius),
 		cardStyle: pick(raw.cardStyle, CARD_STYLES, d.cardStyle),
@@ -134,15 +131,12 @@ export function contrast(a: string, b: string): number {
 	return (light + 0.05) / (dark + 0.05);
 }
 
-/**
- * Any colour the learner picks has to carry white text at 4.5:1 (WCAG 1.4.3), because buttons,
- * the progress bar and links all use it. A colour that is too light is darkened until it does.
- */
-export function readableAccent(hex: string): string {
-	let [r, g, b] = rgb(hex);
-	const text = (x: number, y: number, z: number) => `#${[x, y, z].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
-	for (let step = 0; step < 40 && contrast('#FFFFFF', text(r, g, b)) < 4.5; step += 1) [r, g, b] = [r * 0.94, g * 0.94, b * 0.94];
-	return text(r, g, b);
+/** Accents used to be any colour; a saved one that is not a preset becomes the closest preset. */
+function closestAccent(value: unknown): string {
+	if (typeof value !== 'string' || !HEX.test(value)) return DEFAULT_APPEARANCE.accent;
+	const from = rgb(value);
+	const distance = (hex: string) => rgb(hex).reduce((sum, part, i) => sum + (part - from[i]) ** 2, 0);
+	return ACCENT_PRESETS.reduce<(typeof ACCENT_PRESETS)[number]>((best, preset) => (distance(preset.hex) < distance(best.hex) ? preset : best), ACCENT_PRESETS[0]).hex;
 }
 
 const store = createStore<Appearance>(DEFAULT_APPEARANCE);
@@ -152,31 +146,10 @@ export const appearanceStore = {
 	subscribe: store.subscribe
 };
 
-const DARK_PANEL = '#26282B';
-
 /** "Follow the system" resolves to what the browser says right now. */
 export function resolveTheme(theme: Appearance['theme']): 'light' | 'dark' {
 	if (theme !== 'system') return theme;
 	return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-/**
- * On the dark page the accent has to stand out from a warm black, so a preset uses its lighter
- * twin and any other colour is lightened until it reaches 4.5:1 on the raised panel colour.
- */
-export function darkAccent(hex: string): string {
-	const preset = ACCENT_PRESETS.find((item) => item.hex === hex.toUpperCase());
-	if (preset) return preset.dark;
-	let [r, g, b] = rgb(hex);
-	const text = (x: number, y: number, z: number) => `#${[x, y, z].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
-	for (let step = 0; step < 40 && contrast(DARK_PANEL, text(r, g, b)) < 4.5; step += 1) [r, g, b] = [r + (255 - r) * 0.1, g + (255 - g) * 0.1, b + (255 - b) * 0.1];
-	return text(r, g, b);
-}
-
-/** The colour a preset's tints are mixed from on the light page, when it differs from the accent itself. */
-function toneFor(hex: string): string | undefined {
-	const preset = ACCENT_PRESETS.find((item) => item.hex === hex.toUpperCase());
-	return preset && 'tone' in preset ? preset.tone : undefined;
 }
 
 /** Writes the choices to <html>: colours as custom properties, the rest as data attributes the CSS reads. */
@@ -188,9 +161,10 @@ export function applyAppearance(appearance: Appearance, root: HTMLElement = docu
 		const metaColor = dark ? SURFACE_SWATCHES[appearance.surface].dark : SURFACE_SWATCHES[appearance.surface].light;
 		document.querySelector('meta[name="theme-color"]')?.setAttribute('content', metaColor);
 	}
-	const accent = dark ? darkAccent(appearance.accent) : readableAccent(appearance.accent);
+	const preset = ACCENT_PRESETS.find((item) => item.hex === appearance.accent) ?? ACCENT_PRESETS[0];
+	const accent = dark ? preset.dark : preset.hex;
 	root.style.setProperty('--brand', accent);
-	root.style.setProperty('--brand-tone', dark ? accent : toneFor(appearance.accent) ?? accent);
+	root.style.setProperty('--brand-tone', accent);
 	root.style.setProperty('--brand-fg', dark ? '#1B1C1D' : '#FFFFFF');
 	const own = appearance.reward === 'accent';
 	root.style.setProperty('--reward', own ? 'var(--brand-ink)' : dark ? '#E0AD4A' : '#8A5A00');

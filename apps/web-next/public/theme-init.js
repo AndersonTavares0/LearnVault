@@ -7,7 +7,8 @@
 	try {
 		var parsed = JSON.parse(window.localStorage.getItem('learnvault-appearance'));
 		if (parsed && (parsed.theme === 'light' || parsed.theme === 'dark')) theme = parsed.theme;
-		if (parsed && typeof parsed.surface === 'string') surface = parsed.surface;
+		if (parsed && (parsed.surface === 'crisp' || parsed.surface === 'sepia')) surface = parsed.surface;
+		if (parsed && parsed.surface === 'warm') surface = 'sepia';
 	} catch {
 		// Unreadable storage: follow the system with the default surface.
 	}
