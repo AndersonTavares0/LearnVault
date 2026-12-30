@@ -112,8 +112,8 @@ test('narrow library keeps sort and view in one menu and can reach the last filt
 	await page.getByRole('menuitemradio', { name: 'Shelf' }).click();
 	await expect(page.getByRole('link', { name: LONG_COURSE_TITLE, exact: true })).toBeVisible();
 	await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'You' }).click();
-	await page.getByRole('main').getByRole('link', { name: 'Watch history' }).click();
-	await expect(page.getByRole('heading', { level: 1, name: 'Watch history' })).toBeVisible();
+	await page.getByRole('main').getByRole('link', { name: 'Progress' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible();
 });
 
 test('phone search opens focused, keeps Tab inside, and returns focus on dismissal', async ({ page, origin }) => {

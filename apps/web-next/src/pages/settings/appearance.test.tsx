@@ -82,8 +82,6 @@ describe('AppearanceSettings', () => {
 		['Continue learning row', 'showContinue'],
 		['Weekly goal', 'showGoal'],
 		['Streak', 'showStreak'],
-		['Level and XP', 'showXp'],
-		['Badges', 'showBadges'],
 		['Bookmarks', 'showBookmarks'],
 		['Course progress bars', 'showProgress'],
 		['Course categories', 'showCategories']

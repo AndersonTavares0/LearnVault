@@ -337,7 +337,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 	};
 
 	const runAction = (id: string) => {
-		const go: Record<string, string> = { review: '/review', library: '/library', notes: '/notes', progress: '/progress', history: '/history', playback: '/settings#playback', settings: '/settings' };
+		const go: Record<string, string> = { review: '/review', library: '/library', notes: '/notes', progress: '/progress', history: '/progress#history', playback: '/settings#playback', settings: '/settings' };
 		if (id === 'import') navigate('/library', { state: { openImport: true } });
 		else if (go[id]) navigate(go[id]);
 		else if (id === 'resume' && resume) navigate(href('course', resume.courseId, resume.path).replace(/^#/, ''));

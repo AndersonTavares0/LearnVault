@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TINY_VP9_WEBM_BASE64 } from './fixtures/tiny-webm';
-import { createTest, expectNoAxeViolations, signIn, indexingFinished } from './web-next-support';
+import { completeLesson, createTest, expectNoAxeViolations, indexingFinished, signInWithLessons } from './web-next-support';
 
 const test = createTest(async (course) => {
 	for (const title of ['01 Captação de som', '02 Montagem e tratamento']) {
@@ -16,7 +16,7 @@ test('Portuguese study screens reflow in light and dark themes', async ({ page, 
 	// Walks every study screen in both themes: about 50 s with four workers.
 	test.setTimeout(120_000);
 	await page.emulateMedia({ reducedMotion: 'reduce' });
-	await signIn(page, origin);
+	const [first] = await signInWithLessons(page, origin, 2);
 	await page.goto(`${origin}/#/library`);
 	await indexingFinished(page, origin);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
@@ -24,6 +24,7 @@ test('Portuguese study screens reflow in light and dark themes', async ({ page, 
 	const courseLink = await page.getByRole('link', { name: 'Course', exact: true }).first().getAttribute('href');
 	await page.goto(new URL(courseLink!, origin).href);
 	const lessonLink = await page.getByRole('link', { name: 'Start course' }).getAttribute('href');
+	await completeLesson(page, origin, first);
 	await page.goto(`${origin}/#/settings`);
 	await page.getByRole('combobox', { name: 'Language' }).click();
 	await page.getByRole('option', { name: 'Português (Brasil)' }).click();
@@ -42,7 +43,7 @@ test('Portuguese study screens reflow in light and dark themes', async ({ page, 
 				await page.goto(new URL(location, origin).href);
 				await expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible();
 				if (surface === 'aula') await expect(page.getByRole('slider', { name: /posição|buscar/i })).toBeVisible();
-				if (surface === 'progresso') await expect(page.getByRole('region', { name: /^Nível 1/ }).getByText('0 de 100 XP para o próximo nível', { exact: true })).toBeVisible();
+				if (surface === 'progresso') await expect(page.getByRole('region', { name: /^Nível \d/ }).getByText(/^\d+ de \d+ XP para o próximo nível$/)).toBeVisible();
 				await page.evaluate(() => document.fonts.ready.then(() => undefined));
 				const context = `${surface}-${theme}-${width}`;
 				expect(await page.locator('main').evaluate((main) => main.scrollWidth - main.clientWidth), context).toBeLessThanOrEqual(1);

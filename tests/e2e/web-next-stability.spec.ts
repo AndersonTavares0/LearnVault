@@ -115,17 +115,17 @@ test('optional encrypted backup handles wrong passphrases safely and restores wh
 	expect(csp).toEqual([]);
 });
 
-test('progress links to watch history, player shortcuts respect focus scope, and review retries failed saves inline', async ({ page, origin }) => {
+test('progress holds the watch history, player shortcuts respect focus scope, and review retries failed saves inline', async ({ page, origin }) => {
 	const csp = collectCspViolations(page);
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
 
-	// Watch history discoverability from Progress.
+	// Watch history is a section of Progress, and its old address opens the page on it.
 	await page.getByRole('link', { name: 'Progress', exact: true }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible();
-	await expectNoAxeViolations(page, 'progress with history link');
+	await expectNoAxeViolations(page, 'progress with history');
 	await page.goto(`${origin}/#/history`);
-	await expect(page.getByRole('heading', { level: 1, name: 'Watch history' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 2, name: 'Watch history' })).toBeInViewport();
 
 	// Lesson: create a flashcard, then test inline review retry on failure.
 	await page.goto(`${origin}/#/library`);
