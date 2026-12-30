@@ -211,7 +211,7 @@ AI_MODEL=llama3.2
 - Inside a container, `127.0.0.1` is the container itself; use the private address or service name of the machine that runs the model.
 - A reverse proxy must not buffer `/api/ai/ask`. The server asks nginx not to with `X-Accel-Buffering: no`.
 
-Then grant "Use AI" to each student account; administrators always have it. See the [API reference](../reference/api.md#ai-study-help).
+Then tick "Use AI" for each student account in Settings > Users; administrators always have it. The "AI" tab appears beside the other study tools of a video or audio lesson. See the [API reference](../reference/api.md#ai-study-help).
 
 ## On-demand Transcription
 

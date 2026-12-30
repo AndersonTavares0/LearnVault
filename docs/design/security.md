@@ -140,6 +140,11 @@ Off unless an administrator sets `AI_BASE_URL` and `AI_MODEL` in the environment
 - Transcripts and model output are untrusted. A transcript can steer what the model writes (prompt
   injection), but the model has no tools and its output triggers no action: it is text for the reader, and
   suggested flashcards are saved only when the reader approves them.
+- The web interface names the destination host above the question field and keeps the conversation in the
+  page's memory for the open lesson only. It renders an answer as data, never HTML, with no image request and
+  no followed link (a link shows its address as text); the one control it makes from the text is a `[mm:ss]`
+  time that exists in the lesson. Saved notes and suggested cards have Markdown links and images broken apart,
+  so they stay text in other readers of an export too (`apps/web-next/src/components/ai/`).
 
 ## 5. Media and the course library
 

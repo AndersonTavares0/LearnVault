@@ -139,6 +139,7 @@ export function UserSettings({ courses, creating = false, onCreatingChange }: { 
 function UserRow({ user, isSelf, courses, onSaved, onRemove }: { user: LocalUser; isSelf: boolean; courses: CatalogNode[]; onSaved: (message: string) => void; onRemove: () => void }) {
 	const [access, setAccess] = useState({ unrestricted: user.allowedCourseIds === null, selected: user.allowedCourseIds ?? [] });
 	const [displayName, setDisplayName] = useState(user.displayName ?? '');
+	const [canUseAi, setCanUseAi] = useState(user.canUseAi);
 	const [editing, setEditing] = useState(false);
 	const save = useMutation({
 		mutationFn: async () => {
@@ -146,8 +147,13 @@ function UserRow({ user, isSelf, courses, onSaved, onRemove }: { user: LocalUser
 				await transport.setUserCourseAccess!(user.userId, access.unrestricted ? null : access.selected);
 			}
 			const nextName = displayName.trim() || null;
-			if (typeof transport.updateUser === 'function' && nextName !== (user.displayName ?? null)) {
-				await transport.updateUser(user.userId, { displayName: nextName });
+			// Administrators always have every permission, so only a student account carries changes to them.
+			const patch = {
+				...(nextName !== (user.displayName ?? null) && { displayName: nextName }),
+				...(!user.isAdmin && canUseAi !== user.canUseAi && { canUseAi })
+			};
+			if (typeof transport.updateUser === 'function' && Object.keys(patch).length > 0) {
+				await transport.updateUser(user.userId, patch);
 			}
 		},
 		onSuccess: () => onSaved(tr(`Account “${user.username}” updated.`, `Conta “${user.username}” atualizada.`))
@@ -203,6 +209,17 @@ function UserRow({ user, isSelf, courses, onSaved, onRemove }: { user: LocalUser
 							<p className="text-sm font-medium">{tr(`Access for ${user.username}`, `Acesso de ${user.username}`)}</p>
 							<AccessPicker id={`access-${user.userId}`} courses={courses} unrestricted={access.unrestricted} selected={access.selected} onChange={setAccess} />
 						</>
+					)}
+					{!user.isAdmin && typeof transport.updateUser === 'function' && (
+						<fieldset>
+							<legend className="text-sm font-medium">{tr('Permissions', 'Permissões')}</legend>
+							<div className="flex flex-wrap gap-x-6">
+								<label className="flex min-h-11 items-center gap-3 text-sm">
+									<input type="checkbox" className="size-5 shrink-0 accent-[var(--primary)]" checked={canUseAi} onChange={(event) => setCanUseAi(event.target.checked)} />
+									{tr('Use AI', 'Usar IA')}
+								</label>
+							</div>
+						</fieldset>
 					)}
 					{(save.error || toggleDisabled.error) && <p role="alert" className="text-sm text-destructive">{(save.error ?? toggleDisabled.error)!.message}</p>}
 					<div className="flex flex-wrap justify-end gap-2">
