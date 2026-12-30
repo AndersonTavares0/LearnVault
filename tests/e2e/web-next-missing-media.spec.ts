@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TINY_WEBM_BASE64 } from './fixtures/tiny-webm';
-import { createTest, signInWithLessons } from './web-next-support';
+import { createTest, signInWithLessons, indexingFinished } from './web-next-support';
 
 const videoBytes = Buffer.from(TINY_WEBM_BASE64, 'base64');
 const lessonFile = '01 Lesson/Lesson.webm';
@@ -17,6 +17,7 @@ const test = createTest(async (course) => {
 
 async function refreshCourses(page: Page, origin: string) {
 	await page.goto(`${origin}/#/library`);
+	await indexingFinished(page, origin);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.', { exact: true })).toBeVisible();
 }

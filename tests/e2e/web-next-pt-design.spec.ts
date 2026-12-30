@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TINY_VP9_WEBM_BASE64 } from './fixtures/tiny-webm';
-import { createTest, expectNoAxeViolations, signIn } from './web-next-support';
+import { createTest, expectNoAxeViolations, signIn, indexingFinished } from './web-next-support';
 
 const test = createTest(async (course) => {
 	for (const title of ['01 Captação de som', '02 Montagem e tratamento']) {
@@ -17,6 +17,7 @@ test('Portuguese study screens reflow in light and dark themes', async ({ page, 
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
+	await indexingFinished(page, origin);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	const courseLink = await page.getByRole('link', { name: 'Course', exact: true }).first().getAttribute('href');
