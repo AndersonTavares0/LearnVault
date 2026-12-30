@@ -98,7 +98,7 @@ pub use rescan::{
     MediaMetadataUpdate, PROBE_BATCH_LIMIT, RescanSummary, UnprobedBatch, UnprobedMedia,
     apply_incremental_scan, apply_rescan_result, apply_scan, apply_source_scan, is_pdf_path,
     is_probable_av_extension, list_unprobed_media, probe_media_hash, probe_pdf_page_count, rescan,
-    update_media_metadata,
+    try_probe_pdf_page_count, update_media_metadata,
 };
 pub use roots::{
     Partition, RootError, SourceRoot, demote_root, list_roots, partition_scan, promote_root,

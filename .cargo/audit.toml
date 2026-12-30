@@ -4,10 +4,10 @@
 # traceably, the advisories accepted after review. Anything not listed under
 # `ignore` still fails the check.
 #
-# Location: cargo-audit 0.22.x reads `.cargo/audit.toml` relative to the working
+# Location: cargo-audit 0.23.0 reads `.cargo/audit.toml` relative to the working
 # directory; an `audit.toml` at the repository root is ignored by that version
-# (verified 2026-10-18: a syntax error under `.cargo/` is reported, the same
-# error at the root is not).
+# (verified 2026-12-30: a syntax error under `.cargo/` is reported, the same
+# error at the root is not; the 0.22.x check on 2026-10-18 gave the same result).
 #
 # The `Rust dependency audit` job (`.github/workflows/ci.yml`) runs
 # `cargo audit --deny unsound`, which always fails on vulnerabilities and on

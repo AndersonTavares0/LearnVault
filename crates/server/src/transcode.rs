@@ -5,6 +5,7 @@
 //! remuxing or re-encoding on demand using FFmpeg to Fragmented MP4 on a pipe.
 
 use std::{
+    io,
     path::PathBuf,
     pin::Pin,
     sync::OnceLock,
@@ -95,32 +96,34 @@ const FFPROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Probes a confined media file's duration in seconds using `ffprobe` with `-protocol_whitelist file`.
 ///
-/// Completely optional: returns `None` when `ffprobe` is unavailable, the file escapes `course_root`,
-/// is a symlink, has a disallowed extension, or does not report a valid finite positive duration.
+/// Completely optional. `Ok(None)` means `ffprobe` read the file and found no valid finite positive
+/// duration. `Err` means nothing was learned about the content: `ffprobe` is unavailable or timed
+/// out, the extension is not allowed, or the file is a symlink, outside `course_root` or unreadable.
 pub(crate) fn probe_media_duration(
     course_root: &std::path::Path,
     relative_path: &str,
-) -> Option<f64> {
+) -> io::Result<Option<f64>> {
     if !is_ffprobe_available() || !learnvault_core::is_probable_av_extension(relative_path) {
-        return None;
+        return Err(io::ErrorKind::Unsupported.into());
     }
     // Confine first: confirms regular file inside `course_root` with no symlinks/reparse points.
-    let _confined = learnvault_core::media::open_confined_file(course_root, relative_path).ok()?;
-    let canonical_root = std::fs::canonicalize(course_root).ok()?;
+    let _confined = learnvault_core::media::open_confined_file(course_root, relative_path)
+        .map_err(io::Error::other)?;
+    let canonical_root = std::fs::canonicalize(course_root)?;
     let mut target = canonical_root.clone();
     for component in std::path::Path::new(relative_path).components() {
         match component {
             std::path::Component::Normal(part) => target.push(part),
-            _ => return None,
+            _ => return Err(io::ErrorKind::InvalidInput.into()),
         }
     }
-    let meta = std::fs::symlink_metadata(&target).ok()?;
+    let meta = std::fs::symlink_metadata(&target)?;
     if learnvault_core::media::is_link_or_reparse_point(&meta) || !meta.is_file() {
-        return None;
+        return Err(io::ErrorKind::InvalidInput.into());
     }
-    let canonical_target = std::fs::canonicalize(&target).ok()?;
+    let canonical_target = std::fs::canonicalize(&target)?;
     if !canonical_target.starts_with(&canonical_root) {
-        return None;
+        return Err(io::ErrorKind::InvalidInput.into());
     }
 
     let mut child = std::process::Command::new(ffprobe_path())
@@ -129,6 +132,7 @@ pub(crate) fn probe_media_duration(
             "error",
             "-protocol_whitelist",
             "file",
+            "-show_error",
             "-show_entries",
             "format=duration",
             "-of",
@@ -139,11 +143,10 @@ pub(crate) fn probe_media_duration(
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
-        .spawn()
-        .ok()?;
+        .spawn()?;
 
-    let mut stdout = child.stdout.take()?;
-    let output = std::thread::scope(|scope| {
+    let mut stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    let (success, output) = std::thread::scope(|scope| {
         let reader = scope.spawn(move || {
             use std::io::Read;
             let mut buf = Vec::new();
@@ -164,13 +167,40 @@ pub(crate) fn probe_media_duration(
                 }
             }
         };
-        let bytes = reader.join().ok()?;
-        status.filter(|s| s.success()).map(|_| bytes)
+        let bytes = reader
+            .join()
+            .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
+        // Killed for taking too long, or lost: there is no verdict about the file.
+        let status = status.ok_or(io::ErrorKind::TimedOut)?;
+        Ok::<_, io::Error>((status.success(), bytes))
     })?;
 
-    let text = std::str::from_utf8(&output).ok()?.trim();
-    let seconds: f64 = text.parse().ok()?;
-    (seconds.is_finite() && seconds > 0.0 && seconds <= 864_000.0).then_some(seconds)
+    let duration = parse_probed_duration(success, &output)?;
+    // A source that goes away while being read can also look like invalid data.
+    if duration.is_none() && learnvault_core::probe_media_hash(course_root, relative_path).is_none()
+    {
+        return Err(io::ErrorKind::Other.into());
+    }
+    Ok(duration)
+}
+
+/// Reads the output of `ffprobe -show_error`. A failed run judges the content only when it
+/// reports invalid data: I/O, permission and missing-file failures carry their errno instead.
+fn parse_probed_duration(success: bool, output: &[u8]) -> io::Result<Option<f64>> {
+    const AVERROR_INVALIDDATA: &str = "-1094995529";
+    let text = String::from_utf8_lossy(output);
+    if success {
+        return Ok(text
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|seconds| seconds.is_finite() && *seconds > 0.0 && *seconds <= 864_000.0));
+    }
+    if text.lines().any(|line| line.trim() == AVERROR_INVALIDDATA) {
+        Ok(None)
+    } else {
+        Err(io::ErrorKind::Other.into())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -566,6 +596,23 @@ fn transcode_args(start: f64, reencode: bool) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::FFMPEG_INPUT_PROTOCOL_WHITELIST;
+
+    #[test]
+    fn only_invalid_data_is_a_verdict_about_a_file_ffprobe_failed_on() {
+        let parse = super::parse_probed_duration;
+        assert_eq!(parse(true, b"6.000000\n").unwrap(), Some(6.0));
+        assert_eq!(parse(true, b"N/A\n").unwrap(), None);
+        let invalid = b"-1094995529\nInvalid data found when processing input\n";
+        assert_eq!(parse(false, invalid).unwrap(), None);
+        for transient in [
+            "-5\nInput/output error\n",
+            "-13\nPermission denied\n",
+            "-2\nNo such file or directory\n",
+            "",
+        ] {
+            assert!(parse(false, transient.as_bytes()).is_err(), "{transient:?}");
+        }
+    }
 
     #[test]
     fn hls_playlists_are_not_sent_to_ffmpeg() {
