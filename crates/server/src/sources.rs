@@ -35,7 +35,7 @@ use crate::{
     auth::same_origin,
     catalog::{
         authenticated_user, credentials_required, csrf_failed, internal_error, private_no_store,
-        service_unavailable, status_private_no_store,
+        service_unavailable, status_private_no_store, take_over_indexing,
     },
     secret::SecretKey,
     smb::SmbSource,
@@ -472,7 +472,7 @@ pub(crate) async fn remove(
     if !same_origin(&headers) {
         return csrf_failed();
     }
-    let Ok(_rescan_lock) = state.rescan_lock.clone().try_lock_owned() else {
+    let Some(_rescan_lock) = take_over_indexing(&state).await else {
         return status_private_no_store(StatusCode::CONFLICT);
     };
     if !state.has_blocking_capacity() {
@@ -587,7 +587,7 @@ pub(crate) async fn scan(
     if !same_origin(&headers) {
         return csrf_failed();
     }
-    let Ok(_local_lock) = state.rescan_lock.clone().try_lock_owned() else {
+    let Some(_local_lock) = take_over_indexing(&state).await else {
         return status_private_no_store(StatusCode::CONFLICT);
     };
     let Some(source) = state
@@ -778,6 +778,21 @@ async fn index_remote_subtitles_after_scan(
     Ok(())
 }
 
+#[cfg(test)]
+impl RemoteSource {
+    pub(crate) fn synthetic(url: &str, credential_error: bool) -> Self {
+        Self {
+            id: "src-test".to_owned(),
+            name: "Synthetic".to_owned(),
+            url: crate::webdav::parse_source_url(url).unwrap(),
+            username: None,
+            password: None,
+            stored_secret: None,
+            credential_error,
+        }
+    }
+}
+
 /// The source adapters receive only normalized relative paths produced by a scan.
 fn is_clean_source_path(path: &str) -> bool {
     !path.is_empty()
@@ -793,6 +808,8 @@ fn is_clean_source_path(path: &str) -> bool {
 const SOURCE_REFRESH_DELAY: Duration = Duration::from_secs(30);
 const SOURCE_REFRESH_INTERVAL: Duration = Duration::from_secs(3600);
 const SOURCE_REFRESH_PAUSE: Duration = Duration::from_secs(5);
+/// Wait before asking again for a busy lock. The refresh is automatic work: it never takes over.
+const SOURCE_REFRESH_BUSY_RETRY: Duration = Duration::from_secs(60);
 
 impl AppState {
     /// Starts the periodic refresh of remote sources with the default timing.
@@ -800,8 +817,8 @@ impl AppState {
         self.start_source_refresh(SOURCE_REFRESH_DELAY, SOURCE_REFRESH_INTERVAL);
     }
 
-    /// Reads every remote source after `delay` and then every `interval`. A source that is
-    /// busy (a manual refresh holds the lock) or fails is skipped until the next round.
+    /// Reads every remote source after `delay` and then every `interval`. While a scan holds
+    /// the lock the round waits and asks again; a source that fails waits for the next round.
     pub fn start_source_refresh(&self, delay: Duration, interval: Duration) {
         let state = self.clone();
         tokio::spawn(async move {
@@ -811,8 +828,12 @@ impl AppState {
                     if source.credential_error {
                         continue;
                     }
-                    let Ok(lock) = state.rescan_lock.clone().try_lock_owned() else {
-                        continue;
+                    // Not `lock_owned`: queueing would put this ahead of a person's next step.
+                    let lock = loop {
+                        match state.rescan_lock.clone().try_lock_owned() {
+                            Ok(lock) => break lock,
+                            Err(_) => tokio::time::sleep(SOURCE_REFRESH_BUSY_RETRY).await,
+                        }
                     };
                     // The source may have been removed while an earlier one was scanned.
                     let id = source.id.clone();

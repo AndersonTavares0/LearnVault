@@ -76,7 +76,7 @@ The scanner reads directory metadata and does not follow symbolic links. It skip
 
 ### Automatic Indexing
 
-The server indexes registered courses in the background, outside the request path. A filesystem watcher debounces bursts of events, and a reconciliation every five minutes covers network mounts where events are unreliable. One scan runs at a time. The background job waits for a running manual rescan, and a manual rescan that overlaps a running scan returns `409 rescan_in_progress`.
+The server indexes registered courses in the background, outside the request path. A filesystem watcher debounces bursts of events, and a reconciliation every five minutes covers network mounts where events are unreliable. One scan runs at a time. The background job waits for a running manual operation. A manual rescan, a source scan, a source removal and a restore stop a running automatic job (between two files) and take over; it runs again afterwards. A manual rescan that overlaps another scan returns `409 rescan_in_progress`; the other three return `409` without a code.
 
 Each course is scanned without holding the database and applied in its own transaction. The database lock and the heavy-work permit are released between courses, so API requests are not blocked for the length of the library scan. `GET /api/indexing` exposes the job state, file counts, course progress, timestamps and a stable error code. Cancelling stops before the next course and keeps the courses already committed.
 
@@ -216,7 +216,7 @@ lesson titles.
 
 `POST /api/admin/catalog/rescan` rescans only the local courses (and answers `400 no_courses_registered` when none is registered). The SPA requests `Prefer: respond-async`, then polls the job-specific route until the local result is terminal before calling `POST /api/admin/sources/{id}/scan` for each source whose password can be read. It accepts a synchronous `200` from older servers and treats the no-local-courses response as fine when remote sources exist, so a server with only remote sources can still be refreshed from the library page.
 
-The server also reads remote sources by itself: the first round starts 30 seconds after startup, sources are scanned one after another with a 5 second pause after each attempt, and the server sleeps an hour after each round. A source whose credentials cannot be read, or that is skipped because a scan holds the shared lock, waits for the next round. A walk lists up to 8 folders at once and is limited to 600 seconds (a share of about 3,300 folders and 16,000 files took 72 seconds over SMB on a home LAN); the HTTP timeout of both scan endpoints is 610 seconds. A reverse proxy in front of the server needs a read timeout at least that long for the manual refresh; the automatic hourly refresh does not go through it.
+The server also reads remote sources by itself: the first round starts 30 seconds after startup, sources are scanned one after another with a 5 second pause after each attempt, and the server sleeps an hour after each round. A source whose credentials cannot be read waits for the next round; while a scan holds the shared lock, the round asks again every minute. A walk lists up to 8 folders at once and is limited to 600 seconds (a share of about 3,300 folders and 16,000 files took 72 seconds over SMB on a home LAN); the HTTP timeout of both scan endpoints is 610 seconds. A reverse proxy in front of the server needs a read timeout at least that long for the manual refresh; the automatic hourly refresh does not go through it.
 
 A source that is a whole library (categories, sub-categories, then courses) is split into one course per
 course folder by its scan (`course_detect`, ADR 0004). The detector looks at the folders that contain media
@@ -468,7 +468,7 @@ Restore detects the magic: a `.lvbackup` is decrypted, anything else must start 
 | `400` | `backup_not_learnvault` | Not SQLite, or not a LearnVault schema |
 | `400` | `backup_legacy` | Legacy Go database; use `migrate-go` |
 | `403` | `csrf_failed` | Cross-origin request |
-| `409` | none | A catalog or source scan holds the rescan lock; retry later |
+| `409` | none | A manual rescan or a source scan holds the rescan lock; retry later (automatic indexing gives way instead) |
 | `413` | `backup_too_large` | Over 1 GiB (plus 66-byte `.lvbackup` framing limit) |
 | `422` | `no_admin_user` | Restored database has no administrator account |
 | `422` | `invalid_backup_database` | Non-loopback listener would restore default `admin/admin` or forced-change credentials |

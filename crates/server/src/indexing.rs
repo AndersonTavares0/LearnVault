@@ -184,6 +184,11 @@ impl Indexer {
         }
     }
 
+    /// Schedules another run, after the usual quiet window.
+    pub(crate) fn wake(&self) {
+        self.inner.wake.notify_one();
+    }
+
     /// Requests cancellation of the running job; returns `false` when there is no active job.
     pub(crate) async fn cancel(&self) -> bool {
         // The flag is written under the same lock as the completion: either the job is still
@@ -195,6 +200,26 @@ impl Indexer {
         }
         self.inner.cancel.store(true, Ordering::SeqCst);
         true
+    }
+
+    /// Puts the status an automatic run has; the test holds `rescan_lock` in its place.
+    #[cfg(test)]
+    pub(crate) async fn fake_automatic_run(&self) {
+        *self.inner.snapshot.lock().await = IndexingSnapshot {
+            status: IndexingStatus::Running,
+            cancelable: true,
+            ..IndexingSnapshot::default()
+        };
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cancel_requested(&self) -> bool {
+        self.inner.cancel.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn woken(&self) {
+        self.inner.wake.notified().await;
     }
 
     /// Single loop: periodic reconciliation and debounced events share the same job.
@@ -238,27 +263,28 @@ impl Indexer {
         // The same lock as the manual rescan guarantees a single catalog writer at a time.
         // A manual rescan in progress only postpones this run: giving up here would discard
         // the event that woke the job and delay the update until the periodic reconciliation.
-        let _manual_rescan = loop {
-            match app.rescan_lock.clone().try_lock_owned() {
-                Ok(guard) => break guard,
-                Err(_) => tokio::time::sleep(DEBOUNCE).await,
+        // The rescan lock is taken under the snapshot lock, so a request that finds it busy
+        // never sees this run before it is announced as cancelable.
+        let (_rescan_lock, courses) = loop {
+            {
+                let mut snapshot = self.inner.snapshot.lock().await;
+                if let Ok(guard) = app.rescan_lock.clone().try_lock_owned() {
+                    let courses = app.courses_snapshot();
+                    *snapshot = IndexingSnapshot {
+                        status: IndexingStatus::Running,
+                        started_at: Some(unix_now()),
+                        courses_total: courses.len(),
+                        cancelable: true,
+                        ..IndexingSnapshot::default()
+                    };
+                    break (guard, courses);
+                }
             }
+            tokio::time::sleep(DEBOUNCE).await;
         };
-
-        let courses = app.courses_snapshot();
         self.inner
             .failed
             .retain(|library, _| courses.iter().any(|course| course.id == library));
-        {
-            let mut snapshot = self.inner.snapshot.lock().await;
-            *snapshot = IndexingSnapshot {
-                status: IndexingStatus::Running,
-                started_at: Some(unix_now()),
-                courses_total: courses.len(),
-                cancelable: true,
-                ..IndexingSnapshot::default()
-            };
-        }
 
         let mut progress = IndexingProgress::default();
         let mut completed = 0usize;
@@ -486,12 +512,12 @@ async fn probe_course_media(app: &AppState, library_id: &str, course_root: &Path
                 return total;
             };
             let root = course_root.to_path_buf();
-            let failed = app.indexer.inner.failed.clone();
+            let indexer = app.indexer.inner.clone();
             let library = library_id.to_owned();
             let updates: Vec<learnvault_core::MediaMetadataUpdate> =
                 tokio::task::spawn_blocking(move || {
                     let _permit = permit;
-                    probe_media_batch(&root, &library, &failed, media)
+                    probe_media_batch(&root, &library, &indexer.failed, &indexer.cancel, media)
                 })
                 .await
                 .unwrap_or_default();
@@ -530,10 +556,12 @@ async fn probe_course_media(app: &AppState, library_id: &str, course_root: &Path
 ///
 /// Each file mostly waits for its own `ffprobe` process, so a few run at once. Half the
 /// processors at most, and never more than four, leaves room for playback on small hosts.
+/// Cancellation is read before each file: the ones not started stay unprobed, not failed.
 fn probe_media_batch(
     root: &Path,
     library_id: &str,
     failed: &FailedProbes,
+    cancel: &AtomicBool,
     pending: Vec<learnvault_core::UnprobedMedia>,
 ) -> Vec<learnvault_core::MediaMetadataUpdate> {
     let workers = std::thread::available_parallelism()
@@ -543,6 +571,7 @@ fn probe_media_batch(
     let next = AtomicUsize::new(0);
     let probe = || {
         std::iter::from_fn(|| pending.get(next.fetch_add(1, Ordering::Relaxed)))
+            .take_while(|_| !cancel.load(Ordering::SeqCst))
             .filter_map(|item| probe_media(root, library_id, failed, item))
             .collect::<Vec<_>>()
     };
@@ -849,14 +878,19 @@ mod tests {
         let expected: Vec<_> = pending.iter().map(|item| item.media_id.clone()).collect();
 
         let failed = Default::default();
-        let mut probed: Vec<_> = super::probe_media_batch(root.path(), "curso-1", &failed, pending)
+        let cancel = std::sync::atomic::AtomicBool::new(true);
+        let probe =
+            |pending| super::probe_media_batch(root.path(), "curso-1", &failed, &cancel, pending);
+        assert!(probe(pending.clone()).is_empty(), "cancelled before a file");
+        cancel.store(false, super::Ordering::SeqCst);
+        let mut probed: Vec<_> = probe(pending)
             .into_iter()
             .map(|update| update.media_id)
             .collect();
         probed.sort();
 
         assert_eq!(probed, expected);
-        assert!(super::probe_media_batch(root.path(), "curso-1", &failed, Vec::new()).is_empty());
+        assert!(probe(Vec::new()).is_empty());
     }
 
     #[tokio::test]

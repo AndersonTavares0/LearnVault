@@ -631,6 +631,96 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn source_operations_and_restore_take_over_only_automatic_indexing() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = AppState::initialize(config_fixture(&temp)).await.unwrap();
+        let app = build_router(state.clone());
+        let backup = temp.path().join("backup.sqlite");
+        state.database.lock().await.backup_to(&backup).unwrap();
+        let backup = fs::read(backup).unwrap();
+        // An unreadable credential answers right after the lock, without any network.
+        state
+            .sources
+            .write()
+            .unwrap()
+            .push(crate::sources::RemoteSource::synthetic(
+                "https://example.test/dav/",
+                true,
+            ));
+
+        // The restore goes last: it ends every session.
+        let cookie = media_cookie(&app).await;
+        for (method, path, body, expected) in [
+            ("POST", "/api/admin/sources/src-test/scan", Vec::new(), 400),
+            ("DELETE", "/api/admin/sources/src-test", Vec::new(), 200),
+            ("POST", "/api/admin/backup/restore", backup, 200),
+        ] {
+            let send = || {
+                app.clone().oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header("origin", "http://localhost")
+                        .header("cookie", &cookie)
+                        .body(Body::from(body.clone()))
+                        .unwrap(),
+                )
+            };
+
+            let manual = state.rescan_lock.clone().lock_owned().await;
+            state.indexer.start_manual(1).await;
+            assert_eq!(
+                send().await.unwrap().status(),
+                StatusCode::CONFLICT,
+                "{path}"
+            );
+
+            state.indexer.fake_automatic_run().await;
+            let request = tokio::spawn(send());
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !state.indexer.cancel_requested() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("the request asks the automatic run to stop");
+            assert!(!request.is_finished(), "{path} waits for the run");
+            drop(manual);
+            let response = request.await.unwrap().unwrap();
+            assert_eq!(response.status().as_u16(), expected, "{path}");
+            tokio::time::timeout(Duration::from_secs(1), state.indexer.woken())
+                .await
+                .expect("the interrupted run is due again");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_busy_lock_delays_the_background_refresh_by_minutes_not_an_hour() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = AppState::initialize(config_fixture(&temp)).await.unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        state
+            .sources
+            .write()
+            .unwrap()
+            .push(crate::sources::RemoteSource::synthetic(&url, false));
+        let busy = state.rescan_lock.clone().lock_owned().await;
+
+        tokio::time::pause();
+        state.start_source_refresh(Duration::from_secs(1), Duration::from_secs(3600));
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        drop(busy);
+        tokio::time::sleep(Duration::from_secs(120)).await;
+        tokio::time::resume();
+
+        tokio::time::timeout(Duration::from_secs(10), listener.accept())
+            .await
+            .expect("the source is read soon after the lock is free")
+            .unwrap();
+    }
+
+    #[tokio::test]
     async fn rescan_returns_conflict_while_the_local_lock_is_held() {
         let temp = tempfile::tempdir().unwrap();
         let state = AppState::initialize(config_fixture(&temp)).await.unwrap();

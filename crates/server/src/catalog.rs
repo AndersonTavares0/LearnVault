@@ -153,7 +153,7 @@ pub(crate) struct RescanResponse {
 
 const RESCAN_JOB_RETENTION: Duration = Duration::from_secs(5 * 60);
 const MAX_RESCAN_JOBS: usize = 32;
-/// A probe batch is at most 50 files, so an automatic run normally gives way well before this.
+/// An automatic run stops between two files, and one probe takes at most about 5 s.
 const PREEMPT_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Default, Debug)]
@@ -677,8 +677,8 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
     }
 }
 
-/// Takes the rescan lock for a person's request. An automatic run stops at its next batch and
-/// gives way, since the manual run reads every course again; another manual run stays first.
+/// Takes the rescan lock for a full rescan. An automatic run stops at its next file and gives
+/// way, since the manual run reads every course again; another manual run stays first.
 pub(crate) async fn manual_rescan_lock(
     state: &AppState,
 ) -> Option<tokio::sync::OwnedMutexGuard<()>> {
@@ -688,9 +688,28 @@ pub(crate) async fn manual_rescan_lock(
     if !state.indexer.cancel().await {
         return None;
     }
-    tokio::time::timeout(PREEMPT_WAIT, state.rescan_lock.clone().lock_owned())
+    let lock = tokio::time::timeout(PREEMPT_WAIT, state.rescan_lock.clone().lock_owned())
         .await
-        .ok()
+        .ok();
+    if lock.is_none() {
+        state.indexer.wake();
+    }
+    lock
+}
+
+/// [`manual_rescan_lock`] for an operation that does not reread every course: the interrupted
+/// automatic run is due again, and starts once the lock is free.
+pub(crate) async fn take_over_indexing(
+    state: &AppState,
+) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+    if let Ok(lock) = state.rescan_lock.clone().try_lock_owned() {
+        return Some(lock);
+    }
+    let lock = manual_rescan_lock(state).await;
+    if lock.is_some() {
+        state.indexer.wake();
+    }
+    lock
 }
 
 fn prefers_async(headers: &HeaderMap) -> bool {
