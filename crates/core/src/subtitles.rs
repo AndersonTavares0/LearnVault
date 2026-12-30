@@ -137,7 +137,7 @@ pub(crate) fn index_subtitles_in(
         }
         match read_subtitle_file(root, &row.relative_path) {
             SubtitleRead::Unreadable => {
-                // Keep any previous rows and state so the next scan retries the file.
+                // Keep previous rows and state; a metadata change will retry the file.
                 summary.unreadable += 1;
             }
             SubtitleRead::TooLarge => {
@@ -396,12 +396,17 @@ fn strip_markup(value: &str) -> String {
                 index += close + 2;
                 continue;
             }
-        } else if chars[index] == '{'
-            && chars.get(index + 1) == Some(&'\\')
-            && let Some(close) = chars[index + 2..].iter().position(|&next| next == '}')
-        {
-            index += close + 3;
-            continue;
+            // No closing delimiter remains, so no later opener can be a tag either.
+            stripped.extend(&chars[index..]);
+            break;
+        }
+        if chars[index] == '{' && chars.get(index + 1) == Some(&'\\') {
+            if let Some(close) = chars[index + 2..].iter().position(|&next| next == '}') {
+                index += close + 3;
+                continue;
+            }
+            stripped.extend(&chars[index..]);
+            break;
         }
         stripped.push(chars[index]);
         index += 1;
@@ -459,5 +464,16 @@ mod tests {
             parse_subtitle_cues("vtt", "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<b></b>\n")
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn unclosed_markup_stays_as_text_in_linear_time() {
+        let text = "<".repeat(20_000);
+        let cues = parse_subtitle_cues(
+            "vtt",
+            &format!("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n{text}\n"),
+        );
+        assert_eq!(cues.len(), 1);
+        assert_eq!(cues[0].text, text);
     }
 }
