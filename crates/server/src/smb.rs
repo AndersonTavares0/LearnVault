@@ -197,20 +197,23 @@ impl SmbSource {
             ..Default::default()
         });
         let base = unc_base(address, &self.location.share)?;
-        let connected = tokio::time::timeout(
-            CONNECT_TIMEOUT,
-            client.share_connect(
-                &base,
-                self.username.as_deref().unwrap_or(""),
-                self.password.clone().unwrap_or_default(),
-            ),
-        )
+        // Negotiating first proves that the server speaks SMB, so a later failure is about access.
+        let connected = tokio::time::timeout(CONNECT_TIMEOUT, async {
+            client
+                .connect(base.server())
+                .await
+                .map_err(|error| map_smb_error(&error))?;
+            client
+                .share_connect(
+                    &base,
+                    self.username.as_deref().unwrap_or(""),
+                    self.password.clone().unwrap_or_default(),
+                )
+                .await
+                .map_err(|error| map_login_error(&error))
+        })
         .await;
-        match connected {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => return Err(map_smb_error(&error)),
-            Err(_) => return Err(SourceError::Unreachable),
-        }
+        connected.map_err(|_| SourceError::Unreachable)??;
         Ok(Session {
             client: Arc::new(client),
             base,
@@ -447,7 +450,7 @@ fn ipv4_first(mut addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
 }
 
 /// Builds an SMB UNC from a resolved endpoint. `UncPath` stores the server token verbatim;
-/// smb 0.12.1's transport parser accepts both `IPv4:port` and `[IPv6]:port` tokens.
+/// the transport parser of smb accepts both `IPv4:port` and `[IPv6]:port` tokens.
 fn unc_base(address: SocketAddr, share: &str) -> SourceResult<UncPath> {
     UncPath::from_str(&format!("\\\\{address}\\{share}")).map_err(|_| SourceError::NotFound)
 }
@@ -491,6 +494,17 @@ async fn timed<T>(future: impl Future<Output = SourceResult<T>>) -> SourceResult
     }
 }
 
+/// Translates a failure to sign in to a server that already negotiated SMB.
+///
+/// smb 0.13 checks the signature of the last sign-in reply before its status, and a server does
+/// not sign a refusal, so a wrong password arrives as an invalid message.
+fn map_login_error(error: &smb::Error) -> SourceError {
+    match error {
+        smb::Error::InvalidMessage(_) => SourceError::Denied,
+        _ => map_smb_error(error),
+    }
+}
+
 /// Translates a protocol failure into a sanitized source failure.
 fn map_smb_error(error: &smb::Error) -> SourceError {
     use smb::Error::*;
@@ -531,14 +545,23 @@ fn status_error(status: u32) -> SourceError {
 #[cfg(test)]
 mod tests {
     use super::{
-        FILETIME_UNIX_OFFSET, SmbLocation, SmbSource, ipv4_first, status_error, unc_base,
-        unix_seconds,
+        FILETIME_UNIX_OFFSET, SmbLocation, SmbSource, ipv4_first, map_login_error, map_smb_error,
+        status_error, unc_base, unix_seconds,
     };
     use learnvault_core::{CourseSource, SourceError};
     use std::{str::FromStr, sync::Arc};
 
     fn parsed(input: &str) -> url::Url {
         crate::webdav::parse_source_url(input).unwrap()
+    }
+
+    #[test]
+    fn an_unsigned_sign_in_refusal_is_a_denial() {
+        let unsigned = smb::Error::InvalidMessage("not signed".into());
+        assert_eq!(map_login_error(&unsigned), SourceError::Denied);
+        assert_eq!(map_smb_error(&unsigned), SourceError::InvalidResponse);
+        let no_share = smb::Error::UnexpectedMessageStatus(0xC000_00CC);
+        assert_eq!(map_login_error(&no_share), SourceError::NotFound);
     }
 
     #[test]
