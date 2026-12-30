@@ -1,44 +1,52 @@
-import { Fragment, useMemo } from 'react';
+import { createContext, Fragment, useContext, useMemo, type ReactNode } from 'react';
 import { tr } from '@/lib/i18n';
 import { parseDocumentMarkdown, type DocumentListBlock, type Inline } from '@/lib/markdown';
 import { cn } from '@/lib/utils';
 
-const Inlines = ({ items }: { items: Inline[] }) => (
-	<>
-		{items.map((item, index) => {
-			if (item.code) {
-				return <code key={index} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.85em] text-foreground">{item.text}</code>;
-			}
-			if (item.image) {
+const Untrusted = createContext<((text: string) => ReactNode) | null>(null);
+
+const Inlines = ({ items }: { items: Inline[] }) => {
+	const untrusted = useContext(Untrusted);
+	const show = (text: string) => (untrusted ? untrusted(text) : text);
+	return (
+		<>
+			{items.map((item, index) => {
+				if (item.code) {
+					return <code key={index} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.85em] text-foreground">{item.text}</code>;
+				}
+				if (item.image) {
+					return (
+						<span key={index} className="italic text-muted-foreground">
+							{item.text ? tr(`Image: ${item.text}`, `Imagem: ${item.text}`) : tr('Image', 'Imagem')}
+						</span>
+					);
+				}
+				if (item.href && !item.href.startsWith('#')) {
+					// Never followed: the label could say anything, so the address is what the reader sees.
+					if (untrusted) return <span key={index}>{show(item.text)} ({item.href})</span>;
+					const external = item.href.startsWith('http://') || item.href.startsWith('https://');
+					const mailto = item.href.toLowerCase().startsWith('mailto:');
+					return (
+						<a
+							key={index}
+							href={item.href}
+							target={external ? '_blank' : undefined}
+							rel={external || mailto ? 'noopener noreferrer' : undefined}
+							className="underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current"
+						>
+							{item.text}
+						</a>
+					);
+				}
 				return (
-					<span key={index} className="italic text-muted-foreground">
-						{item.text ? tr(`Image: ${item.text}`, `Imagem: ${item.text}`) : tr('Image', 'Imagem')}
+					<span key={index} className={cn(item.bold && 'font-bold', item.italic && 'italic', item.underline && 'underline underline-offset-2')}>
+						{show(item.text)}
 					</span>
 				);
-			}
-			if (item.href && !item.href.startsWith('#')) {
-				const external = item.href.startsWith('http://') || item.href.startsWith('https://');
-				const mailto = item.href.toLowerCase().startsWith('mailto:');
-				return (
-					<a
-						key={index}
-						href={item.href}
-						target={external ? '_blank' : undefined}
-						rel={external || mailto ? 'noopener noreferrer' : undefined}
-						className="underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current"
-					>
-						{item.text}
-					</a>
-				);
-			}
-			return (
-				<span key={index} className={cn(item.bold && 'font-bold', item.italic && 'italic', item.underline && 'underline underline-offset-2')}>
-					{item.text}
-				</span>
-			);
-		})}
-	</>
-);
+			})}
+		</>
+	);
+};
 
 function MarkdownList({ block }: { block: DocumentListBlock }) {
 	const List = block.ordered ? 'ol' : 'ul';
@@ -69,10 +77,14 @@ function MarkdownList({ block }: { block: DocumentListBlock }) {
 	);
 }
 
-/** Markdown rendered strictly to React elements, never raw HTML. h1 in the file renders as h2 because the page title is h1. */
-export function Markdown({ text, className }: { text: string; className?: string }) {
+/**
+ * Markdown rendered strictly to React elements, never raw HTML. h1 in the file renders as h2 because the page title is h1.
+ * `untrustedText` is for text neither the learner nor the course wrote (a model's answer): links stay text, and each
+ * run of plain text goes through it.
+ */
+export function Markdown({ text, className, untrustedText }: { text: string; className?: string; untrustedText?: (text: string) => ReactNode }) {
 	const blocks = useMemo(() => parseDocumentMarkdown(text), [text]);
-	return (
+	const body = (
 		<div className={cn('min-w-0 space-y-2 [overflow-wrap:anywhere]', className)}>
 			{blocks.map((block, index) => {
 				if (block.kind === 'heading') {
@@ -123,4 +135,5 @@ export function Markdown({ text, className }: { text: string; className?: string
 			})}
 		</div>
 	);
+	return untrustedText ? <Untrusted value={untrustedText}>{body}</Untrusted> : body;
 }

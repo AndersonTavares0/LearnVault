@@ -51,6 +51,8 @@ describe('production shell contract', () => {
 		expect(desktop).not.toContain('/api/media?course=');
 		expect(desktop).not.toContain('/transcription');
 		expect(desktop).not.toContain('Transcribing');
+		expect(desktop).not.toContain('/api/ai');
+		expect(desktop).not.toContain('Suggest flashcards');
 		expect(http).toContain('/api/media?course=');
 		expect(http).not.toContain('learnvault-media');
 	}, 60_000);

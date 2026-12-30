@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, ChevronLeft, CircleCheck, FileQuestion, PanelLef
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { safeStorage } from '@/app/preferences';
+import { AiTabContent, useAiHost } from '@/components/ai/ai-tab';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { QueryFailure } from '@/components/query-failure';
@@ -65,6 +66,7 @@ const isWriting = (mediaId: string) => hasDraft(mediaId) || Boolean(document.act
 export function LessonPage({ course, courseId, lessonPath: requestedPath }: { course: CatalogNode; courseId: string; lessonPath: string }) {
 	useLocale();
 	const session = useSession();
+	const aiHost = useAiHost(session.data?.user?.userId);
 	const catalog = useCatalog();
 	const recent = useRecent();
 	const favorites = useFavorites();
@@ -438,6 +440,8 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 
 	const position = sequence.findIndex((item) => item.path === lessonPath);
 	const hasCards = hasNotes;
+	// Asking reads the transcript of a lesson that plays.
+	const hasAi = Boolean(aiHost) && hasNotes && playableMedia;
 	const subtitleLangs = [...new Set(lesson.subtitles.map((file) => subtitleLanguage(file.name)?.split(/[-_]/)[0].toUpperCase()).filter(Boolean))] as string[];
 	const subtitleLabel = lesson.subtitles.length === 0 ? null : subtitleLangs.length > 0 ? `${tr('subtitles', 'legendas')} ${new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(subtitleLangs)}` : tr('with subtitles', 'com legendas');
 	// "N materials" in the meta line opens the Overview tab and scrolls to the materials list below the player.
@@ -455,7 +459,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const activeTab = (
 		(wide && (tab === 'contents' || tab === 'transcript')) ||
 		(tab === 'notes' && !hasNotes) || (tab === 'cards' && !hasCards) ||
-		((tab === 'marks' || tab === 'transcript') && !(hasNotes && playableMedia))
+		((tab === 'marks' || tab === 'transcript') && !(hasNotes && playableMedia)) || (tab === 'ai' && !hasAi)
 	) ? 'overview' : tab;
 	const transcriptOpen = wide ? sidebarVisible && sideMode === 'transcript' : activeTab === 'transcript' && (!phoneSheet || sheetOpen);
 	const openNotes = () => {
@@ -869,6 +873,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 								<TabsTrigger value="overview">{tr('Overview', 'Visão geral')}</TabsTrigger>
 								{hasNotes && playableMedia && <TabsTrigger value="marks">{audioLesson ? tr('Chapters', 'Capítulos') : tr('Timestamps', 'Marcadores')}{' '}<span className={tabCount}>{visibleBookmarks.length}</span></TabsTrigger>}
 								{hasNotes && playableMedia && <TabsTrigger ref={transcriptTab} value="transcript" className="lg:hidden">{tr('Transcript', 'Transcrição')}</TabsTrigger>}
+								{hasAi && <TabsTrigger value="ai">{tr('AI', 'IA')}</TabsTrigger>}
 							</TabsList>
 							{/* At rest the sheet is only its handle and tabs, and what they open takes no focus. */}
 							<div ref={sheetBody} hidden={phoneSheet && !sheetOpen} className={cn(phoneSheet && 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5')}>
@@ -908,6 +913,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 										</section>
 									</TabsContent>
 								)}
+								{hasAi && mediaId && <AiTabContent key={mediaId} active={activeTab === 'ai'} mediaId={mediaId} host={aiHost!} currentTime={time} duration={duration || selectedMedia?.durationSeconds || 0} onSeek={seekTranscript} />}
 								<TabsContent value="contents" className="py-4 lg:hidden">{outline}</TabsContent>
 								{transcriptPanel && (
 									<TabsContent value="transcript" className="py-4 lg:hidden">{transcriptPanel}</TabsContent>

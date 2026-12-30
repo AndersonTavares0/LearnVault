@@ -38,7 +38,7 @@ const fetch = async (...call: [url: string, init?: RequestInit]): Promise<Respon
 	}
 	return response;
 };
-/** The same request, for clients that live outside this file (lib/transcription.ts). */
+/** The same request, for clients that live outside this file (lib/ai.ts, lib/transcription.ts). */
 export { fetch as accountFetch };
 
 /** Ends a read that hangs, where the browser can. */

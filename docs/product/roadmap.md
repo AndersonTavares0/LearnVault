@@ -46,7 +46,7 @@ Requirements are in [requirements.md](requirements.md); architecture is in
 
 - [ ] On-demand remux persistent cache for incompatible media formats.
 - [ ] Full-text search inside course materials.
-- [ ] Optional AI study help over the open lesson's transcript ([#905](https://github.com/AndersonTavares0/LearnVault/issues/905)); the server part exists, the interface does not.
+- [x] Optional AI study help over the open lesson's transcript in the web interface: questions with cited moments, and flashcards saved on approval ([#905](https://github.com/AndersonTavares0/LearnVault/issues/905)). Not in the desktop application.
 
 ## Distribution & Packaging
 

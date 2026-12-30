@@ -176,6 +176,36 @@ describe('settings', () => {
 		await waitFor(() => expect(create).toHaveBeenCalledWith('bia', 'a long passphrase', ['go']));
 	});
 
+	it('grants a student the use of AI with the account form', async () => {
+		const bia: LocalUser = { userId: 'u3', username: 'bia', isAdmin: false, createdAt: 2, canTranscribe: false, canUseAi: false, allowedCourseIds: [] };
+		vi.spyOn(transport, 'listUsers').mockResolvedValue([...users, bia]);
+		vi.spyOn(transport, 'setUserCourseAccess').mockResolvedValue([]);
+		const update = vi.spyOn(transport, 'updateUser').mockResolvedValue({ ...bia, canUseAi: true });
+		renderApp('/settings#users', { catalog, user: admin });
+		fireEvent.click(await screen.findByRole('button', { name: 'Edit bia' }));
+		const allowed = screen.getByRole('checkbox', { name: 'Use AI' }) as HTMLInputElement;
+		expect(allowed.checked).toBe(false);
+		fireEvent.click(allowed);
+		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(update).toHaveBeenCalledWith('u3', { canUseAi: true }));
+		// Administrators always have it, so their form offers no choice.
+		fireEvent.click(screen.getByRole('button', { name: 'Edit bia' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Edit admin' }));
+		expect(screen.queryByRole('checkbox', { name: 'Use AI' })).toBeNull();
+	});
+
+	it('keeps the AI permission checkbox in step with a refetched account', async () => {
+		const bia: LocalUser = { userId: 'u3', username: 'bia', isAdmin: false, createdAt: 2, canTranscribe: false, canUseAi: false, allowedCourseIds: [] };
+		vi.mocked(transport.listUsers!).mockResolvedValue([...users, bia]);
+		const { client } = renderApp('/settings#users', { catalog, user: admin });
+		fireEvent.click(await screen.findByRole('button', { name: 'Edit bia' }));
+		const allowed = screen.getByRole('checkbox', { name: 'Use AI' }) as HTMLInputElement;
+		expect(allowed.checked).toBe(false);
+		vi.mocked(transport.listUsers!).mockResolvedValue([...users, { ...bia, canUseAi: true }]);
+		await act(async () => { await client.invalidateQueries({ queryKey: ['admin-users'] }); });
+		await waitFor(() => expect(allowed.checked).toBe(true));
+	});
+
 	it('saves Pomodoro durations on blur and reports when storage refuses the write', async () => {
 		renderApp('/settings#focus', { catalog, user: student });
 		const input = await screen.findByLabelText('Focus (minutes)');
