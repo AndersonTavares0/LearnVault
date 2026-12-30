@@ -733,6 +733,21 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 	const look = cn(onVideo && 'text-white hover:bg-white/20 hover:text-white aria-pressed:bg-white/25 focus-visible:border-white focus-visible:ring-white/80');
 	const loopText = !loop ? null : loop.b === null ? tr(`Loop from ${formatDuration(loop.a)}: set end`, `Laço de ${formatDuration(loop.a)}: marcar fim`) : tr(`Looping ${formatDuration(loop.a)}–${formatDuration(loop.b)}: clear`, `Repetindo ${formatDuration(loop.a)}–${formatDuration(loop.b)}: limpar`);
 	const cycleLoop = () => setLoop(!loop ? { a: absoluteTime(), b: null } : loop.b === null ? (absoluteTime() > loop.a + 1 ? { a: loop.a, b: absoluteTime() } : loop) : null);
+	const onSpeedKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+		if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const options = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+		const currentIndex = options.findIndex((option) => option === document.activeElement);
+		if (currentIndex < 0) return;
+		const nextIndex = event.key === 'Home' ? 0
+			: event.key === 'End' ? options.length - 1
+				: (currentIndex + (event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+		const next = PLAYBACK_SPEEDS[nextIndex];
+		if (next === undefined) return;
+		options[nextIndex].focus();
+		changeSpeed(next);
+	};
 	const togglePlay = () => { const element = media.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()); };
 	const setPlayerVolume = (next: number) => {
 		const clamped = Math.max(0, Math.min(1, Number(next.toFixed(2))));
@@ -939,9 +954,9 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 				<Button size="icon" className="size-12 rounded-full" onClick={togglePlay} aria-label={playing ? tr('Pause', 'Pausar') : tr('Play', 'Reproduzir')} title={playing ? tr('Pause (K)', 'Pausar (K)') : tr('Play (K)', 'Reproduzir (K)')} aria-keyshortcuts="k Space">{playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}</Button>
 				<Button variant="ghost" size="icon-sm" className={audioButton} onClick={() => seek(absoluteTime() + 10)} aria-keyshortcuts="ArrowRight l" title={tr('Forward 10 s (L)', 'Avançar 10 s (L)')}><RotateCw /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
 				<div className="flex flex-wrap items-center gap-x-2 gap-y-1 max-sm:w-full sm:ml-2">
-					<div role="radiogroup" aria-label={tr('Speed', 'Velocidade')} title={tr('Remembered for this course', 'Lembrada para este curso')} className="flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5 max-sm:w-full">
+					<div role="radiogroup" aria-label={tr('Speed', 'Velocidade')} title={tr('Remembered for this course', 'Lembrada para este curso')} tabIndex={-1} onKeyDown={onSpeedKeyDown} className="flex gap-0.5 rounded-lg bg-[var(--segment)] p-0.5 max-sm:w-full">
 						{PLAYBACK_SPEEDS.map((value) => (
-							<button key={value} type="button" role="radio" aria-checked={speed === value} onClick={() => changeSpeed(value)} className={cn('h-8 rounded-md px-2 text-xs max-sm:flex-1 max-sm:px-0 touch:h-11 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', speed === value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{String(value).replace('.', getLocale().startsWith('pt') ? ',' : '.')}×</button>
+							<button key={value} type="button" role="radio" aria-checked={speed === value} tabIndex={speed === value ? 0 : -1} onClick={() => changeSpeed(value)} className={cn('h-8 rounded-md px-2 text-xs max-sm:flex-1 max-sm:px-0 touch:h-11 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none', speed === value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{String(value).replace('.', getLocale().startsWith('pt') ? ',' : '.')}×</button>
 						))}
 					</div>
 				</div>

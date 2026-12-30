@@ -36,4 +36,30 @@ describe('audio lesson', () => {
 		fireEvent.click(await screen.findByRole('tab', { name: /^Chapters/ }));
 		expect(await screen.findByLabelText('Timestamp name')).toBeTruthy();
 	});
+
+	it('moves between audio speeds with arrow keys without seeking playback', async () => {
+		renderApp('/course/c/c%2FTalk', { catalog });
+		const group = await screen.findByRole('group', { name: 'Media player' });
+		const player = screen.getByLabelText('Lesson player: Talk') as HTMLAudioElement;
+		player.currentTime = 40;
+		const speeds = within(group).getByRole('radiogroup', { name: 'Speed' });
+		const normal = within(speeds).getByRole('radio', { name: '1×', checked: true });
+		const faster = within(speeds).getByRole('radio', { name: '1.25×' });
+		expect(normal.tabIndex).toBe(0);
+		expect(faster.tabIndex).toBe(-1);
+
+		normal.focus();
+		fireEvent.keyDown(normal, { key: 'ArrowRight' });
+		expect(faster.getAttribute('aria-checked')).toBe('true');
+		expect(faster.tabIndex).toBe(0);
+		expect(document.activeElement).toBe(faster);
+		expect(player.currentTime).toBe(40);
+
+		fireEvent.keyDown(faster, { key: 'ArrowLeft' });
+		expect(normal.getAttribute('aria-checked')).toBe('true');
+		expect(document.activeElement).toBe(normal);
+		fireEvent.keyDown(normal, { key: 'End' });
+		expect(within(speeds).getByRole('radio', { name: '2×', checked: true })).toBeTruthy();
+		expect(document.activeElement).toBe(within(speeds).getByRole('radio', { name: '2×' }));
+	});
 });
