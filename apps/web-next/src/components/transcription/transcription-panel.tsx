@@ -117,6 +117,18 @@ export function TranscriptionPanel({ mediaId, courseId, status, isAdmin, sidecar
 		if (visible && phase === 'idle' && hadFocus.current && document.activeElement === document.body) group.current?.focus({ preventScroll: true });
 	}, [phase, visible]);
 
+	const form = offer && (
+		<div className="flex flex-wrap items-end gap-2">
+			<div className="min-w-0 space-y-1">
+				<span id={languageLabel} className="block text-xs text-muted-foreground">{tr('Spoken language', 'Idioma falado')}</span>
+				<OptionSelect aria-labelledby={languageLabel} items={status.languages.map((code) => ({ value: code, label: languageName(code) }))} value={language} onChange={setLanguage} size="sm" className="min-w-44" />
+			</div>
+			<Button type="button" size="sm" variant={track ? 'outline' : 'default'} disabled={start.isPending} onClick={() => { clearErrors(); if (track) setConfirm('regenerate'); else start.mutate(language); }}>
+				{start.isPending ? tr('Starting…', 'Iniciando…') : track ? tr('Generate again', 'Gerar novamente') : tr('Generate subtitles', 'Gerar legendas')}
+			</Button>
+		</div>
+	);
+
 	return (
 		<div ref={group} role="group" tabIndex={-1} aria-label={tr('Generated subtitles', 'Legendas geradas')} onFocus={() => { hadFocus.current = true; }} onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) hadFocus.current = false; }} className={cn('rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50', visible ? 'space-y-2' : 'sr-only')}>
 			<p role="status" aria-live="polite" className="sr-only">{announcement}</p>
@@ -132,18 +144,16 @@ export function TranscriptionPanel({ mediaId, courseId, status, isAdmin, sidecar
 			)}
 			{!job && lastError && <p role="alert" className="text-sm text-destructive">{failureMessage(lastError)}</p>}
 			{offer && !track && <p className="text-sm text-muted-foreground">{tr('The server can generate them from the lesson audio with speech recognition. It can take several minutes.', 'O servidor pode gerá-las a partir do áudio da aula, com reconhecimento de fala. Pode levar vários minutos.')}</p>}
-			{offer && (
-				<div className="flex flex-wrap items-end gap-2">
-					<div className="min-w-0 space-y-1">
-						<span id={languageLabel} className="block text-xs text-muted-foreground">{tr('Spoken language', 'Idioma falado')}</span>
-						<OptionSelect aria-labelledby={languageLabel} items={status.languages.map((code) => ({ value: code, label: languageName(code) }))} value={language} onChange={setLanguage} size="sm" className="min-w-44" />
+			{track === null ? form : (offer || manage) && (
+				// Kept folded, so the lines of the transcript stay in view; a failure opens it on the way to try again.
+				<details className="group" open={Boolean(lastError || error) || undefined}>
+					<summary className="inline-flex min-h-8 cursor-pointer list-none items-center rounded-sm text-sm text-muted-foreground before:mr-1.5 before:text-2xs before:content-['▸'] group-open:before:content-['▾'] hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:min-h-11 [&::-webkit-details-marker]:hidden">{tr('Manage generated subtitles', 'Gerenciar legendas geradas')}</summary>
+					<div className="flex flex-col items-start gap-2 pt-1">
+						{form}
+						{manage && <Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => { clearErrors(); setConfirm('delete'); }}>{tr('Delete generated subtitles', 'Excluir legendas geradas')}</Button>}
 					</div>
-					<Button type="button" size="sm" variant={track ? 'outline' : 'default'} disabled={start.isPending} onClick={() => { clearErrors(); if (track) setConfirm('regenerate'); else start.mutate(language); }}>
-						{start.isPending ? tr('Starting…', 'Iniciando…') : track ? tr('Generate again', 'Gerar novamente') : tr('Generate subtitles', 'Gerar legendas')}
-					</Button>
-				</div>
+				</details>
 			)}
-			{manage && <Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => { clearErrors(); setConfirm('delete'); }}>{tr('Delete generated subtitles', 'Excluir legendas geradas')}</Button>}
 			{error && <p role="alert" className="text-sm text-destructive">{refusalMessage(error)}</p>}
 			<ConfirmDelete
 				open={confirm === 'regenerate'}

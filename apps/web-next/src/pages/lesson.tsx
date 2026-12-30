@@ -558,12 +558,13 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			allNotesTo={`/notes?course=${encodeURIComponent(courseId)}`}
 		/>
 	) : null;
-	const transcriptPanel = hasNotes && mediaId && playableMedia ? (
-		<div key={mediaId} className="flex flex-col gap-4">
-			<TranscriptionSlot status={transcription} mediaId={mediaId} courseId={courseId} sidecar={sidecarFile} />
-			<Transcript file={transcriptFile} files={transcriptSubtitles} onSelectFile={chooseTranscript} courseId={courseId} mediaId={mediaId} time={time} onSeek={seekTranscript} onMakeCard={makeCard} />
-		</div>
-	) : null;
+	let transcriptPanel = null;
+	if (hasNotes && mediaId && playableMedia) {
+		const controls = <TranscriptionSlot key="controls" status={transcription} mediaId={mediaId} courseId={courseId} sidecar={sidecarFile} />;
+		const lines = <Transcript key="lines" file={transcriptFile} files={transcriptSubtitles} onSelectFile={chooseTranscript} courseId={courseId} mediaId={mediaId} time={time} onSeek={seekTranscript} onMakeCard={makeCard} />;
+		// Without a generated track the offer follows the empty state it answers; with one it stays above the lines, which can be long.
+		transcriptPanel = <div key={mediaId} className="flex flex-col gap-4">{transcription.data?.track ? [controls, lines] : [lines, controls]}</div>;
+	}
 	const cardsPanel = hasCards && mediaId ? (
 		<Flashcards key={mediaId} mediaId={mediaId} courseId={courseId} currentTime={time} cardSeed={cardSeed} onSeek={!pdf && !text ? (seconds) => player.current?.seek(seconds) : undefined} />
 	) : null;

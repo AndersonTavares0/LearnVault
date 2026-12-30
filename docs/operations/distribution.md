@@ -233,6 +233,11 @@ default and only the environment configures it; nothing about it can be changed 
 - Accounts other than administrators also need the transcription permission and access to the
   course. Finished tracks are part of the database backup and are never synchronized.
 
+In the web app, open a lesson's Transcript tab and choose **Generate subtitles**. The option shows
+only on a server set up as above, for an account allowed to use it. Grant students the permission
+under Settings, Accounts, with **Generate subtitles**. Administrators can generate a track again or
+delete it from the same tab.
+
 ## Reverse Proxy and Login Rate Limiting
 
 Login rate limiting is keyed on the client address. Behind a reverse proxy, set `TRUSTED_PROXY_IPS` to the proxy IP addresses (comma-separated literals; CIDR ranges are not supported and invalid entries are ignored) and make the proxy append the address it observed to `X-Forwarded-For`. When the direct peer is trusted, the server walks the `X-Forwarded-For` chain right to left, skips trusted addresses, and uses the first untrusted one. If none is usable, it uses the socket peer. Client-supplied entries to the left of the first untrusted address are never used. List every trusted hop.

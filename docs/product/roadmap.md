@@ -20,6 +20,7 @@ Requirements are in [requirements.md](requirements.md); architecture is in
 - **Course Study View:** integrated player and lesson playlist, resuming last watched lesson, quick lesson completion toggle in the course tree, active module auto-expansion, module materials separated from the video playlist, and course administration actions.
 - **Study Notes & Flashcards:** timestamped study notes with one-click seeking, global note search with course filtering, Markdown export, and spaced repetition flashcards on Web and desktop.
 - **Transcript Search:** the lesson page searches the transcript of the open lesson. Global search indexes `.vtt` and `.srt` files up to 1 MB for local courses in Web and desktop and for WebDAV and SMB courses on the server. A result opens the matching lesson at the cue's timestamp.
+- **On-demand Transcription:** where the server is configured with whisper.cpp, a lesson of a local course with no `.vtt`/`.srt` can get a generated subtitle track from the Transcript tab, with progress, cancel, regeneration and deletion. The track plays, seeks and is searchable like a sidecar. Web only; see [configuration](../operations/distribution.md#on-demand-transcription).
 - **PDF Reader:** continuous or single-page reading, search within the open document, highlights, underlines, notes, and annotated PDF export. The original PDF stays unchanged.
 - **Focus & Habits:** Pomodoro timer with an offline queue, study streaks, daily missions, and a weekly study-day goal.
 - **Course Covers:** automatic title-based covers, root image detection (`cover.*`, `folder.*`, `poster.*`, `thumb.*`), and custom cover upload / native picker with PNG/JPEG/WebP validation, 4 MiB limit, and atomic file saving outside course folders.
@@ -57,7 +58,7 @@ Requirements are in [requirements.md](requirements.md); architecture is in
 
 ## Long-term Explorations
 
-- [ ] Optional local Whisper integration for speech-to-text transcription.
+- [ ] On-demand transcription in the desktop app, with the user's explicit opt-in, and an evaluation of an OpenAI-compatible audio adapter ([#899](https://github.com/AndersonTavares0/LearnVault/issues/899), follow-on).
 - [ ] Automated scheduled database backups with retention policies.
 - [ ] Native mobile companion client once desktop/web APIs stabilize.
 

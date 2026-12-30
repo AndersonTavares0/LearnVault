@@ -70,6 +70,10 @@ test('generates subtitles, shows progress, regenerates, searches and deletes the
 	const [lesson] = await signInWithLessons(page, origin, 1);
 	await openLesson(page, lesson);
 	const transcript = await openTranscript(page);
+	// The offer answers the empty state, so it comes after it.
+	await expect(transcript.getByRole('button', { name: 'Generate subtitles' })).toBeVisible();
+	const emptyState = (await transcript.textContent())!;
+	expect(emptyState.indexOf('no subtitle file')).toBeLessThan(emptyState.indexOf('Generate subtitles'));
 	await transcript.getByRole('button', { name: 'Generate subtitles' }).click();
 	await expect(transcript.getByRole('list', { name: 'Transcript' })).toContainText('zygomorphic ownership', { timeout: 15_000 });
 	await expect(transcript.getByText(/Generated automatically on this server/)).toBeVisible();
@@ -87,17 +91,23 @@ test('generates subtitles, shows progress, regenerates, searches and deletes the
 
 	// Regenerating keeps the old track while the new job runs, then replaces its text and address.
 	await setMode(libraryDir, 'wait');
+	// The controls of a finished track rest folded, so the lines stay in view.
+	await expect(transcript.getByRole('button', { name: 'Generate again' })).toBeHidden();
+	await transcript.getByText('Manage generated subtitles').click();
 	await transcript.getByRole('button', { name: 'Generate again' }).click();
 	const regenerate = page.getByRole('alertdialog');
 	await expect(regenerate.getByRole('heading', { name: 'Generate the subtitles again?' })).toBeVisible();
 	await regenerate.getByRole('button', { name: 'Generate again' }).click();
 	await expect(transcript.getByRole('progressbar', { name: 'Subtitle generation' })).toBeVisible();
+	// Axe would read the colours of the dialog's fade-out.
+	await expect(regenerate).toHaveCount(0);
 	await expectNoAxeViolations(page, 'Subtitle generation progress');
 	await expect(transcript.getByRole('list', { name: 'Transcript' })).toContainText('zygomorphic ownership');
 	await page.waitForTimeout(1100);
 	await release(libraryDir, 'A regenerated lecture about zymurgy');
 	await expect(transcript.getByRole('list', { name: 'Transcript' })).toContainText('zymurgy', { timeout: 15_000 });
 
+	await transcript.getByText('Manage generated subtitles').click();
 	await transcript.getByRole('button', { name: 'Delete generated subtitles' }).click();
 	const remove = page.getByRole('alertdialog');
 	await expect(remove.getByRole('heading', { name: 'Delete the generated subtitles?' })).toBeVisible();
