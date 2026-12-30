@@ -40,7 +40,7 @@ for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['pt-BR', 'light
 		await expect(page.getByRole('heading', { level: 1, name: 'Capture' })).toBeVisible();
 		await page.getByRole('button', { name: pt ? 'Reproduzir' : 'Play', exact: true }).tap();
 		await expect.poll(() => page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0);
-		await page.getByRole('button', { name: pt ? 'Marcar como concluída' : 'Mark as completed' }).tap();
+		await page.getByRole('button', { name: pt ? 'Concluir' : 'Complete', exact: true }).tap();
 		await expect(page.getByRole('button', { name: pt ? 'Concluída' : 'Completed', exact: true })).toHaveAttribute('aria-pressed', 'true');
 		await page.getByRole('tab', { name: pt ? /^Notas/ : /^Notes/ }).tap();
 		await page.getByRole('button', { name: pt ? 'Nova nota' : 'New note', exact: true }).tap();
