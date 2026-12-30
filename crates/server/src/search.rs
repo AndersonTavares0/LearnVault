@@ -1,4 +1,4 @@
-//! Global search over notes and catalog titles.
+//! Global search over notes, catalog titles and subtitle cues.
 //!
 //! The route is authenticated: the owner is always the session user, so notes can only be
 //! found by the person who wrote them. Course titles come from the server registry and are
@@ -6,7 +6,7 @@
 //! The query is bound as a parameter by [`learnvault_core::search`]; this adapter only
 //! validates the HTTP shape and adds presentation metadata.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
 use axum::{
     Json,
@@ -14,7 +14,7 @@ use axum::{
     http::HeaderMap,
     response::{IntoResponse, Response},
 };
-use learnvault_core::SearchResults;
+use learnvault_core::{Database, SearchResults, SubtitleLessonOwner};
 use serde::{Deserialize, Serialize};
 
 use crate::study::{run_study, study_failure_response, user_or_response};
@@ -35,6 +35,20 @@ struct SearchResponse {
     lessons: Vec<LessonResult>,
     flashcards: Vec<FlashcardResult>,
     bookmarks: Vec<BookmarkResult>,
+    subtitles: Vec<SubtitleResult>,
+}
+
+#[derive(Serialize)]
+struct SubtitleResult {
+    cue_id: i64,
+    media_id: String,
+    course_id: String,
+    course_title: String,
+    lesson_path: String,
+    lesson_title: String,
+    start_ms: i64,
+    end_ms: i64,
+    snippet: String,
 }
 
 #[derive(Serialize)]
@@ -166,7 +180,7 @@ pub(crate) async fn search(
         learnvault_core::sync_course_index(db, &base_index)?;
         let indexed_titles: HashMap<String, String> = base_index.into_iter().collect();
         let results = learnvault_core::search(db, &owner, admin, &text, limit)?;
-        Ok(present(results, &base_titles, &indexed_titles, &text))
+        present(results, &base_titles, &indexed_titles, &text, db)
     })
     .await;
 
@@ -182,7 +196,8 @@ fn present(
     titles: &HashMap<String, String>,
     indexed_titles: &HashMap<String, String>,
     query: &str,
-) -> SearchResponse {
+    db: &Database,
+) -> learnvault_core::Result<SearchResponse> {
     let notes = results
         .notes
         .into_iter()
@@ -265,13 +280,41 @@ fn present(
             })
         })
         .collect();
-    SearchResponse {
+    let mut subtitle_owners: HashMap<String, HashMap<String, SubtitleLessonOwner>> = HashMap::new();
+    let mut subtitles = Vec::new();
+    for hit in results.subtitles {
+        let Some(course_title) = titles.get(&hit.course_id).cloned() else {
+            continue;
+        };
+        let owners = match subtitle_owners.entry(hit.course_id.clone()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                entry.insert(learnvault_core::subtitle_lesson_owners(db, &hit.course_id)?)
+            }
+        };
+        let Some(owner) = owners.get(&hit.media_id) else {
+            continue;
+        };
+        subtitles.push(SubtitleResult {
+            cue_id: hit.cue_id,
+            media_id: owner.media_id.clone(),
+            course_id: hit.course_id,
+            course_title,
+            lesson_path: owner.path.clone(),
+            lesson_title: owner.title.clone(),
+            start_ms: hit.start_ms,
+            end_ms: hit.end_ms,
+            snippet: hit.snippet,
+        });
+    }
+    Ok(SearchResponse {
         notes,
         courses,
         lessons,
         flashcards,
         bookmarks,
-    }
+        subtitles,
+    })
 }
 
 /// Verifies that a user's visible course title actually matches the search terms when the

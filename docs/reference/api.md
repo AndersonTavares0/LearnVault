@@ -379,4 +379,6 @@ On success the previous database is kept next to the live one as `<name>.rollbac
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/api/search?q=<text>&limit=<n>` | Session | Returns the session user's notes, flashcards and bookmarks (PDF annotations included) and shared course/lesson title matches, grouped as `notes`, `courses`, `lessons`, `flashcards` and `bookmarks`. Courses from remote sources are included. Notes include a highlighted `snippet` and the lesson position; queries shorter than two characters return empty groups. |
+| `GET` | `/api/search?q=<text>&limit=<n>` | Session | Returns the session user's notes, flashcards and bookmarks (PDF annotations included), shared course/lesson title matches and matching subtitle cues, grouped as `notes`, `courses`, `lessons`, `flashcards`, `bookmarks` and `subtitles`. Courses from remote sources are included. Notes include a highlighted `snippet` and the lesson position; queries shorter than two characters return empty groups. |
+
+The `subtitles` group lists cues from available, non-removed subtitle files in courses the caller can access and that are registered on the server. Each entry has `cue_id`, `media_id` (the owning lesson media), `course_id`, `course_title`, `lesson_path` and `lesson_title` of that owning lesson, `start_ms`, `end_ms` (milliseconds) and a highlighted `snippet`. Hits whose subtitle cannot be mapped to an available, non-removed owning lesson are omitted.

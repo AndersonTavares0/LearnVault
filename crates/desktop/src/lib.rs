@@ -94,8 +94,8 @@ pub use dto::{
     FocusDayDto, FocusSessionDto, FocusSummaryDto, MediaBookmarkDto, MediaRemovalImpactDto,
     MediaRemovalOutcomeDto, NewPdfAnnotationDto, PdfAnnotationDto, PdfRectDto,
     PlaybackPreferencesDto, RecentStudyDto, RescanSummaryDto, RewardSummaryDto, SearchCourseDto,
-    SearchLessonDto, SearchNoteDto, SearchResultsDto, StudyFavoritesDto, StudyNoteDto,
-    StudyProgressDto, StudyStateDto, StudySummaryDto, SyncResultDto, SyncStateDto,
+    SearchLessonDto, SearchNoteDto, SearchResultsDto, SearchSubtitleDto, StudyFavoritesDto,
+    StudyNoteDto, StudyProgressDto, StudyStateDto, StudySummaryDto, SyncResultDto, SyncStateDto,
 };
 pub use error::{IpcError, IpcErrorCode};
 pub use ordering::{CourseOrders, OrderError, order_path};

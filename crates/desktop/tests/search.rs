@@ -21,6 +21,36 @@ fn configured(root: &Path) -> DesktopState {
     state
 }
 
+/// Desktop state with an external course containing a lesson and its subtitle.
+fn configured_with_subtitle(root: &Path) -> DesktopState {
+    let state = DesktopState::open(&root.join("data"), &root.join("config")).unwrap();
+    let course = root.join("Acervo privado");
+    fs::create_dir_all(&course).unwrap();
+    fs::write(course.join("01 - Ownership.mp4"), b"video").unwrap();
+    fs::write(
+        course.join("01 - Ownership.en.vtt"),
+        b"WEBVTT\n\n00:00:01.500 --> 00:00:03.000\nOwnership guarantees memory safety\n",
+    )
+    .unwrap();
+    state.import_course(|| Some(course)).unwrap();
+    state.rescan().unwrap();
+    state
+}
+
+/// Identity of the lesson media scanned, read straight from the local database.
+fn owner_media_id(root: &Path) -> String {
+    let database =
+        learnvault_core::Database::open(root.join("data").join("learnvault.sqlite")).unwrap();
+    database
+        .connection()
+        .query_row(
+            "SELECT media_id FROM media WHERE relative_path LIKE '%.mp4'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
 /// Identity of the only media scanned, read straight from the local database.
 fn media_id(root: &Path) -> String {
     let database =
@@ -91,4 +121,52 @@ fn a_limit_above_the_ceiling_is_capped_by_the_core() {
     let state = configured(root.path());
     let found = state.search("ownership", Some(usize::MAX)).unwrap();
     assert_eq!(found.lessons.len(), 1);
+}
+
+#[test]
+fn search_finds_subtitles_with_owning_lesson_metadata() {
+    let root = tempfile::tempdir().unwrap();
+    let state = configured_with_subtitle(root.path());
+    let owner = owner_media_id(root.path());
+
+    let found = state.search("guarantees", None).unwrap();
+    assert_eq!(found.subtitles.len(), 1);
+    let hit = &found.subtitles[0];
+    assert!(hit.cue_id > 0);
+    assert_eq!(hit.media_id, owner);
+    assert_eq!(hit.course_title, "Acervo privado");
+    assert_eq!(hit.lesson_path, "01 - Ownership.mp4");
+    assert_eq!(hit.lesson_title, "Ownership");
+    assert_eq!(hit.start_ms, 1500);
+    assert_eq!(hit.end_ms, 3000);
+    assert!(hit.snippet.contains("<mark>"));
+    assert!(hit.snippet.contains("guarantees"));
+}
+
+#[test]
+fn search_omits_subtitles_when_the_owning_lesson_was_removed() {
+    let root = tempfile::tempdir().unwrap();
+    let state = configured_with_subtitle(root.path());
+    let owner = owner_media_id(root.path());
+    let database =
+        learnvault_core::Database::open(root.path().join("data").join("learnvault.sqlite"))
+            .unwrap();
+    let course_id: String = database
+        .connection()
+        .query_row(
+            "SELECT library_id FROM media WHERE media_id = ?1",
+            [owner.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    database
+        .connection()
+        .execute_batch(&format!(
+            "INSERT INTO media_removal (library_id, media_id, removed_at)
+             VALUES ('{course_id}', '{owner}', 1);"
+        ))
+        .unwrap();
+
+    let found = state.search("guarantees", None).unwrap();
+    assert!(found.subtitles.is_empty());
 }

@@ -1043,6 +1043,29 @@ pub struct SearchBookmarkDto {
     pub snippet: String,
 }
 
+/// A subtitle cue matched by global search, shaped like the HTTP payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SearchSubtitleDto {
+    /// Cue identity inside its subtitle file.
+    pub cue_id: i64,
+    /// Media identifier of the owning lesson.
+    pub media_id: String,
+    /// Identifier of the course containing the subtitle.
+    pub course_id: String,
+    /// Display title of the course containing the subtitle.
+    pub course_title: String,
+    /// Relative path of the owning lesson media inside the course.
+    pub lesson_path: String,
+    /// Display title of the owning lesson.
+    pub lesson_title: String,
+    /// Cue start in milliseconds.
+    pub start_ms: i64,
+    /// Cue end in milliseconds.
+    pub end_ms: i64,
+    /// Highlighted or truncated search snippet from the cue text.
+    pub snippet: String,
+}
+
 /// Grouped global search results.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct SearchResultsDto {
@@ -1056,6 +1079,8 @@ pub struct SearchResultsDto {
     pub flashcards: Vec<SearchFlashcardDto>,
     /// Bookmarks and PDF annotations of the local owner.
     pub bookmarks: Vec<SearchBookmarkDto>,
+    /// Subtitle cues of available, accessible courses.
+    pub subtitles: Vec<SearchSubtitleDto>,
 }
 
 /// Byte slice read from an authorized media item for offline desktop text/subtitle loading.
