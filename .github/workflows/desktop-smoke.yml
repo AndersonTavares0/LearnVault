@@ -1,0 +1,244 @@
+name: Desktop install and upgrade smoke
+
+# Installs the previous published release and the candidate build on Windows (NSIS) and
+# Linux (Flatpak), launches both, seeds a synthetic course with notes and progress,
+# upgrades in place, and verifies notes, progress, and the read-only course boundary survive.
+# Runs for releases and for changes to the desktop, not for every pull request.
+
+on:
+  pull_request:
+    paths:
+      - 'crates/desktop/**'
+      - 'deploy/packages/**'
+      - 'scripts/smoke-desktop-*'
+      - 'scripts/desktop-smoke-state.*'
+      - '.github/workflows/desktop-smoke.yml'
+      - '.github/workflows/flatpak.yml'
+      - '.github/workflows/release.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'crates/desktop/**'
+      - 'deploy/packages/**'
+      - 'scripts/smoke-desktop-*'
+      - 'scripts/desktop-smoke-state.*'
+      - '.github/workflows/desktop-smoke.yml'
+      - '.github/workflows/flatpak.yml'
+      - '.github/workflows/release.yml'
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to check out for smoke scripts and metadata.
+        required: true
+        type: string
+      current_tag:
+        description: Release tag currently being validated (excluded when selecting the previous release).
+        required: false
+        type: string
+        default: ''
+      windows_artifact_name:
+        description: Artifact name containing the built Windows NSIS installer. Leave empty to build unsigned.
+        required: false
+        type: string
+        default: ''
+      flatpak_artifact_name:
+        description: Artifact name containing the built Linux amd64 Flatpak bundle. Leave empty to build.
+        required: false
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to test.
+        required: true
+        type: string
+        default: main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+  RUNTIME_BRANCH: "51"
+  FLATHUB_REPO: https://dl.flathub.org/repo/flathub.flatpakrepo
+  APP_ID: app.learnvault.desktop
+
+jobs:
+  linux-flatpak:
+    name: Linux Flatpak install and upgrade
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Install Flatpak runtime and sandbox packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            flatpak xvfb dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk jq
+      - name: Add Flathub runtime remote
+        run: |
+          set -euo pipefail
+          flatpak remote-add --user --if-not-exists flathub "$FLATHUB_REPO"
+          flatpak remote-info --user flathub "runtime/org.gnome.Platform/$(uname -m)/$RUNTIME_BRANCH" >/dev/null
+      - name: Download candidate Flatpak artifact (release mode)
+        if: ${{ inputs.flatpak_artifact_name != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.flatpak_artifact_name }}
+          path: candidate-flatpak
+      - name: Build candidate Flatpak bundle (PR / main mode)
+        if: ${{ inputs.flatpak_artifact_name == '' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf flatpak-builder appstream elfutils
+          rustup toolchain install
+          pnpm install --frozen-lockfile
+          pnpm run build:desktop
+          release_version="$(tr -d '\r\n' < .github/release-please/version.txt)"
+          if [[ ! "$release_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Unexpected release version metadata: $release_version" >&2
+            exit 1
+          fi
+          printf '{"version":"%s"}' "$release_version" > tauri.smoke.json
+          pnpm exec tauri build --no-bundle --config crates/desktop/tauri.conf.json --config tauri.smoke.json -- --locked
+          flatpak-builder --user --force-clean --install-deps-from=flathub \
+            --repo=repo build-dir deploy/packages/app.learnvault.desktop.yml
+          mkdir -p candidate-flatpak
+          flatpak build-bundle repo "candidate-flatpak/learnvault-linux-desktop-amd64.flatpak" "$APP_ID" \
+            --runtime-repo="$FLATHUB_REPO"
+      - name: Download previous published Flatpak release
+        id: prev
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_TAG: ${{ inputs.current_tag }}
+        run: |
+          set -euo pipefail
+          prev_tag="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | select(.assets | any(.name == "learnvault-linux-desktop-amd64.flatpak")) | .tag_name' \
+            | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' \
+            | grep -vxF "${CURRENT_TAG}" \
+            | sort -V \
+            | tail -n 1 || true)"
+          if [[ -z "$prev_tag" ]]; then
+            echo "::error::Could not find a previous published release containing learnvault-linux-desktop-amd64.flatpak" >&2
+            exit 1
+          fi
+          echo "Selected previous release for Linux Flatpak upgrade test: ${prev_tag}"
+          mkdir -p previous-flatpak
+          gh release download "$prev_tag" --repo "$GITHUB_REPOSITORY" \
+            --pattern "learnvault-linux-desktop-amd64.flatpak" \
+            --dir previous-flatpak
+          echo "tag=${prev_tag}" >> "$GITHUB_OUTPUT"
+      - name: Run Flatpak install, open, and upgrade smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x scripts/smoke-desktop-linux.sh
+          ./scripts/smoke-desktop-linux.sh \
+            "previous-flatpak/learnvault-linux-desktop-amd64.flatpak" \
+            "candidate-flatpak/learnvault-linux-desktop-amd64.flatpak"
+
+  windows-nsis:
+    name: Windows NSIS install and upgrade
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Download candidate NSIS artifact (release mode)
+        if: ${{ inputs.windows_artifact_name != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.windows_artifact_name }}
+          path: candidate-windows
+      - name: Build unsigned candidate NSIS installer (PR / main mode)
+        if: ${{ inputs.windows_artifact_name == '' }}
+        shell: pwsh
+        run: |
+          rustup toolchain install
+          pnpm install --frozen-lockfile
+          pnpm run build:desktop
+          $releaseVersion = (Get-Content -Path .github/release-please/version.txt -Raw).Trim()
+          if ($releaseVersion -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw "Unexpected release version metadata: $releaseVersion"
+          }
+          $configPath = Join-Path $PWD 'tauri.smoke.json'
+          @{
+            version = $releaseVersion
+            bundle = @{
+              createUpdaterArtifacts = $false
+            }
+          } | ConvertTo-Json -Depth 4 -Compress | Set-Content -Path $configPath -NoNewline
+          pnpm exec tauri build --bundles nsis --config crates/desktop/tauri.conf.json --config $configPath -- --locked
+          New-Item -ItemType Directory -Force -Path candidate-windows | Out-Null
+          $installers = @(Get-ChildItem target/release/bundle/nsis -Filter '*.exe' -File)
+          if ($installers.Count -ne 1) {
+            throw "Expected exactly one NSIS installer, found $($installers.Count)"
+          }
+          Copy-Item $installers[0].FullName (Join-Path $PWD 'candidate-windows/learnvault-windows-candidate.exe')
+      - name: Download previous published Windows NSIS release
+        id: prev
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_TAG: ${{ inputs.current_tag }}
+        run: |
+          $releasesJson = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
+          $releases = $releasesJson | ConvertFrom-Json
+          $candidates = @($releases | Where-Object {
+            -not $_.draft -and
+            -not $_.prerelease -and
+            $_.tag_name -match '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' -and
+            $_.tag_name -ne $env:CURRENT_TAG -and
+            ($_.assets | Where-Object { $_.name -eq "learnvault-windows-$($_.tag_name).exe" -or $_.name -like 'learnvault-windows-*.exe' })
+          })
+          $withAsset = @($candidates | Where-Object {
+            $t = $_.tag_name
+            $_.assets | Where-Object { $_.name -eq "learnvault-windows-$t.exe" }
+          } | Sort-Object { [version]($_.tag_name.Substring(1)) })
+          if ($withAsset.Count -eq 0) {
+            throw 'Could not find a previous published release containing learnvault-windows-<tag>.exe'
+          }
+          $prevTag = $withAsset[-1].tag_name
+          Write-Host "Selected previous release for Windows NSIS upgrade test: $prevTag"
+          New-Item -ItemType Directory -Force -Path previous-windows | Out-Null
+          gh release download $prevTag --repo $env:GITHUB_REPOSITORY `
+            --pattern "learnvault-windows-$prevTag.exe" `
+            --dir previous-windows
+          "tag=$prevTag" >> $env:GITHUB_OUTPUT
+      - name: Run Windows NSIS install, open, and upgrade smoke test
+        shell: pwsh
+        run: |
+          $prevExe = @(Get-ChildItem previous-windows -Filter 'learnvault-windows-*.exe' -File)
+          if ($prevExe.Count -ne 1) {
+            throw "Expected exactly one previous NSIS installer, found $($prevExe.Count)"
+          }
+          $candExe = @(Get-ChildItem candidate-windows -Filter '*.exe' -File)
+          if ($candExe.Count -ne 1) {
+            throw "Expected exactly one candidate NSIS installer, found $($candExe.Count)"
+          }
+          ./scripts/smoke-desktop-windows.ps1 `
+            -PreviousInstaller $prevExe[0].FullName `
+            -CandidateInstaller $candExe[0].FullName

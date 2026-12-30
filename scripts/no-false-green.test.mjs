@@ -52,7 +52,7 @@ test('release scans use the same pinned Trivy version as CI', () => {
 
 test('the failure alert watches every workflow that runs on main', () => {
 	const watched = alert.match(/workflows: \[(.+)\]/)[1].split(', ');
-	const named = ['ci', 'release-please', 'release', 'flatpak'].map((file) => read(`.github/workflows/${file}.yml`).match(/^name: (.+)$/m)[1]);
+	const named = ['ci', 'release-please', 'release', 'flatpak', 'desktop-smoke'].map((file) => read(`.github/workflows/${file}.yml`).match(/^name: (.+)$/m)[1]);
 	// CodeQL uses the repository's default setup, so it has no workflow file.
 	assert.deepEqual([...watched].sort(), [...named, 'CodeQL'].sort());
 	assert.doesNotMatch(alert, /branches:/, 'a release runs on its tag');
