@@ -737,7 +737,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		subtitleLabel
 	].filter(Boolean).join(', ');
 	const titleBlock = (
-		<div className="grid items-start gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+		<div className="grid grid-cols-[minmax(0,1fr)] items-start gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
 			<div className={cn('flex min-w-0 items-start gap-1.5', audioLesson && 'sr-only')}>
 				<h1 className="min-w-0 font-heading text-xl leading-tight font-medium tracking-[-0.015em] text-balance [overflow-wrap:anywhere] sm:pt-1 sm:text-2xl">{displayTitle}</h1>
 				{!audioLesson && favoriteButton && <span className="-my-1.5 shrink-0 sm:my-0">{favoriteButton}</span>}
@@ -747,9 +747,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			</p>
 			{markButton && <div className="flex sm:col-start-2 sm:row-span-2 sm:row-start-1">{markButton}</div>}
 			{(previous || next || canResume) && (
-				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-3 sm:col-span-2">
+				<div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-3 sm:col-span-2">
 					{(previous || next) && (
-						<div role="group" aria-label={tr('Lesson navigation', 'Navegação da aula')} className="flex flex-wrap items-center gap-x-3 gap-y-2">
+						<div role="group" aria-label={tr('Lesson navigation', 'Navegação da aula')} className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2">
 							<div className="flex min-w-0 max-w-full items-center gap-2">{previousButton}{nextButton}</div>
 							{next && playableMedia && <>
 								<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-1 text-sm text-secondary-foreground hover:text-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring">
