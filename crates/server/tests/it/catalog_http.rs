@@ -753,6 +753,10 @@ async fn rescan_preserves_media_if_the_course_root_has_no_read_permissions() {
     let listing = fs::read_dir(&course);
     if listing.is_ok() {
         // Privileged runners can bypass the mode bits.
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "this test must not skip in CI"
+        );
         eprintln!(
             "Skipping permission-denial assertions because the runner can list a mode-000 directory."
         );

@@ -423,6 +423,10 @@ fn a_root_replaced_by_a_directory_link_is_refused_on_windows() -> TestResult {
 
     std::fs::remove_dir(&root)?;
     if std::os::windows::fs::symlink_dir(&outside, &root).is_err() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "this test must not skip in CI"
+        );
         eprintln!("pulado: criar link de diretório exige privilégio no Windows");
         return Ok(());
     }

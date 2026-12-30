@@ -5,7 +5,10 @@ export default defineConfig({
 	// Every test starts its own server, database and library, so tests can run side by side.
 	fullyParallel: true,
 	workers: 4,
+	// Retries collect a trace of a flaky test; the run still fails. A committed `test.only` fails it too.
 	retries: process.env.CI ? 2 : 0,
+	failOnFlakyTests: !!process.env.CI,
+	forbidOnly: !!process.env.CI,
 	use: {
 		baseURL: 'http://127.0.0.1',
 		// Test servers take any free port, and Chromium refuses to open some of them (1720, 6000, 10080…).

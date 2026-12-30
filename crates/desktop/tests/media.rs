@@ -694,6 +694,10 @@ fn a_final_component_replaced_by_a_symlink_is_refused() {
     fs::write(&outside, b"x").unwrap();
     fs::remove_file(library.join("Curso").join("foto.png")).unwrap();
     if !link_file(&outside, &library.join("Curso").join("foto.png")) {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "this test must not skip in CI"
+        );
         eprintln!("pulado: criar symlink exige privilégio nesta plataforma");
         return;
     }
@@ -724,6 +728,10 @@ fn a_root_replaced_by_a_directory_link_is_refused() {
     fs::create_dir_all(outside.join("Curso")).unwrap();
     fs::write(outside.join("Curso").join("foto.png"), b"conteudo de fora").unwrap();
     if !link_dir(&outside, &library) {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "this test must not skip in CI"
+        );
         eprintln!("pulado: criar symlink de diretório exige privilégio nesta plataforma");
         return;
     }

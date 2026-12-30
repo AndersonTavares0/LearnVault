@@ -13,7 +13,8 @@ const test = createTest(async (course) => {
 });
 
 test('Portuguese study screens reflow in light and dark themes', async ({ page, origin }, info) => {
-	test.setTimeout(60_000);
+	// Walks every study screen in both themes: about 50 s with four workers.
+	test.setTimeout(120_000);
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
