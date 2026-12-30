@@ -153,6 +153,8 @@ pub(crate) struct RescanResponse {
 
 const RESCAN_JOB_RETENTION: Duration = Duration::from_secs(5 * 60);
 const MAX_RESCAN_JOBS: usize = 32;
+/// A probe batch is at most 50 files, so an automatic run normally gives way well before this.
+const PREEMPT_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Default, Debug)]
 pub(crate) struct ManualRescanJobs {
@@ -536,7 +538,7 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
     if !state.has_blocking_capacity() {
         return service_unavailable();
     }
-    let Ok(_local_lock) = state.rescan_lock.clone().try_lock_owned() else {
+    let Some(_local_lock) = manual_rescan_lock(&state).await else {
         return rescan_busy();
     };
 
@@ -673,6 +675,22 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
         Err(RescanFailure::Capacity) => service_unavailable(),
         Err(RescanFailure::Failed) => internal_error("rescan failed"),
     }
+}
+
+/// Takes the rescan lock for a person's request. An automatic run stops at its next batch and
+/// gives way, since the manual run reads every course again; another manual run stays first.
+pub(crate) async fn manual_rescan_lock(
+    state: &AppState,
+) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+    if let Ok(lock) = state.rescan_lock.clone().try_lock_owned() {
+        return Some(lock);
+    }
+    if !state.indexer.cancel().await {
+        return None;
+    }
+    tokio::time::timeout(PREEMPT_WAIT, state.rescan_lock.clone().lock_owned())
+        .await
+        .ok()
 }
 
 fn prefers_async(headers: &HeaderMap) -> bool {

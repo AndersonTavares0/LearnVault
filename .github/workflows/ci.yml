@@ -239,7 +239,8 @@ jobs:
           load: true
           tags: learnvault-rust-validation:local
           cache-from: type=gha,scope=rust-oci
-          cache-to: type=gha,scope=rust-oci,mode=max
+          # Only `main` writes: pull requests read its layers, and their copies pushed the shared 10 GB out.
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=rust-oci,mode=max' || '' }}
       - name: Validate the Rust container image
         shell: bash
         env:
@@ -250,7 +251,7 @@ jobs:
         with:
           scan-type: image
           image-ref: learnvault-rust-validation:local
-          version: v0.70.0
+          version: v0.77.0
           format: table
           severity: HIGH,CRITICAL
           exit-code: '1'
@@ -275,10 +276,10 @@ jobs:
         run: |
           rustup toolchain install
           rustup component add llvm-tools-preview
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - name: Install cargo-nextest and cargo-llvm-cov
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
-          tool: nextest@0.9.148
+          tool: nextest@0.9.154,cargo-llvm-cov@0.9.4
       - name: Cache Cargo registry and target
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -293,16 +294,6 @@ jobs:
       - name: Install system ffmpeg for the media tests
         timeout-minutes: 5
         run: ./scripts/ci-apt-install.sh ffmpeg
-      - name: Cache cargo-llvm-cov
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/bin/cargo-llvm-cov
-            ~/.cargo/.crates.toml
-            ~/.cargo/.crates2.json
-          key: cargo-llvm-cov-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
-      - name: Install cargo-llvm-cov
-        run: cargo install cargo-llvm-cov --locked
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Run clippy
@@ -368,10 +359,14 @@ jobs:
         with:
           name: spa-desktop-build
           path: crates/desktop/frontend-dist
+      # One slow mirror once held this step for 17 minutes.
       - name: Install Tauri system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+        timeout-minutes: 10
+        env:
+          APT_ATTEMPT_SECONDS: '150'
+        run: >-
+          ./scripts/ci-apt-install.sh libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
+          librsvg2-dev libxdo-dev libssl-dev
       - name: Install Rust toolchain
         run: rustup toolchain install
       - name: Cache Cargo registry and target
@@ -402,9 +397,9 @@ jobs:
       - name: Install Rust toolchain
         run: rustup toolchain install
       - name: Install cargo-audit
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
-          tool: cargo-audit@0.22.2
+          tool: cargo-audit@0.23.0
       - name: Audit Cargo.lock for vulnerable and unsound dependencies
         run: cargo audit --deny unsound
 

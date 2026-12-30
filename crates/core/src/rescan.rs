@@ -819,31 +819,39 @@ const PDF_TAIL_BYTES: usize = 2 * 1024 * 1024;
 /// is not a valid PDF header, or no page count marker can be parsed.
 #[must_use]
 pub fn probe_pdf_page_count(root: &Path, relative_path: &str) -> Option<i64> {
-    let mut file = crate::media::open_confined_file(root, relative_path).ok()?;
-    let len = file.metadata().ok()?.len();
+    try_probe_pdf_page_count(root, relative_path).ok().flatten()
+}
+
+/// Like [`probe_pdf_page_count`], keeping apart a file that was read and holds no page count
+/// (`Ok(None)`) from one that could not be read (`Err`).
+pub fn try_probe_pdf_page_count(root: &Path, relative_path: &str) -> std::io::Result<Option<i64>> {
+    let mut file =
+        crate::media::open_confined_file(root, relative_path).map_err(std::io::Error::other)?;
+    let len = file.metadata()?.len();
     if len < 8 {
-        return None;
+        return Ok(None);
     }
     if len <= MAX_PDF_PROBE_BYTES {
-        let mut buf = Vec::with_capacity(usize::try_from(len).ok()?);
-        file.read_to_end(&mut buf).ok()?;
-        return parse_pdf_page_count(&buf);
+        let mut buf = Vec::new();
+        file.read_to_end(&mut buf)?;
+        return Ok(parse_pdf_page_count(&buf));
     }
     // Large PDF: read header (for linearized /N) and trailer/end (for root /Pages /Count).
-    let mut head = vec![0u8; PDF_HEAD_BYTES];
-    let n_head = file.read(&mut head).ok()?;
-    head.truncate(n_head);
+    let mut head = Vec::with_capacity(PDF_HEAD_BYTES);
+    (&mut file)
+        .take(PDF_HEAD_BYTES as u64)
+        .read_to_end(&mut head)?;
     if !has_pdf_header(&head) {
-        return None;
+        return Ok(None);
     }
     if let Some(linear) = parse_linearized_count(&head) {
-        return Some(linear);
+        return Ok(Some(linear));
     }
     let tail_offset = len.saturating_sub(PDF_TAIL_BYTES as u64);
-    file.seek(SeekFrom::Start(tail_offset)).ok()?;
+    file.seek(SeekFrom::Start(tail_offset))?;
     let mut tail = Vec::with_capacity(PDF_TAIL_BYTES);
-    file.read_to_end(&mut tail).ok()?;
-    parse_pages_count(&tail).or_else(|| parse_pages_count(&head))
+    file.read_to_end(&mut tail)?;
+    Ok(parse_pages_count(&tail).or_else(|| parse_pages_count(&head)))
 }
 
 fn has_pdf_header(bytes: &[u8]) -> bool {
