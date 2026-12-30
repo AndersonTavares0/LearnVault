@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { transport, type IndexingSnapshot } from '@/lib/transport';
 import { renderApp, admin } from '@/test/render-app';
@@ -7,6 +7,8 @@ const running: IndexingSnapshot = {
 	status: 'running',
 	startedAt: 1_760_000_000,
 	finishedAt: null,
+	changedAt: null,
+	checkedAt: 1_760_000_050,
 	progress: { filesSeen: 12, added: 3, changed: 1, removed: 0, moved: 1, probed: 0 },
 	coursesTotal: 2,
 	coursesCompleted: 1,
@@ -84,6 +86,31 @@ describe('indexing indicator', () => {
 		expect(await screen.findByRole('region', { name: 'Library indexing' })).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Cancel indexing' })).toBeNull();
 		expect(cancel).not.toHaveBeenCalled();
+	});
+
+	it('asks for the catalog again only when a run changed it after the page loaded', async () => {
+		const done: IndexingSnapshot = { ...running, status: 'done', finishedAt: 1_760_000_000, changedAt: 1_759_000_000 };
+		const status = vi.spyOn(transport, 'indexingStatus').mockResolvedValue(done);
+		const catalog = vi.spyOn(transport, 'catalog');
+		const { client } = renderApp('/', { user: admin });
+		const poll = async (next: IndexingSnapshot) => {
+			status.mockResolvedValue(next);
+			await act(async () => { await client.refetchQueries({ queryKey: ['indexing'] }); });
+		};
+
+		await waitFor(() => expect(status).toHaveBeenCalled());
+		await poll({ ...done, finishedAt: 1_760_000_300, checkedAt: 1_760_000_310 });
+		expect(catalog).not.toHaveBeenCalled();
+		// The run that found something is seen through the empty run that followed it.
+		await poll({ ...done, finishedAt: 1_760_000_900, changedAt: 1_760_000_600, checkedAt: 1_760_000_910 });
+		await waitFor(() => expect(catalog).toHaveBeenCalledTimes(1));
+	});
+
+	it('asks again when the run finished while the page was loading', async () => {
+		vi.spyOn(transport, 'indexingStatus').mockResolvedValue({ ...running, status: 'done', finishedAt: 1_760_000_050, changedAt: 1_760_000_050 });
+		const catalog = vi.spyOn(transport, 'catalog');
+		renderApp('/', { user: admin });
+		await waitFor(() => expect(catalog).toHaveBeenCalledTimes(1));
 	});
 
 	it('stays quiet when no job is running or failed', async () => {

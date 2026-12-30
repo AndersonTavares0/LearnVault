@@ -133,6 +133,10 @@ export type IndexingSnapshot = {
 	status: IndexingStatus;
 	startedAt: number | null;
 	finishedAt: number | null;
+	/** End of the last run that left the catalog different. */
+	changedAt: number | null;
+	/** Server time of the answer. */
+	checkedAt: number | null;
 	progress: { filesSeen: number; added: number; changed: number; removed: number; moved: number; probed: number };
 	coursesTotal: number;
 	coursesCompleted: number;
@@ -988,6 +992,8 @@ export function normalizeIndexingStatus(raw: unknown): IndexingSnapshot {
 		status: status as IndexingStatus,
 		startedAt: timestamp(data.started_at),
 		finishedAt: timestamp(data.finished_at),
+		changedAt: timestamp(data.changed_at),
+		checkedAt: timestamp(data.checked_at),
 		progress: {
 			filesSeen: indexingCount(progress.files_seen),
 			added: indexingCount(progress.added),
@@ -1008,6 +1014,8 @@ export const IDLE_INDEXING: IndexingSnapshot = {
 	status: 'idle',
 	startedAt: null,
 	finishedAt: null,
+	changedAt: null,
+	checkedAt: null,
 	progress: { filesSeen: 0, added: 0, changed: 0, removed: 0, moved: 0, probed: 0 },
 	coursesTotal: 0,
 	coursesCompleted: 0,

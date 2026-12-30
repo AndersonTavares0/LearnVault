@@ -47,7 +47,7 @@ pub struct FocusSessionRequest {
 /// into a sanitized IPC error, without echoing the domain's `Display` error. Each registered
 /// course becomes a top-level node with an opaque identity, a title derived from the folder and the
 /// custom cover's version (derived from the covers directory, never from a path of the course),
-/// exposed as `nodes` (canonical tree) and as `categories` (list of top-level courses).
+/// exposed as `nodes`.
 ///
 /// The ordering preference is applied as an overlay over the natural order of each
 /// course's subtree; a course with no preference stays in the automatic order.
@@ -115,10 +115,7 @@ pub fn catalog_with_orders(
     Ok(CatalogDto {
         complete,
         loose_files: Vec::new(),
-        // The same top-level course node feeds both fields: `nodes` is the canonical tree
-        // and `categories` is the list of top-level courses of the IPC contract.
-        nodes: nodes.clone(),
-        categories: nodes,
+        nodes,
     })
 }
 

@@ -210,7 +210,7 @@ fn rescan_indexes_the_initial_catalog_from_the_persisted_root() {
 
     let catalog = state.catalog().unwrap();
     assert!(
-        !catalog.categories.is_empty(),
+        !catalog.nodes.is_empty(),
         "o catálogo precisa refletir a varredura aplicada"
     );
 }

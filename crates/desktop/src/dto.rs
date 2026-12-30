@@ -20,10 +20,9 @@ pub struct CatalogDto {
     /// Loose files of a global library. The desktop aggregates courses and keeps this
     /// list empty: loose files belong to the corresponding course node.
     pub loose_files: Vec<CatalogFileDto>,
-    /// Canonical recursive tree, the contract preferred by the SPA.
+    /// Courses, in import order, each with its recursive tree. Top-level nodes have the
+    /// `course` role.
     pub nodes: Vec<CatalogNodeDto>,
-    /// Courses, in import order. Each top-level node has the `course` role.
-    pub categories: Vec<CatalogNodeDto>,
 }
 
 /// Node of the catalog tree.

@@ -26,7 +26,7 @@ fn make_course(root: &Path) -> PathBuf {
 }
 
 fn module_paths(state: &DesktopState) -> Vec<String> {
-    state.catalog().unwrap().categories[0]
+    state.catalog().unwrap().nodes[0]
         .children
         .iter()
         .map(|node| node.path.clone())
