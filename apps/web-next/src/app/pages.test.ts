@@ -16,7 +16,7 @@ it('fetches a lesson link at once and every other screen after the first has set
 	let settle = () => {};
 	const done = preloadPages('#/course/c1/lesson%201', () => new Promise<void>((resolve) => { settle = resolve; }), async () => true);
 	await new Promise((resolve) => setTimeout(resolve));
-	expect(fetched).toEqual(['course', 'lesson']);
+	expect(fetched).toEqual(['shell', 'course', 'lesson']);
 	settle();
 	await done;
 	// A tab left open survives a server upgrade only if nothing is left to fetch.
@@ -25,11 +25,11 @@ it('fetches a lesson link at once and every other screen after the first has set
 
 it('fetches the likely screens first, and only the opening one when saving data', async () => {
 	const fetched = spyOnScreens();
-	await preloadPages('#/', async () => { expect(fetched).toEqual(['login', 'home', 'course', 'lesson']); }, async () => true);
+	await preloadPages('#/', async () => { expect(fetched).toEqual(['login', 'shell', 'home', 'course', 'lesson']); }, async () => true);
 	fetched.length = 0;
 	vi.stubGlobal('navigator', { connection: { saveData: true } });
 	await preloadPages('#/', async () => {}, async () => true);
-	expect(fetched).toEqual(['login', 'home']);
+	expect(fetched).toEqual(['login', 'shell', 'home']);
 });
 
 it('does not download the signed-in screens for a signed-out visitor', async () => {
@@ -69,4 +69,14 @@ it('keeps preloading other screens when one chunk fails', async () => {
 	expect(fetched).not.toContain('course');
 	expect(fetched).toContain('home');
 	expect(fetched).toContain('shell');
+});
+
+it('does not wait for the session when the last launch was signed in', async () => {
+	const fetched = spyOnScreens();
+	let answer = (_signedIn: boolean) => {};
+	const done = preloadPages('#/', async () => {}, () => new Promise((resolve) => { answer = resolve; }), true);
+	expect(fetched).toEqual(['shell', 'home']);
+	answer(false);
+	await done;
+	expect(fetched).toEqual(['shell', 'home', 'login']);
 });

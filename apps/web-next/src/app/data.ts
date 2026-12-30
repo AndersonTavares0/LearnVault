@@ -54,9 +54,20 @@ export function useCatalog(enabled = true) {
 	return useQuery({ ...catalogQuery, enabled });
 }
 
+const SIGNED_IN_KEY = 'learnvault:signed-in-last-time';
+
+/** Whether the last launch in this browser was signed in. Only a download hint: the server still decides access. */
+export function expectsSignedIn(): boolean {
+	try { return localStorage.getItem(SIGNED_IN_KEY) === '1'; } catch { return false; }
+}
+
 /** Starts the session and catalog requests at launch, so they do not wait for the chunks of the screens that read them. */
 export async function prefetchStartup(client: QueryClient): Promise<boolean> {
-	const { user } = await client.fetchQuery(sessionQuery);
+	const { user, error } = await client.fetchQuery(sessionQuery);
+	try {
+		if (user) localStorage.setItem(SIGNED_IN_KEY, '1');
+		else if (!error) localStorage.removeItem(SIGNED_IN_KEY);
+	} catch { /* storage blocked: the next launch waits for the session first */ }
 	if (user && !user.mustChangeCredentials) void client.prefetchQuery(catalogQuery);
 	return Boolean(user);
 }

@@ -46,14 +46,15 @@ export const dataSettled = (client: QueryClient, limit = 5_000) => new Promise<v
  * Fetches the opening screen while the session is still loading, then the likely next ones when the browser
  * is idle, and the rest once `settled` resolves. When somebody is signed in, every screen is fetched in the
  * end: navigation does not wait for a chunk, and a tab left open survives a server upgrade. A signed-out
- * visitor keeps only what sign-in needs.
+ * visitor keeps only what sign-in needs. `expected` says the last launch was signed in: the frame and the
+ * opening screen then load alongside the session check instead of after it.
  */
-export async function preloadPages(hash: string, settled: () => Promise<void>, signedIn: () => Promise<boolean>): Promise<void> {
+export async function preloadPages(hash: string, settled: () => Promise<void>, signedIn: () => Promise<boolean>, expected = false): Promise<void> {
 	const desktop = __LEARNVAULT_TRANSPORT__ === 'desktop';
 	const [page, , lesson] = hash.replace(/^#\/?/, '').split('?')[0].split('/');
 	// A bare address or the sign-in route may still land on sign-in, so its small chunk never waits for the session.
-	const signIn: Screen[] = !desktop && (page === 'login' || !page) ? [pages.login] : [];
-	const opening: Screen[] = [];
+	const signIn: Screen[] = !desktop && (page === 'login' || (!page && !expected)) ? [pages.login] : [];
+	const opening: Screen[] = [pages.shell];
 	if (page && page !== 'login') opening.push(pages[page as keyof typeof pages] ?? pages.home);
 	if (!page) opening.push(pages.home);
 	if (page === 'course' && lesson) opening.push(pages.lesson);
@@ -68,8 +69,9 @@ export async function preloadPages(hash: string, settled: () => Promise<void>, s
 	};
 	try {
 		// Server-provided app only: the sign-in chunk warms in parallel with the session check, and a signed-out
-		// visitor never starts an authenticated screen.
+		// visitor starts an authenticated screen only when the last launch was signed in.
 		const signInDone = preloadAll(signIn);
+		if (expected && page !== 'login') void preloadAll(opening);
 		const isSignedIn = await signedIn().catch(() => false);
 		if (!isSignedIn) {
 			await signInDone;
