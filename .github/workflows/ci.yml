@@ -289,6 +289,10 @@ jobs:
           key: rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-workspace-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-workspace-
+      # The server cover tests decode real media and fail in CI without it.
+      - name: Install system ffmpeg for the media tests
+        timeout-minutes: 5
+        run: ./scripts/ci-apt-install.sh ffmpeg
       - name: Cache cargo-llvm-cov
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
