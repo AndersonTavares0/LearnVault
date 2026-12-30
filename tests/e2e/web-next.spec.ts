@@ -239,6 +239,8 @@ test('Space activates the focused Close button during flashcard review', async (
 });
 
 test('customizing the look passes axe for every accent and breaks no CSP rule', async ({ page, origin }) => {
+	// Ten full-page axe scans take about 25 s alone, too close to the 30 s default with four workers.
+	test.slow();
 	const violations = collectCspViolations(page);
 	// Reduced motion turns transitions off, so axe measures settled colours, not mid-fade ones.
 	await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -276,6 +278,8 @@ test('customizing the look passes axe for every accent and breaks no CSP rule', 
 });
 
 test('every surface palette passes axe on the light and the dark page', async ({ page, origin }) => {
+	// Ten full-page axe scans take about 25 s alone, too close to the 30 s default with four workers.
+	test.slow();
 	// Reduced motion turns transitions off, so axe measures settled colours, not mid-fade ones.
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await signIn(page, origin);

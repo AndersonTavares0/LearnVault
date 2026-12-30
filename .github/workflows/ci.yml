@@ -173,34 +173,8 @@ jobs:
           if [ "$expected_version" = "0.0.0" ]; then expected_version=dev; fi
           ./scripts/smoke-release-binary.sh ./target/debug/learnvault-server "$expected_version" crates/server/web/build
       - name: Install system ffmpeg for transcoding E2E
-        timeout-minutes: 4
-        run: |
-          sudo tee /etc/apt/apt.conf.d/99ci-resilience >/dev/null <<'EOF'
-          Acquire::Retries "3";
-          Acquire::http::Timeout "20";
-          Acquire::https::Timeout "20";
-          EOF
-          apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
-          for attempt in 1 2 3; do
-            if sudo env DEBIAN_FRONTEND=noninteractive timeout --kill-after=10 75 bash -euo pipefail -c '
-              apt-get "$@" update
-              apt-get "$@" install -y --no-install-recommends ffmpeg
-            ' _ "${apt_opts[@]}"; then
-              ffmpeg -version | sed -n '1p'
-              exit 0
-            fi
-            echo "::warning::ffmpeg apt install attempt ${attempt}/3 failed or timed out."
-            if [ "${attempt}" -lt 3 ]; then
-              sudo dpkg --configure -a || true
-              if [ -s /etc/apt/apt-mirrors.txt ] && [ "$(wc -l < /etc/apt/apt-mirrors.txt)" -gt 1 ]; then
-                echo "::warning::Dropping slow top mirror from /etc/apt/apt-mirrors.txt before retry."
-                sudo sed -i '1d' /etc/apt/apt-mirrors.txt
-              fi
-              sleep 5
-            fi
-          done
-          echo "::error::Failed to install system ffmpeg after 3 attempts."
-          exit 1
+        timeout-minutes: 5
+        run: ./scripts/ci-apt-install.sh ffmpeg
       - name: Resolve Playwright version
         id: playwright-version
         run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -315,6 +289,10 @@ jobs:
           key: rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-workspace-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-workspace-
+      # The server cover tests decode real media and fail in CI without it.
+      - name: Install system ffmpeg for the media tests
+        timeout-minutes: 5
+        run: ./scripts/ci-apt-install.sh ffmpeg
       - name: Cache cargo-llvm-cov
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -372,6 +350,9 @@ jobs:
       # Windows-only desktop code (cfg(windows)) is compiled nowhere else before a release.
       - name: Run desktop tests
         run: cargo test -p learnvault-desktop --locked
+      # Its other-drive case skips everywhere else.
+      - name: Run the branch guard tests
+        run: node --test .opencode/plugins/main-branch-guard.test.mjs
 
   desktop:
     name: Desktop crate compile and guards

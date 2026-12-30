@@ -153,6 +153,10 @@ fn a_root_replaced_by_a_link_is_refused_before_scanning() {
     fs::write(outside.join("segredo.mp4"), b"x").unwrap();
 
     if !link_dir(&outside, &course) {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "this test must not skip in CI"
+        );
         eprintln!("pulado: criar symlink/junction exige privilégio nesta plataforma");
         return;
     }
