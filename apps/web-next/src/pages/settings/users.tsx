@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useSession } from '@/app/data';
 import { PasswordField } from '@/components/password-field';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
@@ -140,6 +140,8 @@ function UserRow({ user, isSelf, courses, onSaved, onRemove }: { user: LocalUser
 	const [access, setAccess] = useState({ unrestricted: user.allowedCourseIds === null, selected: user.allowedCourseIds ?? [] });
 	const [displayName, setDisplayName] = useState(user.displayName ?? '');
 	const [canUseAi, setCanUseAi] = useState(user.canUseAi);
+	// A refetch after another row or another administrator changes this permission must not leave an old value to save back.
+	useEffect(() => { setCanUseAi(user.canUseAi); }, [user.canUseAi]);
 	const [editing, setEditing] = useState(false);
 	const save = useMutation({
 		mutationFn: async () => {

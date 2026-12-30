@@ -47,8 +47,9 @@ it('cites only moments the lesson has', () => {
 	expect(citedSecond('At 00:10 or [0:99].', 100)).toBeNull();
 });
 
-it('turns links and images of model output into text', () => {
+it('turns links, images, HTML and references of model output into text', () => {
 	expect(defang('[a](https://x) ![b](https://y)')).toBe('[a] (https://x) ![b] (https://y)');
+	expect(defang('<img src=x> <https://x> [a][b] [c]: https://y')).toBe('< img src=x> < https://x> [a] [b] [c] : https://y');
 });
 
 it('sends the newest turns that fit the server budget', () => {

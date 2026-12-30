@@ -75,7 +75,8 @@ function Conversation({ mediaId, host, currentTime, duration, onSeek }: AiPanelP
 	// Leaving the lesson (or changing it, which remounts this) cancels what the server is still doing.
 	useEffect(() => () => running.current?.abort(), []);
 
-	const busy = suggesting || exchanges.some((item) => item.state === 'streaming');
+	const active = suggesting || exchanges.some((item) => item.state === 'streaming');
+	const busy = active || saving;
 	const patch = (id: number, change: Partial<Exchange>) => setExchanges((list) => list.map((item) => (item.id === id ? { ...item, ...change } : item)));
 	const focusInput = () => input.current?.focus();
 
@@ -102,7 +103,7 @@ function Conversation({ mediaId, host, currentTime, duration, onSeek }: AiPanelP
 		}
 	};
 	const suggest = async () => {
-		if (running.current) return;
+		if (running.current || saving) return;
 		const controller = new AbortController();
 		running.current = controller;
 		setSuggesting(true);
@@ -129,7 +130,7 @@ function Conversation({ mediaId, host, currentTime, duration, onSeek }: AiPanelP
 		event?.preventDefault();
 		const text = question.trim();
 		focusInput();
-		if (!text || running.current) return;
+		if (!text || running.current || saving) return;
 		setQuestion('');
 		void ask(text);
 	};
@@ -141,14 +142,17 @@ function Conversation({ mediaId, host, currentTime, duration, onSeek }: AiPanelP
 
 	const saveNote = async (item: Exchange) => {
 		if (item.note && item.note.state !== 'failed') return;
-		const at = citedSecond(item.answer, duration) ?? item.position;
+		const at = Math.max(0, Math.min(86_400, citedSecond(item.answer, duration) ?? item.position));
+		const quoted = defang(item.question).replace(/\s*\n\s*/g, ' ');
+		const content = clip(`> ${quoted}\n\n${defang(item.answer)}`, 10_000);
 		patch(item.id, { note: { state: 'saving' } });
 		try {
-			const quoted = defang(item.question).replace(/\s*\n\s*/g, ' ');
-			await transport.createNote(mediaId, at, clip(`> ${quoted}\n\n${defang(item.answer)}`, 10_000));
+			// A failed POST may have written the note; a retry checks first instead of creating a duplicate.
+			const alreadySaved = item.note?.state === 'failed' && (await transport.listNotes(mediaId)).some((note) => note.positionSeconds === at && note.content === content);
+			if (!alreadySaved) await transport.createNote(mediaId, at, content);
 			patch(item.id, { note: { state: 'saved', at } });
 			setAnnouncement(tr(`Saved to notes at ${formatDuration(at)}.`, `Salvo nas notas em ${formatDuration(at)}.`));
-			await client.invalidateQueries({ queryKey: ['notes'] });
+			await Promise.all([client.invalidateQueries({ queryKey: ['notes'] }), client.invalidateQueries({ queryKey: ['search'] })]);
 		} catch (error) {
 			patch(item.id, { note: { state: 'failed', error } });
 		}
@@ -164,8 +168,13 @@ function Conversation({ mediaId, host, currentTime, duration, onSeek }: AiPanelP
 		try {
 			// A save answered with an error may have been written all the same: what exists is never created again.
 			const existing = await transport.listFlashcards(mediaId);
+			const known = new Set(existing.map((card) => `${card.front}\u0000${card.back}`));
 			for (const { index, front, back } of approved) {
-				if (!existing.some((card) => card.front === front && card.back === back)) await transport.createFlashcard(mediaId, front, back, null);
+				const key = `${front}\u0000${back}`;
+				if (!known.has(key)) {
+					await transport.createFlashcard(mediaId, front, back, null);
+					known.add(key);
+				}
 				saved += 1;
 				changeCard(index, { saved: true });
 			}
@@ -175,6 +184,7 @@ function Conversation({ mediaId, host, currentTime, duration, onSeek }: AiPanelP
 		} finally {
 			setSaving(false);
 			void client.invalidateQueries({ queryKey: ['flashcards'] });
+			void client.invalidateQueries({ queryKey: ['search'] });
 		}
 	};
 
@@ -220,9 +230,9 @@ function Conversation({ mediaId, host, currentTime, duration, onSeek }: AiPanelP
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<Button type="button" variant="outline" size="sm" disabled={busy} focusableWhenDisabled className={resting} onClick={() => void suggest()}>{tr('Suggest flashcards', 'Sugerir cartões')}</Button>
 					{/* Separate keys: a reused button would turn into "Ask" in the middle of the click on "Stop" and send the form. */}
-					{busy
+					{active
 						? <Button key="stop" type="button" variant="outline" onClick={stop}>{tr('Stop', 'Parar')}</Button>
-						: <Button key="ask" type="submit" disabled={!question.trim()}>{tr('Ask', 'Perguntar')}</Button>}
+						: <Button key="ask" type="submit" disabled={saving || !question.trim()}>{tr('Ask', 'Perguntar')}</Button>}
 				</div>
 			</form>
 

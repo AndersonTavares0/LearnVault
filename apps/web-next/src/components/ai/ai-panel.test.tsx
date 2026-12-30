@@ -99,6 +99,33 @@ describe('AiPanel', () => {
 		expect(JSON.parse(fetch.mock.calls.at(-1)![1]!.body as string)).toEqual({ media_id: 'm1', question: 'Again?', position_seconds: 12, history: [] });
 	});
 
+	it('creates an identical approved card once in the same batch', async () => {
+		const card = (front: string): Flashcard => ({ cardId: front, front, back: 'b' } as Flashcard);
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([]);
+		const create = vi.spyOn(transport, 'createFlashcard').mockImplementation(async (_, front, back) => card(`${front}:${back}`));
+		renderPanel(() => Response.json({ cards: [{ front: 'same', back: 'b' }, { front: 'same', back: 'b' }] }));
+		fireEvent.click(await screen.findByRole('button', { name: 'Suggest flashcards' }));
+		fireEvent.click(await screen.findByRole('checkbox', { name: 'Keep card 1' }));
+		fireEvent.click(await screen.findByRole('checkbox', { name: 'Keep card 2' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Save approved (2)' }));
+		expect(await screen.findByText('Card 2 saved')).toBeTruthy();
+		expect(create.mock.calls).toHaveLength(1);
+	});
+
+	it('does not create a note twice when the first save was written but its answer lost', async () => {
+		const content = '> Where?\n\nSee [01:15]';
+		const create = vi.spyOn(transport, 'createNote').mockRejectedValueOnce(new Error('Connection lost.'));
+		const list = vi.spyOn(transport, 'listNotes').mockResolvedValue([{ noteId: 'n', mediaId: 'm1', positionSeconds: 75, content, createdAt: 1, updatedAt: 1 }]);
+		renderPanel(() => events({ type: 'delta', text: 'See [01:15]' }, { type: 'done' }));
+		await ask('Where?');
+		fireEvent.click(await screen.findByRole('button', { name: 'Save as note' }));
+		expect((await screen.findByRole('alert')).textContent).toContain('Connection lost.');
+		fireEvent.click(screen.getByRole('button', { name: 'Save as note' }));
+		expect(await screen.findByRole('button', { name: 'Saved to notes at 1:15' })).toBeTruthy();
+		expect(create.mock.calls).toHaveLength(1);
+		expect(list.mock.calls).toEqual([['m1']]);
+	});
+
 	it('saves only approved cards, and after a failure never creates one twice', async () => {
 		const card = (front: string): Flashcard => ({ cardId: front, front, back: 'b' } as Flashcard);
 		const stored: Flashcard[] = [];

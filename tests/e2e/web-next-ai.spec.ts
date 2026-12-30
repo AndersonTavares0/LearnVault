@@ -101,6 +101,7 @@ test('a student sees no AI tab until an administrator allows it', async ({ page,
 	await page.goto(`${origin}/#/settings#users`);
 	await page.getByRole('button', { name: 'Edit ana' }).click();
 	await page.getByRole('checkbox', { name: 'Use AI' }).check();
+	await expectNoAxeViolations(page, 'AI permission');
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page.getByText('Account “ana” updated.')).toBeVisible();
 
@@ -139,6 +140,7 @@ test('asks, plays a cited moment, saves the answer and only the approved card', 
 
 	await page.getByRole('button', { name: 'Suggest flashcards' }).click();
 	await page.getByRole('checkbox', { name: 'Keep card 2' }).check();
+	await expectNoAxeViolations(page, 'AI suggested cards');
 	await page.getByRole('textbox', { name: 'Back of card 2' }).fill('Gives the value away.');
 	await page.getByRole('button', { name: 'Save approved (1)' }).click();
 	await expect(page.getByText('Card 2 saved')).toBeVisible();

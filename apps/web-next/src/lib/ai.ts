@@ -38,10 +38,14 @@ export function aiErrorMessage(error: unknown): string {
 }
 
 /**
- * Links and images of model output, written so they stay text wherever the card or note is read later:
- * a saved note renders links, and an exported one may be opened by a viewer that loads images.
+ * Links, images, HTML and references of model output, written so they stay text wherever the card or note
+ * is read later: a saved note renders links, and an exported one may be opened by a viewer that loads images.
  */
-export const defang = (text: string) => text.replace(/\]\(/g, '] (');
+export const defang = (text: string) => text
+	.replace(/<(?=[A-Za-z/!?])/g, '< ')
+	.replace(/\]\s*\(/g, '] (')
+	.replace(/\]\[/g, '] [')
+	.replace(/\]:/g, '] :');
 
 /** A `[mm:ss]` citation, minutes running past 59. */
 export const CITATION = /\[(\d{1,4}):([0-5]\d)\]/g;
