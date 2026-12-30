@@ -124,10 +124,10 @@ pub use study::{
     list_all_media_bookmarks, list_all_study_notes, list_favorites, list_flashcard_reviews,
     list_flashcards, list_media_bookmarks, list_study_notes, media_bookmark_media_id,
     media_bookmark_media_id_for_owner, recent_study, record_position, reset_flashcard,
-    review_flashcard, set_completed, set_course_favorite, set_flashcard_suspended,
-    set_lesson_favorite, study_note_media_id, study_note_media_id_for_owner, study_page,
-    study_progress, study_summary, study_summary_on, undo_flashcard_review, update_flashcard,
-    update_study_note,
+    review_flashcard, set_completed, set_completed_elsewhere, set_course_favorite,
+    set_flashcard_suspended, set_lesson_favorite, study_note_media_id,
+    study_note_media_id_for_owner, study_page, study_progress, study_summary, study_summary_on,
+    undo_flashcard_review, update_flashcard, update_study_note,
 };
 pub use subtitles::{
     GeneratedSubtitle, MAX_SUBTITLE_BYTES, ParsedCue, RemoteSubtitleCandidate, RemoteSubtitleRead,
@@ -146,10 +146,10 @@ pub use sync::{
     journal_enabled, list_local_sync_media, list_sync_media_for_user, load_sync_media_pairs,
     match_media, outbox_tally, pending_count, pending_operations, prune_sync, pull_operations,
     pull_operations_for_user, push_operations, push_operations_for_user, queue_bookmark_create,
-    queue_bookmark_delete, queue_completed, queue_flashcard_create, queue_flashcard_delete,
-    queue_flashcard_update, queue_note_create, queue_note_delete, queue_note_update,
-    queue_position, queue_preference, queue_review, queue_review_undo, record_push_results,
-    reset_pull_cursor, store_sync_media_pairs, sync_state,
+    queue_bookmark_delete, queue_completed, queue_completed_elsewhere, queue_flashcard_create,
+    queue_flashcard_delete, queue_flashcard_update, queue_note_create, queue_note_delete,
+    queue_note_update, queue_position, queue_preference, queue_review, queue_review_undo,
+    record_push_results, reset_pull_cursor, store_sync_media_pairs, sync_state,
 };
 
 pub use transcript::{LessonTranscript, lesson_transcript};

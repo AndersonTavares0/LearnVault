@@ -501,6 +501,22 @@ impl DesktopState {
         Ok(result)
     }
 
+    /// [`Self::set_completed`] for a lesson studied elsewhere.
+    pub fn set_completed_elsewhere(
+        &self,
+        media_id: &str,
+        completed: bool,
+    ) -> Result<StudyProgressDto, IpcError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| IpcError::database_unavailable())?;
+        let result = study::set_completed_elsewhere(&database, media_id, completed)?;
+        drop(database);
+        self.request_sync();
+        Ok(result)
+    }
+
     /// Lists the local owner's study progress, from newest to oldest.
     ///
     /// The limit is optional: without it, the adapter applies the contract's default and the

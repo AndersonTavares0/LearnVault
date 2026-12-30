@@ -40,6 +40,9 @@ type Props = {
 	/** Optional batch action for marking a module's lessons completed/uncompleted. */
 	onBatchComplete?: (mediaIds: string[], completed: boolean) => void;
 	batchPending?: boolean;
+	/** Lessons with at least one unfinished lesson before them, and the action that finishes those. */
+	earlierOpen?: ReadonlySet<string>;
+	onCompleteEarlier?: (path: string) => void;
 };
 
 type NodeProps = Props & {
@@ -259,7 +262,7 @@ function CurriculumNode({ node, index, moduleTitle, ...props }: NodeProps & { no
 	);
 }
 
-function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, activePath, compact, resumeSeconds, labels, reorderMode, reordering, onMove, parentPath, siblingPaths, siblingIndex }: NodeProps & { node: CatalogNode; moduleTitle?: string }) {
+function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, activePath, compact, resumeSeconds, labels, reorderMode, reordering, onMove, batchPending, earlierOpen, onCompleteEarlier, parentPath, siblingPaths, siblingIndex }: NodeProps & { node: CatalogNode; moduleTitle?: string }) {
 	const setCompleted = useSetLessonCompleted();
 	const toggleFavorite = useToggleLessonFavorite();
 	const mediaId = lessonMediaId(node);
@@ -330,6 +333,14 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 							aria-label={isFavorite ? tr(`Remove “${node.title}” from favorites`, `Remover “${node.title}” dos favoritos`) : tr(`Add “${node.title}” to favorites`, `Adicionar “${node.title}” aos favoritos`)}>
 							<Star className={cn('size-4', isFavorite ? 'fill-due text-due' : 'text-muted-foreground')} aria-hidden="true" />
 						</Button>
+					)}
+					{onCompleteEarlier && earlierOpen?.has(node.path) && !reorderMode && (
+						<DropdownMenu>
+							<DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" className="relative text-muted-foreground opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 touch:opacity-100" aria-label={tr(`Actions for “${node.title}”`, `Ações de “${node.title}”`)} />}><MoreHorizontal aria-hidden="true" /></DropdownMenuTrigger>
+							<DropdownMenuContent align="end" className="min-w-56">
+								<DropdownMenuItem disabled={batchPending} onClick={() => onCompleteEarlier(node.path)}>{tr('Mark all previous as completed…', 'Marcar anteriores como concluídas…')}</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
 					)}
 					{length && <span className="min-w-10 text-right max-sm:hidden">{length}</span>}
 					<KindGlyph className="size-4 max-sm:hidden" aria-hidden="true" />

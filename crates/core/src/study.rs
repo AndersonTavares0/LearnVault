@@ -175,6 +175,70 @@ pub(crate) fn set_completed_on(
     .map_err(Error::from)
 }
 
+/// Marks or unmarks a lesson studied somewhere else, without treating it as study done now.
+///
+/// The row keeps its instant (`0` when there was none), so today, the streak, the missions and the
+/// history stay as they were, and it earns no XP.
+pub fn set_completed_elsewhere(
+    db: &Database,
+    owner_id: &str,
+    media_id: &str,
+    completed: bool,
+) -> Result<StudyProgress> {
+    let transaction = db.connection().unchecked_transaction()?;
+    let progress = set_completed_elsewhere_on(&transaction, owner_id, media_id, completed)?;
+    transaction.commit()?;
+    Ok(progress)
+}
+
+/// [`set_completed_elsewhere`] inside the caller's transaction.
+pub(crate) fn set_completed_elsewhere_on(
+    conn: &Connection,
+    owner_id: &str,
+    media_id: &str,
+    completed: bool,
+) -> Result<StudyProgress> {
+    validate_owner(owner_id)?;
+    require_media(conn, media_id)?;
+    let last = |table: &str| -> Result<i64> {
+        Ok(conn.query_row(
+            &format!("SELECT COALESCE(MAX(rowid), 0) FROM {table}"),
+            [],
+            |row| row.get(0),
+        )?)
+    };
+    let (last_xp, last_day, last_event) = (
+        last("xp_event")?,
+        last("study_day")?,
+        last("lesson_completion_event")?,
+    );
+    let progress = conn.query_row(
+        "INSERT INTO study_state (owner_id, media_id, position_seconds, completed, updated_at)
+         VALUES (?1, ?2, 0, ?3, 0)
+         ON CONFLICT (owner_id, media_id) DO UPDATE SET completed = excluded.completed
+         RETURNING media_id, position_seconds, completed, updated_at",
+        rusqlite::params![owner_id, media_id, i64::from(completed)],
+        progress_from_row,
+    )?;
+    // The triggers of `study_state` reward every completion; these rows are only the ones they
+    // have just added.
+    conn.execute("DELETE FROM xp_event WHERE rowid > ?1", [last_xp])?;
+    conn.execute("DELETE FROM study_day WHERE rowid > ?1", [last_day])?;
+    // The event stays, undated, so the lesson counts as finished but not on any day.
+    conn.execute(
+        "UPDATE lesson_completion_event SET completed_at = 0 WHERE event_id > ?1",
+        [last_event],
+    )?;
+    if !completed {
+        conn.execute(
+            "DELETE FROM lesson_completion_event
+             WHERE owner_id = ?1 AND media_id = ?2 AND completed_at = 0",
+            rusqlite::params![owner_id, media_id],
+        )?;
+    }
+    Ok(progress)
+}
+
 /// Lists the owner's progress, from most recently changed to oldest.
 ///
 /// Ties between instants are broken by `media_id`, so the order is deterministic.

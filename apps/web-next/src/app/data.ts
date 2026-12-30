@@ -204,10 +204,10 @@ export function useSetLessonCompleted() {
 export function useSetLessonsCompleted() {
 	const client = useQueryClient();
 	return useMutation({
-		mutationFn: async ({ mediaIds, completed }: { mediaIds: string[]; completed: boolean }) => {
+		mutationFn: async ({ mediaIds, completed, elsewhere }: { mediaIds: string[]; completed: boolean; elsewhere?: boolean }) => {
 			const updated = new Map<string, StudyProgress>();
 			try {
-				for (const mediaId of mediaIds) updated.set(mediaId, await transport.setCompleted(mediaId, completed));
+				for (const mediaId of mediaIds) updated.set(mediaId, await (elsewhere ? transport.setCompleted(mediaId, completed, true) : transport.setCompleted(mediaId, completed)));
 			} finally {
 				// Never seed an unloaded history cache with a partial batch; only patch a loaded one.
 				client.setQueryData<StudyProgress[]>(keys.recent, (items) => {

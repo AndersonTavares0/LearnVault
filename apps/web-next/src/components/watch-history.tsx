@@ -61,7 +61,8 @@ export function WatchHistory({ className }: { className?: string }) {
 	const rows = useMemo(() => {
 		const seen = new Set<string>();
 		return (recent.data ?? []).flatMap((item) => {
-			if (item.updatedAt && item.updatedAt <= clearedAt) return [];
+			// No date: marked as studied elsewhere, never opened here.
+			if (item.updatedAt === 0 || (item.updatedAt && item.updatedAt <= clearedAt)) return [];
 			const location = findLessonLocation(catalog.data ?? null, item.mediaId);
 			if (!location) return [];
 			const key = `${location.courseId}/${location.lesson.path}`;
