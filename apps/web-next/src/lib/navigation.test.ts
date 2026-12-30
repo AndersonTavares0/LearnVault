@@ -49,6 +49,14 @@ describe('lesson navigation', () => {
 		expect(neighboringLessons(catalog, 'aula-g1')).toEqual({ previous: { title: 'Aula 3', path: 'aula-3' }, next: null });
 	});
 
+	it('skips lessons whose media is missing, except the one that is open', () => {
+		const gone: CatalogNode = { ...lesson('Aula 2', 'aula-2'), files: [{ name: 'a.mp4', path: 'a.mp4', size: 1, mediaId: 'a', kind: 'media', availability: 'missing' }] };
+		const course = [container('Rust', 'curso-rust', 'course', [lesson('Aula 1', 'aula-1'), gone, lesson('Aula 3', 'aula-3')])];
+		expect(neighboringLessons(course, 'aula-1').next?.path).toBe('aula-3');
+		expect(neighboringLessons(course, 'aula-3').previous?.path).toBe('aula-1');
+		expect(neighboringLessons(course, 'aula-2')).toEqual({ previous: { title: 'Aula 1', path: 'aula-1' }, next: { title: 'Aula 3', path: 'aula-3' } });
+	});
+
 	it('returns no neighbor for an unknown or absent lesson path', () => {
 		expect(neighboringLessons(catalog, 'ausente')).toEqual({ previous: null, next: null });
 		expect(neighboringLessons(catalog, null)).toEqual({ previous: null, next: null });

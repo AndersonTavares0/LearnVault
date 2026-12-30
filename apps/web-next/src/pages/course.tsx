@@ -368,7 +368,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 											</Link>
 										)}
 										{continuePath && (
-											<Link to={path(href('course', courseId, continuePath))} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'h-auto min-h-12 py-2 whitespace-normal wrap-anywhere max-sm:flex-1')}>
+											<Link to={path(href('course', courseId, continuePath))} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'h-auto min-h-12 py-2 whitespace-normal wrap-anywhere max-sm:flex-auto max-sm:px-2')}>
 												{tr('Watch again', 'Rever o curso')}
 											</Link>
 										)}
@@ -389,7 +389,7 @@ function CourseOverview({ course, courseId }: { course: CatalogNode; courseId: s
 									<p className="w-full text-sm">{missingLessons > 0 ? tr('The lesson files cannot be found right now.', 'Os arquivos das aulas não foram encontrados agora.') : tr('No lessons available', 'Nenhuma aula disponível')}</p>
 								)}
 								{studySyncSupported && entry && (
-									<Button variant="outline" size="lg" className="max-sm:flex-1" aria-label={tr('Favorite course', 'Favoritar curso')} aria-pressed={entry.favorite} disabled={toggleFavorite.isPending || favoritesUnknown} onClick={() => toggleFavorite.mutate({ courseId, favorite: !entry.favorite })}>
+									<Button variant="outline" size="lg" className={cn('max-sm:flex-1', isCourseComplete && !resumeLesson && 'max-sm:flex-auto max-sm:px-2')} aria-label={tr('Favorite course', 'Favoritar curso')} aria-pressed={entry.favorite} disabled={toggleFavorite.isPending || favoritesUnknown} onClick={() => toggleFavorite.mutate({ courseId, favorite: !entry.favorite })}>
 										<Star className={cn(entry.favorite && 'fill-current')} aria-hidden="true" />{tr('Favorite', 'Favoritar')}
 									</Button>
 								)}

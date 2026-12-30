@@ -96,7 +96,7 @@ export function Flashcards({
 	const [revealed, setRevealed] = useState(false);
 	const { form, setForm, aside, replace } = useCardDraft(mediaId);
 	const hidden = useStore(pendingDeletes);
-	const [now, setNow] = useState(nowSeconds);
+	const [clock, setClock] = useState(nowSeconds);
 	const frontRef = useRef<HTMLTextAreaElement>(null);
 	const [lastSeed, setLastSeed] = useState(cardSeed?.key ?? 0);
 	if (cardSeed && cardSeed.key !== lastSeed) {
@@ -113,7 +113,7 @@ export function Flashcards({
 		return () => cancelAnimationFrame(frame);
 	}, [cardSeedKey]);
 	useEffect(() => {
-		const timer = setInterval(() => setNow(nowSeconds()), 10_000);
+		const timer = setInterval(() => setClock(nowSeconds()), 10_000);
 		return () => clearInterval(timer);
 	}, []);
 
@@ -134,7 +134,7 @@ export function Flashcards({
 			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
 			void client.invalidateQueries({ queryKey: ['flashcard-reviews', card.cardId] });
 			setRevealed(false);
-			setNow(nowSeconds());
+			setClock(nowSeconds());
 		}
 	});
 	const [message, setMessage] = useState('');
@@ -180,7 +180,8 @@ export function Flashcards({
 	};
 
 	const all = (cards.data ?? []).filter((card) => !hidden.has(card.cardId));
-	const due = all.filter((card) => !card.suspended && card.nextDue <= now);
+	// The clock ticks every 10 s; a card made since the last tick is already due, without moving another card's clock.
+	const due = all.filter((card) => !card.suspended && card.nextDue <= Math.max(clock, card.createdAt));
 	const current = due[0] ?? null;
 	const error = review.error?.message || save.error?.message;
 	// A leftover review of a lesson whose due cards are all done goes back to the creator.
@@ -380,7 +381,7 @@ export function Flashcards({
 					) : (
 						<ul className="divide-y divide-[var(--study-rule)]">
 							{all.map((card) => {
-								const tag = statusTag(card, now);
+								const tag = statusTag(card, Math.max(clock, card.createdAt));
 								return (
 									<li key={card.cardId} className="flex items-start gap-1 py-1.5">
 										<span className={cn('mt-3 shrink-0 rounded-[5px] px-1.5 py-px text-2xs font-medium', tag.due ? 'bg-due-soft text-due-text' : 'bg-[var(--panel)] text-secondary-foreground')}>{tag.text}</span>
