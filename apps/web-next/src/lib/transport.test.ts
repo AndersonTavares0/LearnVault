@@ -1588,6 +1588,14 @@ describe('desktop transport over IPC', () => {
 		vi.unstubAllGlobals();
 	});
 
+	it('says a scan is running when a source cannot be read or removed because of it', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 409 })));
+		const http = new HttpTransport();
+		await expect(http.scanSource('src-1')).rejects.toThrow(/library scan is running|varredura da biblioteca/i);
+		await expect(http.deleteSource('src-1')).rejects.toThrow(/library scan is running|varredura da biblioteca/i);
+		vi.unstubAllGlobals();
+	});
+
 	it('maps the stable source errors to actionable messages', async () => {
 		const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'unsupported_source_scheme' }), { status: 400 }));
 		vi.stubGlobal('fetch', fetchMock);

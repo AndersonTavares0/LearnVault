@@ -22,7 +22,7 @@ use crate::{
     backup_crypto::{self, MAX_PLAINTEXT_BYTES, MIN_PASSPHRASE_CHARS},
     catalog::{
         authenticated_user, credentials_required, csrf_failed, internal_error, private_no_store,
-        service_unavailable, status_private_no_store,
+        service_unavailable, status_private_no_store, take_over_indexing,
     },
     config::{BackupOptions, RestoreOptions},
     study::user_or_response,
@@ -493,8 +493,10 @@ pub(crate) async fn restore_backup(
         Err(_) => return internal_error("restore unavailable"),
     }
 
-    // A scan writing while the file is replaced would be lost; refuse instead of waiting.
-    let Ok(scan_guard) = state.rescan_lock.clone().try_lock_owned() else {
+    // A scan writing while the file is replaced would be lost. Automatic indexing finishes its
+    // current write and stops first (nothing else is held while waiting, and it runs again after
+    // the restore); any other scan refuses the restore.
+    let Some(scan_guard) = take_over_indexing(&state).await else {
         return status_private_no_store(StatusCode::CONFLICT);
     };
     let restore_guard = state.restore_lock.clone().write_owned().await;

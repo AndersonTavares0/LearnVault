@@ -1363,6 +1363,9 @@ async function sourceErrorMessage(response: Response): Promise<string> {
 }
 
 
+// A 409 without a code: another scan holds the server's rescan lock.
+const scanRunningMessage = () => tr('A library scan is running. Try again when it finishes.', 'Uma varredura da biblioteca está em andamento. Tente de novo quando terminar.');
+
 // Stable codes from the backup endpoints, translated once at the transport seam.
 export async function backupErrorMessage(response: Response): Promise<string> {
 	const code = await responseError(response);
@@ -1383,7 +1386,7 @@ export async function backupErrorMessage(response: Response): Promise<string> {
 		case 'payload_too_large':
 		case 'backup_too_large': return tr('The backup is larger than the 1 GiB limit.', 'O backup excede o limite de 1 GiB.');
 		default:
-			if (response.status === 409) return tr('A library scan is running. Try again when it finishes.', 'Uma varredura da biblioteca está em andamento. Tente de novo quando terminar.');
+			if (response.status === 409) return scanRunningMessage();
 			if (response.status === 413) return tr('The backup is larger than the 1 GiB limit.', 'O backup excede o limite de 1 GiB.');
 			return response.status === 503 ? tr('The server is busy; please try again in a moment.', 'O servidor está ocupado; tente de novo em instantes.') : tr('The backup request failed. Your current data was not changed.', 'A solicitação de backup falhou. Seus dados atuais não foram alterados.');
 	}
@@ -1401,6 +1404,7 @@ async function rootsErrorMessage(response: Response, fallback: string): Promise<
 		case 'source_scan_timeout': return tr('Reading the source took too long. Try again.', 'Ler a fonte demorou demais. Tente de novo.');
 		default:
 			if (isSourceFailure(code)) return sourceFailure(code);
+			if (response.status === 409 && !code) return scanRunningMessage();
 			return response.status === 503 ? tr('The server is busy; please try again in a moment.', 'O servidor está ocupado; tente de novo em instantes.') : fallback;
 	}
 }
@@ -1688,7 +1692,7 @@ export class HttpTransport implements Transport {
 	}
 	async deleteSource(sourceId: string): Promise<boolean> {
 		const response = await fetch(`/api/admin/sources/${encodeURIComponent(sourceId)}`, { method: 'DELETE' });
-		if (!response.ok) throw new Error(tr('Could not remove the source.', 'Não foi possível remover a fonte.'));
+		if (!response.ok) throw new Error(response.status === 409 ? scanRunningMessage() : tr('Could not remove the source.', 'Não foi possível remover a fonte.'));
 		return removalFlag(response);
 	}
 	async browseSource(sourceId: string, path: string): Promise<SourceListing> {
