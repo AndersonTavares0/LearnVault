@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useSession } from '@/app/data';
 import { PasswordField } from '@/components/password-field';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
@@ -139,9 +139,10 @@ export function UserSettings({ courses, creating = false, onCreatingChange }: { 
 function UserRow({ user, isSelf, courses, onSaved, onRemove }: { user: LocalUser; isSelf: boolean; courses: CatalogNode[]; onSaved: (message: string) => void; onRemove: () => void }) {
 	const [access, setAccess] = useState({ unrestricted: user.allowedCourseIds === null, selected: user.allowedCourseIds ?? [] });
 	const [displayName, setDisplayName] = useState(user.displayName ?? '');
-	const [canUseAi, setCanUseAi] = useState(user.canUseAi);
-	// A refetch after another row or another administrator changes this permission must not leave an old value to save back.
-	useEffect(() => { setCanUseAi(user.canUseAi); }, [user.canUseAi]);
+	// The draft belongs to the account value it was edited from, so a refetched account updates it.
+	const [permission, setPermission] = useState({ source: user.canUseAi, value: user.canUseAi });
+	if (permission.source !== user.canUseAi) setPermission({ source: user.canUseAi, value: user.canUseAi });
+	const canUseAi = permission.value;
 	const [editing, setEditing] = useState(false);
 	const save = useMutation({
 		mutationFn: async () => {
@@ -217,7 +218,7 @@ function UserRow({ user, isSelf, courses, onSaved, onRemove }: { user: LocalUser
 							<legend className="text-sm font-medium">{tr('Permissions', 'Permissões')}</legend>
 							<div className="flex flex-wrap gap-x-6">
 								<label className="flex min-h-11 items-center gap-3 text-sm">
-									<input type="checkbox" className="size-5 shrink-0 accent-[var(--primary)]" checked={canUseAi} onChange={(event) => setCanUseAi(event.target.checked)} />
+									<input type="checkbox" className="size-5 shrink-0 accent-[var(--primary)]" checked={canUseAi} onChange={(event) => setPermission({ source: user.canUseAi, value: event.target.checked })} />
 									{tr('Use AI', 'Usar IA')}
 								</label>
 							</div>

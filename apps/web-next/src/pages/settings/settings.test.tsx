@@ -165,6 +165,18 @@ describe('settings', () => {
 		expect(screen.queryByRole('checkbox', { name: 'Use AI' })).toBeNull();
 	});
 
+	it('keeps the AI permission checkbox in step with a refetched account', async () => {
+		const bia: LocalUser = { userId: 'u3', username: 'bia', isAdmin: false, createdAt: 2, canTranscribe: false, canUseAi: false, allowedCourseIds: [] };
+		vi.mocked(transport.listUsers!).mockResolvedValue([...users, bia]);
+		const { client } = renderApp('/settings#users', { catalog, user: admin });
+		fireEvent.click(await screen.findByRole('button', { name: 'Edit bia' }));
+		const allowed = screen.getByRole('checkbox', { name: 'Use AI' }) as HTMLInputElement;
+		expect(allowed.checked).toBe(false);
+		vi.mocked(transport.listUsers!).mockResolvedValue([...users, { ...bia, canUseAi: true }]);
+		await act(async () => { await client.invalidateQueries({ queryKey: ['admin-users'] }); });
+		await waitFor(() => expect(allowed.checked).toBe(true));
+	});
+
 	it('saves Pomodoro durations on blur and reports when storage refuses the write', async () => {
 		renderApp('/settings#focus', { catalog, user: student });
 		const input = await screen.findByLabelText('Focus (minutes)');
