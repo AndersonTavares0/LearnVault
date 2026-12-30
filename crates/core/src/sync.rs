@@ -73,6 +73,8 @@ pub use journal::{
 };
 pub use matching::{MediaPair, SyncMedia, match_media};
 
+use std::collections::BTreeMap;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -1519,7 +1521,8 @@ pub fn pending_operations(
     limit: usize,
 ) -> Result<Vec<SyncOperationInput>> {
     validate_owner(owner_id)?;
-    let limit = limit.clamp(1, MAX_SYNC_BATCH) as i64;
+    // Not capped at the batch size: the desktop reads past operations that stay queued.
+    let limit = i64::try_from(limit.max(1)).unwrap_or(i64::MAX);
     let conn = db.connection();
     let mut statement = conn.prepare(
         "SELECT op_id, client_at, payload FROM sync_outbox
@@ -1572,6 +1575,90 @@ pub fn acknowledge_operations(db: &Database, owner_id: &str, op_ids: &[String]) 
     }
     transaction.commit()?;
     Ok(removed)
+}
+
+/// Operations the server refused when last asked, by `op_id`.
+///
+/// Kept in memory only: every sync retries them, so the next run rebuilds it.
+pub type RefusedOperations = BTreeMap<String, PushOperationStatus>;
+
+/// The outbox split into what is still waiting and what the server refused.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OutboxTally {
+    /// Operations not refused.
+    pub pending: i64,
+    /// Refused for lack of access to the course; accepted if access returns.
+    pub forbidden: i64,
+    /// Refused as invalid, or because the `op_id` belongs to another account.
+    pub rejected: i64,
+}
+
+/// Removes the accepted operations of a push from the outbox, remembers the refused ones
+/// and returns how many were removed.
+pub fn record_push_results(
+    db: &Database,
+    owner_id: &str,
+    results: &[PushOperationResult],
+    refused: &mut RefusedOperations,
+) -> Result<usize> {
+    let mut accepted = Vec::new();
+    for result in results {
+        match result.status {
+            PushOperationStatus::Applied | PushOperationStatus::Duplicate => {
+                accepted.push(result.op_id.clone());
+            }
+            PushOperationStatus::Forbidden | PushOperationStatus::Rejected => {
+                refused.insert(result.op_id.clone(), result.status);
+            }
+        }
+    }
+    let removed = acknowledge_operations(db, owner_id, &accepted)?;
+    for op_id in &accepted {
+        refused.remove(op_id);
+    }
+    Ok(removed)
+}
+
+/// Counts the owner's outbox. A refused operation that left the outbox no longer counts.
+pub fn outbox_tally(
+    db: &Database,
+    owner_id: &str,
+    refused: &RefusedOperations,
+) -> Result<OutboxTally> {
+    validate_owner(owner_id)?;
+    let mut statement = db
+        .connection()
+        .prepare("SELECT op_id FROM sync_outbox WHERE owner_id = ?1")?;
+    let mut tally = OutboxTally::default();
+    for op_id in statement.query_map([owner_id], |row| row.get::<_, String>(0))? {
+        match refused.get(&op_id?) {
+            Some(PushOperationStatus::Forbidden) => tally.forbidden += 1,
+            Some(PushOperationStatus::Rejected) => tally.rejected += 1,
+            _ => tally.pending += 1,
+        }
+    }
+    Ok(tally)
+}
+
+/// Deletes the refused operations from the outbox; local study data is not touched.
+///
+/// `forbidden` and `rejected` are the counts the user confirmed. Returns `false`, deleting
+/// nothing, when they no longer match.
+pub fn discard_refused(
+    db: &Database,
+    owner_id: &str,
+    refused: &mut RefusedOperations,
+    forbidden: i64,
+    rejected: i64,
+) -> Result<bool> {
+    let tally = outbox_tally(db, owner_id, refused)?;
+    if (tally.forbidden, tally.rejected) != (forbidden, rejected) {
+        return Ok(false);
+    }
+    let op_ids: Vec<String> = refused.keys().cloned().collect();
+    acknowledge_operations(db, owner_id, &op_ids)?;
+    refused.clear();
+    Ok(true)
 }
 
 fn apply_payload(

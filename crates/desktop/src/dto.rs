@@ -352,8 +352,12 @@ pub struct SyncStateDto {
     pub server_url: String,
     /// Whether a session is stored locally.
     pub signed_in: bool,
-    /// Operations still waiting in the local outbox.
+    /// Operations still waiting in the local outbox, not counting the refused ones.
     pub pending: i64,
+    /// Operations refused for lack of course access, retried until discarded.
+    pub refused_forbidden: i64,
+    /// Operations refused as invalid or owned by another account.
+    pub refused_rejected: i64,
     /// Stable failure code of the last automatic or manual run.
     pub last_error: Option<String>,
     /// Summary of the last run, when one already happened.

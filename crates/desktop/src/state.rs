@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use learnvault_core::{CourseRoot, Database, SyncOperation, SyncOperationInput};
+use learnvault_core::{CourseRoot, Database, RefusedOperations, SyncOperation, SyncOperationInput};
 
 use crate::backup;
 use crate::command::catalog_with_orders;
@@ -52,6 +52,8 @@ pub struct DesktopState {
     /// Bumped under the sync and database locks whenever the account or server changes.
     sync_epoch: Arc<AtomicU64>,
     sync_result: Arc<Mutex<Option<SyncResultDto>>>,
+    /// Operations the current account was refused. Locked after `database`.
+    sync_refused: Arc<Mutex<RefusedOperations>>,
     /// Fired when a background sync pulls server changes into the local database.
     sync_pulled_listener: Arc<Mutex<Option<SyncPulledListener>>>,
     pending_update: Arc<Mutex<Option<PendingUpdate>>>,
@@ -115,6 +117,7 @@ impl DesktopState {
             sync_flight: Arc::new(SyncFlight::default()),
             sync_epoch: Arc::new(AtomicU64::new(0)),
             sync_result: Arc::new(Mutex::new(None)),
+            sync_refused: Arc::default(),
             sync_pulled_listener: Arc::new(Mutex::new(None)),
             pending_update: Arc::new(Mutex::new(None)),
         })
@@ -566,14 +569,18 @@ impl DesktopState {
 
     /// Local identity of the device and the cursor already applied.
     pub fn sync_state(&self) -> Result<SyncStateDto, IpcError> {
-        let (device_id, pull_cursor, pending) = {
+        let (device_id, pull_cursor, tally) = {
             let database = self
                 .database
                 .lock()
                 .map_err(|_| IpcError::database_unavailable())?;
             let state = sync::state(&database)?;
-            let pending = sync::pending_count(&database)?;
-            (state.device_id, state.pull_cursor, pending)
+            let refused = self
+                .sync_refused
+                .lock()
+                .map_err(|_| IpcError::sync_unavailable())?;
+            let tally = sync::tally(&database, &refused)?;
+            (state.device_id, state.pull_cursor, tally)
         };
         let settings = self
             .sync
@@ -591,7 +598,9 @@ impl DesktopState {
             pull_cursor,
             server_url: settings.server_url,
             signed_in,
-            pending,
+            pending: tally.pending,
+            refused_forbidden: tally.forbidden,
+            refused_rejected: tally.rejected,
             last_error: last_result.as_ref().and_then(|result| result.error.clone()),
             last_result,
         })
@@ -621,6 +630,7 @@ impl DesktopState {
                     .sync_result
                     .lock()
                     .map_err(|_| IpcError::sync_unavailable())? = None;
+                self.clear_refused()?;
                 drop(database);
             }
         }
@@ -661,6 +671,7 @@ impl DesktopState {
                 .sync_result
                 .lock()
                 .map_err(|_| IpcError::sync_unavailable())? = None;
+            self.clear_refused()?;
             drop(database);
         }
         self.sync_state()
@@ -691,6 +702,7 @@ impl DesktopState {
                 .sync_result
                 .lock()
                 .map_err(|_| IpcError::sync_unavailable())? = None;
+            self.clear_refused()?;
             drop(database);
         }
         self.sync_state()
@@ -710,6 +722,7 @@ impl DesktopState {
             &self.database,
             &settings.server_url,
             &settings.session,
+            &self.sync_refused,
             || self.sync_epoch.load(Ordering::SeqCst) == epoch,
         );
         let summary = match result {
@@ -742,13 +755,53 @@ impl DesktopState {
         Ok(summary)
     }
 
+    fn clear_refused(&self) -> Result<(), IpcError> {
+        self.sync_refused
+            .lock()
+            .map_err(|_| IpcError::sync_unavailable())?
+            .clear();
+        Ok(())
+    }
+
+    /// Discards the refused changes the user confirmed, keeping the pending ones.
+    ///
+    /// Holds the sync flight, so no run can be sending them meanwhile.
+    pub fn sync_discard_refused(
+        &self,
+        forbidden: i64,
+        rejected: i64,
+    ) -> Result<SyncStateDto, IpcError> {
+        {
+            let _flight = self
+                .sync_flight
+                .try_begin()
+                .ok_or_else(IpcError::sync_in_progress)?;
+            let database = self
+                .database
+                .lock()
+                .map_err(|_| IpcError::database_unavailable())?;
+            let mut refused = self
+                .sync_refused
+                .lock()
+                .map_err(|_| IpcError::sync_unavailable())?;
+            if !sync::discard_refused(&database, &mut refused, forbidden, rejected)? {
+                return Err(IpcError::sync_refused_changed());
+            }
+        }
+        self.sync_state()
+    }
+
     fn summary_with_error(&self, code: &str) -> Result<SyncResultDto, IpcError> {
         let pending = {
             let database = self
                 .database
                 .lock()
                 .map_err(|_| IpcError::database_unavailable())?;
-            sync::pending_count(&database)?
+            let refused = self
+                .sync_refused
+                .lock()
+                .map_err(|_| IpcError::sync_unavailable())?;
+            sync::tally(&database, &refused)?.pending
         };
         Ok(SyncResultDto {
             pushed: 0,

@@ -7,6 +7,10 @@ use learnvault_core::{
     queue_flashcard_create, queue_flashcard_delete, queue_note_create, queue_note_delete,
     queue_position, queue_review, reset_pull_cursor, set_completed, sync_state,
 };
+use learnvault_core::{
+    MAX_SYNC_BATCH, OutboxTally, PushOperationResult, PushOperationStatus, RefusedOperations,
+    discard_refused, outbox_tally, record_push_results,
+};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -506,6 +510,70 @@ fn outbox_survives_and_acknowledges_only_accepted_operations() -> TestResult {
     assert_eq!(accepted.applied, 2);
     assert_eq!(acknowledge_operations(&db, OWNER, &[first, second])?, 2);
     assert!(pending_operations(&db, OWNER, 10)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn refused_results_stay_queued_apart_until_accepted() -> TestResult {
+    let db = database();
+    let mut refused = RefusedOperations::new();
+    let queue =
+        |position| enqueue_operation(&db, OWNER, "desk", &note("n", "text", position), position);
+    let (applied, forbidden, rejected, waiting) = (queue(1)?, queue(2)?, queue(3)?, queue(4)?);
+    let result = |op_id: &String, status| PushOperationResult {
+        op_id: op_id.clone(),
+        status,
+    };
+
+    let removed = record_push_results(
+        &db,
+        OWNER,
+        &[
+            result(&applied, PushOperationStatus::Applied),
+            result(&forbidden, PushOperationStatus::Forbidden),
+            result(&rejected, PushOperationStatus::Rejected),
+        ],
+        &mut refused,
+    )?;
+    assert_eq!(removed, 1);
+    let tally = |pending, forbidden, rejected| OutboxTally {
+        pending,
+        forbidden,
+        rejected,
+    };
+    assert_eq!(outbox_tally(&db, OWNER, &refused)?, tally(1, 1, 1));
+
+    // Access comes back: the next answer accepts it and it leaves the refused list.
+    record_push_results(
+        &db,
+        OWNER,
+        &[result(&forbidden, PushOperationStatus::Duplicate)],
+        &mut refused,
+    )?;
+    assert_eq!(outbox_tally(&db, OWNER, &refused)?, tally(1, 0, 1));
+
+    // Counts other than the confirmed ones delete nothing.
+    assert!(!discard_refused(&db, OWNER, &mut refused, 1, 1)?);
+    assert_eq!(pending_count(&db, OWNER)?, 2);
+
+    assert!(discard_refused(&db, OWNER, &mut refused, 0, 1)?);
+    assert!(refused.is_empty());
+    let left = pending_operations(&db, OWNER, 10)?;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].op_id, waiting);
+    Ok(())
+}
+
+#[test]
+fn the_queue_is_readable_past_one_batch_of_operations_that_stay() -> TestResult {
+    let db = database();
+    for position in 0..=MAX_SYNC_BATCH as i64 {
+        enqueue_operation(&db, OWNER, "desk", &note("n", "text", position), position)?;
+    }
+    assert_eq!(
+        pending_operations(&db, OWNER, MAX_SYNC_BATCH * 2)?.len(),
+        MAX_SYNC_BATCH + 1
+    );
     Ok(())
 }
 

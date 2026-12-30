@@ -304,6 +304,7 @@ fn build_registers_the_app_commands_in_the_acl_manifest() {
         "desktop_sync_login",
         "desktop_sync_logout",
         "desktop_sync_now",
+        "desktop_sync_discard_refused",
     ] {
         assert!(
             build.contains(command),
