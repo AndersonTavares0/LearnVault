@@ -949,11 +949,66 @@ CREATE TABLE course_metadata (
 );
 ";
 
+/// Version 26: cue-level FTS5 search over subtitle files.
+///
+/// Additive. `subtitle_cue` stores the readable cues of indexed `.vtt`/`.srt` files and
+/// `subtitle_index` records the `(mtime, size)` last examined, so rescans skip unchanged
+/// files. Both are derived, read-only projections of the course library: they never
+/// enter sync payloads and are cleaned when a subtitle is missing, removed or changed.
+const V26: &str = "
+CREATE TABLE subtitle_cue (
+    cue_id INTEGER PRIMARY KEY,
+    media_id TEXT NOT NULL REFERENCES media (media_id) ON DELETE NO ACTION,
+    start_ms INTEGER NOT NULL CHECK (start_ms >= 0),
+    end_ms INTEGER NOT NULL CHECK (end_ms >= start_ms),
+    text TEXT NOT NULL CHECK (length(trim(text)) > 0)
+);
+
+CREATE INDEX subtitle_cue_media_idx ON subtitle_cue (media_id, start_ms);
+
+CREATE TABLE subtitle_index (
+    media_id TEXT PRIMARY KEY NOT NULL REFERENCES media (media_id) ON DELETE NO ACTION,
+    indexed_mtime INTEGER NOT NULL CHECK (indexed_mtime >= 0),
+    indexed_size INTEGER NOT NULL CHECK (indexed_size >= 0),
+    indexed_at INTEGER NOT NULL
+);
+
+CREATE VIRTUAL TABLE subtitle_cue_fts USING fts5(
+    text,
+    content = 'subtitle_cue',
+    content_rowid = 'rowid',
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER subtitle_cue_fts_after_insert
+AFTER INSERT ON subtitle_cue
+BEGIN
+    INSERT INTO subtitle_cue_fts (rowid, text) VALUES (NEW.rowid, NEW.text);
+END;
+
+CREATE TRIGGER subtitle_cue_fts_after_update
+AFTER UPDATE OF text ON subtitle_cue
+BEGIN
+    INSERT INTO subtitle_cue_fts (subtitle_cue_fts, rowid, text)
+    VALUES ('delete', OLD.rowid, OLD.text);
+    INSERT INTO subtitle_cue_fts (rowid, text) VALUES (NEW.rowid, NEW.text);
+END;
+
+CREATE TRIGGER subtitle_cue_fts_after_delete
+AFTER DELETE ON subtitle_cue
+BEGIN
+    INSERT INTO subtitle_cue_fts (subtitle_cue_fts, rowid, text)
+    VALUES ('delete', OLD.rowid, OLD.text);
+END;
+
+INSERT INTO subtitle_cue_fts (subtitle_cue_fts) VALUES ('rebuild');
+";
+
 /// Migration chain applied by [`crate::db::Database`]; index `n` takes the database from
 /// version `n` to `n + 1`.
 pub(crate) const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24, V25,
+    V22, V23, V24, V25, V26,
 ];
 
 /// Schema version stored in `PRAGMA user_version` (0 when never migrated).

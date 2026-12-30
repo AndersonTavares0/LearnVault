@@ -1,10 +1,11 @@
-//! Global search over study notes and the catalog, backed by SQLite FTS5.
+//! Global search over study notes, the catalog and subtitle cues, backed by SQLite FTS5.
 //!
 //! Notes are private: every note query joins `study_note` on the authenticated owner.
-//! Course and lesson titles are shared metadata. The index tables are maintained by the
-//! triggers created in the migration, so create, update and delete stay correct without a
-//! rebuild; course titles come from the server registry and are refreshed by
-//! [`sync_course_index`] before a search.
+//! Course and lesson titles are shared metadata, and subtitle cues follow the same
+//! availability, removal and course-access filters as the rest of the catalog. The index
+//! tables are maintained by the triggers created in the migration, so create, update and
+//! delete stay correct without a rebuild; course titles come from the server registry and
+//! are refreshed by [`sync_course_index`] before a search.
 //!
 //! The caller never supplies FTS5 syntax: [`fts_query`] quotes every term as a prefix
 //! query, so operators like `NEAR`, `*` or `-` are searched literally. The query is bound
@@ -88,6 +89,25 @@ pub struct SearchFlashcardHit {
     pub snippet: String,
 }
 
+/// A subtitle cue matched by the query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchSubtitleHit {
+    /// Cue identity inside its subtitle file.
+    pub cue_id: i64,
+    /// Subtitle file media identity.
+    pub media_id: String,
+    /// Course that owns the subtitle file.
+    pub course_id: String,
+    /// Relative path of the subtitle file inside the course.
+    pub relative_path: String,
+    /// Cue start in milliseconds.
+    pub start_ms: i64,
+    /// Cue end in milliseconds.
+    pub end_ms: i64,
+    /// Matched fragment with `<mark>`/`</mark>` around the terms.
+    pub snippet: String,
+}
+
 /// A bookmark or PDF annotation matched by the query.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchBookmarkHit {
@@ -120,6 +140,8 @@ pub struct SearchResults {
     pub flashcards: Vec<SearchFlashcardHit>,
     /// Time bookmarks and PDF annotations of the current owner.
     pub bookmarks: Vec<SearchBookmarkHit>,
+    /// Subtitle cues of available, accessible course files.
+    pub subtitles: Vec<SearchSubtitleHit>,
 }
 
 /// Refreshes the standalone course index when the registered courses change.
@@ -418,12 +440,51 @@ pub fn search(
         }
     }
 
+    let mut subtitles = Vec::new();
+    {
+        let mut statement = conn.prepare(&format!(
+            "SELECT c.cue_id, c.media_id, m.library_id, m.relative_path, c.start_ms, c.end_ms,
+                    snippet(subtitle_cue_fts, 0, '<mark>', '</mark>', '…', 16)
+             FROM subtitle_cue_fts
+             JOIN subtitle_cue c ON c.rowid = subtitle_cue_fts.rowid
+             JOIN media m ON m.media_id = c.media_id
+             WHERE subtitle_cue_fts MATCH ?1
+               AND m.availability = 'available'
+               AND NOT EXISTS (SELECT 1
+                                 FROM media_removal r
+                                WHERE r.library_id = m.library_id
+                                  AND r.media_id = m.media_id)
+               AND {access_predicate}
+             ORDER BY rank, c.cue_id
+             LIMIT ?4",
+            access_predicate = access_predicate("m.library_id"),
+        ))?;
+        let rows = statement.query_map(
+            rusqlite::params![match_query, owner_id, is_admin, limit as i64],
+            |row| {
+                Ok(SearchSubtitleHit {
+                    cue_id: row.get(0)?,
+                    media_id: row.get(1)?,
+                    course_id: row.get(2)?,
+                    relative_path: row.get(3)?,
+                    start_ms: row.get(4)?,
+                    end_ms: row.get(5)?,
+                    snippet: row.get(6)?,
+                })
+            },
+        )?;
+        for row in rows {
+            subtitles.push(row?);
+        }
+    }
+
     Ok(SearchResults {
         notes,
         course_ids,
         lessons,
         flashcards,
         bookmarks,
+        subtitles,
     })
 }
 

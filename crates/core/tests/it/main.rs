@@ -23,6 +23,7 @@ mod roots_db;
 mod scanner;
 mod search;
 mod study;
+mod subtitles;
 mod sync;
 mod sync_journal;
 mod sync_matching;

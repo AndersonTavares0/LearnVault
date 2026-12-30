@@ -283,6 +283,10 @@ fn apply(
     // `available` only means that the root was reached in this scan; it does not claim that
     // the catalog is intact. A partial scan also reaches the root — whoever needs to
     // know whether some area was left out of the read consults `complete`, in the summary.
+    if let Some(root) = root {
+        crate::subtitles::index_subtitles_in(&tx, library_id, root)?;
+    }
+
     tx.execute(
         "UPDATE library SET available = 1 WHERE library_id = ?1",
         rusqlite::params![library_id],
