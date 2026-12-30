@@ -165,10 +165,7 @@ fn catalog_dto_uses_the_snake_case_spa_contract() {
     assert_eq!(json["nodes"][0]["files"], serde_json::json!([]));
     assert_eq!(json["nodes"][0]["loose_files"][0]["media_id"], "loose");
     assert_eq!(json["nodes"][0]["loose_files"][0]["name"], "aula.mp4");
-    assert_eq!(
-        json["nodes"][0]["loose_files"][0]["path"],
-        "cat/aula.mp4"
-    );
+    assert_eq!(json["nodes"][0]["loose_files"][0]["path"], "cat/aula.mp4");
     assert_eq!(json["nodes"][0]["loose_files"][0]["size"], 10);
     assert!(json["nodes"][0]["loose_files"][0]["mtime_seconds"].is_number());
     assert_eq!(json["nodes"][0]["loose_files"][0]["kind"], "material");
@@ -178,10 +175,7 @@ fn catalog_dto_uses_the_snake_case_spa_contract() {
     );
     assert_eq!(json["nodes"][0]["loose_files"][0]["unverified"], true);
     assert_eq!(json["nodes"][0]["children"][0]["role"], "lesson");
-    assert_eq!(
-        json["nodes"][0]["children"][0]["files"][0]["kind"],
-        "media"
-    );
+    assert_eq!(json["nodes"][0]["children"][0]["files"][0]["kind"], "media");
     // The desktop aggregates courses: the top-level loose list stays empty and the loose files live
     // on the course node.
     assert_eq!(json["loose_files"], serde_json::json!([]));
@@ -276,10 +270,6 @@ fn every_core_enum_maps_to_a_stable_string() {
         assert_eq!(
             json["nodes"][0]["loose_files"][0]["kind"], expected,
             "tipo {kind:?} precisa ser estável na árvore canônica"
-        );
-        assert_eq!(
-            json["nodes"][0]["loose_files"][0]["kind"], expected,
-            "tipo {kind:?} precisa ser estável"
         );
     }
 }
