@@ -334,6 +334,14 @@ describe('Sign in', () => {
 		expect(screen.getByRole('link', { name: 'Choose another course' }).getAttribute('href')).toBe('/library');
 	});
 
+	it('offers no first lesson until the study history has loaded', async () => {
+		vi.spyOn(transport, 'recentStudy').mockReturnValue(new Promise(() => undefined));
+		renderApp('/', { catalog, recent: null });
+		expect(await screen.findByText('Loading your progress…')).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: /Start here/ })).toBeNull();
+		expect(screen.queryByRole('link', { name: /Start lesson/ })).toBeNull();
+	});
+
 	it('keeps an unindexed course distinct from a finished library', async () => {
 		renderApp('/', { catalog: { ...catalog, nodes: [course('rust', 'Rust from zero', [])] }, recent: [] });
 		expect(await screen.findByRole('heading', { name: 'No lesson ready to resume' })).toBeTruthy();

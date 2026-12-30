@@ -299,6 +299,8 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 		const sub = missing ? tr('Missing media: the file is no longer in the folder', 'Mídia ausente: o arquivo não está mais na pasta') : current ? (resumeSeconds ? (lessonPdfId(node) ? tr(`You stopped on page ${resumeSeconds}`, `Você parou na página ${resumeSeconds}`) : tr(`You stopped at ${formatDuration(resumeSeconds)}`, `Você parou em ${formatDuration(resumeSeconds)}`)) : tr('Up next', 'A seguir')) : null;
 		const duration = missing ? null : lessonDurationSeconds(node);
 		const pages = missing || duration !== null ? null : lessonPageCount(node);
+		// On phones it goes under the title, which needs the width.
+		const length = duration !== null ? formatDuration(duration) : pages !== null ? `${pages} p.` : null;
 		const KindGlyph = lessonKind(node) === 'audio' ? Headphones : lessonKind(node) === 'video' ? Video : FileText;
 		return (
 			<li ref={row} className={cn('group/row relative flex min-h-12 items-center gap-2 rounded-lg py-1.5 pr-2 transition-colors duration-150 sm:pl-6', current ? 'bg-ink-blue-soft' : !missing && 'hover:bg-[var(--sheet-soft)]')}>
@@ -310,12 +312,15 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 						<span className="text-xs text-due-text">{sub}</span>
 					</span>
 				) : (
-					// The link covers the row; the two toggles sit above it.
-					<Link to={href('course', courseId, node.path).replace(/^#/, '')} className={cn('flex min-w-0 flex-1 flex-col justify-center text-sm outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-ring/50', current ? 'font-semibold' : 'font-medium', isDone && 'text-muted-foreground')}>
+					<span className="flex min-w-0 flex-1 flex-col">
+					{/* The link covers the row; the two toggles sit above it. */}
+					<Link to={href('course', courseId, node.path).replace(/^#/, '')} className={cn('flex min-w-0 flex-col justify-center text-sm outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-ring/50', current ? 'font-semibold' : 'font-medium', isDone && 'text-muted-foreground')}>
 						{singleInModule && <span className="sr-only">{tr('Open lesson ', 'Abrir aula ')}</span>}
 						<span className="line-clamp-2 wrap-anywhere">{label}</span>
 						{sub && <span className="text-xs font-normal text-ink-blue-text">{sub}</span>}
 					</Link>
+					{length && <span className="text-xs text-muted-foreground sm:hidden">{length}</span>}
+					</span>
 				)}
 				{failed}
 				<span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
@@ -326,8 +331,7 @@ function LessonRow({ node, moduleTitle, courseId, completed, favorites, noted, a
 							<Star className={cn('size-4', isFavorite ? 'fill-due text-due' : 'text-muted-foreground')} aria-hidden="true" />
 						</Button>
 					)}
-					{duration !== null && <span className="min-w-10 text-right">{formatDuration(duration)}</span>}
-					{pages !== null && <span className="min-w-10 text-right">{pages} p.</span>}
+					{length && <span className="min-w-10 text-right max-sm:hidden">{length}</span>}
 					<KindGlyph className="size-4 max-sm:hidden" aria-hidden="true" />
 				</span>
 				{reorderMode && onMove && (

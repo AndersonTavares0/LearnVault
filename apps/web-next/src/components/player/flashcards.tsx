@@ -96,7 +96,7 @@ export function Flashcards({
 	const [revealed, setRevealed] = useState(false);
 	const { form, setForm, aside, replace } = useCardDraft(mediaId);
 	const hidden = useStore(pendingDeletes);
-	const [now, setNow] = useState(nowSeconds);
+	const [clock, setClock] = useState(nowSeconds);
 	const frontRef = useRef<HTMLTextAreaElement>(null);
 	const [lastSeed, setLastSeed] = useState(cardSeed?.key ?? 0);
 	if (cardSeed && cardSeed.key !== lastSeed) {
@@ -113,7 +113,7 @@ export function Flashcards({
 		return () => cancelAnimationFrame(frame);
 	}, [cardSeedKey]);
 	useEffect(() => {
-		const timer = setInterval(() => setNow(nowSeconds()), 10_000);
+		const timer = setInterval(() => setClock(nowSeconds()), 10_000);
 		return () => clearInterval(timer);
 	}, []);
 
@@ -134,7 +134,7 @@ export function Flashcards({
 			void client.invalidateQueries({ queryKey: ['flashcards', 'stats'] });
 			void client.invalidateQueries({ queryKey: ['flashcard-reviews', card.cardId] });
 			setRevealed(false);
-			setNow(nowSeconds());
+			setClock(nowSeconds());
 		}
 	});
 	const [message, setMessage] = useState('');
@@ -180,6 +180,8 @@ export function Flashcards({
 	};
 
 	const all = (cards.data ?? []).filter((card) => !hidden.has(card.cardId));
+	// The clock ticks every 10 s; a card made since the last tick is already due.
+	const now = all.reduce((latest, card) => Math.max(latest, card.createdAt), clock);
 	const due = all.filter((card) => !card.suspended && card.nextDue <= now);
 	const current = due[0] ?? null;
 	const error = review.error?.message || save.error?.message;

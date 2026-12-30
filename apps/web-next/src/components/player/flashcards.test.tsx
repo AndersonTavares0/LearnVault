@@ -83,6 +83,17 @@ describe('lesson Flashcards', () => {
 		});
 	});
 
+	it('offers a new card for review at once, even when it is newer than the last clock tick', async () => {
+		const later = Math.floor(Date.now() / 1000) + 5;
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([]);
+		vi.spyOn(transport, 'createFlashcard').mockResolvedValue(card('new', { createdAt: later, nextDue: later }));
+		renderFlashcards();
+		fireEvent.change(await screen.findByLabelText('Front: question or concept'), { target: { value: 'front new' } });
+		fireEvent.change(screen.getByLabelText('Back: answer or explanation'), { target: { value: 'back new' } });
+		fireEvent.click(screen.getByRole('button', { name: 'Create card' }));
+		expect(await screen.findByRole('button', { name: 'Review 1 due' })).toBeTruthy();
+	});
+
 	it('moves focus into lesson review and returns it to the form when leaving', async () => {
 		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a')]);
 		renderFlashcards();
