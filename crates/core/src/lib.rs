@@ -23,6 +23,7 @@ pub mod error;
 pub mod ids;
 pub mod legacy_import;
 pub mod media;
+pub mod migration_backup;
 pub mod ordering;
 pub mod paths;
 pub mod player;
