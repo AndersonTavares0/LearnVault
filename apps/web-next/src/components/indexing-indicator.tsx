@@ -40,6 +40,7 @@ export function IndexingIndicator({ isAdmin }: { isAdmin: boolean }) {
 		// Cancel that request in the query cache so invalidation starts a new fetch.
 		if (client.getQueryData(keys.catalog) === undefined) void client.cancelQueries({ queryKey: keys.catalog });
 		void client.invalidateQueries({ queryKey: keys.catalog });
+		void client.invalidateQueries({ queryKey: keys.search });
 	}, [client, data, enabled]);
 
 	const scanRunning = data.status === 'running';

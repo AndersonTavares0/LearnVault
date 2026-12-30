@@ -1048,6 +1048,8 @@ pub struct SearchBookmarkDto {
 pub struct SearchSubtitleDto {
     /// Cue identity inside its subtitle file.
     pub cue_id: i64,
+    /// Basename of the matched subtitle file.
+    pub subtitle_name: String,
     /// Media identifier of the owning lesson.
     pub media_id: String,
     /// Identifier of the course containing the subtitle.

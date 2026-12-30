@@ -162,7 +162,20 @@ export type SearchCourseResult = { courseId: string; title: string };
 export type SearchLessonResult = { courseId: string; courseTitle: string; mediaId: string; path: string; title: string };
 export type SearchFlashcardResult = { cardId: string; mediaId: string; courseId: string; courseTitle: string; lessonPath: string; lessonTitle: string; positionSeconds: number | null; snippet: string };
 export type SearchBookmarkResult = { bookmarkId: string; kind: 'bookmark' | 'pdf'; mediaId: string; courseId: string; courseTitle: string; lessonPath: string; lessonTitle: string; positionSeconds: number; snippet: string };
-export type SearchResults = { notes: SearchNoteResult[]; courses: SearchCourseResult[]; lessons: SearchLessonResult[]; flashcards?: SearchFlashcardResult[]; bookmarks?: SearchBookmarkResult[] };
+/** A subtitle cue matched by global search; `snippet` wraps matches in `<mark>`/`</mark>`. */
+export type SearchSubtitleResult = {
+	cueId: number;
+	mediaId: string;
+	courseId: string;
+	courseTitle: string;
+	lessonPath: string;
+	lessonTitle: string;
+	subtitleName?: string;
+	startMs: number;
+	endMs: number;
+	snippet: string;
+};
+export type SearchResults = { notes: SearchNoteResult[]; courses: SearchCourseResult[]; lessons: SearchLessonResult[]; flashcards?: SearchFlashcardResult[]; bookmarks?: SearchBookmarkResult[]; subtitles?: SearchSubtitleResult[] };
 export type DiscoveredCourse = { id: string; title: string; folder: string };
 export type RescanResult = { discovered: DiscoveredCourse[]; complete?: boolean; failedCourses?: number };
 
@@ -1132,6 +1145,21 @@ export function normalizeSearchResults(value: unknown): SearchResults {
 				lessonTitle: searchString(mark.lesson_title, 'lesson_title'),
 				positionSeconds: searchInteger(mark.position_seconds, 'position_seconds'),
 				snippet: searchString(mark.snippet, 'snippet')
+			};
+		}),
+		subtitles: list('subtitles').map((raw) => {
+			const subtitle = record(raw, 'subtitles');
+			return {
+				cueId: searchInteger(subtitle.cue_id, 'cue_id'),
+				mediaId: searchString(subtitle.media_id, 'media_id'),
+				courseId: searchString(subtitle.course_id, 'course_id'),
+				courseTitle: searchString(subtitle.course_title, 'course_title'),
+				lessonPath: searchString(subtitle.lesson_path, 'lesson_path'),
+				lessonTitle: searchString(subtitle.lesson_title, 'lesson_title'),
+				...(subtitle.subtitle_name === undefined ? {} : { subtitleName: searchString(subtitle.subtitle_name, 'subtitle_name') }),
+				startMs: searchInteger(subtitle.start_ms, 'start_ms'),
+				endMs: searchInteger(subtitle.end_ms, 'end_ms'),
+				snippet: searchString(subtitle.snippet, 'snippet')
 			};
 		})
 	};

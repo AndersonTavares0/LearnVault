@@ -41,6 +41,7 @@ struct SearchResponse {
 #[derive(Serialize)]
 struct SubtitleResult {
     cue_id: i64,
+    subtitle_name: String,
     media_id: String,
     course_id: String,
     course_title: String,
@@ -297,6 +298,12 @@ fn present(
         };
         subtitles.push(SubtitleResult {
             cue_id: hit.cue_id,
+            subtitle_name: hit
+                .relative_path
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
             media_id: owner.media_id.clone(),
             course_id: hit.course_id,
             course_title,

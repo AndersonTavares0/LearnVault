@@ -14,6 +14,7 @@ export const keys = {
 	session: ['session'] as const,
 	catalog: ['catalog'] as const,
 	recent: ['recent'] as const,
+	search: ['search'] as const,
 	favorites: ['favorites'] as const,
 	rewards: ['rewards'] as const
 };
@@ -29,7 +30,7 @@ export function invalidateSyncedQueries(client: QueryClient) {
 		client.invalidateQueries({ queryKey: ['flashcards'] }),
 		client.invalidateQueries({ queryKey: ['flashcard-reviews'] }),
 		client.invalidateQueries({ queryKey: ['bookmarks'] }),
-		client.invalidateQueries({ queryKey: ['search'] })
+		client.invalidateQueries({ queryKey: keys.search })
 	]);
 }
 
@@ -114,7 +115,7 @@ export function useRescan() {
 	return useMutation({
 		mutationKey: ['manual-rescan'],
 		mutationFn: (options?: { onProgress?: (message: string) => void }) => refreshLibrary(transport, options?.onProgress),
-		onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: keys.catalog }), client.invalidateQueries({ queryKey: keys.recent })]),
+		onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: keys.catalog }), client.invalidateQueries({ queryKey: keys.recent }), client.invalidateQueries({ queryKey: keys.search })]),
 		onSettled: () => { if (transportKind === 'http') void client.invalidateQueries({ queryKey: ['indexing'] }); }
 	});
 }
@@ -140,7 +141,7 @@ export function useImportCourse() {
 				}
 			}
 		},
-		onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: keys.catalog }), client.invalidateQueries({ queryKey: keys.recent })])
+		onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: keys.catalog }), client.invalidateQueries({ queryKey: keys.recent }), client.invalidateQueries({ queryKey: keys.search })])
 	});
 }
 
@@ -245,7 +246,7 @@ export function useRemoveCourse() {
 	const client = useQueryClient();
 	return useMutation({
 		mutationFn: (courseId: string) => transport.removeCourse(courseId),
-		onSuccess: () => client.invalidateQueries({ queryKey: keys.catalog })
+		onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: keys.catalog }), client.invalidateQueries({ queryKey: keys.search })])
 	});
 }
 
@@ -318,7 +319,7 @@ export function useSearch(query: string, enabled = true) {
 	const hidden = useStore(pendingDeletes);
 	const ready = query.trim().length >= 2;
 	const result = useQuery({
-		queryKey: ['search', query],
+		queryKey: [...keys.search, query],
 		enabled: enabled && ready,
 		retry: false,
 		staleTime: 30_000,

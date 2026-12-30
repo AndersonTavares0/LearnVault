@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { highlightParts, matchActions, parseCues, searchCues } from './palette';
+import { highlightParts, matchActions, parseCues } from './palette';
 
 describe('palette helpers', () => {
 	it('parses VTT and SRT cues with their start seconds', () => {
@@ -14,13 +14,6 @@ describe('palette helpers', () => {
 			{ start: 1, text: 'Hello world' },
 			{ start: 3, text: 'Safe' }
 		]);
-	});
-
-	it('finds cues ignoring accents and case, and caps the hits', () => {
-		const cues = [{ start: 1, text: 'Referências mutáveis' }, { start: 2, text: 'nada' }, { start: 3, text: 'referencias de novo' }];
-		expect(searchCues(cues, 'REFERENCIAS').map((cue) => cue.start)).toEqual([1, 3]);
-		expect(searchCues(cues, 'referencias', 1)).toHaveLength(1);
-		expect(searchCues(cues, '  ')).toEqual([]);
 	});
 
 	it('matches actions by label or keywords, and `>` shows them all', () => {

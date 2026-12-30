@@ -133,6 +133,7 @@ fn search_finds_subtitles_with_owning_lesson_metadata() {
     assert_eq!(found.subtitles.len(), 1);
     let hit = &found.subtitles[0];
     assert!(hit.cue_id > 0);
+    assert_eq!(hit.subtitle_name, "01 - Ownership.en.vtt");
     assert_eq!(hit.media_id, owner);
     assert_eq!(hit.course_title, "Acervo privado");
     assert_eq!(hit.lesson_path, "01 - Ownership.mp4");

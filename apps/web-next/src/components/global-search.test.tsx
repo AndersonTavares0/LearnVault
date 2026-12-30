@@ -47,6 +47,7 @@ describe('global search', () => {
 		await screen.findByRole('group', { name: 'Your notes' });
 		const notesTab = screen.getByRole('tab', { name: /^Notes/ });
 		expect(notesTab.textContent).toContain('1');
+		expect(screen.queryByRole('group', { name: 'Transcripts' })).toBeNull();
 		fireEvent.click(notesTab);
 		expect(screen.queryByRole('group', { name: 'Lessons' })).toBeNull();
 		expect(screen.getByRole('group', { name: 'Your notes' })).toBeTruthy();
@@ -163,13 +164,17 @@ describe('global search', () => {
 		renderApp('/', {});
 		fireEvent.change(searchbox(), { target: { value: 'ru' } });
 		expect(await screen.findByText('Searching…')).toBeTruthy();
+		fireEvent.click(screen.getByRole('tab', { name: /^Transcripts/ }));
+		expect(screen.getByText('Searching…')).toBeTruthy();
+		expect(screen.queryByText(/Nothing for/)).toBeNull();
 		cleanup();
-		vi.mocked(transport.search).mockResolvedValue({ notes: [], courses: [], lessons: [] });
+		vi.mocked(transport.search).mockResolvedValue({ notes: [], courses: [], lessons: [], subtitles: [] });
 		renderApp('/', {});
 		fireEvent.change(searchbox(), { target: { value: 'zz' } });
 		expect(await screen.findByText('Nothing for “zz”.')).toBeTruthy();
 		expect(screen.getByText('Check the spelling or try one word.')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Open the library' })).toBeTruthy();
+		expect(screen.queryByRole('group', { name: 'Transcripts' })).toBeNull();
 
 		cleanup();
 		vi.mocked(transport.search).mockRejectedValue(new Error('offline'));
@@ -250,41 +255,72 @@ describe('global search', () => {
 		expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
 	});
 
-	it('matches readable documents by file name client-side and reports capped subtitle search', async () => {
+	it('matches readable documents by file name client-side and leaves subtitle search to the server', async () => {
 		vi.mocked(transport.search).mockResolvedValue({ notes: [], courses: [], lessons: [] });
-		vi.spyOn(transport, 'readMediaSlice').mockResolvedValue({ bytes: new Uint8Array(), total: 0 });
-		const subLessons = Array.from({ length: 62 }, (_, index) => ({
-			title: `Lesson ${index + 1}`,
-			path: `rust/l-${index + 1}`,
-			role: 'lesson' as const,
-			files: [{ name: `l-${index + 1}.vtt`, path: `rust/l-${index + 1}.vtt`, size: 10, mediaId: `s-${index + 1}`, kind: 'subtitle', availability: 'available' }],
-			looseFiles: [],
-			children: []
-		}));
+		const readSlice = vi.spyOn(transport, 'readMediaSlice');
 		const catalog = {
 			complete: true,
 			looseFiles: [],
 			nodes: [{
 				title: 'Rust', path: 'rust', role: 'course' as const, courseId: 'rust', files: [],
 				looseFiles: [{ name: 'Reading - Borrowing rules.pdf', path: 'rust/Reading - Borrowing rules.pdf', size: 100, mediaId: 'pdf-borrow', kind: 'material', availability: 'available' }],
-				children: subLessons
+				children: [{
+					title: 'Lesson 1', path: 'rust/l-1', role: 'lesson' as const,
+					files: [{ name: 'l-1.vtt', path: 'rust/l-1.vtt', size: 10, mediaId: 's-1', kind: 'subtitle', availability: 'available' }],
+					looseFiles: [], children: []
+				}]
 			}]
 		};
 		const { router } = renderApp('/', { catalog });
 		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
 		await waitFor(() => expect(screen.queryByText('Searching…')).toBeNull());
 		await within(screen.getByRole('listbox')).findByRole('option', { name: /Reading.*Borrowing rules/i });
-		expect(screen.getByText('Searched 60 of 62 subtitle files.')).toBeTruthy();
+		expect(readSlice).not.toHaveBeenCalled();
+		expect(screen.queryByText(/Searched 60/)).toBeNull();
 
 		fireEvent.change(searchbox(), { target: { value: 'unmatched' } });
-		const empty = await screen.findByText('No matches for “unmatched” in the content searched.');
-		expect(empty.closest('[role="status"]')?.textContent).toContain('Searched 60 of 62 subtitle files.');
-		expect(screen.queryByText('Check the spelling or try one word.')).toBeNull();
+		expect(await screen.findByText('Nothing for “unmatched”.')).toBeTruthy();
+		expect(screen.getByText('Check the spelling or try one word.')).toBeTruthy();
+		expect(readSlice).not.toHaveBeenCalled();
 
 		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
 		await within(screen.getByRole('listbox')).findByRole('option', { name: /Reading.*Borrowing rules/i });
 		fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: /Reading.*Borrowing rules/i }));
 		await waitFor(() => expect(router.state.location.pathname).toBe('/course/rust/rust%2FReading%20-%20Borrowing%20rules.pdf'));
+	});
+
+	it('renders server subtitle hits with safe marks, timestamps and metadata and opens them', async () => {
+		vi.mocked(transport.search).mockResolvedValue({
+			notes: [], courses: [], lessons: [],
+			subtitles: [
+				{ cueId: 1, mediaId: 'own', courseId: 'rust', courseTitle: 'Rust', lessonPath: 'r/own.mp4', lessonTitle: 'Ownership', subtitleName: 'own.pt-BR.vtt', startMs: 65_900, endMs: 70_000, snippet: 'the <mark>borrow</mark> checker <img src=x onerror=alert(1)>' },
+				{ cueId: 2, mediaId: 'own', courseId: 'rust', courseTitle: 'Rust', lessonPath: 'r/own.mp4', lessonTitle: 'Ownership', startMs: 7500, endMs: 9000, snippet: 'second <mark>borrow</mark> rule' }
+			]
+		});
+		const readSlice = vi.spyOn(transport, 'readMediaSlice');
+		const { router } = renderApp('/', {});
+		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
+		expect(await screen.findByRole('group', { name: 'Transcripts' })).toBeTruthy();
+		const options = within(screen.getByRole('listbox')).getAllByRole('option');
+		const first = options.find((option) => /checker/.test(option.textContent ?? ''))!;
+		expect(first.textContent).toContain('1:05');
+		expect(first.textContent).toContain('Ownership · Rust · pt-BR');
+		expect(within(first).getByText('borrow').tagName).toBe('MARK');
+		expect(first.textContent).toContain('<img src=x onerror=alert(1)>');
+		expect(first.querySelector('img')).toBeNull();
+		fireEvent.click(first);
+		await waitFor(() => expect(router.state.location.pathname).toBe('/course/rust/r%2Fown.mp4'));
+		expect(router.state.location.search).toBe('?t=65.9');
+		expect(readSlice).not.toHaveBeenCalled();
+
+		await act(async () => { await router.navigate('/'); });
+		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
+		await screen.findByRole('group', { name: 'Transcripts' });
+		fireEvent.keyDown(searchbox(), { key: 'ArrowDown' });
+		fireEvent.keyDown(searchbox(), { key: 'Enter' });
+		await waitFor(() => expect(router.state.location.search).toBe('?t=7.5'));
+		expect(router.state.location.pathname).toBe('/course/rust/r%2Fown.mp4');
+		expect(readSlice).not.toHaveBeenCalled();
 	});
 
 	it('shows Continue, Recent, Recent searches and Go to before typing and opens Playback settings', async () => {
@@ -373,10 +409,11 @@ describe('global search', () => {
 		expect(await screen.findByRole('dialog', { name: 'Import a course' })).toBeTruthy();
 	});
 
-	it('labels PDF documents, includes course title on transcript hits, and shows loading on Transcripts tab', async () => {
-		vi.mocked(transport.search).mockResolvedValue({ notes: [], courses: [], lessons: [], flashcards: [], bookmarks: [] });
-		let resolveSub!: (value: { bytes: Uint8Array; total: number }) => void;
-		vi.spyOn(transport, 'readMediaSlice').mockReturnValueOnce(new Promise((resolve) => { resolveSub = resolve; }));
+	it('labels PDF documents and includes the course title on subtitle hits', async () => {
+		vi.mocked(transport.search).mockResolvedValue({
+			notes: [], courses: [], lessons: [], flashcards: [], bookmarks: [],
+			subtitles: [{ cueId: 1, mediaId: 'intro', courseId: 'rust', courseTitle: 'Rust Systems', lessonPath: 'rust/intro', lessonTitle: 'Intro', startMs: 4000, endMs: 8000, snippet: 'Rust ownership guarantees memory safety.' }]
+		});
 		const catalog = {
 			complete: true,
 			looseFiles: [],
@@ -397,55 +434,9 @@ describe('global search', () => {
 		expect(pdfOption.textContent).toContain('PDF');
 		expect(pdfOption.querySelector('.lucide-file-text')).toBeTruthy();
 
-		// Switch to Transcripts while subtitle fetch is still pending: shows loading instead of empty state.
-		fireEvent.click(screen.getByRole('tab', { name: /Transcripts/i }));
-		expect(screen.getByText('Searching transcripts…')).toBeTruthy();
-		expect(screen.queryByText(/Nothing for/)).toBeNull();
-
-		// Resolve subtitle fetch: transcript hit includes both lesson title and course title.
-		const vtt = new TextEncoder().encode('WEBVTT\n\n00:00:04.000 --> 00:00:08.000\nRust ownership guarantees memory safety.\n');
-		await act(async () => { resolveSub({ bytes: vtt, total: vtt.length }); });
 		const cueOption = await within(screen.getByRole('listbox')).findByRole('option', { name: /guarantees memory safety/i });
+		expect(cueOption.textContent).toContain('0:04');
 		expect(cueOption.textContent).toContain('Intro · Rust Systems');
-	});
-
-	it('searches all available subtitle tracks of a lesson, skips missing ones, and labels multi-track hits', async () => {
-		vi.mocked(transport.search).mockResolvedValue({ notes: [], courses: [], lessons: [] });
-		const enVtt = new TextEncoder().encode('WEBVTT\n\n00:00:05.000 --> 00:00:09.000\nRust lifetimes prevent dangling references.\n');
-		const ptVtt = new TextEncoder().encode('WEBVTT\n\n00:00:05.000 --> 00:00:09.000\nEmpréstimo e tempo de vida em Rust.\n');
-		const readSlice = vi.spyOn(transport, 'readMediaSlice').mockImplementation(async (file) => {
-			if (file.path.endsWith('.pt-BR.vtt')) return { bytes: ptVtt, total: ptVtt.length };
-			return { bytes: enVtt, total: enVtt.length };
-		});
-		const catalog = {
-			complete: true,
-			looseFiles: [],
-			nodes: [{
-				title: 'Rust Systems', path: 'rust', role: 'course' as const, courseId: 'rust', files: [], looseFiles: [],
-				children: [{
-					title: 'Lifetimes', path: 'rust/lifetimes', role: 'lesson' as const,
-					files: [
-						{ name: 'lifetimes.en.vtt', path: 'rust/lifetimes.en.vtt', size: 60, mediaId: 'sub-en', kind: 'subtitle', availability: 'available' },
-						{ name: 'lifetimes.pt-BR.vtt', path: 'rust/lifetimes.pt-BR.vtt', size: 60, mediaId: 'sub-pt', kind: 'subtitle', availability: 'available' },
-						{ name: 'lifetimes.es.vtt', path: 'rust/lifetimes.es.vtt', size: 60, mediaId: 'sub-es', kind: 'subtitle', availability: 'missing' }
-					],
-					looseFiles: [], children: []
-				}]
-			}]
-		};
-		renderApp('/', { catalog });
-		fireEvent.change(searchbox(), { target: { value: 'empréstimo' } });
-		const ptHit = await within(screen.getByRole('listbox')).findByRole('option', { name: /tempo de vida em Rust/i });
-		expect(ptHit.textContent).toContain('Lifetimes · Rust Systems · pt-BR');
-		// Missing subtitle track is never fetched.
-		expect(readSlice).toHaveBeenCalledTimes(2);
-		expect(readSlice.mock.calls.map(([file]) => file.path)).toEqual(['rust/lifetimes.en.vtt', 'rust/lifetimes.pt-BR.vtt']);
-
-		// Query matching both tracks at the same timestamp renders both distinct rows with language labels.
-		fireEvent.change(searchbox(), { target: { value: 'Rust' } });
-		const enHit = await within(screen.getByRole('listbox')).findByRole('option', { name: /dangling references/i });
-		expect(enHit.textContent).toContain('Lifetimes · Rust Systems · en');
-		expect(within(screen.getByRole('listbox')).getByRole('option', { name: /tempo de vida/i }).textContent).toContain('Lifetimes · Rust Systems · pt-BR');
 	});
 });
 

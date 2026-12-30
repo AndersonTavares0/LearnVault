@@ -95,7 +95,7 @@ export function routeFromHash(hash: string, fallback: Route = 'login'): Route {
 
 /** Builds the canonical hash of a route. */
 export function href(route: Route, courseId?: string, lessonPath?: string, positionSeconds?: number | null): string {
-	const query = positionSeconds !== undefined && positionSeconds !== null && positionSeconds >= 0 ? `?t=${Math.floor(positionSeconds)}` : '';
+	const query = positionSeconds !== undefined && positionSeconds !== null && Number.isFinite(positionSeconds) && positionSeconds >= 0 ? `?t=${positionSeconds}` : '';
 	if (route === 'course' && courseId !== undefined) {
 		const base = `#/course/${encodeURIComponent(courseId)}`;
 		return (lessonPath ? `${base}/${encodeURIComponent(lessonPath)}` : base) + query;

@@ -1,4 +1,4 @@
-/** Pure helpers for the command palette: subtitle cues, transcript hits and client-side actions. */
+/** Pure helpers for the command palette: subtitle cues and client-side actions. */
 
 export type Cue = { start: number; text: string };
 
@@ -35,16 +35,6 @@ export function parseCues(raw: string): Cue[] {
 		if (text) cues.push({ start, text });
 	}
 	return cues;
-}
-
-/** Cues that contain every word of the query (accent and case blind). */
-export function searchCues(cues: readonly Cue[], query: string, limit = 3): Cue[] {
-	const words = fold(query).split(/\s+/).filter(Boolean);
-	if (words.length === 0) return [];
-	return cues.filter((cue) => {
-		const text = fold(cue.text);
-		return words.every((word) => text.includes(word));
-	}).slice(0, limit);
 }
 
 export type PaletteAction = { id: string; label: string; keywords: string; keys?: string[] };
