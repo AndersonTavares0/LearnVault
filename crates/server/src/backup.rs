@@ -28,8 +28,17 @@ use crate::{
     study::user_or_response,
 };
 
+/// Keeps a rollback copy when opening the database would migrate it. A failed copy is reported
+/// without a path and does not stop the caller.
+pub(crate) fn copy_before_migration(database_path: &std::path::Path) {
+    if learnvault_core::migration_backup::backup_before_migration(database_path).is_err() {
+        eprintln!("learnvault: pre-migration database backup unavailable");
+    }
+}
+
 /// Runs the creation of a consistent database backup via the CLI.
 pub fn execute_backup(options: &BackupOptions) -> Result<PathBuf, learnvault_core::Error> {
+    copy_before_migration(&options.database_path);
     let db = learnvault_core::Database::open(&options.database_path)?;
     db.backup_to(&options.output_path)?;
     Ok(options.output_path.clone())

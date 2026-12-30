@@ -1,16 +1,15 @@
-//! Pre-migration backup of the local SQLite database.
+//! Pre-migration backup of the SQLite database.
 //!
-//! The desktop opens its database with [`learnvault_core::Database::open`], which applies the
-//! migration chain compiled into the binary. Before that first open on a new version, the file
-//! is copied next to itself so a failed migration can be rolled back by hand. The copy is best
-//! effort: startup never fails because of it.
+//! [`crate::Database::open`] applies the migration chain compiled into the binary. Before that
+//! first open on a new version, the server and the desktop copy the file next to itself so the
+//! upgrade can be rolled back by hand. The copy is best effort: startup never fails because of it.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use learnvault_core::CURRENT_SCHEMA_VERSION;
+use crate::CURRENT_SCHEMA_VERSION;
 
 /// Number of pre-migration backups kept next to the database; older ones are pruned.
 pub const MAX_DATABASE_BACKUPS: usize = 3;
@@ -27,7 +26,7 @@ fn backup_if_older(database: &Path, target_version: usize) -> io::Result<Option<
     if !database.is_file() {
         return Ok(None);
     }
-    let Ok(found) = learnvault_core::file_schema_version(database) else {
+    let Ok(found) = crate::file_schema_version(database) else {
         // An unreadable file is no usable rollback point; opening it still reports the real error.
         return Ok(None);
     };
@@ -128,7 +127,7 @@ fn prune_backups(database: &Path, keep: usize) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use learnvault_core::Database;
+    use crate::Database;
 
     fn database(directory: &Path) -> PathBuf {
         let path = directory.join("learnvault.sqlite");
@@ -163,7 +162,7 @@ mod tests {
             fs::read(&path).expect("banco legível")
         );
         assert_eq!(
-            learnvault_core::file_schema_version(&backup).expect("versão do backup"),
+            crate::file_schema_version(&backup).expect("versão do backup"),
             CURRENT_SCHEMA_VERSION
         );
         assert_eq!(backups(directory.path()).len(), 1);

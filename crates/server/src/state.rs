@@ -212,6 +212,7 @@ impl AppState {
             let sources_file = sources_path(&setup.database_path);
             let source_key_path = SecretKey::path_for(&setup.database_path);
             let sources = load_sources(&sources_file, &source_key_path);
+            crate::backup::copy_before_migration(&setup.database_path);
             let mut database =
                 Database::open(&setup.database_path).map_err(StateError::Database)?;
             let existing = learnvault_core::has_admin(&database).map_err(StateError::Database)?;
@@ -1085,6 +1086,30 @@ mod tests {
         assert!(user.must_change_credentials);
         assert!(crate::verify_password("admin", &user.password_hash).unwrap());
         assert_ne!(user.password_hash, "admin");
+    }
+
+    #[tokio::test]
+    async fn an_older_database_is_copied_before_the_server_migrates_it() {
+        let directory = tempdir().unwrap();
+        let mut setup = config();
+        setup.database_path = directory.path().join("learnvault.sqlite");
+        let copies = || {
+            std::fs::read_dir(directory.path())
+                .unwrap()
+                .filter(|entry| {
+                    let name = entry.as_ref().unwrap().file_name();
+                    name.to_string_lossy()
+                        .starts_with("learnvault.sqlite.backup-0-")
+                })
+                .count()
+        };
+        // An empty file is a valid SQLite database on schema 0.
+        std::fs::write(&setup.database_path, b"").unwrap();
+        drop(AppState::initialize(setup.clone()).await.unwrap());
+        assert_eq!(copies(), 1);
+        // The migrated database is current, so the next start copies nothing.
+        drop(AppState::initialize(setup).await.unwrap());
+        assert_eq!(copies(), 1);
     }
 
     #[tokio::test]
