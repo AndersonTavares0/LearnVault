@@ -534,9 +534,6 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 						<p className="px-4 pt-2 text-xs text-muted-foreground tabular-nums">{total === 1 ? tr('1 result', '1 resultado') : tr(`${total} results`, `${total} resultados`)}</p>
 					)}
 					{settled && <Sections visible={visible} cursor={cursor} query={query} resume={resume} pdfNoteIds={pdfNoteIds} documentKinds={documentKinds} onPick={openItem} />}
-					{ready && settled && tab === 'transcripts' && catalog?.nodes.some((course) => course.remote) && (
-						<p className="px-4 pt-2 text-xs text-muted-foreground">{tr('Global transcript search covers local courses. Search within a remote lesson to find its subtitles.', 'A busca global em transcrições cobre cursos locais. Para encontrar legendas de cursos remotos, busque dentro da aula.')}</p>
-					)}
 				</div>
 				</>
 			)}
