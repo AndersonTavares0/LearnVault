@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TINY_WEBM_BASE64 } from './fixtures/tiny-webm';
-import { collectCspViolations, createTest, expectNoAxeViolations, PASSWORD, signIn } from './web-next-support';
+import { collectCspViolations, createTest, expectNoAxeViolations, indexingFinished, PASSWORD, signIn } from './web-next-support';
 
 const BACKUP_PASSPHRASE = 'uma frase de backup bem longa';
 
@@ -54,11 +54,7 @@ test('plain sqlite backup downloads and restores without requiring a password, a
 	await expect(page.getByRole('button', { name: 'Restore from this backup…' })).toBeDisabled();
 
 	// Selecting the plain .sqlite backup needs no password and restores cleanly.
-	await expect(async () => {
-		const idx = await page.request.get(`${origin}/api/indexing`);
-		const data = await idx.json() as { status: string };
-		expect(data.status).not.toBe('running');
-	}).toPass({ timeout: 10_000 });
+	await indexingFinished(page, origin);
 	await fileInput.setInputFiles(sqlitePath);
 	await expect(page.getByLabel('Backup password')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Restore from this backup…' }).click();
@@ -102,11 +98,7 @@ test('optional encrypted backup handles wrong passphrases safely and restores wh
 	expect(magic).toBe('LVBACKUP1\n');
 
 	// Uploading .lvbackup asks for its passphrase; a wrong passphrase leaves the server running.
-	await expect(async () => {
-		const idx = await page.request.get(`${origin}/api/indexing`);
-		const data = await idx.json() as { status: string };
-		expect(data.status).not.toBe('running');
-	}).toPass({ timeout: 10_000 });
+	await indexingFinished(page, origin);
 	await page.locator('#backup-file').setInputFiles(lvPath);
 	const restorePassword = page.getByLabel('Backup password', { exact: true });
 	await restorePassword.fill('wrong passphrase attempt');
@@ -114,12 +106,8 @@ test('optional encrypted backup handles wrong passphrases safely and restores wh
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Replace and restore' }).click();
 	await expect(page.getByRole('alert')).toContainText('Wrong password');
 
-	// Correct passphrase succeeds and signs out cleanly (wait if background indexer started between tries).
-	await expect(async () => {
-		const idx = await page.request.get(`${origin}/api/indexing`);
-		const data = await idx.json() as { status: string };
-		expect(data.status).not.toBe('running');
-	}).toPass({ timeout: 10_000 });
+	// Correct passphrase succeeds and signs out cleanly (the indexer has finished by now).
+	await indexingFinished(page, origin);
 	await restorePassword.fill(BACKUP_PASSPHRASE);
 	await page.getByRole('button', { name: 'Restore from this backup…' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Replace and restore' }).click();
