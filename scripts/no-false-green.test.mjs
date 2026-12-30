@@ -28,6 +28,28 @@ test('every CI job that runs media tests installs FFmpeg first', () => {
 	}
 });
 
+test('container cache writes stay on main and apt attempts are bounded', () => {
+	const ci = read('.github/workflows/ci.yml');
+	assert.match(ci, /cache-to: \$\{\{ github\.event_name == 'push' && 'type=gha,scope=rust-oci,mode=max' \|\| '' \}\}/);
+	assert.match(ci, /APT_ATTEMPT_SECONDS: '150'/);
+	assert.match(read('scripts/ci-apt-install.sh'), /\$\{APT_ATTEMPT_SECONDS:-75\}/);
+});
+
+test('release scans use the same pinned Trivy version as CI', () => {
+	const trivyVersions = (workflow) => {
+		const lines = workflow.split('\n');
+		return lines.flatMap((line, index) => {
+			if (!line.includes('aquasecurity/trivy-action@')) return [];
+			const version = lines.slice(index + 1, index + 12).map((next) => next.match(/^\s+version: (v\S+)$/)?.[1]).find(Boolean);
+			return version ? [version] : [];
+		});
+	};
+	const ci = trivyVersions(read('.github/workflows/ci.yml'));
+	assert.equal(ci.length, 1, 'CI pins one Trivy version');
+	const release = trivyVersions(read('.github/workflows/release.yml'));
+	assert.deepEqual(release, [ci[0], ci[0]], 'both release scans use the CI version');
+});
+
 test('the failure alert watches every workflow that runs on main', () => {
 	const watched = alert.match(/workflows: \[(.+)\]/)[1].split(', ');
 	const named = ['ci', 'release-please', 'release', 'flatpak'].map((file) => read(`.github/workflows/${file}.yml`).match(/^name: (.+)$/m)[1]);
