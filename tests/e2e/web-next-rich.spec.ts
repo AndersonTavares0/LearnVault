@@ -198,9 +198,9 @@ test('the lesson tools stay on one row and the page never scrolls sideways', asy
 	await openVideoLesson(page, origin, 'light');
 	const tools = page.getByRole('tablist', { name: 'Lesson tools' });
 	// Desktop keeps Contents and Transcript in the right column; phones add them to the tabs.
-	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, 'Overview', /^Timestamps\s*\d+$/]);
+	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, 'Overview']);
 	await page.setViewportSize({ width: 390, height: 844 });
-	await expect(tools.getByRole('tab')).toHaveText([/^Notes\s*\d+$/, /^Cards\s*\d+$/, 'Contents', 'Overview', /^Timestamps\s*\d+$/, 'Transcript']);
+	await expect(tools.getByRole('tab')).toHaveText(['Contents', /^Notes\s*\d+$/, /^Cards\s*\d+$/, 'Transcript']);
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
 	for (const theme of ['light', 'dark'] as const) {
 		if (theme === 'dark') {

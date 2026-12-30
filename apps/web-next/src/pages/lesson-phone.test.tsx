@@ -35,7 +35,7 @@ describe('lesson page on a phone', () => {
 		const handle = await screen.findByRole('button', { name: 'Open study panel' });
 		expect(handle.getAttribute('aria-expanded')).toBe('false');
 		// One "Mark as completed" button, in the page body instead of the header.
-		expect(screen.getAllByRole('button', { name: 'Mark as completed' })).toHaveLength(1);
+		expect(screen.getAllByRole('button', { name: 'Complete' })).toHaveLength(1);
 		// At rest the sheet is only its handle and tabs: nothing in it covers or competes with the page.
 		expect(screen.queryByRole('tabpanel')).toBeNull();
 		fireEvent.click(screen.getByRole('tab', { name: /Contents/ }));

@@ -488,10 +488,10 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const hasAi = Boolean(aiHost) && hasNotes && playableMedia;
 	const subtitleLangs = [...new Set(lesson.subtitles.map((file) => subtitleLanguage(file.name)?.split(/[-_]/)[0].toUpperCase()).filter(Boolean))] as string[];
 	const subtitleLabel = lesson.subtitles.length === 0 ? null : subtitleLangs.length > 0 ? `${tr('subtitles', 'legendas')} ${new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(subtitleLangs)}` : tr('with subtitles', 'com legendas');
-	// "N materials" in the meta line opens the Overview tab and scrolls to the materials list below the player.
+	// "N materials" in the meta line goes to the list: in the Overview tab on a wide screen, under the title below that.
 	const showMaterials = () => {
-		setTab('overview');
-		setSheetOpen(true);
+		if (wide) setTab('overview');
+		setSheetOpen(false);
 		requestAnimationFrame(() => {
 			const target = document.querySelector<HTMLElement>('[data-lesson-materials]');
 			if (!target) return;
@@ -501,10 +501,10 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		});
 	};
 	const activeTab = (
-		(wide && (tab === 'contents' || tab === 'transcript')) ||
+		(wide ? tab === 'contents' || tab === 'transcript' : tab === 'overview') ||
 		(tab === 'notes' && !hasNotes) || (tab === 'cards' && !hasCards) ||
-		((tab === 'marks' || tab === 'transcript') && !(hasNotes && playableMedia)) || (tab === 'ai' && !hasAi)
-	) ? 'overview' : tab;
+		(tab === 'transcript' && !(hasNotes && playableMedia)) || (tab === 'ai' && !hasAi)
+	) ? (wide ? 'overview' : 'contents') : tab;
 	const transcriptOpen = wide ? sidebarVisible && sideMode === 'transcript' : activeTab === 'transcript' && (!phoneSheet || sheetOpen);
 	const openNotes = () => {
 		if (hasNotes) {
@@ -560,8 +560,8 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		</Button>
 	);
 	const markButton = studySyncSupported && mediaId && (
-		<Button variant="outline" className="max-sm:flex-1" aria-pressed={isDone} disabled={setCompleted.isPending} title={tr('Mark or unmark this lesson completed regardless of playback position', 'Marcar ou desmarcar esta aula como concluída, independente da posição do vídeo')} onClick={() => complete(mediaId, !isDone)}>
-			<CircleCheck aria-hidden="true" />{isDone ? tr('Completed', 'Concluída') : tr('Mark as completed', 'Marcar como concluída')}
+		<Button variant="outline" className="shrink-0" aria-pressed={isDone} disabled={setCompleted.isPending} title={tr('Mark or unmark this lesson completed regardless of playback position', 'Marcar ou desmarcar esta aula como concluída, independente da posição do vídeo')} onClick={() => complete(mediaId, !isDone)}>
+			<CircleCheck aria-hidden="true" />{isDone ? tr('Completed', 'Concluída') : phone ? tr('Complete', 'Concluir') : tr('Mark as completed', 'Marcar como concluída')}
 		</Button>
 	);
 	const previousButton = previous && (
@@ -736,6 +736,12 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		text ? formatFileSize(text.size) : null,
 		subtitleLabel
 	].filter(Boolean).join(', ');
+	const materials = materialCount > 0 && (
+		<section data-lesson-materials tabIndex={-1} aria-labelledby="lesson-materials" className="space-y-2 outline-none">
+			<h2 id="lesson-materials" className="text-base font-semibold">{tr('Materials', 'Materiais')}</h2>
+			<Materials files={[...lesson.subtitles, ...lesson.materials]} courseId={courseId} />
+		</section>
+	);
 	const titleBlock = (
 		<div className="grid grid-cols-[minmax(0,1fr)] items-start gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
 			<div className={cn('flex min-w-0 items-start gap-1.5', audioLesson && 'sr-only')}>
@@ -745,23 +751,12 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			<p className="text-xs text-muted-foreground max-sm:-mt-2 sm:col-start-1 sm:row-start-2 sm:self-center">
 				{facts}{materialCount > 0 && <>{facts && ', '}<button type="button" onClick={showMaterials} className="inline-flex min-h-6 touch:min-h-11 items-center underline decoration-[var(--border-strong)] underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{materialCount === 1 ? tr('1 material', '1 material') : tr(`${materialCount} materials`, `${materialCount} materiais`)}</button></>}
 			</p>
-			{markButton && <div className="flex sm:col-start-2 sm:row-span-2 sm:row-start-1">{markButton}</div>}
+			{markButton && !(phone && (previous || next)) && <div className="flex sm:col-start-2 sm:row-span-2 sm:row-start-1">{markButton}</div>}
 			{(previous || next || canResume) && (
 				<div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-3 sm:col-span-2">
 					{(previous || next) && (
-						<div role="group" aria-label={tr('Lesson navigation', 'Navegação da aula')} className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2">
-							<div className="flex min-w-0 max-w-full items-center gap-2">{previousButton}{nextButton}</div>
-							{next && playableMedia && <>
-								<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-1 text-sm text-secondary-foreground hover:text-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring">
-									<input type="checkbox" className="size-4 shrink-0 accent-primary" checked={preferences.autoNext} aria-describedby="lesson-autoplay-help" onChange={(event) => {
-										const autoNext = event.currentTarget.checked;
-										savePreferences({ ...preferences, autoNext });
-										if (!autoNext) setCountdown(null);
-									}} />
-									{tr('Autoplay next', 'Próxima automática')}
-								</label>
-								<span id="lesson-autoplay-help" className="sr-only">{tr('When enabled, advances five seconds after playback ends.', 'Quando ativada, avança cinco segundos após o fim da reprodução.')}</span>
-							</>}
+						<div role="group" aria-label={tr('Lesson navigation', 'Navegação da aula')} className="flex min-w-0 max-w-full items-center gap-2 max-sm:w-full">
+							{phone && markButton}{previousButton}{nextButton}
 						</div>
 					)}
 					{canResume && <Button variant="ghost" size="sm" className="underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current" onClick={() => { clearHold(); player.current?.seek(resumeAt); }}>{tr(`Resume from ${formatDuration(resumeAt)}`, `Retomar de ${formatDuration(resumeAt)}`)}</Button>}
@@ -799,7 +794,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 							preferredMediaId={preferredMediaId}
 							onSelectMedia={linkedMediaId ? () => navigate(path(href('course', courseId, lessonPath)), { replace: true }) : undefined}
 							preferences={preferences}
-							onPreferencesChange={savePreferences}
+							onPreferencesChange={(changed) => { if (!changed.autoNext) setCountdown(null); savePreferences(changed); }}
 							onPosition={recordPosition}
 							onEnded={finished}
 							onActivity={() => { pausedForNoteRef.current = false; setEndPanel(false); setCountdown(null); }}
@@ -911,7 +906,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 
 					{saveFailure}
 
-					{/* Below-the-video workspace: 4 clean tabs on desktop (Overview · Notes · Cards · Timestamps); bottom sheet with Contents & Transcript on phones (in-flow for audio lessons). */}
+					{!wide && materials}
+
+					{/* Below-the-video workspace: Notes (with the timestamps), Cards, Overview and AI on desktop; below 1024px at most five tabs, with Contents and Transcript instead of Overview, in a bottom sheet on phones (in-flow for audio lessons). */}
 					<div className={cn(
 						phoneSheet
 							? ['fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-[18px] border-t border-border bg-card pb-[env(safe-area-inset-bottom)]', sheetOpen && 'h-[min(65dvh,max(16rem,calc(100dvh-23rem)))]']
@@ -924,24 +921,18 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						)}
 						<Tabs value={activeTab} onValueChange={(value) => { setTab(String(value)); setSheetOpen(true); }} onKeyDown={phoneSheet && sheetOpen ? closeSheetOnEscape : undefined} className={cn('gap-0', phoneSheet && 'min-h-0 flex-1')}>
 							{/* One row that scrolls sideways when it does not fit; the tab in use is brought into view. */}
-							<TabsList ref={tabStrip} variant="line" aria-label={tr('Lesson tools', 'Ferramentas da aula')} onClickCapture={(event) => { setSheetOpen(true); if (event.target instanceof Element) event.target.closest('[role=tab]')?.scrollIntoView?.({ inline: 'center', block: 'nearest' }); }} onKeyDownCapture={(event) => { if (event.key === 'Enter' || event.key === ' ') setSheetOpen(true); }} className={cn('w-full shrink-0 justify-start gap-5 overflow-x-auto border-b border-border p-0 [scrollbar-width:none] group-data-horizontal/tabs:h-11 [&>[role=tab]]:h-11 [&>[role=tab]]:flex-none [&>[role=tab]]:rounded-none [&>[role=tab]]:px-0 [&>[role=tab]]:after:inset-x-0', phoneSheet && 'px-5')}>
+							<TabsList ref={tabStrip} variant="line" aria-label={tr('Lesson tools', 'Ferramentas da aula')} onClickCapture={(event) => { setSheetOpen(true); if (event.target instanceof Element) event.target.closest('[role=tab]')?.scrollIntoView?.({ inline: 'center', block: 'nearest' }); }} onKeyDownCapture={(event) => { if (event.key === 'Enter' || event.key === ' ') setSheetOpen(true); }} className={cn('w-full shrink-0 justify-start gap-5 overflow-x-auto border-b border-border p-0 max-sm:gap-3 [scrollbar-width:none] group-data-horizontal/tabs:h-11 [&>[role=tab]]:h-11 [&>[role=tab]]:flex-none [&>[role=tab]]:rounded-none [&>[role=tab]]:px-0 [&>[role=tab]]:after:inset-x-0', phoneSheet && 'px-5')}>
+								<TabsTrigger value="contents" className="lg:hidden">{tr('Contents', 'Conteúdo')}</TabsTrigger>
 								{hasNotes && <TabsTrigger value="notes">{tr('Notes', 'Notas')}{' '}<span className={tabCount}>{noteCount}</span></TabsTrigger>}
 								{hasCards && <TabsTrigger value="cards">{tr('Cards', 'Cartões')}{' '}<span className={tabCount}>{cardCount}</span></TabsTrigger>}
-								<TabsTrigger value="contents" className="lg:hidden">{tr('Contents', 'Conteúdo')}</TabsTrigger>
-								<TabsTrigger value="overview">{tr('Overview', 'Visão geral')}</TabsTrigger>
-								{hasNotes && playableMedia && <TabsTrigger value="marks">{audioLesson ? tr('Chapters', 'Capítulos') : tr('Timestamps', 'Marcadores')}{' '}<span className={tabCount}>{visibleBookmarks.length}</span></TabsTrigger>}
+								<TabsTrigger value="overview" className="max-lg:hidden">{tr('Overview', 'Visão geral')}</TabsTrigger>
 								{hasNotes && playableMedia && <TabsTrigger ref={transcriptTab} value="transcript" className="lg:hidden">{tr('Transcript', 'Transcrição')}</TabsTrigger>}
 								{hasAi && <TabsTrigger value="ai">{tr('AI', 'IA')}</TabsTrigger>}
 							</TabsList>
 							{/* At rest the sheet is only its handle and tabs, and what they open takes no focus. */}
 							<div ref={sheetBody} hidden={phoneSheet && !sheetOpen} className={cn(phoneSheet && 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5')}>
 								<TabsContent value="overview" className="space-y-5 py-5">
-									{materialCount > 0 ? (
-										<section data-lesson-materials tabIndex={-1} aria-labelledby="lesson-materials" className="space-y-2 outline-none">
-											<h2 id="lesson-materials" className="text-base font-semibold">{tr('Materials', 'Materiais')}</h2>
-											<Materials files={[...lesson.subtitles, ...lesson.materials]} courseId={courseId} />
-										</section>
-									) : <p className="text-sm text-muted-foreground">{tr('This lesson has no extra materials.', 'Esta aula não tem materiais extras.')}</p>}
+									{materials || <p className="text-sm text-muted-foreground">{tr('This lesson has no extra materials.', 'Esta aula não tem materiais extras.')}</p>}
 									{!pdf && !text && playableMedia && (
 										<p className="hidden flex-wrap gap-x-3.5 gap-y-1 border-t border-border pt-4 text-xs text-muted-foreground lg:flex">
 											{[['K', tr('play/pause', 'pausar')], ['J L', '10 s'], ['[ ]', tr('speed', 'velocidade')], ['N', tr('new note', 'nova nota')], ['B', tr('timestamp', 'marcador')], ['?', tr('all shortcuts', 'todos os atalhos')]].map(([keys, label]) => {
@@ -956,19 +947,17 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 								{hasNotes && mediaId && (
 									<TabsContent value="notes" keepMounted className="max-w-[72ch] space-y-4 py-5">
 										{notesPanel}
+										{playableMedia && (
+											<section aria-labelledby="lesson-timestamps" className="space-y-3 border-t border-[var(--study-rule)] pt-4">
+												<h2 id="lesson-timestamps" className="text-sm font-medium">{audioLesson ? tr('Chapters', 'Capítulos') : tr('Timestamps', 'Marcadores')}{' '}<span className={tabCount}>{visibleBookmarks.length}</span></h2>
+												<Bookmarks key={mediaId} mediaId={mediaId} currentTime={time} onSeek={(seconds) => player.current?.seek(seconds)} />
+											</section>
+										)}
 									</TabsContent>
 								)}
 								{hasCards && mediaId && (
 									<TabsContent value="cards" keepMounted className="max-w-[72ch] py-5">
 										{cardsPanel}
-									</TabsContent>
-								)}
-								{hasNotes && mediaId && playableMedia && (
-									<TabsContent value="marks" className="max-w-[72ch] py-5">
-										<section aria-label={tr('Timestamps', 'Marcadores')} className="space-y-3">
-											<h2 className="sr-only">{tr('Timestamps', 'Marcadores')}</h2>
-											<Bookmarks key={mediaId} mediaId={mediaId} currentTime={time} onSeek={(seconds) => player.current?.seek(seconds)} />
-										</section>
 									</TabsContent>
 								)}
 								{hasAi && mediaId && <AiTabContent key={mediaId} active={activeTab === 'ai'} mediaId={mediaId} host={aiHost!} currentTime={time} duration={duration || selectedMedia?.durationSeconds || 0} onSeek={seekTranscript} />}
