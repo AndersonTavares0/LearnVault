@@ -103,7 +103,7 @@ pub use search::DEFAULT_SEARCH_LIMIT;
 pub use state::{DesktopState, RescanGuard};
 pub use study::{DEFAULT_RECENT_LIMIT, LOCAL_OWNER_ID};
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 /// Initializes the Tauri webview pointing at the SPA embedded in `frontend-dist`.
 ///
@@ -122,6 +122,10 @@ pub fn run() {
             let state = DesktopState::open(&data_dir, &config_dir).map_err(|_| {
                 std::io::Error::other("learnvault desktop: banco de dados local indisponível")
             })?;
+            let app_handle = app.handle().clone();
+            state.set_sync_pulled_listener(move || {
+                let _ = app_handle.emit("learnvault-sync-pulled", ());
+            });
             app.manage(state.clone());
             // A sync at start covers whatever was left in the queue from the previous run.
             state.request_sync();

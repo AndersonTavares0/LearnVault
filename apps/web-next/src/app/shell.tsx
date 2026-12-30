@@ -26,6 +26,7 @@ import { focusSaved, setFocusOutboxScope } from '@/lib/pomodoro-store';
 import { playerPreferencesScope } from '@/lib/player-preferences';
 import { reviewSessionActive } from '@/lib/review-session';
 import { setProgressOutboxScope } from '@/lib/progress-outbox';
+import { subscribeToSyncPulled } from '@/lib/sync-events';
 import type { SessionBootstrap } from '@/lib/session';
 import { SESSION_EXPIRED_EVENT } from '@/lib/session-guard';
 import { pageAccount, transportKind, type User } from '@/lib/transport';
@@ -33,7 +34,7 @@ import { setDeleteOwner } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 import { QueryFailure } from '@/components/query-failure';
 import { AccountChanged } from './account-changed';
-import { keys, useCatalog, useDueFlashcardCount, useRecent, useSession, SESSION_CHANGED_KEY } from './data';
+import { invalidateSyncedQueries, keys, useCatalog, useDueFlashcardCount, useRecent, useSession, SESSION_CHANGED_KEY } from './data';
 import { safeStorage } from './preferences';
 import { useSignOutFlow } from './sign-out';
 
@@ -243,6 +244,19 @@ function AppFrame({ user }: { user: User }) {
 		void client.invalidateQueries({ queryKey: ['focus-summary'] });
 		void client.invalidateQueries({ queryKey: keys.rewards });
 	}), [client]);
+	// Background syncs pull server writes into the local database without a user action.
+	useEffect(() => {
+		let active = true;
+		let stop: (() => void) | undefined;
+		void subscribeToSyncPulled(() => { void invalidateSyncedQueries(client); }).then((unlisten) => {
+			if (active) stop = unlisten;
+			else unlisten();
+		});
+		return () => {
+			active = false;
+			stop?.();
+		};
+	}, [client]);
 
 	// A temporary password only unlocks the account page: every other route would answer 403.
 	const locked = transportKind === 'http' && user.mustChangeCredentials;

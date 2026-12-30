@@ -52,8 +52,13 @@ pub struct DesktopState {
     /// Bumped under the sync and database locks whenever the account or server changes.
     sync_epoch: Arc<AtomicU64>,
     sync_result: Arc<Mutex<Option<SyncResultDto>>>,
+    /// Fired when a background sync pulls server changes into the local database.
+    sync_pulled_listener: Arc<Mutex<Option<SyncPulledListener>>>,
     pending_update: Arc<Mutex<Option<PendingUpdate>>>,
 }
+
+/// Callback notified after a background sync pulls server changes into the local database.
+type SyncPulledListener = Arc<dyn Fn() + Send + Sync>;
 
 /// Signed update bytes downloaded ahead of the restart, held until the person asks to restart.
 ///
@@ -110,6 +115,7 @@ impl DesktopState {
             sync_flight: Arc::new(SyncFlight::default()),
             sync_epoch: Arc::new(AtomicU64::new(0)),
             sync_result: Arc::new(Mutex::new(None)),
+            sync_pulled_listener: Arc::new(Mutex::new(None)),
             pending_update: Arc::new(Mutex::new(None)),
         })
     }
@@ -763,6 +769,28 @@ impl DesktopState {
         }
     }
 
+    /// Sets the callback fired when a background sync pulls server changes into the
+    /// local database, so the webview can refresh the study views that read it.
+    pub fn set_sync_pulled_listener(&self, listener: impl Fn() + Send + Sync + 'static) {
+        if let Ok(mut slot) = self.sync_pulled_listener.lock() {
+            *slot = Some(Arc::new(listener));
+        }
+    }
+
+    fn notify_sync_pulled(&self, result: &SyncResultDto) {
+        if result.pulled == 0 {
+            return;
+        }
+        let listener = self
+            .sync_pulled_listener
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
+        if let Some(listener) = listener {
+            listener();
+        }
+    }
+
     /// Fires a sync in the background when there is a server and a session.
     ///
     /// Called after each queued write and at startup. If another run
@@ -778,7 +806,9 @@ impl DesktopState {
         }
         let state = self.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let _ = state.sync_now();
+            if let Ok(result) = state.sync_now() {
+                state.notify_sync_pulled(&result);
+            }
         });
     }
 
@@ -1508,5 +1538,38 @@ pub struct RescanGuard {
 impl Drop for RescanGuard {
     fn drop(&mut self) {
         self.rescanning.store(false, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DesktopState;
+    use crate::dto::SyncResultDto;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    #[test]
+    fn background_sync_notifies_only_when_operations_were_pulled() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = DesktopState::open(&dir.path().join("data"), &dir.path().join("config"))
+            .expect("open desktop state");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        state.set_sync_pulled_listener(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+        let summary = |pulled| SyncResultDto {
+            pushed: 0,
+            pulled,
+            pending: 0,
+            error: None,
+        };
+
+        state.notify_sync_pulled(&summary(0));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        state.notify_sync_pulled(&summary(1));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 }
