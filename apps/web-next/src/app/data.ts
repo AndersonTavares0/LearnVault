@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useStore } from '@/hooks/use-store';
 import { refreshLibrary } from '@/lib/library-refresh';
 import { tr } from '@/lib/i18n';
 import { resolveSession, type SessionBootstrap } from '@/lib/session';
+import { PLAYBACK_PREFERENCES_KEY } from '@/lib/player-preferences';
 import { studySyncSupported } from '@/lib/player';
 import { flushDeletes, pendingDeletes } from '@/lib/undo';
 import { STUDY_NOT_AVAILABLE, transport, transportKind, type Flashcard, type MediaBookmark, type MissionId, type NewPdfAnnotation, type PdfAnnotationColor, type RewardSummary, type SearchResults, type StudyProgress } from '@/lib/transport';
@@ -16,6 +17,21 @@ export const keys = {
 	favorites: ['favorites'] as const,
 	rewards: ['rewards'] as const
 };
+
+/** Refreshes every cached study view that a sync run can change in the local database. */
+export function invalidateSyncedQueries(client: QueryClient) {
+	return Promise.all([
+		client.invalidateQueries({ queryKey: keys.recent }),
+		client.invalidateQueries({ queryKey: keys.rewards }),
+		client.invalidateQueries({ queryKey: PLAYBACK_PREFERENCES_KEY }),
+		client.invalidateQueries({ queryKey: ['progress'] }),
+		client.invalidateQueries({ queryKey: ['notes'] }),
+		client.invalidateQueries({ queryKey: ['flashcards'] }),
+		client.invalidateQueries({ queryKey: ['flashcard-reviews'] }),
+		client.invalidateQueries({ queryKey: ['bookmarks'] }),
+		client.invalidateQueries({ queryKey: ['search'] })
+	]);
+}
 
 export function useSession() {
 	return useQuery({ queryKey: keys.session, queryFn: ({ client }) => resolveSession(() => transport.me(), transportKind, client.getQueryData<SessionBootstrap>(keys.session)?.user), staleTime: Infinity, retry: false });
