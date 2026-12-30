@@ -3,7 +3,7 @@
 use learnvault_core::paths::relative_path_key;
 use learnvault_core::{
     Database, KeyMode, MediaMetadataUpdate, PROBE_BATCH_LIMIT, UnprobedMedia, list_unprobed_media,
-    probe_media_hash, update_media_metadata,
+    probe_media_hash, try_probe_pdf_page_count, update_media_metadata,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -242,5 +242,15 @@ fn backfills_missing_content_hashes_and_skips_empty_files_and_subtitles() -> Tes
     // Nothing remains to hash.
     let after = list_unprobed_media(&db, LIB, None, PROBE_BATCH_LIMIT)?;
     assert!(after.media.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_pdf_without_pages_is_told_apart_from_an_unreadable_one() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("broken.pdf"), "%PDF-1.4 no page tree")?;
+
+    assert_eq!(try_probe_pdf_page_count(dir.path(), "broken.pdf")?, None);
+    assert!(try_probe_pdf_page_count(dir.path(), "absent.pdf").is_err());
     Ok(())
 }

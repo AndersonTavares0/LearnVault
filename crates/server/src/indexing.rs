@@ -15,6 +15,7 @@
 //! the persistent history remains the domain's `scan` table.
 
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -45,6 +46,7 @@ use crate::{
         scan_registered_course, service_unavailable, status_private_no_store,
     },
     courses::RegisteredCourse,
+    failed_probes::{FailedProbes, Probe},
 };
 
 /// Interval of the periodic reconciliation, including when the watcher is active.
@@ -114,6 +116,7 @@ struct IndexerState {
     snapshot: Mutex<IndexingSnapshot>,
     cancel: AtomicBool,
     wake: Arc<Notify>,
+    failed: FailedProbes,
 }
 
 impl Indexer {
@@ -138,6 +141,8 @@ impl Indexer {
             ..IndexingSnapshot::default()
         };
         self.inner.cancel.store(false, Ordering::SeqCst);
+        // An explicit rescan tries every file again.
+        self.inner.failed.clear();
     }
 
     pub(crate) async fn publish_manual(
@@ -241,6 +246,9 @@ impl Indexer {
         };
 
         let courses = app.courses_snapshot();
+        self.inner
+            .failed
+            .retain(|library, _| courses.iter().any(|course| course.id == library));
         {
             let mut snapshot = self.inner.snapshot.lock().await;
             *snapshot = IndexingSnapshot {
@@ -436,6 +444,7 @@ pub(crate) async fn enrich_course(app: &AppState, library_id: &str, root: &Cours
 async fn probe_course_media(app: &AppState, library_id: &str, course_root: &Path) -> u64 {
     let mut total = 0u64;
     let mut cursor: Option<String> = None;
+    let mut unprobed = HashSet::new();
     loop {
         let batch = {
             let database = app.database.clone().lock_owned().await;
@@ -464,15 +473,18 @@ async fn probe_course_media(app: &AppState, library_id: &str, course_root: &Path
             cursor: next_cursor,
             has_more,
         } = batch;
+        unprobed.extend(media.iter().map(|item| item.media_id.clone()));
         if !media.is_empty() {
             let Some(permit) = app.try_acquire_blocking_task() else {
                 return total;
             };
             let root = course_root.to_path_buf();
+            let failed = app.indexer.inner.failed.clone();
+            let library = library_id.to_owned();
             let updates: Vec<learnvault_core::MediaMetadataUpdate> =
                 tokio::task::spawn_blocking(move || {
                     let _permit = permit;
-                    probe_media_batch(&root, media)
+                    probe_media_batch(&root, &library, &failed, media)
                 })
                 .await
                 .unwrap_or_default();
@@ -499,6 +511,11 @@ async fn probe_course_media(app: &AppState, library_id: &str, course_root: &Path
         };
         cursor = Some(next_cursor);
     }
+    // Every page was read: forget the files of this course that no longer wait for a probe.
+    app.indexer
+        .inner
+        .failed
+        .retain(|library, media| library != library_id || unprobed.contains(media));
     total
 }
 
@@ -508,6 +525,8 @@ async fn probe_course_media(app: &AppState, library_id: &str, course_root: &Path
 /// processors at most, and never more than four, leaves room for playback on small hosts.
 fn probe_media_batch(
     root: &Path,
+    library_id: &str,
+    failed: &FailedProbes,
     pending: Vec<learnvault_core::UnprobedMedia>,
 ) -> Vec<learnvault_core::MediaMetadataUpdate> {
     let workers = std::thread::available_parallelism()
@@ -517,7 +536,7 @@ fn probe_media_batch(
     let next = AtomicUsize::new(0);
     let probe = || {
         std::iter::from_fn(|| pending.get(next.fetch_add(1, Ordering::Relaxed)))
-            .filter_map(|item| probe_media(root, item))
+            .filter_map(|item| probe_media(root, library_id, failed, item))
             .collect::<Vec<_>>()
     };
     std::thread::scope(|scope| {
@@ -531,15 +550,21 @@ fn probe_media_batch(
 
 fn probe_media(
     root: &Path,
+    library_id: &str,
+    failed: &FailedProbes,
     item: &learnvault_core::UnprobedMedia,
 ) -> Option<learnvault_core::MediaMetadataUpdate> {
     let duration_seconds = if item.needs_duration {
-        crate::transcode::probe_media_duration(root, &item.relative_path)
+        failed.run(library_id, item, Probe::Duration, || {
+            crate::transcode::probe_media_duration(root, &item.relative_path)
+        })
     } else {
         None
     };
     let page_count = if item.needs_page_count {
-        learnvault_core::probe_pdf_page_count(root, &item.relative_path)
+        failed.run(library_id, item, Probe::PageCount, || {
+            learnvault_core::try_probe_pdf_page_count(root, &item.relative_path)
+        })
     } else {
         None
     };
@@ -754,6 +779,47 @@ mod tests {
         assert_eq!(indexer.snapshot().await.courses_completed, 3);
     }
 
+    #[tokio::test]
+    async fn a_rejected_file_is_probed_again_only_after_a_change_or_a_manual_rescan() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(&root);
+        register(&state, &root);
+        // A PDF, so the probe needs no external tool.
+        let broken = b"%PDF-1.4 no page tree here";
+        let fixed = b"%PDF-1.4 /Type /Pages /Count 3";
+        assert!(broken.len() < fixed.len());
+        let lesson = root.path().join("Curso/lesson.pdf");
+        let mtime = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        // Same size and mtime as the catalog row, whatever the content.
+        let write = |content: &[u8]| {
+            let mut bytes = content.to_vec();
+            bytes.resize(64, b' ');
+            fs::write(&lesson, bytes).unwrap();
+            let file = fs::File::options().write(true).open(&lesson).unwrap();
+            file.set_modified(mtime).unwrap();
+        };
+        let pages = || -> Option<i64> {
+            state
+                .database
+                .try_lock()
+                .unwrap()
+                .connection()
+                .query_row("SELECT page_count FROM media", [], |row| row.get(0))
+                .unwrap()
+        };
+
+        write(broken);
+        state.indexer.execute(&state).await;
+        write(fixed);
+        state.indexer.execute(&state).await;
+        assert_eq!(pages(), None, "an unchanged failure is not read again");
+
+        state.indexer.start_manual(1).await;
+        let course = state.courses_snapshot().remove(0);
+        super::enrich_course(&state, &course.id, &course.root).await;
+        assert_eq!(pages(), Some(3), "a manual rescan reads it again");
+    }
+
     #[test]
     fn a_probe_batch_covers_every_file_once() {
         let root = tempfile::tempdir().unwrap();
@@ -775,14 +841,15 @@ mod tests {
             .collect();
         let expected: Vec<_> = pending.iter().map(|item| item.media_id.clone()).collect();
 
-        let mut probed: Vec<_> = super::probe_media_batch(root.path(), pending)
+        let failed = Default::default();
+        let mut probed: Vec<_> = super::probe_media_batch(root.path(), "curso-1", &failed, pending)
             .into_iter()
             .map(|update| update.media_id)
             .collect();
         probed.sort();
 
         assert_eq!(probed, expected);
-        assert!(super::probe_media_batch(root.path(), Vec::new()).is_empty());
+        assert!(super::probe_media_batch(root.path(), "curso-1", &failed, Vec::new()).is_empty());
     }
 
     #[tokio::test]
