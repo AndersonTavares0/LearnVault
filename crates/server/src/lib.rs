@@ -59,8 +59,9 @@ use axum::{
     middleware::{Next, from_fn, from_fn_with_state, map_response},
     response::{IntoResponse, Response},
     routing::{get, post},
+    serve::{ListenerExt, TapIo},
 };
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tower::ServiceBuilder;
 use tower_http::{
     CompressionLevel,
@@ -483,6 +484,15 @@ pub enum ServeError {
     Startup(String),
 }
 
+/// A response goes out in several small writes. With Nagle's algorithm each one can wait about
+/// 40 ms for the browser's delayed acknowledgement, on nearly every media Range request.
+fn without_nagle(listener: TcpListener) -> TapIo<TcpListener, fn(&mut TcpStream)> {
+    listener.tap_io(|stream| {
+        // Only latency depends on it, so a failure is not worth refusing the connection.
+        let _ = stream.set_nodelay(true);
+    })
+}
+
 /// Starts the server and waits for the shutdown future supplied by the process.
 pub async fn serve<F>(config: Config, shutdown: F) -> Result<(), ServeError>
 where
@@ -516,7 +526,7 @@ where
     }
 
     let served = axum::serve(
-        listener,
+        without_nagle(listener),
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown)
@@ -1323,6 +1333,21 @@ mod tests {
 
         assert!(error.to_string().contains("unknown argument"));
         assert!(!error.to_string().contains("value"));
+    }
+
+    #[tokio::test]
+    async fn accepted_connections_do_not_wait_for_delayed_acknowledgements() {
+        use axum::serve::Listener as _;
+        use tokio::net::{TcpListener, TcpStream};
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut listener = super::without_nagle(listener);
+
+        let _client = TcpStream::connect(address).await.unwrap();
+        let (stream, _) = listener.accept().await;
+
+        assert!(stream.nodelay().unwrap());
     }
 
     #[tokio::test]
