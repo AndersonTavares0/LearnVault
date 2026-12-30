@@ -3,12 +3,13 @@ import { ChevronDown, ChevronUp, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { timeChip } from '@/components/player/player-panel';
 import { lessonNotesKey } from '@/components/player/study-notes';
+import { OptionSelect } from '@/components/option-select';
 import { QueryFailure } from '@/components/query-failure';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getLocale, tr } from '@/lib/i18n';
 import { parseCues, type Cue } from '@/lib/palette';
-import { formatDuration } from '@/lib/player';
+import { formatDuration, subtitleLanguage } from '@/lib/player';
 import { normalizeForSearch } from '@/lib/search';
 import { decodeText } from '@/lib/text-lesson';
 import { transport, type FileEntry } from '@/lib/transport';
@@ -42,14 +43,14 @@ function highlight(text: string, needle: string) {
 		from = at + needle.length;
 	}
 	parts.push(text.slice(from));
-	return parts.map((part, index) => typeof part === 'string' ? part : <mark key={index} className="rounded-[2px] bg-due-soft px-px text-due-text">{part.match}</mark>);
+	return parts.map((part, index) => typeof part === 'string' ? part : <mark key={index} className="rounded-[3px] bg-[var(--segment)] px-0.5 font-semibold text-inherit">{part.match}</mark>);
 }
 
 /**
  * The lesson's subtitles as a transcript: click a line to jump there, the line being played is marked
  * and followed, and a selection can become a note or a card. Nothing is generated: it is the course's own file.
  */
-export function Transcript({ file, courseId, mediaId, time, onSeek, onMakeCard }: { file: FileEntry | null; courseId: string; mediaId: string; time: number; onSeek: (seconds: number) => void; onMakeCard?: (text: string, at: number) => void }) {
+export function Transcript({ file, files = [], onSelectFile, courseId, mediaId, time, onSeek, onMakeCard }: { file: FileEntry | null; files?: FileEntry[]; onSelectFile?: (mediaId: string) => void; courseId: string; mediaId: string; time: number; onSeek: (seconds: number) => void; onMakeCard?: (text: string, at: number) => void }) {
 	const client = useQueryClient();
 	const transcript = useTranscript(file, courseId);
 	const cues = useMemo(() => transcript.data ?? [], [transcript.data]);
@@ -71,10 +72,16 @@ export function Transcript({ file, courseId, mediaId, time, onSeek, onMakeCard }
 	const stepMatch = (step: -1 | 1) => setCurrent((index) => (Math.min(index, matches.length - 1) + step + matches.length) % matches.length);
 	const target = shown >= 0 ? shown : follow ? playing : -1;
 	const locale = getLocale();
+	const tracks = files.length > 0 ? files : file ? [file] : [];
+	const trackItems = tracks.map((track) => {
+		const language = subtitleLanguage(track.name);
+		return { value: track.mediaId ?? track.path, label: language ? `${language.toUpperCase()} · ${track.name}` : track.name };
+	});
+	const currentTrack = file ? (file.mediaId ?? file.path) : '';
 
 	const rows = useMemo(() => cues.map((cue, index) => (
-		<li key={`${cue.start}-${index}`} data-start={cue.start} aria-current={index === playing ? 'true' : undefined} className={cn('-mx-2 grid grid-cols-[3.5rem_1fr] gap-2 rounded-[7px] px-2 py-1.5 [contain-intrinsic-size:auto_44px] [content-visibility:auto]', index === playing && 'bg-ink-blue-soft/60', index === shown && 'bg-ink-blue-soft', playing > index && !needle && 'text-muted-foreground')}>
-			<button type="button" onClick={() => onSeek(cue.start)} aria-label={tr(`Play from ${formatDuration(cue.start)}`, `Reproduzir de ${formatDuration(cue.start)}`, locale)} className={cn(timeChip, 'self-start hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:h-8')}>{formatDuration(cue.start)}</button>
+		<li key={`${cue.start}-${index}`} data-start={cue.start} aria-current={index === playing ? 'true' : undefined} className={cn('-mx-2 grid grid-cols-[3.5rem_1fr] gap-2 rounded-[7px] px-2 py-1.5 [contain-intrinsic-size:auto_44px] [content-visibility:auto]', index === playing && 'bg-ink-blue-soft/60 shadow-[inset_2px_0_0_var(--ink-blue)]', index === shown && 'bg-ink-blue-soft', playing > index && !needle && 'text-muted-foreground')}>
+			<button type="button" onClick={() => onSeek(cue.start)} aria-label={tr(`Play from ${formatDuration(cue.start)}`, `Reproduzir de ${formatDuration(cue.start)}`, locale)} className={cn(timeChip, 'min-w-11 self-start hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:min-h-11')}>{formatDuration(cue.start)}</button>
 			<p className="m-0 pt-0.5 text-sm leading-relaxed touch:pt-1">{highlight(cue.text, needle)}</p>
 		</li>
 	)), [cues, locale, needle, onSeek, playing, shown]);
@@ -126,10 +133,28 @@ export function Transcript({ file, courseId, mediaId, time, onSeek, onMakeCard }
 					</>}
 				</div>}
 			</div>
-			<label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-				<input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} className="size-4 accent-primary" />
-				{tr('Follow the video', 'Seguir o vídeo')}
-			</label>
+			<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+				{trackItems.length > 1 && onSelectFile ? (
+					<div className="flex min-w-0 items-center gap-2">
+						<span className="shrink-0 text-xs text-muted-foreground">{tr('Subtitle', 'Legenda')}</span>
+						<OptionSelect
+							aria-label={tr('Subtitle language', 'Idioma da legenda')}
+							items={trackItems}
+							value={currentTrack}
+							onChange={(value) => {
+								const chosen = tracks.find((track) => (track.mediaId ?? track.path) === value);
+								if (chosen?.mediaId) onSelectFile(chosen.mediaId);
+							}}
+							size="sm"
+							className="max-w-48 min-w-0"
+						/>
+					</div>
+				) : <span />}
+				<label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+					<input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} className="size-4 accent-primary" />
+					{tr('Follow the video', 'Seguir o vídeo')}
+				</label>
+			</div>
 			{/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- only reads the text selection; every line has its own button */}
 			<ol ref={list} aria-label={tr('Transcript', 'Transcrição')} onMouseUp={pick} onKeyUp={pick} className="m-0 flex list-none flex-col gap-0.5 p-0">
 				{rows}
