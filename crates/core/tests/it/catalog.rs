@@ -1110,6 +1110,47 @@ fn subtitle_lesson_owners_maps_subtitles_to_their_available_media() -> TestResul
 }
 
 #[test]
+fn subtitle_lesson_owners_matches_each_subtitle_to_its_own_media_in_a_lesson() -> TestResult {
+    let db = library_db()?;
+    media(&db, "part-a", "Module/Lesson/partA.mp4")?;
+    media(&db, "part-b", "Module/Lesson/partB.mp4")?;
+    media(&db, "sub-a", "Module/Lesson/partA.vtt")?;
+    media(&db, "sub-b", "Module/Lesson/partB.en.vtt")?;
+
+    let owners = subtitle_lesson_owners(&db, LIB)?;
+    assert_eq!(owners.len(), 2);
+    assert_eq!(
+        owners.get("sub-a"),
+        Some(&SubtitleLessonOwner {
+            media_id: "part-a".to_owned(),
+            path: "Module/Lesson/partA.mp4".to_owned(),
+            title: "partA".to_owned(),
+        })
+    );
+    assert_eq!(
+        owners.get("sub-b"),
+        Some(&SubtitleLessonOwner {
+            media_id: "part-b".to_owned(),
+            path: "Module/Lesson/partB.mp4".to_owned(),
+            title: "partB".to_owned(),
+        })
+    );
+
+    db.connection().execute(
+        "UPDATE media SET availability = 'missing' WHERE media_id = 'part-b'",
+        [],
+    )?;
+    let after_missing = subtitle_lesson_owners(&db, LIB)?;
+    assert_eq!(after_missing.len(), 1);
+    assert_eq!(
+        after_missing.get("sub-a").map(|owner| owner.media_id.as_str()),
+        Some("part-a")
+    );
+    assert!(!after_missing.contains_key("sub-b"));
+    Ok(())
+}
+
+#[test]
 fn subtitle_lesson_owners_respects_the_course_root_prefix() -> TestResult {
     let db = library_db()?;
     db.connection().execute(

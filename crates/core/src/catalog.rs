@@ -723,24 +723,39 @@ fn collect_subtitle_lesson_owners(
 ) {
     for node in nodes {
         if node.role == NodeRole::Lesson {
-            let owner = node
+            let media: Vec<&CatalogFile> = node
                 .files
                 .iter()
-                .find(|file| {
+                .chain(&node.loose_files)
+                .filter(|file| {
                     file.kind == MediaKind::Media
                         && file.availability == Availability::Available
                         && !removed.contains(&file.media_id)
                 })
-                .map(|media| SubtitleLessonOwner {
-                    media_id: media.media_id.clone(),
-                    path: media.path.clone(),
-                    title: file_lesson_title(&media.name),
-                });
-            if let Some(owner) = owner {
-                for file in &node.files {
-                    if file.kind == MediaKind::Subtitle {
-                        owners.insert(file.media_id.clone(), owner.clone());
+                .collect();
+            let mut media_by_stem = HashMap::with_capacity(media.len());
+            for (index, file) in media.iter().enumerate() {
+                media_by_stem.entry(file_stem(&file.name)).or_insert(index);
+            }
+            if !media.is_empty() {
+                for file in node.files.iter().chain(&node.loose_files) {
+                    if file.kind != MediaKind::Subtitle {
+                        continue;
                     }
+                    let Some(index) =
+                        subtitle_media_index(file_stem(&file.name), &media_by_stem)
+                    else {
+                        continue;
+                    };
+                    let owner = media[index];
+                    owners.insert(
+                        file.media_id.clone(),
+                        SubtitleLessonOwner {
+                            media_id: owner.media_id.clone(),
+                            path: owner.path.clone(),
+                            title: file_lesson_title(&owner.name),
+                        },
+                    );
                 }
             }
         }
