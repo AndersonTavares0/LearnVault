@@ -468,7 +468,7 @@ jobs:
         with:
           scan-type: image
           image-ref: ${{ steps.image.outputs.name }}@${{ steps.push.outputs.digest }}
-          version: v0.70.0
+          version: v0.77.0
           format: table
           severity: HIGH,CRITICAL
           exit-code: '1'
@@ -698,7 +698,7 @@ jobs:
           scan-ref: .
           format: cyclonedx
           output: dist/learnvault-${{ needs.validate-tag.outputs.tag }}.sbom.cdx.json
-          version: v0.70.0
+          version: v0.77.0
       - name: Create SHA256SUMS
         shell: bash
         env:
