@@ -15,7 +15,6 @@ use std::sync::{Arc, Mutex};
 
 use learnvault_core::{CourseRoot, Database, SyncOperation, SyncOperationInput};
 
-use crate::backup;
 use crate::command::catalog_with_orders;
 use crate::config::{DesktopConfigDto, database_path};
 use crate::courses::{CourseEntry, load_courses, store_courses, stored_courses};
@@ -92,7 +91,7 @@ impl DesktopState {
         // Before the first open on a new version migrates the schema, keep a rollback copy.
         // A failed backup never blocks startup, but it must stay observable: no path, no
         // database content, just the non-fatal warning.
-        if backup::backup_before_migration(&database_file).is_err() {
+        if learnvault_core::migration_backup::backup_before_migration(&database_file).is_err() {
             eprintln!("learnvault desktop: pre-migration database backup unavailable");
         }
         let database =

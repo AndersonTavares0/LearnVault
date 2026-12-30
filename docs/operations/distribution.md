@@ -35,9 +35,18 @@ In the banner or in Settings → Updates, **Download update** fetches the signed
 
 Inside the Flatpak the updater is off; a new version arrives as a new bundle.
 
-### Desktop Database Before Migration
+### Database Copy Before an Upgrade
 
-When the schema of the installed version is newer than the database file, the desktop copies the file next to itself as `<database>.backup-<old-version>-<timestamp>` (for example `learnvault.sqlite.backup-12-1763000000`) before opening it. The three newest backups are kept and older ones are deleted. A failed backup does not block startup; it is written to stderr.
+When the installed version needs a newer schema than the database file has, the server and the desktop copy the file next to itself as `<database>.backup-<old-version>-<timestamp>` (for example `learnvault.sqlite.backup-12-1763000000`) before opening it. The server's `backup` command does the same, because opening the database upgrades it. The three newest copies are kept and older ones are deleted. A failed copy does not block startup; it is written to stderr.
+
+To go back to the previous version:
+
+1. Stop LearnVault and keep a copy of the current database elsewhere. Study progress saved after the upgrade is only there.
+2. Delete the database file and its `-wal` and `-shm` files, if they exist.
+3. Rename the backup to the original database name. If a `-wal` file sits next to the backup, rename it the same way.
+4. Start the previous version. Newer versions would upgrade the file again.
+
+The copy is on the same disk, so it does not replace a regular backup.
 
 ### Verify the Container Image
 
@@ -90,7 +99,7 @@ systemctl --user enable --now podman-auto-update.timer
 podman auto-update --dry-run   # shows what would change
 ```
 
-`Notify=healthy` holds the "started" signal until the container healthcheck passes. If a new image never becomes healthy, the unit restart fails and `podman auto-update` rolls back to the previous image. Back up the data directory first (`deploy/scripts/backup.sh`), because a rollback restores the image, not the database.
+`Notify=healthy` holds the "started" signal until the container healthcheck passes. If a new image never becomes healthy, the unit restart fails and `podman auto-update` rolls back to the previous image. That rollback restores the image, not the database: if the new version already upgraded the database, put back the [copy made before the upgrade](#database-copy-before-an-upgrade). Regular backups (`deploy/scripts/backup.sh`) are still recommended.
 
 To follow a slower line, change the tag to a minor line such as `:0.9`. To turn automatic updates off, pin an exact version.
 
