@@ -633,7 +633,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			<div className={cn('@container/lesson flex min-h-0 flex-col lg:h-dvh', phone && 'pb-[calc(1rem+env(safe-area-inset-bottom))]')}>
 				{header}
 				<h1 className="sr-only">{displayTitle}</h1>
-				{phone && <div className="flex flex-wrap gap-2 px-3 pb-3">{markButton}{previousButton}{nextButton}</div>}
+				{phone && <div className="flex flex-wrap gap-2 px-3 pb-3 [&>[aria-pressed]]:basis-full">{markButton}{previousButton}{nextButton}</div>}
 				{saveFailure}
 				{progressErrorNotice && <div className="px-3">{progressErrorNotice}</div>}
 				{heldResumeNotice && <div className="px-3 py-1">{heldResumeNotice}</div>}
@@ -707,8 +707,8 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 				<div className={cn('min-w-0 space-y-4 lg:col-start-1 lg:row-start-1 lg:px-6 lg:py-5', sidebarVisible && '[:root[data-sidebar=left]_&]:lg:col-start-2', phone && 'flex flex-col gap-3 space-y-0')}>
 					{text && titleBlock}
 					<div ref={playerArea} className={cn('relative', !pdf && !text && 'max-sm:order-first max-sm:-mx-5', !pdf && !text && playableMedia && !audioLesson && 'max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:bg-background', cinemaActive && 'lg:rounded-[var(--radius-lg)] lg:bg-[#141210] lg:p-5')}>
-						{/* While the break screen is up, the player under it takes no focus or keys. */}
-						<div inert={Boolean(breakPhase)}>
+						{/* A screen that covers the player (the break, or the end of the lesson from 640px up) leaves it no focus or keys. */}
+						<div inert={Boolean(breakPhase) || (endPanel && !phone)} className="[&[inert]_[data-paused-indicator]]:hidden">
 						{text ? (
 							<ErrorBoundary key={text.mediaId ?? text.path}>
 								<TextReader file={text} courseId={courseId} mediaId={text.mediaId} />
