@@ -34,7 +34,7 @@ function NoteBody({ text }: { text: string }) {
 	);
 }
 
-const textAction = 'inline-flex min-h-8 items-center rounded-md underline decoration-[var(--border-strong)] underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:min-h-11';
+const textAction = 'inline-flex min-h-8 items-center rounded-md underline decoration-[var(--border-strong)] underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:min-h-11 touch:min-w-11';
 
 type NoteDraft = { locked: number | null; content: string };
 const NO_DRAFT: NoteDraft = { locked: null, content: '' };

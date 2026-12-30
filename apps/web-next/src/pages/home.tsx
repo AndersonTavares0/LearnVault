@@ -216,6 +216,9 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 
 	if (mode === 'home') {
 		const studying = library.entries.filter((entry) => entry.status === 'in_progress' && entry.next && entry.courseId !== next?.courseId);
+		// Until the history arrives nobody knows which lesson to resume, so the page does not offer a first one.
+		const heroPending = studySyncSupported && recent.isPending;
+		const historyFailed = studySyncSupported && recent.isError && !recent.data;
 		const unstartedEntry = !next
 			? [...library.entries]
 				.filter((entry) => entry.status === 'not_started' && entry.next)
@@ -240,7 +243,11 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 						{/* What to do now on the left; how the week is going and what you wrote on the right. */}
 						<div className="grid min-w-0 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-x-10 xl:grid-cols-[minmax(0,1fr)_19rem]">
 							<div className="contents min-w-0 flex-col gap-8 lg:flex">
-								{next ? (
+								{heroPending ? (
+									<div role="status" className="h-72 rounded-[var(--radius-xl)] bg-[var(--segment)] motion-safe:animate-pulse sm:h-80"><span className="sr-only">{tr('Loading your progress…', 'Carregando seu progresso…')}</span></div>
+								) : historyFailed ? (
+									<QueryFailure message={tr('Could not load your progress.', 'Não foi possível carregar seu progresso.')} retry={() => void recent.refetch()} />
+								) : next ? (
 									<ResumeHero next={next} profile={profile} />
 								) : unstartedEntry ? (
 									<StartHereHero entry={unstartedEntry} catalog={catalog.data} profile={profile} />
@@ -248,7 +255,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 									<LibraryHero course={library.entries[0].course} profile={profile} isAdmin={Boolean(user?.isAdmin)} complete={completedCourses === library.entries.length} />
 								)}
 								{!wide && today}
-								{(studying.length > 0 || recent.isPending || recent.isError) && <UpNextQueue entries={studying} catalog={catalog.data} profile={profile} loading={recent.isPending} error={recent.isError} retry={() => void recent.refetch()} />}
+								{(studying.length > 0 || recent.isPending || (recent.isError && !historyFailed)) && <UpNextQueue entries={studying} catalog={catalog.data} profile={profile} loading={recent.isPending} error={recent.isError} retry={() => void recent.refetch()} />}
 								{studying.length < 3 && !recent.isPending && <ShelfPreview entries={library.entries.filter((entry) => entry.courseId !== next?.courseId && !studying.includes(entry))} profile={profile} total={library.entries.length} />}
 							</div>
 							<div className="flex min-w-0 flex-col gap-8">
