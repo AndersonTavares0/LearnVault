@@ -74,6 +74,8 @@ pub struct AppState {
     pub(crate) restore_lock: Arc<tokio::sync::RwLock<()>>,
     /// Automatic indexing job. Inert until [`Indexer::start`] is called by the server.
     pub(crate) indexer: Indexer,
+    /// AI study help: its HTTP client and the requests in flight.
+    pub(crate) ai: crate::ai::Ai,
     pub(crate) inline_script_hashes: Arc<[String]>,
     pub(crate) inline_style_hashes: Arc<[String]>,
     /// Product update check, done by the local server.
@@ -146,6 +148,7 @@ impl AppState {
             manual_rescan_jobs: Arc::new(Mutex::new(crate::catalog::ManualRescanJobs::default())),
             restore_lock: Arc::new(tokio::sync::RwLock::new(())),
             indexer: Indexer::default(),
+            ai: Default::default(),
             spa_gzip: Arc::default(),
             blocking_tasks: Arc::new(Semaphore::new(MAX_BLOCKING_TASKS)),
             password_hashes: Arc::new(Semaphore::new(MAX_PASSWORD_HASHES)),
@@ -288,6 +291,7 @@ impl AppState {
             manual_rescan_jobs: Arc::new(Mutex::new(crate::catalog::ManualRescanJobs::default())),
             restore_lock: Arc::new(tokio::sync::RwLock::new(())),
             indexer: Indexer::default(),
+            ai: Default::default(),
             inline_script_hashes: inline_script_hashes.into(),
             inline_style_hashes: inline_style_hashes.into(),
             spa_shell,
@@ -999,6 +1003,7 @@ mod tests {
             admin_password: None,
             cookie_secure: false,
             update_check: true,
+            ai: None,
         }
     }
 

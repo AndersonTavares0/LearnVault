@@ -8,6 +8,8 @@ use thiserror::Error;
 
 use learnvault_core::LegacyImportOptions;
 
+use crate::ai::AiConfig;
+
 /// Validated configuration needed to start the server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -32,6 +34,8 @@ pub struct Config {
     /// Defines whether the server queries LearnVault's latest release. When off,
     /// no network call leaves the process.
     pub update_check: bool,
+    /// Optional AI study help; `None` unless `AI_BASE_URL` and `AI_MODEL` are set.
+    pub ai: Option<Box<AiConfig>>,
 }
 
 /// Command accepted by the executable before starting the listener.
@@ -97,6 +101,9 @@ pub enum ConfigError {
     /// An initial credential could not be loaded safely.
     #[error("invalid bootstrap credential configuration")]
     InvalidBootstrapCredential,
+    /// The AI variables are incomplete or name a destination that is not allowed.
+    #[error("invalid AI configuration")]
+    InvalidAiConfiguration,
     /// `--version` does not represent a run configuration.
     #[error("version requested")]
     VersionRequested,
@@ -274,6 +281,7 @@ where
         admin_password,
         cookie_secure,
         update_check,
+        ai: AiConfig::from_env(&env)?.map(Box::new),
     };
     if let Some(warning) = config.insecure_non_loopback_warning() {
         eprintln!("{warning}");
@@ -282,7 +290,7 @@ where
     Ok(Command::Run(config))
 }
 
-fn bootstrap_credential<F>(env: &F, name: &str) -> Result<Option<String>, ConfigError>
+pub(crate) fn bootstrap_credential<F>(env: &F, name: &str) -> Result<Option<String>, ConfigError>
 where
     F: Fn(&str) -> Option<String>,
 {

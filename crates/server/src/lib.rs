@@ -4,6 +4,7 @@
 
 use std::io::Write;
 
+mod ai;
 mod auth;
 mod avatars;
 mod backup;
@@ -33,6 +34,7 @@ mod transcode;
 mod update;
 mod webdav;
 
+pub use ai::AiConfig;
 pub use auth::{
     AuthError, generate_session_token, hash_password, hash_session_token,
     validate_current_password, validate_password, validate_username, verify_password,
@@ -127,6 +129,15 @@ pub fn build_router(state: AppState) -> Router {
             get(catalog::catalog).layer(compressed.clone()),
         )
         .route("/api/search", get(search::search))
+        .route("/api/ai", get(ai::status))
+        .route(
+            "/api/ai/ask",
+            post(ai::ask).layer(DefaultBodyLimit::max(ai::BODY_LIMIT)),
+        )
+        .route(
+            "/api/ai/flashcards",
+            post(ai::flashcards).layer(DefaultBodyLimit::max(ai::BODY_LIMIT)),
+        )
         .route("/api/indexing", get(indexing::status))
         .route("/api/indexing/cancel", post(indexing::cancel))
         .route("/api/admin/catalog/rescan", post(catalog::rescan))
@@ -354,6 +365,9 @@ fn with_request_limits(router: Router, timeout: Duration) -> Router {
                     || path == "/api/admin/catalog/rescan";
                 let limit = if is_scan {
                     timeout.max(SOURCE_SCAN_REQUEST_TIMEOUT)
+                } else if path.starts_with("/api/ai/") {
+                    // Bounds the wait for an answer; a streamed body is timed by the AI module.
+                    timeout.max(ai::REQUEST_TIMEOUT)
                 } else if path.starts_with("/api/admin/backup") {
                     timeout.max(BACKUP_REQUEST_TIMEOUT)
                 } else {
@@ -1173,6 +1187,7 @@ mod tests {
         };
         let router = build_router(AppState::new(config_fixture(&temp)))
             .route("/api/admin/sources/s1/scan", get(slow))
+            .route("/api/ai/slow-answer", get(slow))
             .route("/api/other", get(slow));
         let limited = with_request_limits(router, Duration::from_millis(10));
         let scan = limited
@@ -1185,6 +1200,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(scan.status(), StatusCode::OK);
+        let answer = limited
+            .clone()
+            .oneshot(
+                Request::get("/api/ai/slow-answer")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
         let other = limited
             .oneshot(Request::get("/api/other").body(Body::empty()).unwrap())
             .await

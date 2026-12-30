@@ -631,6 +631,7 @@ mod tests {
             admin_password: None,
             cookie_secure: false,
             update_check: false,
+            ai: None,
         };
         AppState::new(config)
     }
