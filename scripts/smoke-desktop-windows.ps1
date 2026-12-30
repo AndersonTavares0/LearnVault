@@ -58,7 +58,7 @@ function Start-AndStopDesktop {
     [int]$RunSeconds = 20,
     [switch]$RequireDatabase
   )
-  Write-Host "Launching $Label: $Executable"
+  Write-Host "Launching ${Label}: $Executable"
   $proc = Start-Process -FilePath $Executable -PassThru
   try {
     $deadline = (Get-Date).AddSeconds($RunSeconds)
