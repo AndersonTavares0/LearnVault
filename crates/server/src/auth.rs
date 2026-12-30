@@ -154,6 +154,8 @@ struct UserResponse {
     username: String,
     display_name: Option<String>,
     is_admin: bool,
+    can_transcribe: bool,
+    can_use_ai: bool,
     must_change_credentials: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     avatar_version: Option<Option<i64>>,
@@ -275,6 +277,8 @@ pub(crate) async fn credentials(
         username: request.username,
         display_name: user.display_name,
         is_admin: user.is_admin,
+        can_transcribe: user.can_transcribe,
+        can_use_ai: user.can_use_ai,
         must_change_credentials: false,
         avatar_version,
     })
@@ -384,6 +388,8 @@ pub(crate) async fn login(
         username: user.username,
         display_name: user.display_name,
         is_admin: user.is_admin,
+        can_transcribe: user.can_transcribe,
+        can_use_ai: user.can_use_ai,
         must_change_credentials: user.must_change_credentials,
         avatar_version,
     })
@@ -621,6 +627,8 @@ pub(crate) async fn me(State(state): State<AppState>, headers: HeaderMap) -> Res
         username: user.username,
         display_name: user.display_name,
         is_admin: user.is_admin,
+        can_transcribe: user.can_transcribe,
+        can_use_ai: user.can_use_ai,
         must_change_credentials: user.must_change_credentials,
         avatar_version,
     })
@@ -662,6 +670,8 @@ pub(crate) struct LocalUserResponse {
     created_at: i64,
     last_seen_at: Option<i64>,
     disabled: bool,
+    can_transcribe: bool,
+    can_use_ai: bool,
     allowed_course_ids: Option<Vec<String>>,
 }
 
@@ -675,6 +685,8 @@ impl From<learnvault_core::LocalUserSummary> for LocalUserResponse {
             created_at: summary.created_at,
             last_seen_at: summary.last_seen_at,
             disabled: summary.disabled,
+            can_transcribe: summary.can_transcribe,
+            can_use_ai: summary.can_use_ai,
             allowed_course_ids: summary.allowed_course_ids,
         }
     }
@@ -730,6 +742,8 @@ pub(crate) struct UpdateUserAdminRequest {
     #[serde(default, deserialize_with = "deserialize_double_option")]
     display_name: Option<Option<String>>,
     disabled: Option<bool>,
+    can_transcribe: Option<bool>,
+    can_use_ai: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1036,6 +1050,8 @@ pub(crate) async fn update_profile(
                     username: user.username,
                     display_name: saved_name,
                     is_admin: user.is_admin,
+                    can_transcribe: user.can_transcribe,
+                    can_use_ai: user.can_use_ai,
                     must_change_credentials: user.must_change_credentials,
                     avatar_version,
                 })
@@ -1164,6 +1180,8 @@ pub(crate) async fn update_user(
     let acting_admin_id = admin.user_id;
     let display_name = request.display_name;
     let disabled = request.disabled;
+    let can_transcribe = request.can_transcribe;
+    let can_use_ai = request.can_use_ai;
     match tokio::task::spawn_blocking(move || {
         let _blocking_task = blocking_task;
         let name_ref = display_name.as_ref().map(|opt| opt.as_deref());
@@ -1173,6 +1191,8 @@ pub(crate) async fn update_user(
             &target_user_id,
             name_ref,
             disabled,
+            can_transcribe,
+            can_use_ai,
         )
     })
     .await
@@ -1190,6 +1210,9 @@ pub(crate) async fn update_user(
             )
                 .into_response(),
         ),
+        Ok(Err(learnvault_core::Error::CannotModifyAdminUser)) => {
+            private_no_store(StatusCode::FORBIDDEN.into_response())
+        }
         Ok(Err(learnvault_core::Error::InvalidDisplayName)) => private_no_store(
             (
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -1552,6 +1575,8 @@ mod tests {
             username: "ana".to_owned(),
             display_name: None,
             is_admin: false,
+            can_transcribe: false,
+            can_use_ai: false,
             must_change_credentials: false,
             avatar_version,
         };

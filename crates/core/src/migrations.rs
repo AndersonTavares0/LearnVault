@@ -1004,11 +1004,16 @@ END;
 INSERT INTO subtitle_cue_fts (subtitle_cue_fts) VALUES ('rebuild');
 ";
 
+const V27: &str = "
+ALTER TABLE user ADD COLUMN can_transcribe INTEGER NOT NULL DEFAULT 0 CHECK (can_transcribe IN (0, 1));
+ALTER TABLE user ADD COLUMN can_use_ai INTEGER NOT NULL DEFAULT 0 CHECK (can_use_ai IN (0, 1));
+";
+
 /// Migration chain applied by [`crate::db::Database`]; index `n` takes the database from
 /// version `n` to `n + 1`.
 pub(crate) const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24, V25, V26,
+    V22, V23, V24, V25, V26, V27,
 ];
 
 /// Schema version stored in `PRAGMA user_version` (0 when never migrated).

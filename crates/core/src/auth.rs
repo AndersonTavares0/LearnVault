@@ -30,6 +30,10 @@ pub struct LocalUserSummary {
     pub last_seen_at: Option<i64>,
     /// Tells whether the account has been disabled by an administrator.
     pub disabled: bool,
+    /// Whether the account may transcribe media; administrators always can.
+    pub can_transcribe: bool,
+    /// Whether the account may use AI features; administrators always can.
+    pub can_use_ai: bool,
     /// `None` when the user has unrestricted access to every course;
     /// `Some(ids)` when access is restricted to only the listed `course_id`s.
     pub allowed_course_ids: Option<Vec<String>>,
@@ -48,6 +52,10 @@ pub struct AuthUser {
     pub password_hash: String,
     /// Tells whether the user may perform administrative actions.
     pub is_admin: bool,
+    /// Effective transcription permission; administrators always have it.
+    pub can_transcribe: bool,
+    /// Effective AI permission; administrators always have it.
+    pub can_use_ai: bool,
     /// Tells whether the user must change the temporary credentials.
     pub must_change_credentials: bool,
 }
@@ -65,6 +73,10 @@ pub struct AuthSession {
     pub password_hash: String,
     /// Tells whether the authenticated user is an administrator.
     pub is_admin: bool,
+    /// Effective transcription permission for the authenticated account.
+    pub can_transcribe: bool,
+    /// Effective AI permission for the authenticated account.
+    pub can_use_ai: bool,
     /// Tells whether the session is limited to changing the temporary credentials.
     pub must_change_credentials: bool,
     /// Expiry instant of the session in Unix seconds.
@@ -139,7 +151,7 @@ pub fn find_user_by_username(db: &Database, username: &str) -> Result<Option<Aut
     Ok(db
         .connection()
         .query_row(
-            "SELECT user_id, username, password_hash, is_admin, must_change_credentials, display_name
+            "SELECT user_id, username, password_hash, is_admin, must_change_credentials, display_name, can_transcribe, can_use_ai
                FROM user
               WHERE username = ?1",
             [username],
@@ -151,6 +163,8 @@ pub fn find_user_by_username(db: &Database, username: &str) -> Result<Option<Aut
                     is_admin: row.get::<_, i64>(3)? != 0,
                     must_change_credentials: row.get::<_, i64>(4)? != 0,
                     display_name: row.get(5)?,
+                    can_transcribe: row.get::<_, i64>(6)? != 0 || row.get::<_, i64>(3)? != 0,
+                    can_use_ai: row.get::<_, i64>(7)? != 0 || row.get::<_, i64>(3)? != 0,
                 })
             },
         )
@@ -218,7 +232,7 @@ pub fn session_user(db: &Database, token_hash: &str, now: i64) -> Result<Option<
     Ok(db
         .connection()
         .query_row(
-            "SELECT s.user_id, u.username, u.password_hash, u.is_admin, u.must_change_credentials, u.display_name, s.expires_at
+            "SELECT s.user_id, u.username, u.password_hash, u.is_admin, u.must_change_credentials, u.display_name, s.expires_at, u.can_transcribe, u.can_use_ai
                FROM session s
                JOIN user u ON u.user_id = s.user_id
               WHERE s.token_hash = ?1
@@ -234,6 +248,8 @@ pub fn session_user(db: &Database, token_hash: &str, now: i64) -> Result<Option<
                     must_change_credentials: row.get::<_, i64>(4)? != 0,
                     display_name: row.get(5)?,
                     expires_at: row.get(6)?,
+                    can_transcribe: row.get::<_, i64>(7)? != 0 || row.get::<_, i64>(3)? != 0,
+                    can_use_ai: row.get::<_, i64>(8)? != 0 || row.get::<_, i64>(3)? != 0,
                 })
             },
         )
@@ -394,12 +410,14 @@ struct UserRowRecord {
     created_at: i64,
     last_seen_at: Option<i64>,
     disabled: bool,
+    can_transcribe: bool,
+    can_use_ai: bool,
 }
 
 /// Lists all local users with their course-access permissions.
 pub fn list_users(db: &Database) -> Result<Vec<LocalUserSummary>> {
     let mut stmt = db.connection().prepare(
-        "SELECT user_id, username, display_name, is_admin, created_at, last_seen_at, disabled
+        "SELECT user_id, username, display_name, is_admin, created_at, last_seen_at, disabled, can_transcribe, can_use_ai
            FROM user
           ORDER BY is_admin DESC, created_at ASC, username ASC",
     )?;
@@ -413,6 +431,8 @@ pub fn list_users(db: &Database) -> Result<Vec<LocalUserSummary>> {
                 created_at: row.get(4)?,
                 last_seen_at: row.get(5)?,
                 disabled: row.get::<_, i64>(6)? != 0,
+                can_transcribe: row.get::<_, i64>(7)? != 0,
+                can_use_ai: row.get::<_, i64>(8)? != 0,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -432,6 +452,8 @@ pub fn list_users(db: &Database) -> Result<Vec<LocalUserSummary>> {
             created_at: row.created_at,
             last_seen_at: row.last_seen_at,
             disabled: row.disabled,
+            can_transcribe: row.is_admin || row.can_transcribe,
+            can_use_ai: row.is_admin || row.can_use_ai,
             allowed_course_ids,
         });
     }
@@ -506,6 +528,8 @@ pub fn create_user(
         created_at,
         last_seen_at: None,
         disabled: false,
+        can_transcribe: false,
+        can_use_ai: false,
         allowed_course_ids: final_allowed,
     })
 }
@@ -637,13 +661,15 @@ pub fn update_user_admin(
     target_user_id: &str,
     display_name: Option<Option<&str>>,
     disabled: Option<bool>,
+    can_transcribe: Option<bool>,
+    can_use_ai: Option<bool>,
 ) -> Result<LocalUserSummary> {
     let tx = db
         .conn
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
     let row: Option<UserRowRecord> = tx
         .query_row(
-            "SELECT user_id, username, display_name, is_admin, created_at, last_seen_at, disabled
+            "SELECT user_id, username, display_name, is_admin, created_at, last_seen_at, disabled, can_transcribe, can_use_ai
                FROM user
               WHERE user_id = ?1",
             [target_user_id],
@@ -656,6 +682,8 @@ pub fn update_user_admin(
                     created_at: row.get(4)?,
                     last_seen_at: row.get(5)?,
                     disabled: row.get::<_, i64>(6)? != 0,
+                    can_transcribe: row.get::<_, i64>(7)? != 0,
+                    can_use_ai: row.get::<_, i64>(8)? != 0,
                 })
             },
         )
@@ -666,6 +694,9 @@ pub fn update_user_admin(
 
     if disabled == Some(true) && target_user_id == acting_admin_id {
         return Err(Error::CannotDisableSelf);
+    }
+    if record.is_admin && (can_transcribe.is_some() || can_use_ai.is_some()) {
+        return Err(Error::CannotModifyAdminUser);
     }
 
     if let Some(name_opt) = display_name {
@@ -688,6 +719,21 @@ pub fn update_user_admin(
         record.disabled = flag;
     }
 
+    if let Some(flag) = can_transcribe {
+        tx.execute(
+            "UPDATE user SET can_transcribe = ?2 WHERE user_id = ?1",
+            rusqlite::params![target_user_id, i64::from(flag)],
+        )?;
+        record.can_transcribe = flag;
+    }
+    if let Some(flag) = can_use_ai {
+        tx.execute(
+            "UPDATE user SET can_use_ai = ?2 WHERE user_id = ?1",
+            rusqlite::params![target_user_id, i64::from(flag)],
+        )?;
+        record.can_use_ai = flag;
+    }
+
     tx.commit()?;
 
     let allowed_course_ids = if record.is_admin {
@@ -703,6 +749,8 @@ pub fn update_user_admin(
         created_at: record.created_at,
         last_seen_at: record.last_seen_at,
         disabled: record.disabled,
+        can_transcribe: record.is_admin || record.can_transcribe,
+        can_use_ai: record.is_admin || record.can_use_ai,
         allowed_course_ids,
     })
 }

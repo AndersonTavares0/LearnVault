@@ -820,6 +820,8 @@ const REQUIRED_TABLES: &[TableDefinition] = &[
             ("display_name", "TEXT", false, None, 0),
             ("last_seen_at", "INTEGER", false, None, 0),
             ("disabled", "INTEGER", true, Some("0"), 0),
+            ("can_transcribe", "INTEGER", true, Some("0"), 0),
+            ("can_use_ai", "INTEGER", true, Some("0"), 0),
         ],
     },
     TableDefinition {
@@ -1168,6 +1170,8 @@ fn expected_checks(table: &str) -> &'static [&'static str] {
             "is_admin in (0, 1)",
             "must_change_credentials in (0, 1)",
             "disabled in (0, 1)",
+            "can_transcribe in (0, 1)",
+            "can_use_ai in (0, 1)",
         ],
         "study_note" => &[
             "position_seconds >= 0",

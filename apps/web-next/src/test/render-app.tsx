@@ -10,7 +10,7 @@ import type { Catalog, RewardSummary, StudyFavorites, StudyProgress, User } from
 // Screens are separate chunks; loading them first keeps every render synchronous.
 await Promise.all(Object.values(pages).map((page) => page.preload()));
 
-export const admin: User = { userId: 'u1', username: 'admin', role: 'admin', isAdmin: true, mustChangeCredentials: false };
+export const admin: User = { userId: 'u1', username: 'admin', role: 'admin', isAdmin: true, mustChangeCredentials: false, canTranscribe: true, canUseAi: true };
 
 /** Renders the real routes with query data seeded, so no test touches the network. */
 export function renderApp(path: string, seed: { user?: User | null; catalog?: Catalog | null; recent?: StudyProgress[]; favorites?: StudyFavorites; rewards?: RewardSummary } = {}) {

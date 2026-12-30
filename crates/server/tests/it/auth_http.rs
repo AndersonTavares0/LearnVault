@@ -104,7 +104,10 @@ async fn login_me_and_logout_use_an_expiring_secure_cookie() {
         .unwrap();
     assert_eq!(me.status(), StatusCode::OK);
     assert_eq!(me.headers()["cache-control"], "private, no-store");
-    assert_eq!(body(me).await["is_admin"], true);
+    let me_body = body(me).await;
+    assert_eq!(me_body["is_admin"], true);
+    assert_eq!(me_body["can_transcribe"], true);
+    assert_eq!(me_body["can_use_ai"], true);
 
     let logout = app
         .clone()
@@ -985,6 +988,105 @@ async fn profile_display_name_sessions_and_admin_disable_controls_work() {
         .await
         .unwrap();
     assert_eq!(me_2.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn feature_permissions_are_admin_managed_and_refresh_open_sessions() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = build_router(AppState::initialize(config(&temp, true)).await.unwrap());
+    let (admin_status, admin_cookie) = login(&app, "admin", "uma senha local muito segura").await;
+    assert_eq!(admin_status, StatusCode::OK);
+    let created = app
+        .clone()
+        .oneshot(
+            Request::post("/api/admin/users")
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"username":"student","password":"senha-da-aluna-muito-segura"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let student_id = body(created).await["user_id"].as_str().unwrap().to_owned();
+    let (student_status, student_cookie) =
+        login(&app, "student", "senha-da-aluna-muito-segura").await;
+    assert_eq!(student_status, StatusCode::OK);
+
+    let initial_me = app
+        .clone()
+        .oneshot(
+            Request::get("/api/me")
+                .header("cookie", &student_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let initial_me = body(initial_me).await;
+    assert_eq!(initial_me["can_transcribe"], false);
+    assert_eq!(initial_me["can_use_ai"], false);
+
+    let self_raise = app
+        .clone()
+        .oneshot(
+            Request::patch(format!("/api/admin/users/{student_id}"))
+                .header("origin", "http://localhost")
+                .header("cookie", &student_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"can_transcribe":true}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(self_raise.status(), StatusCode::FORBIDDEN);
+
+    let cross_origin = app
+        .clone()
+        .oneshot(
+            Request::patch(format!("/api/admin/users/{student_id}"))
+                .header("origin", "https://attacker.example")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"can_transcribe":true}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cross_origin.status(), StatusCode::FORBIDDEN);
+
+    let update = app
+        .clone()
+        .oneshot(
+            Request::patch(format!("/api/admin/users/{student_id}"))
+                .header("origin", "http://localhost")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"can_transcribe":true,"can_use_ai":true}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(update.status(), StatusCode::OK);
+    let updated = body(update).await;
+    assert_eq!(updated["can_transcribe"], true);
+    assert_eq!(updated["can_use_ai"], true);
+
+    let refreshed_me = app
+        .oneshot(
+            Request::get("/api/me")
+                .header("cookie", &student_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let refreshed_me = body(refreshed_me).await;
+    assert_eq!(refreshed_me["can_transcribe"], true);
+    assert_eq!(refreshed_me["can_use_ai"], true);
 }
 
 #[tokio::test]
