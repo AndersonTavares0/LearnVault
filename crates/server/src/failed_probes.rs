@@ -44,10 +44,15 @@ impl FailedProbes {
             return None;
         }
         let result = run();
-        if matches!(result, Ok(None)) {
-            let mut failures = self.lock();
-            if failures.len() < CAPACITY || failures.contains_key(&key) {
-                failures.insert(key, file);
+        match &result {
+            Ok(None) => {
+                let mut failures = self.lock();
+                if failures.len() < CAPACITY || failures.contains_key(&key) {
+                    failures.insert(key, file);
+                }
+            }
+            _ => {
+                self.lock().remove(&key);
             }
         }
         result.ok().flatten()
@@ -114,6 +119,18 @@ mod tests {
         let timed_out = || Err(io::Error::from(io::ErrorKind::TimedOut));
         assert!(ran(&failures, &item(1, 1), timed_out()));
         assert!(ran(&failures, &item(1, 1), timed_out()));
+    }
+
+    #[test]
+    fn a_successful_probe_forgets_the_old_failure() {
+        let failures = FailedProbes::default();
+        assert!(ran(&failures, &item(1, 1), Ok(None)));
+        assert!(!ran(&failures, &item(1, 1), Ok(None)));
+        assert!(ran(&failures, &item(2, 1), Ok(Some(5))));
+        assert!(
+            ran(&failures, &item(1, 1), Ok(None)),
+            "old metadata is tried again"
+        );
     }
 
     #[test]
