@@ -83,6 +83,67 @@ describe('lesson Flashcards', () => {
 		});
 	});
 
+	it('moves focus into lesson review and returns it to the form when leaving', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a')]);
+		renderFlashcards();
+		const reviewButton = await screen.findByRole('button', { name: 'Review 1 due' });
+		reviewButton.focus();
+		fireEvent.click(reviewButton);
+		const show = await screen.findByRole('button', { name: 'Show answer' });
+		await waitFor(() => expect(document.activeElement).toBe(show));
+		fireEvent.keyDown(show, { key: 'Enter' });
+		const review = screen.getByRole('region', { name: 'Review this lesson' });
+		const cardBox = within(review).getByText('front a').closest('[tabindex="-1"]');
+		await waitFor(() => expect(document.activeElement).toBe(cardBox));
+		fireEvent.click(screen.getByRole('button', { name: 'Back to the card form' }));
+		const front = await screen.findByLabelText(/Front/);
+		await waitFor(() => expect(document.activeElement).toBe(front));
+	});
+
+	it('returns focus to the form after grading the last due card with the keyboard', async () => {
+		const future = Math.floor(Date.now() / 1000) + 86_400;
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a')]);
+		const grade = vi.spyOn(transport, 'reviewFlashcard').mockResolvedValue(card('a', { nextDue: future }));
+		renderFlashcards();
+		fireEvent.click(await screen.findByRole('button', { name: 'Review 1 due' }));
+		const show = await screen.findByRole('button', { name: 'Show answer' });
+		await waitFor(() => expect(document.activeElement).toBe(show));
+		fireEvent.keyDown(show, { key: 'Enter' });
+		const review = screen.getByRole('region', { name: 'Review this lesson' });
+		const cardBox = within(review).getByText('front a').closest('[tabindex="-1"]');
+		await waitFor(() => expect(document.activeElement).toBe(cardBox));
+		fireEvent.keyDown(document.activeElement!, { key: '3' });
+		await waitFor(() => expect(grade).toHaveBeenCalledWith('a', 'good'));
+		const front = await screen.findByLabelText(/Front/);
+		await waitFor(() => expect(document.activeElement).toBe(front));
+	});
+
+	it('moves between card types with arrow keys', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([]);
+		renderFlashcards();
+		const frontType = await screen.findByRole('radio', { name: 'Front and back' });
+		const cloze = screen.getByRole('radio', { name: 'Cloze' });
+		expect(frontType.tabIndex).toBe(0);
+		expect(cloze.tabIndex).toBe(-1);
+		frontType.focus();
+		fireEvent.keyDown(frontType, { key: 'ArrowRight' });
+		expect(cloze.getAttribute('aria-checked')).toBe('true');
+		expect(document.activeElement).toBe(cloze);
+		expect(cloze.tabIndex).toBe(0);
+		fireEvent.keyDown(cloze, { key: 'ArrowLeft' });
+		expect(frontType.getAttribute('aria-checked')).toBe('true');
+		expect(document.activeElement).toBe(frontType);
+	});
+
+	it('keeps cloze answers hidden in the lesson card list', async () => {
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('cloze', { front: 'The {{c1::mitochondria}} is the powerhouse' })]);
+		renderFlashcards();
+		const section = await screen.findByRole('region', { name: 'In this lesson' });
+		await within(section).findByText(/is the powerhouse/);
+		expect(section.textContent).toContain('[…]');
+		expect(section.textContent).not.toContain('mitochondria');
+	});
+
 	it('focuses Front after creating a card and when cardSeed changes', async () => {
 		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([]);
 		vi.spyOn(transport, 'createFlashcard').mockResolvedValue(card('n1'));

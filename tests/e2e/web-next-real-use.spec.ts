@@ -85,6 +85,39 @@ test('undo during a review puts each card back on its earlier schedule', async (
 	}
 });
 
+test('lesson card review keeps keyboard focus and hides cloze answers in the card list', async ({ page, origin }) => {
+	const [lesson] = await signInWithLessons(page, origin, 3);
+	const created = await page.request.post(`${origin}/api/study/flashcards`, {
+		headers: { Origin: origin },
+		data: { media_id: lesson.mediaId, front: 'The {{c1::mitochondria}} is the powerhouse', back: 'Answer' }
+	});
+	await expect(created).toBeOK();
+	await openLesson(page, lesson);
+	await page.getByRole('tab', { name: /^Cards/ }).click();
+	const list = page.getByRole('region', { name: 'In this lesson' });
+	await expect(list).toContainText('The');
+	await expect(list).toContainText('[…]');
+	await expect(list).not.toContainText('mitochondria');
+
+	const frontAndBack = page.getByRole('radio', { name: 'Front and back' });
+	const cloze = page.getByRole('radio', { name: 'Cloze' });
+	await frontAndBack.focus();
+	await page.keyboard.press('ArrowRight');
+	await expect(cloze).toBeChecked();
+	await expect(cloze).toBeFocused();
+	await page.keyboard.press('ArrowLeft');
+	await expect(frontAndBack).toBeChecked();
+
+	await page.getByRole('button', { name: 'Review 1 due' }).press('Enter');
+	const show = page.getByRole('button', { name: 'Show answer' });
+	await expect(show).toBeFocused();
+	await show.press('Enter');
+	const reviewCard = page.getByRole('region', { name: 'Review this lesson' }).locator('[tabindex="-1"]');
+	await expect(reviewCard).toBeFocused();
+	await page.keyboard.press('3');
+	await expect(page.getByLabel(/Front/)).toBeFocused();
+});
+
 test('a student sees only the granted course and is signed out when the account is disabled', async ({ page, origin, browser }) => {
 	const lessons = await signInWithLessons(page, origin, 3);
 	const secret = lessons.find((lesson) => lesson.path.includes('Secret'))!;
