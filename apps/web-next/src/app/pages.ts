@@ -21,15 +21,25 @@ type Screen = { preload: () => Promise<unknown> };
 
 const idle = () => new Promise<unknown>((resolve) => ('requestIdleCallback' in window ? requestIdleCallback(resolve) : setTimeout(resolve, 200)));
 
-/** Resolves after half a second with no query in flight: the first screen has its data and has painted it. */
-export const dataSettled = (client: QueryClient) => new Promise<void>((resolve) => {
+/**
+ * Resolves after half a second with no query in flight: the first screen has its data and has painted it.
+ * A query that never settles still ends the wait after `limit`, and the interval is always cleared.
+ */
+export const dataSettled = (client: QueryClient, limit = 5_000) => new Promise<void>((resolve) => {
 	let quiet = 0;
+	let done = false;
 	const timer = setInterval(() => {
 		quiet = client.isFetching() ? 0 : quiet + 1;
-		if (quiet < 2) return;
-		clearInterval(timer);
-		resolve();
+		if (quiet >= 2) finish();
 	}, 250);
+	const cap = setTimeout(() => finish(), limit);
+	function finish() {
+		if (done) return;
+		done = true;
+		clearInterval(timer);
+		clearTimeout(cap);
+		resolve();
+	}
 });
 
 /**
@@ -39,28 +49,35 @@ export const dataSettled = (client: QueryClient) => new Promise<void>((resolve) 
  * visitor keeps only what sign-in needs.
  */
 export async function preloadPages(hash: string, settled: () => Promise<void>, signedIn: () => Promise<boolean>): Promise<void> {
+	const desktop = __LEARNVAULT_TRANSPORT__ === 'desktop';
 	const [page, , lesson] = hash.replace(/^#\/?/, '').split('?')[0].split('/');
 	// A bare address or the sign-in route may still land on sign-in, so its small chunk never waits for the session.
-	const signIn: Screen[] = page === 'login' || !page ? [pages.login] : [];
+	const signIn: Screen[] = !desktop && (page === 'login' || !page) ? [pages.login] : [];
 	const opening: Screen[] = [];
 	if (page && page !== 'login') opening.push(pages[page as keyof typeof pages] ?? pages.home);
 	if (!page) opening.push(pages.home);
 	if (page === 'course' && lesson) opening.push(pages.lesson);
 	const likely: Screen[] = page === 'course' ? [pages.lesson] : page === '' || page === 'home' || page === 'library' ? [pages.course, pages.lesson] : [];
+	const preloadAll = (screens: Screen[]) => Promise.allSettled(screens.map((screen) => screen.preload()));
 	const onIdle = async (screens: Screen[]) => {
 		for (const screen of screens) {
 			if (signIn.includes(screen) || opening.includes(screen)) continue;
 			await idle();
-			await screen.preload();
+			await screen.preload().catch(() => undefined);
 		}
 	};
 	try {
-		await Promise.all(signIn.map((screen) => screen.preload()));
-		if (!await signedIn()) {
-			if (!signIn.includes(pages.login)) await pages.login.preload();
+		// Server-provided app only: the sign-in chunk warms in parallel with the session check, and a signed-out
+		// visitor never starts an authenticated screen.
+		const signInDone = preloadAll(signIn);
+		const isSignedIn = await signedIn().catch(() => false);
+		if (!isSignedIn) {
+			await signInDone;
+			if (!desktop && !signIn.includes(pages.login)) await pages.login.preload().catch(() => undefined);
 			return;
 		}
-		await Promise.all(opening.map((screen) => screen.preload()));
+		// Each screen is independent: a refused chunk must not cancel the rest of the head start.
+		await preloadAll(opening);
 		if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
 		await onIdle(likely);
 		await settled();

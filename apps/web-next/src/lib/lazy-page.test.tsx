@@ -24,6 +24,17 @@ it('shares one in-flight preload between route transitions', async () => {
 	expect(load).toHaveBeenCalledTimes(1);
 });
 
+it('retries after a failed preload instead of caching the failure forever', async () => {
+	const load = vi.fn()
+		.mockRejectedValueOnce(new TypeError('503'))
+		.mockRejectedValueOnce(new TypeError('503'))
+		.mockResolvedValue(() => <p>Ready</p>);
+	const Page = lazyPage(load);
+	await expect(Page.preload()).rejects.toBeInstanceOf(PageLoadError);
+	await expect(Page.preload()).resolves.toBeTruthy();
+	expect(load).toHaveBeenCalledTimes(3);
+});
+
 it('tries a refused chunk a second time', async () => {
 	const load = vi.fn(async () => () => <p>Ready</p>).mockRejectedValueOnce(new TypeError('503'));
 	const Page = lazyPage(load);

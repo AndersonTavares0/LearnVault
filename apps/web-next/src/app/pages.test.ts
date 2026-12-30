@@ -1,5 +1,6 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
-import { pages, preloadPages } from './pages';
+import { dataSettled, pages, preloadPages } from './pages';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -41,4 +42,31 @@ it('does not download the signed-in screens for a signed-out visitor', async () 
 	fetched.length = 0;
 	await preloadPages('#/course/c1/lesson', async () => {}, async () => false);
 	expect(fetched).toEqual(['login']);
+});
+
+it('stops waiting for data at the limit and clears its timers', async () => {
+	vi.useFakeTimers();
+	try {
+		const client = { isFetching: () => true } as unknown as QueryClient;
+		let settled = false;
+		const done = dataSettled(client, 1_000).then(() => { settled = true; });
+		await vi.advanceTimersByTimeAsync(999);
+		expect(settled).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		await done;
+		expect(settled).toBe(true);
+		expect(vi.getTimerCount()).toBe(0);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+it('keeps preloading other screens when one chunk fails', async () => {
+	const fetched = spyOnScreens();
+	vi.spyOn(pages.course, 'preload').mockRejectedValue(new Error('503'));
+	await preloadPages('#/course/c1/lesson', async () => {}, async () => true);
+	expect(fetched).toContain('lesson');
+	expect(fetched).not.toContain('course');
+	expect(fetched).toContain('home');
+	expect(fetched).toContain('shell');
 });

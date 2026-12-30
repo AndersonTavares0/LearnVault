@@ -1,13 +1,14 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
+import { normalizePath } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 /** Every module the roots import statically, themselves included. */
 function staticImports(roots: string[], info: (id: string) => { importedIds: string[] } | null) {
 	const seen = new Set<string>();
-	for (const queue = [...roots]; queue.length;) {
-		const id = queue.pop()!;
+	for (const queue = roots.map(normalizePath); queue.length;) {
+		const id = normalizePath(queue.pop()!);
 		if (seen.has(id)) continue;
 		seen.add(id);
 		queue.push(...(info(id)?.importedIds ?? []));
@@ -22,6 +23,8 @@ export default defineConfig(({ mode }) => {
 	let signIn: Set<string> | undefined;
 	return {
 		plugins: [
+			// A watch rebuild starts a new module graph; recompute the sign-in closure from it.
+			{ name: 'reset-signin-chunk', buildStart() { signIn = undefined; } },
 			react(),
 			tailwindcss(),
 			{
@@ -69,8 +72,8 @@ export default defineConfig(({ mode }) => {
 						groups: [{
 							debugName: 'core-shared',
 							name: (id, context) => {
-								signIn ??= staticImports(['src/main.tsx', 'src/pages/login.tsx'].map((file) => fileURLToPath(new URL(file, import.meta.url))), (module) => context.getModuleInfo(module));
-								return signIn.has(id) ? 'core' : 'shared';
+								signIn ??= staticImports(['src/main.tsx', 'src/pages/login.tsx'].map((file) => normalizePath(fileURLToPath(new URL(file, import.meta.url)))), (module) => context.getModuleInfo(module) ?? context.getModuleInfo(module.replaceAll('/', '\\')));
+								return signIn.has(normalizePath(id)) ? 'core' : 'shared';
 							},
 							minShareCount: 2
 						}]
