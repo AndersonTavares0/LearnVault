@@ -178,6 +178,18 @@ pub(crate) async fn search(
                     .or_insert_with(|| source.name.clone());
             }
         }
+        // A title given by an administrator replaces the folder name in the index and the results.
+        let given = learnvault_core::list_course_titles(db)?;
+        for (id, title) in &mut base_index {
+            if let Some(name) = given.get(id) {
+                title.clone_from(name);
+            }
+        }
+        for (id, title) in &mut base_titles {
+            if let Some(name) = given.get(id) {
+                title.clone_from(name);
+            }
+        }
         learnvault_core::sync_course_index(db, &base_index)?;
         let indexed_titles: HashMap<String, String> = base_index.into_iter().collect();
         let results = learnvault_core::search(db, &owner, admin, &text, limit)?;

@@ -9,7 +9,7 @@ import { useStore } from '@/hooks/use-store';
 import { categoryDisplayName, courseCategoriesStore, resolveCourseCategory, setCourseCategory } from '@/lib/course-categories';
 import { tr } from '@/lib/i18n';
 import { transport, transportKind, type CatalogNode } from '@/lib/transport';
-import { useCatalog, useSession, useSetCourseDescription } from '@/app/data';
+import { useCatalog, useSession, useSetCourseDescription, useSetCourseTitle } from '@/app/data';
 import { safeStorage } from '@/app/preferences';
 
 const NEW = '__new__';
@@ -50,7 +50,10 @@ function CategoryForm({
 }) {
 	const catalog = useCatalog();
 	const session = useSession();
-	const canEditDescription = (transportKind === 'desktop' || session.data?.user?.role === 'admin') && typeof transport.setCourseDescription === 'function';
+	const manages = transportKind === 'desktop' || session.data?.user?.role === 'admin';
+	const canEditDescription = manages && typeof transport.setCourseDescription === 'function';
+	const canEditTitle = manages && typeof transport.setCourseTitle === 'function';
+	const [title, setTitle] = useState(course.title);
 	const customCategories = useStore(courseCategoriesStore);
 	const current = resolveCourseCategory(course, customCategories) ?? '';
 	const [draft, setDraft] = useState(current);
@@ -63,6 +66,8 @@ function CategoryForm({
 	useEffect(() => { if (creating) newName.current?.focus(); }, [creating]);
 
 	const saveDescription = useSetCourseDescription();
+	const saveTitle = useSetCourseTitle();
+	const saving = saveDescription.isPending || saveTitle.isPending;
 
 	const suggestions = [
 		...new Set(
@@ -77,7 +82,14 @@ function CategoryForm({
 
 	const save = async (event: FormEvent) => {
 		event.preventDefault();
-		setCourseCategory(courseId, draft.trim() || null, safeStorage(), course.path);
+		if (draft.trim() !== current) setCourseCategory(courseId, draft.trim() || null, safeStorage(), course.path);
+		if (canEditTitle && title.trim() !== course.title) {
+			try {
+				await saveTitle.mutateAsync({ courseId, title: title.trim() || null });
+			} catch {
+				return;
+			}
+		}
 		if (canEditDescription && description.trim() !== originalDescription.trim()) {
 			try {
 				await saveDescription.mutateAsync({ courseId, description: description.trim() || null });
@@ -96,6 +108,14 @@ function CategoryForm({
 
 	return (
 		<form onSubmit={save} className="space-y-4">
+			{canEditTitle && (
+				<div className="space-y-1.5">
+					<Label htmlFor={`course-title-${courseId}`}>{tr('Title', 'Título')}</Label>
+					<Input id={`course-title-${courseId}`} aria-describedby={`course-title-help-${courseId}`} value={title} maxLength={200} disabled={saving} onChange={(event) => setTitle(event.target.value)} />
+					<p id={`course-title-help-${courseId}`} className="text-xs text-muted-foreground">{tr('Only changes how the course appears here. The folder is not renamed. Leave it blank to use the folder name.', 'Muda só como o curso aparece aqui. A pasta não é renomeada. Deixe em branco para usar o nome da pasta.')}</p>
+					{saveTitle.isError && <p role="alert" className="text-xs text-destructive">{saveTitle.error.message}</p>}
+				</div>
+			)}
 			<div className="space-y-2">
 				<Label htmlFor={`category-input-${courseId}`}>{tr('Category', 'Categoria')}</Label>
 				<OptionSelect
@@ -141,7 +161,7 @@ function CategoryForm({
 					</Button>
 				)}
 				<DialogClose render={<Button type="button" variant="outline" onClick={() => setDescriptionDraft(EMPTY_DESCRIPTION)} />}>{tr('Cancel', 'Cancelar')}</DialogClose>
-				<Button type="submit" disabled={saveDescription.isPending}>{saveDescription.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}</Button>
+				<Button type="submit" disabled={saving}>{saving ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}</Button>
 			</DialogFooter>
 		</form>
 	);

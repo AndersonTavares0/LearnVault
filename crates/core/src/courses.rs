@@ -175,24 +175,21 @@ pub fn course_source_folder(root: &Path) -> Option<String> {
 /// Maximum number of Unicode scalar values permitted in a course description.
 pub const MAX_COURSE_DESCRIPTION_CHARS: usize = 2000;
 
+/// Maximum number of Unicode scalar values permitted in a course's display title.
+pub const MAX_COURSE_TITLE_CHARS: usize = 200;
+
 /// Reads all non-empty course descriptions stored in `course_metadata`.
 pub fn list_course_descriptions(
     db: &crate::Database,
 ) -> crate::Result<std::collections::HashMap<String, String>> {
-    let mut stmt = db.connection().prepare(
-        "SELECT course_id, description FROM course_metadata WHERE description IS NOT NULL",
-    )?;
-    let rows = stmt.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })?;
-    let mut map = std::collections::HashMap::new();
-    for row in rows {
-        let (id, desc) = row?;
-        if !desc.trim().is_empty() {
-            map.insert(id, desc);
-        }
-    }
-    Ok(map)
+    list_course_text(db, "description")
+}
+
+/// Reads the titles administrators gave to courses, by course.
+pub fn list_course_titles(
+    db: &crate::Database,
+) -> crate::Result<std::collections::HashMap<String, String>> {
+    list_course_text(db, "display_title")
 }
 
 /// Sets or clears a course's admin-written description in `course_metadata`.
@@ -204,31 +201,93 @@ pub fn set_course_description(
     course_id: &str,
     description: Option<&str>,
 ) -> crate::Result<Option<String>> {
-    let id = course_id.trim();
-    if id.is_empty() || course_id.len() > 256 {
+    set_course_text(
+        db,
+        course_id,
+        "description",
+        description,
+        MAX_COURSE_DESCRIPTION_CHARS,
+    )
+}
+
+/// Sets or clears the title shown for a course. The folder keeps its name.
+///
+/// Same validation as [`set_course_description`], up to [`MAX_COURSE_TITLE_CHARS`] and on a single
+/// line. Empty or `None` goes back to the folder name.
+pub fn set_course_title(
+    db: &crate::Database,
+    course_id: &str,
+    title: Option<&str>,
+) -> crate::Result<Option<String>> {
+    if title.is_some_and(|title| title.trim().chars().any(char::is_control)) {
+        return Err(crate::Error::InvalidCourseTitle);
+    }
+    set_course_text(
+        db,
+        course_id,
+        "display_title",
+        title,
+        MAX_COURSE_TITLE_CHARS,
+    )
+    .map_err(|error| match error {
+        crate::Error::InvalidCourseDescription => crate::Error::InvalidCourseTitle,
+        other => other,
+    })
+}
+
+/// `column` is one of the two literals above, never input.
+fn list_course_text(
+    db: &crate::Database,
+    column: &'static str,
+) -> crate::Result<std::collections::HashMap<String, String>> {
+    let mut stmt = db.connection().prepare(&format!(
+        "SELECT course_id, {column} FROM course_metadata WHERE {column} IS NOT NULL"
+    ))?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut map = std::collections::HashMap::new();
+    for row in rows {
+        let (id, text) = row?;
+        if !text.trim().is_empty() {
+            map.insert(id, text);
+        }
+    }
+    Ok(map)
+}
+
+fn set_course_text(
+    db: &crate::Database,
+    course_id: &str,
+    column: &'static str,
+    text: Option<&str>,
+    max_chars: usize,
+) -> crate::Result<Option<String>> {
+    if course_id.trim().is_empty() || course_id.len() > 256 {
         return Err(crate::Error::InvalidCourseDescription);
     }
-    let normalized = description.map(str::trim).filter(|s| !s.is_empty());
-    let Some(text) = normalized else {
+    let text = text.map(str::trim).filter(|text| !text.is_empty());
+    if text.is_some_and(|text| text.chars().count() > max_chars) {
+        return Err(crate::Error::InvalidCourseDescription);
+    }
+    db.connection().execute(
+        &format!(
+            "INSERT INTO course_metadata (course_id, {column}, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT (course_id) DO UPDATE SET
+                 {column} = excluded.{column},
+                 updated_at = excluded.updated_at"
+        ),
+        rusqlite::params![course_id, text, crate::db::now_unix_seconds()],
+    )?;
+    if text.is_none() {
         db.connection().execute(
-            "DELETE FROM course_metadata WHERE course_id = ?1",
+            "DELETE FROM course_metadata
+             WHERE course_id = ?1 AND description IS NULL AND display_title IS NULL",
             [course_id],
         )?;
-        return Ok(None);
-    };
-    if text.chars().count() > MAX_COURSE_DESCRIPTION_CHARS {
-        return Err(crate::Error::InvalidCourseDescription);
     }
-    let now = crate::db::now_unix_seconds();
-    db.connection().execute(
-        "INSERT INTO course_metadata (course_id, description, updated_at)
-         VALUES (?1, ?2, ?3)
-         ON CONFLICT (course_id) DO UPDATE SET
-             description = excluded.description,
-             updated_at = excluded.updated_at",
-        rusqlite::params![course_id, text, now],
-    )?;
-    Ok(Some(text.to_owned()))
+    Ok(text.map(str::to_owned))
 }
 
 /// True when the metadata marks a reparse point (junction or symlink) on Windows.

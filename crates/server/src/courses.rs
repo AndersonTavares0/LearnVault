@@ -419,10 +419,9 @@ pub(crate) struct CourseDescriptionRequest {
     description: Option<String>,
 }
 
-#[derive(Serialize)]
-struct CourseDescriptionResponse {
-    course_id: String,
-    description: Option<String>,
+#[derive(Deserialize)]
+pub(crate) struct CourseTitleRequest {
+    title: Option<String>,
 }
 
 /// `PUT /api/admin/courses/{id}/description` — sets or clears a course's description.
@@ -432,66 +431,113 @@ pub(crate) async fn set_description(
     headers: HeaderMap,
     Json(request): Json<CourseDescriptionRequest>,
 ) -> Response {
-    let user = match authenticated_user(&state, &headers).await {
+    let saved = save_course_text(
+        state,
+        &headers,
+        &course_id,
+        "invalid_description",
+        move |db, id| {
+            learnvault_core::set_course_description(db, id, request.description.as_deref())
+        },
+    );
+    match saved.await {
+        Ok(description) => private_no_store(
+            Json(serde_json::json!({ "course_id": course_id, "description": description }))
+                .into_response(),
+        ),
+        Err(response) => *response,
+    }
+}
+
+/// `PUT /api/admin/courses/{id}/title` — sets the title shown for a course, or goes back to the
+/// folder name. The folder is not renamed.
+pub(crate) async fn set_title(
+    State(state): State<AppState>,
+    AxumPath(course_id): AxumPath<String>,
+    headers: HeaderMap,
+    Json(request): Json<CourseTitleRequest>,
+) -> Response {
+    let saved = save_course_text(
+        state,
+        &headers,
+        &course_id,
+        "invalid_title",
+        move |db, id| learnvault_core::set_course_title(db, id, request.title.as_deref()),
+    );
+    match saved.await {
+        Ok(title) => private_no_store(
+            Json(serde_json::json!({ "course_id": course_id, "title": title })).into_response(),
+        ),
+        Err(response) => *response,
+    }
+}
+
+/// Runs `save` for an administrator on a registered local or remote course.
+async fn save_course_text(
+    state: AppState,
+    headers: &HeaderMap,
+    course_id: &str,
+    invalid: &'static str,
+    save: impl FnOnce(&learnvault_core::Database, &str) -> learnvault_core::Result<Option<String>>
+    + Send
+    + 'static,
+) -> Result<Option<String>, Box<Response>> {
+    let user = match authenticated_user(&state, headers).await {
         Ok(Some(user)) => user,
-        Err(crate::StateError::Capacity) => return service_unavailable(),
-        Ok(None) | Err(_) => return status_private_no_store(StatusCode::UNAUTHORIZED),
+        Err(crate::StateError::Capacity) => return Err(Box::new(service_unavailable())),
+        Ok(None) | Err(_) => {
+            return Err(Box::new(status_private_no_store(StatusCode::UNAUTHORIZED)));
+        }
     };
-    if !same_origin(&headers) {
-        return csrf_failed();
+    if !same_origin(headers) {
+        return Err(Box::new(csrf_failed()));
     }
     if !user.is_admin {
-        return status_private_no_store(StatusCode::FORBIDDEN);
+        return Err(Box::new(status_private_no_store(StatusCode::FORBIDDEN)));
     }
     if user.must_change_credentials {
-        return credentials_required();
+        return Err(Box::new(credentials_required()));
     }
     if !state.has_blocking_capacity() {
-        return service_unavailable();
+        return Err(Box::new(service_unavailable()));
     }
 
     let database = state.database.clone().lock_owned().await;
     let Some(blocking_task) = state.try_acquire_blocking_task() else {
-        return service_unavailable();
+        return Err(Box::new(service_unavailable()));
     };
-    let state_snapshot = state.clone();
-    let target_id = course_id.clone();
-    let description = request.description;
+    let target_id = course_id.to_owned();
     match tokio::task::spawn_blocking(move || {
         let _blocking_task = blocking_task;
-        let registered = crate::study::registered_library_ids(&database, &state_snapshot)
-            .map_err(|_| DescriptionFailure::Internal)?;
+        let registered = crate::study::registered_library_ids(&database, &state)
+            .map_err(|_| CourseTextFailure::Internal)?;
         if !registered.contains(&target_id) {
-            return Err(DescriptionFailure::NotFound);
+            return Err(CourseTextFailure::NotFound);
         }
-        learnvault_core::set_course_description(&database, &target_id, description.as_deref())
-            .map_err(|error| match error {
-                learnvault_core::Error::InvalidCourseDescription => DescriptionFailure::Invalid,
-                _ => DescriptionFailure::Internal,
-            })
+        save(&database, &target_id).map_err(|error| match error {
+            learnvault_core::Error::InvalidCourseDescription
+            | learnvault_core::Error::InvalidCourseTitle => CourseTextFailure::Invalid,
+            _ => CourseTextFailure::Internal,
+        })
     })
     .await
     {
-        Ok(Ok(saved)) => private_no_store(
-            Json(CourseDescriptionResponse {
-                course_id,
-                description: saved,
-            })
-            .into_response(),
-        ),
-        Ok(Err(DescriptionFailure::NotFound)) => {
-            json_error(StatusCode::NOT_FOUND, "course_not_found")
-        }
-        Ok(Err(DescriptionFailure::Invalid)) => {
-            json_error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_description")
-        }
-        Ok(Err(DescriptionFailure::Internal)) | Err(_) => {
-            internal_error("course_description_failed")
+        Ok(Ok(saved)) => Ok(saved),
+        Ok(Err(CourseTextFailure::NotFound)) => Err(Box::new(json_error(
+            StatusCode::NOT_FOUND,
+            "course_not_found",
+        ))),
+        Ok(Err(CourseTextFailure::Invalid)) => Err(Box::new(json_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            invalid,
+        ))),
+        Ok(Err(CourseTextFailure::Internal)) | Err(_) => {
+            Err(Box::new(internal_error("course_text_failed")))
         }
     }
 }
 
-enum DescriptionFailure {
+enum CourseTextFailure {
     NotFound,
     Invalid,
     Internal,

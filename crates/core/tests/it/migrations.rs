@@ -120,12 +120,13 @@ fn version_27_database_gets_generated_subtitle_storage() -> TestResult {
     let path = dir.path().join("version-27.sqlite");
     {
         let db = Database::open(&path)?;
-        db.connection()
-            .execute_batch("DROP TABLE generated_subtitle;")?;
+        db.connection().execute_batch(
+            "ALTER TABLE course_metadata DROP COLUMN display_title; DROP TABLE generated_subtitle;",
+        )?;
         db.connection().pragma_update(None, "user_version", 27)?;
     }
     let db = Database::open(&path)?;
-    assert_eq!(db.schema_version()?, 28);
+    assert_eq!(db.schema_version()?, 29);
     assert!(db.has_current_schema()?);
     assert_eq!(count(&db, "generated_subtitle"), 0);
     Ok(())

@@ -259,6 +259,14 @@ export function useSetCourseDescription() {
 	});
 }
 
+export function useSetCourseTitle() {
+	const client = useQueryClient();
+	return useMutation({
+		mutationFn: ({ courseId, title }: { courseId: string; title: string | null }) => transport.setCourseTitle!(courseId, title),
+		onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: keys.catalog }), client.invalidateQueries({ queryKey: keys.search })])
+	});
+}
+
 export function useResetCourseOrder() {
 	const client = useQueryClient();
 	return useMutation({

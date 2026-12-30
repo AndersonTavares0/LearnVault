@@ -83,7 +83,7 @@ export function CourseManagement({ course, courseId, lessons, compact = false, c
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="min-w-60">
 					<DropdownMenuItem onClick={() => setCategorizing(true)}>
-						{canManage ? tr('Category and description', 'Categoria e descrição') : tr('Set category', 'Definir categoria')}
+						{canManage ? tr('Edit title and details', 'Editar título e detalhes') : tr('Set category', 'Definir categoria')}
 					</DropdownMenuItem>
 					{children}
 					{canManage && <>

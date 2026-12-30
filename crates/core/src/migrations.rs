@@ -1023,9 +1023,15 @@ CREATE TABLE generated_subtitle (
 
 /// Migration chain applied by [`crate::db::Database`]; index `n` takes the database from
 /// version `n` to `n + 1`.
+/// Version 29: course title shown instead of the folder name, which stays as it is on disk.
+const V29: &str = "
+ALTER TABLE course_metadata ADD COLUMN display_title TEXT
+    CHECK (display_title IS NULL OR length(display_title) <= 200);
+";
+
 pub(crate) const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24, V25, V26, V27, V28,
+    V22, V23, V24, V25, V26, V27, V28, V29,
 ];
 
 /// Schema version stored in `PRAGMA user_version` (0 when never migrated).

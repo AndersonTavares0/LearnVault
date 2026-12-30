@@ -255,6 +255,27 @@ impl DesktopState {
         Ok(())
     }
 
+    /// Sets the title shown for a course, or goes back to the folder name. The folder is not renamed.
+    pub fn set_course_title(
+        &self,
+        course_id: &str,
+        title: Option<&str>,
+    ) -> Result<Option<String>, IpcError> {
+        if self.course(course_id).is_none() {
+            return Err(IpcError::course_not_found());
+        }
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| IpcError::database_unavailable())?;
+        learnvault_core::set_course_title(&database, course_id, title).map_err(
+            |error| match error {
+                learnvault_core::Error::InvalidCourseTitle => IpcError::invalid_course_title(),
+                _ => IpcError::database_unavailable(),
+            },
+        )
+    }
+
     /// Restores the automatic order of a specific parent (`Some`) or of the whole course (`None`).
     ///
     /// It is idempotent: restoring what was already automatic returns `false`.
@@ -925,10 +946,15 @@ impl DesktopState {
             .database
             .lock()
             .map_err(|_| IpcError::database_unavailable())?;
+        let titles = learnvault_core::list_course_titles(&database)
+            .map_err(|_| IpcError::study_unavailable())?;
         let courses: Vec<(String, String)> = self
             .courses()
             .iter()
-            .map(|course| (course.id.clone(), course.title()))
+            .map(|course| {
+                let title = titles.get(&course.id).cloned();
+                (course.id.clone(), title.unwrap_or_else(|| course.title()))
+            })
             .collect();
         search::search(&database, &courses, query, limit)
     }
