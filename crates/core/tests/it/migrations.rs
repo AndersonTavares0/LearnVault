@@ -102,6 +102,7 @@ fn all_domain_tables_are_created() -> TestResult {
         "subtitle_cue",
         "subtitle_index",
         "subtitle_cue_fts",
+        "generated_subtitle",
     ] {
         let found: i64 = db.connection().query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
@@ -110,6 +111,23 @@ fn all_domain_tables_are_created() -> TestResult {
         )?;
         assert_eq!(found, 1, "a tabela {table} deve existir");
     }
+    Ok(())
+}
+
+#[test]
+fn version_27_database_gets_generated_subtitle_storage() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("version-27.sqlite");
+    {
+        let db = Database::open(&path)?;
+        db.connection()
+            .execute_batch("DROP TABLE generated_subtitle;")?;
+        db.connection().pragma_update(None, "user_version", 27)?;
+    }
+    let db = Database::open(&path)?;
+    assert_eq!(db.schema_version()?, 28);
+    assert!(db.has_current_schema()?);
+    assert_eq!(count(&db, "generated_subtitle"), 0);
     Ok(())
 }
 

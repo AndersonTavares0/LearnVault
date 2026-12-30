@@ -183,6 +183,10 @@ Environment variables and CLI flags (a flag overrides its variable):
 | `AI_BASE_URL`, `AI_MODEL` | none | unset (off) | OpenAI-compatible API and model for [AI study help](#ai-study-help). Set both or neither. |
 | `AI_API_KEY` or `AI_API_KEY_FILE` | none | unset | Optional key sent as a bearer token. The `_FILE` form reads it from a file. Setting both forms is an error. |
 | `TRUSTED_PROXY_IPS` | none | empty | Comma-separated literal IP addresses of trusted reverse proxies, used only for login throttling (see below) |
+| `FFMPEG_PATH` | none | `ffmpeg` on `PATH` | FFmpeg used for video covers, playback conversion and transcription |
+| `WHISPER_CLI_PATH` | none | unset | whisper.cpp `whisper-cli` executable. Turns on [on-demand transcription](#on-demand-transcription) together with the model |
+| `WHISPER_MODEL_PATH` | none | unset | ggml model file for `whisper-cli` |
+| `WHISPER_THREADS` | none | half of the available cores, at least 1 | Threads given to `whisper-cli`, from 1 to 256 |
 
 Creating the first administrator on a network listener requires explicit credentials. A loopback-only first start may create temporary `admin/admin` credentials. A session with a pending credential change can read `/api/me` and update credentials at `/api/account/credentials`.
 
@@ -208,6 +212,26 @@ AI_MODEL=llama3.2
 - A reverse proxy must not buffer `/api/ai/ask`. The server asks nginx not to with `X-Accel-Buffering: no`.
 
 Then grant "Use AI" to each student account; administrators always have it. See the [API reference](../reference/api.md#ai-study-help).
+
+## On-demand Transcription
+
+The server can create a subtitle track for a local lesson that has no `.vtt` or `.srt`, with
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) running on the same machine. It is off by
+default and only the environment configures it; nothing about it can be changed from the web.
+
+- Set both `WHISPER_CLI_PATH` and `WHISPER_MODEL_PATH` to existing files. Setting only one, a
+  missing file or an invalid `WHISPER_THREADS` stops the server at startup.
+- FFmpeg 6.1 or newer is required. When FFmpeg cannot run, the server starts with transcription off.
+- LearnVault does not ship whisper.cpp or any model, and the official container image does not
+  include them. A container deployment has to add a `whisper-cli` built for the image and mount the
+  model.
+- English-only models (`*.en`) ignore the requested language.
+- One job runs at a time and may take longer than the lesson itself on a CPU. A job is stopped after
+  8 hours, and a restart loses it.
+- While a job runs, the decoded audio takes about 115 MB per hour in a private directory beside the
+  database (up to 1 GiB, about nine hours of audio). It is removed when the job ends.
+- Accounts other than administrators also need the transcription permission and access to the
+  course. Finished tracks are part of the database backup and are never synchronized.
 
 ## Reverse Proxy and Login Rate Limiting
 

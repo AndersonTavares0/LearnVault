@@ -1110,6 +1110,27 @@ fn subtitle_lesson_owners_maps_subtitles_to_their_available_media() -> TestResul
 }
 
 #[test]
+fn subtitle_lesson_owners_maps_generated_cues_to_the_playable_media() -> TestResult {
+    let db = library_db()?;
+    media(&db, "video", "Module/01 - Ownership.mp4")?;
+    db.connection().execute(
+        "INSERT INTO generated_subtitle (media_id, size, mtime, content_hash, language, created_at)
+         VALUES ('video', 1024, 1_760_000_000, NULL, 'auto', 1_760_000_001)",
+        [],
+    )?;
+
+    assert_eq!(
+        subtitle_lesson_owners(&db, LIB)?.get("video"),
+        Some(&SubtitleLessonOwner {
+            media_id: "video".to_owned(),
+            path: "Module/01 - Ownership.mp4".to_owned(),
+            title: "Ownership".to_owned(),
+        })
+    );
+    Ok(())
+}
+
+#[test]
 fn subtitle_lesson_owners_matches_each_subtitle_to_its_own_media_in_a_lesson() -> TestResult {
     let db = library_db()?;
     media(&db, "part-a", "Module/Lesson/partA.mp4")?;

@@ -4,8 +4,11 @@ use std::fs;
 use std::path::Path;
 
 use learnvault_core::{
-    Database, MAX_SUBTITLE_BYTES, RemoteSubtitleRead, apply_remote_subtitle_read, index_subtitles,
-    parse_subtitle_cues, remote_subtitle_candidates, rescan, search, set_user_course_access,
+    Database, MAX_SUBTITLE_BYTES, ParsedCue, RemoteSubtitleRead, apply_remote_subtitle_read,
+    available_generated_subtitle, delete_generated_subtitle, generated_subtitle,
+    generated_subtitle_cues, index_subtitles, parse_subtitle_cues, publish_generated_subtitle,
+    remote_subtitle_candidates, render_webvtt, rescan, search, set_user_course_access,
+    transcription_source,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -25,6 +28,202 @@ fn indexed_count(db: &Database) -> i64 {
     db.connection()
         .query_row("SELECT COUNT(*) FROM subtitle_index", [], |row| row.get(0))
         .expect("subtitle_index must be readable")
+}
+
+#[test]
+fn generated_tracks_survive_rescans_and_missing_sources_then_invalidate_on_content_change()
+-> TestResult {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let original = "Course/01 Lesson/01 Video.mp4";
+    let moved = "Course/01 Lesson/Renamed Video.mp4";
+    let content = b"synthetic media content used only by this test";
+    write_file(root, original, content)?;
+    let mut db = Database::open_in_memory()?;
+    rescan(&mut db, LIB, root)?;
+    let media_id: String = db.connection().query_row(
+        "SELECT media_id FROM media WHERE relative_path = ?1",
+        [original],
+        |row| row.get(0),
+    )?;
+    let source = transcription_source(&db, &media_id)?.expect("playable local source");
+    let cues = vec![ParsedCue {
+        start_ms: 1_000,
+        end_ms: 2_000,
+        text: "synthetic searchable phrase".to_owned(),
+    }];
+    assert!(publish_generated_subtitle(&mut db, &source, "auto", &cues)?);
+    assert_eq!(generated_subtitle_cues(&db, &media_id)?, cues);
+    assert_eq!(
+        search(&db, "owner-a", false, "synthetic", 20)?
+            .subtitles
+            .len(),
+        1
+    );
+
+    // A scan does not mistake generated cues attached to media for stale sidecar cues.
+    rescan(&mut db, LIB, root)?;
+    assert!(generated_subtitle(&db, &media_id)?.is_some());
+
+    db.connection().execute(
+        "UPDATE media SET mtime = mtime + 1 WHERE media_id = ?1",
+        [&media_id],
+    )?;
+    rescan(&mut db, LIB, root)?;
+    assert!(
+        generated_subtitle(&db, &media_id)?.is_some(),
+        "a changed mtime with the same sampled content hash keeps the track"
+    );
+
+    // The scanner preserves the identity when a file is renamed, so the track follows it.
+    fs::rename(root.join(original), root.join(moved))?;
+    rescan(&mut db, LIB, root)?;
+    assert_eq!(
+        db.connection().query_row(
+            "SELECT relative_path FROM media WHERE media_id = ?1",
+            [&media_id],
+            |row| row.get::<_, String>(0),
+        )?,
+        moved
+    );
+    assert!(generated_subtitle(&db, &media_id)?.is_some());
+
+    // A missing source hides the cues but keeps the track available for a returning file.
+    fs::remove_file(root.join(moved))?;
+    rescan(&mut db, LIB, root)?;
+    assert!(available_generated_subtitle(&mut db, &media_id)?.is_none());
+    assert!(generated_subtitle(&db, &media_id)?.is_some());
+    assert!(
+        search(&db, "owner-a", false, "synthetic", 20)?
+            .subtitles
+            .is_empty()
+    );
+    write_file(root, moved, content)?;
+    rescan(&mut db, LIB, root)?;
+    assert!(available_generated_subtitle(&mut db, &media_id)?.is_some());
+    assert_eq!(
+        search(&db, "owner-a", false, "synthetic", 20)?
+            .subtitles
+            .len(),
+        1
+    );
+
+    write_file(
+        root,
+        moved,
+        b"replacement content with a different fingerprint",
+    )?;
+    rescan(&mut db, LIB, root)?;
+    assert!(generated_subtitle(&db, &media_id)?.is_none());
+    assert!(
+        search(&db, "owner-a", false, "synthetic", 20)?
+            .subtitles
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_generated_track_and_its_search_index_survive_backup_and_restore() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("course");
+    write_file(&root, "lesson.mp4", b"synthetic video")?;
+    let mut db = Database::open(dir.path().join("live.sqlite"))?;
+    rescan(&mut db, LIB, &root)?;
+    let media_id: String = db
+        .connection()
+        .query_row("SELECT media_id FROM media", [], |row| row.get(0))?;
+    let source = transcription_source(&db, &media_id)?.unwrap();
+    let cues = vec![ParsedCue {
+        start_ms: 0,
+        end_ms: 1_000,
+        text: "backed up phrase".to_owned(),
+    }];
+    assert!(publish_generated_subtitle(&mut db, &source, "en", &cues)?);
+    let backup = dir.path().join("backup.sqlite");
+    db.backup_to(&backup)?;
+
+    let restored_path = dir.path().join("restored.sqlite");
+    Database::restore_from(&backup, &restored_path)?;
+    let restored = Database::open(&restored_path)?;
+    assert_eq!(
+        generated_subtitle(&restored, &media_id)?,
+        generated_subtitle(&db, &media_id)?
+    );
+    assert_eq!(generated_subtitle_cues(&restored, &media_id)?, cues);
+    let hits = search(&restored, "owner-a", false, "backed", 20)?.subtitles;
+    assert_eq!(hits.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn rendered_webvtt_parses_back_to_the_same_cues() {
+    let cues = vec![
+        ParsedCue {
+            start_ms: 0,
+            end_ms: 1_500,
+            text: "a < b && c > d".to_owned(),
+        },
+        ParsedCue {
+            start_ms: 3_661_007,
+            end_ms: 3_662_000,
+            text: "two\nlines".to_owned(),
+        },
+    ];
+    let vtt = render_webvtt(&cues);
+    assert!(vtt.starts_with("WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n"));
+    assert!(vtt.contains("01:01:01.007 --> 01:01:02.000"));
+    assert_eq!(parse_subtitle_cues("vtt", &vtt), cues);
+}
+
+#[test]
+fn an_empty_or_changed_job_does_not_replace_a_finished_track_and_delete_removes_fts_rows()
+-> TestResult {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    write_file(root, "lesson.mp4", b"synthetic video")?;
+    let mut db = Database::open_in_memory()?;
+    rescan(&mut db, LIB, root)?;
+    let media_id: String = db.connection().query_row(
+        "SELECT media_id FROM media WHERE relative_path = 'lesson.mp4'",
+        [],
+        |row| row.get(0),
+    )?;
+    let source = transcription_source(&db, &media_id)?.unwrap();
+    let previous = vec![ParsedCue {
+        start_ms: 0,
+        end_ms: 1_000,
+        text: "previous result".to_owned(),
+    }];
+    assert!(publish_generated_subtitle(
+        &mut db, &source, "en", &previous
+    )?);
+    assert!(!publish_generated_subtitle(&mut db, &source, "pt", &[])?);
+    assert_eq!(generated_subtitle_cues(&db, &media_id)?, previous);
+
+    db.connection().execute(
+        "UPDATE media SET size = size + 1, content_hash = 'changed' WHERE media_id = ?1",
+        [&media_id],
+    )?;
+    assert!(!publish_generated_subtitle(
+        &mut db, &source, "pt", &previous
+    )?);
+    assert_eq!(generated_subtitle_cues(&db, &media_id)?, previous);
+    assert!(available_generated_subtitle(&mut db, &media_id)?.is_none());
+    assert!(generated_subtitle(&db, &media_id)?.is_none());
+
+    let refreshed = transcription_source(&db, &media_id)?.unwrap();
+    assert!(publish_generated_subtitle(
+        &mut db, &refreshed, "en", &previous
+    )?);
+    assert!(delete_generated_subtitle(&mut db, &media_id)?);
+    assert!(!delete_generated_subtitle(&mut db, &media_id)?);
+    assert!(
+        search(&db, "owner-a", false, "previous", 20)?
+            .subtitles
+            .is_empty()
+    );
+    Ok(())
 }
 
 #[test]

@@ -31,6 +31,7 @@ mod stream;
 mod study;
 mod sync;
 mod transcode;
+mod transcription;
 mod update;
 mod webdav;
 
@@ -40,7 +41,9 @@ pub use auth::{
     validate_current_password, validate_password, validate_username, verify_password,
 };
 pub use backup::{execute_backup, execute_restore};
-pub use config::{BackupOptions, Command, Config, ConfigError, RestoreOptions, parse_command};
+pub use config::{
+    BackupOptions, Command, Config, ConfigError, RestoreOptions, TranscriptionConfig, parse_command,
+};
 pub use learnvault_core::{LegacyImportOptions, LegacyImportReport, import_go_database};
 pub use state::{AppState, StateError};
 
@@ -166,6 +169,20 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/admin/media/{id}",
             axum::routing::delete(media::remove_media),
+        )
+        .route(
+            "/api/admin/media/{id}/transcription",
+            axum::routing::delete(transcription::delete_track),
+        )
+        .route(
+            "/api/media/{id}/transcription",
+            get(transcription::status)
+                .post(transcription::start)
+                .delete(transcription::cancel),
+        )
+        .route(
+            "/api/media/{id}/transcription.vtt",
+            get(transcription::track),
         )
         .route("/api/media", get(media::media).head(media::media))
         .route(
@@ -482,6 +499,12 @@ where
     // The desktop does not open this loop; it keeps using the explicit rescan.
     state.indexer.start(state.clone());
     state.start_source_refresh_default();
+    let transcriptions = state.transcriptions.clone();
+    let stopping = transcriptions.clone();
+    let shutdown = async move {
+        shutdown.await;
+        stopping.cancel_all();
+    };
     let app = with_request_limits(build_router(state), Duration::from_secs(30));
     // Stable machine-readable handoff for process-level smoke tests. It is emitted only for
     // an explicitly ephemeral listener, after the OS assigned the address and the application
@@ -492,13 +515,14 @@ where
         let _ = std::io::stdout().flush();
     }
 
-    axum::serve(
+    let served = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown)
-    .await
-    .map_err(ServeError::Serve)
+    .await;
+    transcriptions.stop().await;
+    served.map_err(ServeError::Serve)
 }
 
 #[cfg(test)]
