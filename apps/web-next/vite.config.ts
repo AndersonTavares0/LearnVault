@@ -3,10 +3,23 @@ import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
+/** Every module the roots import statically, themselves included. */
+function staticImports(roots: string[], info: (id: string) => { importedIds: string[] } | null) {
+	const seen = new Set<string>();
+	for (const queue = [...roots]; queue.length;) {
+		const id = queue.pop()!;
+		if (seen.has(id)) continue;
+		seen.add(id);
+		queue.push(...(info(id)?.importedIds ?? []));
+	}
+	return seen;
+}
+
 // Mirrors apps/web/vite.config.ts: same transport switch, shell and asset layout. Output goes to
 // local dist folders until the cutover (#340) points it at the server and desktop paths.
 export default defineConfig(({ mode }) => {
 	const desktop = mode === 'desktop' || process.env.VITE_TRANSPORT === 'desktop';
+	let signIn: Set<string> | undefined;
 	return {
 		plugins: [
 			react(),
@@ -47,11 +60,20 @@ export default defineConfig(({ mode }) => {
 			modulePreload: { polyfill: !desktop, resolveDependencies: (_file, deps, { hostType }) => (hostType === 'html' ? [] : deps) },
 			rolldownOptions: {
 				input: { '200': 'src/app.html' },
+				// Left on, this pass folds `core` and `shared` back together and sign-in downloads everything.
+				experimental: { chunkOptimization: { avoidRedundantChunkLoads: false } },
 				output: {
 					codeSplitting: {
-						// One chunk for everything the screens have in common. The server answers 503 to a static file
-						// when four are already being opened, so the page must not ask for many small ones at once.
-						groups: [{ name: 'shared', minShareCount: 2 }]
+						// Two chunks for everything the screens have in common: what sign-in needs too, and the rest.
+						// The server answers 503 once too many static files are being opened, so keep them few.
+						groups: [{
+							debugName: 'core-shared',
+							name: (id, context) => {
+								signIn ??= staticImports(['src/main.tsx', 'src/pages/login.tsx'].map((file) => fileURLToPath(new URL(file, import.meta.url))), (module) => context.getModuleInfo(module));
+								return signIn.has(id) ? 'core' : 'shared';
+							},
+							minShareCount: 2
+						}]
 					}
 				}
 			}

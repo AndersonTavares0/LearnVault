@@ -14,6 +14,16 @@ it('renders a preloaded screen without showing the fallback', async () => {
 	expect(screen.getByText('Ready')).toBeTruthy();
 });
 
+it('shares one in-flight preload between route transitions', async () => {
+	const load = vi.fn(async () => () => <p>Ready</p>);
+	const Page = lazyPage(load);
+	const first = Page.preload();
+	const second = Page.preload();
+	await Promise.all([first, second]);
+	expect(first).toBe(second);
+	expect(load).toHaveBeenCalledTimes(1);
+});
+
 it('tries a refused chunk a second time', async () => {
 	const load = vi.fn(async () => () => <p>Ready</p>).mockRejectedValueOnce(new TypeError('503'));
 	const Page = lazyPage(load);
@@ -22,12 +32,14 @@ it('tries a refused chunk a second time', async () => {
 	expect(load).toHaveBeenCalledTimes(2);
 });
 
-it('offers a reload when the chunk of a screen is gone', async () => {
+it.each(['sign-in', 'frame'])('offers a reload when a chunk is gone behind the %s boundary', async (boundary) => {
 	vi.spyOn(console, 'error').mockImplementation(() => {});
 	const Missing = lazyPage(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
 	await expect(Missing.preload()).rejects.toBeInstanceOf(PageLoadError);
-	// The sign-in branch of the real routes, with its screen replaced by the missing one.
-	const router = createMemoryRouter([{ ...routes[0], children: [{ path: '/', element: <Missing /> }] } as (typeof routes)[number]]);
+	// The real route, with its content replaced by the missing screen.
+	const shell = routes.flatMap((route) => route.children ?? []).find((route) => route.children?.some((child) => child.children?.some((page) => page.path === 'course/:courseId/*')));
+	const route = boundary === 'sign-in' ? { ...routes[0], children: [{ path: '/', element: <Missing /> }] } : { ...shell, path: '/', element: <Suspense><Missing /></Suspense>, children: [] };
+	const router = createMemoryRouter([route as (typeof routes)[number]]);
 	render(<RouterProvider router={router} />);
 	expect(await screen.findByRole('heading', { name: 'This page did not load' })).toBeTruthy();
 	expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();

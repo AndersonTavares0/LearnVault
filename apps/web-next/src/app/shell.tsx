@@ -27,14 +27,11 @@ import { playerPreferencesScope } from '@/lib/player-preferences';
 import { reviewSessionActive } from '@/lib/review-session';
 import { setProgressOutboxScope } from '@/lib/progress-outbox';
 import { subscribeToSyncPulled } from '@/lib/sync-events';
-import type { SessionBootstrap } from '@/lib/session';
-import { SESSION_EXPIRED_EVENT } from '@/lib/session-guard';
 import { pageAccount, transportKind, type User } from '@/lib/transport';
 import { setDeleteOwner } from '@/lib/undo';
 import { cn } from '@/lib/utils';
-import { QueryFailure } from '@/components/query-failure';
 import { AccountChanged } from './account-changed';
-import { invalidateSyncedQueries, keys, useCatalog, useDueFlashcardCount, useRecent, useSession, SESSION_CHANGED_KEY } from './data';
+import { invalidateSyncedQueries, keys, useCatalog, useDueFlashcardCount, useRecent, useSession } from './data';
 import { safeStorage } from './preferences';
 import { useSignOutFlow } from './sign-out';
 
@@ -178,32 +175,8 @@ function MainContent({ pathname, search, bare = false }: { pathname: string; sea
 export function AppShell() {
 	useLocale();
 	const session = useSession();
-	const location = useLocation();
-	const client = useQueryClient();
 	const user = session.data?.user;
-	const userId = user?.userId ?? null;
-	const [sessionExpired, setSessionExpired] = useState(false);
-	// A 401, a refused account or a change in another tab re-reads the session; the lines below act on the answer.
-	useEffect(() => {
-		const onExpired = () => {
-			if (!userId || !client.getQueryData<SessionBootstrap>(keys.session)?.user) return;
-			setSessionExpired(true);
-			void client.invalidateQueries({ queryKey: keys.session }, { cancelRefetch: false }).then(() => {
-				if (client.getQueryData<SessionBootstrap>(keys.session)?.user) setSessionExpired(false);
-			});
-		};
-		const onStorage = (event: StorageEvent) => { if (event.key === SESSION_CHANGED_KEY) onExpired(); };
-		window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
-		window.addEventListener('storage', onStorage);
-		return () => {
-			window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
-			window.removeEventListener('storage', onStorage);
-		};
-	}, [client, userId]);
-
-	if (session.isPending) return <p role="status" className="p-8 text-muted-foreground">{tr('Loading…', 'Carregando…')}</p>;
-	if (!user && session.data?.error) return <main id="main" className="grid min-h-dvh place-items-center p-8 text-center"><QueryFailure message={session.data.error} retry={() => void session.refetch()} /></main>;
-	if (!user) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}${location.hash}`, sessionExpired }} />;
+	if (!user) return null;
 	const account = pageAccount();
 	if (account && account !== user.userId) return <AccountChanged username={user.username} retry={() => void session.refetch()} />;
 	return <AppFrame user={user} />;

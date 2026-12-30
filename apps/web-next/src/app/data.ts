@@ -8,6 +8,7 @@ import { PLAYBACK_PREFERENCES_KEY } from '@/lib/player-preferences';
 import { studySyncSupported } from '@/lib/player';
 import { flushDeletes, pendingDeletes } from '@/lib/undo';
 import { STUDY_NOT_AVAILABLE, transport, transportKind, type Flashcard, type MediaBookmark, type MissionId, type NewPdfAnnotation, type PdfAnnotationColor, type RewardSummary, type SearchResults, type StudyProgress } from '@/lib/transport';
+import { dataSettled, preloadPages } from './pages';
 
 /** Query keys shared by every screen; invalidating one refreshes all its readers. */
 export const keys = {
@@ -34,14 +35,30 @@ export function invalidateSyncedQueries(client: QueryClient) {
 	]);
 }
 
+const sessionQuery = {
+	queryKey: keys.session,
+	queryFn: ({ client }: { client: QueryClient }) => resolveSession(() => transport.me(), transportKind, client.getQueryData<SessionBootstrap>(keys.session)?.user),
+	staleTime: Infinity,
+	retry: false
+} as const;
+
 export function useSession() {
-	return useQuery({ queryKey: keys.session, queryFn: ({ client }) => resolveSession(() => transport.me(), transportKind, client.getQueryData<SessionBootstrap>(keys.session)?.user), staleTime: Infinity, retry: false });
+	return useQuery(sessionQuery);
 }
 
+// The server revalidates the catalog by ETag; a short staleTime keeps navigation instant
+// while every mutation and every finished index run still invalidates the query.
+const catalogQuery = { queryKey: keys.catalog, queryFn: () => transport.catalog(), staleTime: 30_000 };
+
 export function useCatalog(enabled = true) {
-	// The server revalidates the catalog by ETag; a short staleTime keeps navigation instant
-	// while every mutation and every finished index run still invalidates the query.
-	return useQuery({ queryKey: keys.catalog, queryFn: () => transport.catalog(), enabled, staleTime: 30_000 });
+	return useQuery({ ...catalogQuery, enabled });
+}
+
+/** Starts the session and catalog requests at launch, so they do not wait for the chunks of the screens that read them. */
+export async function prefetchStartup(client: QueryClient): Promise<boolean> {
+	const { user } = await client.fetchQuery(sessionQuery);
+	if (user && !user.mustChangeCredentials) void client.prefetchQuery(catalogQuery);
+	return Boolean(user);
 }
 
 // The history covers the whole user: every page of the authorized study state, so a course of
@@ -154,6 +171,7 @@ export function useSignIn() {
 			client.removeQueries({ predicate: (query) => query.queryKey[0] !== keys.session[0] });
 			client.setQueryData(keys.session, { user, error: '' });
 			announceSessionChange();
+			void preloadPages(window.location.hash, () => dataSettled(client), async () => true);
 		}
 	});
 }

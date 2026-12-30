@@ -11,11 +11,16 @@ export class PageLoadError extends Error {}
 export function lazyPage<Props>(load: () => Promise<ComponentType<Props>>) {
 	type Module = { default: ComponentType<Props> };
 	let loaded: Module | null = null;
+	let loading: Promise<Module> | null = null;
 	const retry = () => new Promise((resolve) => setTimeout(resolve, 500)).then(load);
-	const preload = (): Promise<Module> => load().catch(retry).then(
-		(component) => (loaded = { default: component }),
-		(cause: unknown) => { throw new PageLoadError(cause instanceof Error ? cause.message : String(cause), { cause }); }
-	);
+	const preload = (): Promise<Module> => {
+		if (loaded) return Promise.resolve(loaded);
+		if (!loading) loading = load().catch(retry).then(
+			(component) => (loaded = { default: component }),
+			(cause: unknown) => { loading = null; throw new PageLoadError(cause instanceof Error ? cause.message : String(cause), { cause }); }
+		);
+		return loading;
+	};
 	// `lazy` reads a thenable that settles synchronously without suspending.
 	const settled = { then: (resolve: (module: Module) => void) => resolve(loaded!) } as unknown as Promise<Module>;
 	return Object.assign(lazy(() => (loaded ? settled : preload())), { preload });
