@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { basicLibrary, collectCspViolations, createTest, expectNoAxeViolations, HOME_GREETING, PASSWORD, signIn } from './web-next-support';
+import { basicLibrary, collectCspViolations, createTest, expectNoAxeViolations, HOME_GREETING, indexingFinished, PASSWORD, signIn } from './web-next-support';
 
 // Runs the React app (apps/web-next, epic #347) behind the real Rust server and its CSP.
 // Folded into server.spec.ts at cutover (#340).
@@ -99,7 +99,7 @@ test('signs in, indexes the library and resumes a lesson from My learning', asyn
 
 	await page.getByRole('link', { name: 'My learning' }).first().click();
 	await page.goto(`${origin}/#/library`);
-	await expect.poll(async () => (await (await page.request.get(`${origin}/api/indexing`)).json()).status).not.toBe('running');
+	await indexingFinished(page, origin);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	// A top-level folder registers as one course; its folders become modules.
@@ -178,7 +178,7 @@ test('opens a lesson from a search hit on a file inside its folder', async ({ pa
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await expect.poll(async () => (await (await page.request.get(`${origin}/api/indexing`)).json()).status).not.toBe('running');
+	await indexingFinished(page, origin);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 
@@ -211,7 +211,7 @@ test('Escape closes the desktop search and keeps focus in its field (issue #756)
 test('Space activates the focused Close button during flashcard review', async ({ page, origin }) => {
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await expect.poll(async () => (await (await page.request.get(`${origin}/api/indexing`)).json()).status).not.toBe('running');
+	await indexingFinished(page, origin);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	const catalog = await (await page.request.get(`${origin}/api/catalog`)).json();
@@ -363,7 +363,7 @@ test('admin settings pass axe and new accounts start with no course access', asy
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await expect.poll(async () => (await (await page.request.get(`${origin}/api/indexing`)).json()).status).not.toBe('running');
+	await indexingFinished(page, origin);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.goto(`${origin}/#/settings#users`);
@@ -500,7 +500,7 @@ test('library grid aligns course status under single- and two-line titles', asyn
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await expect.poll(async () => (await (await page.request.get(`${origin}/api/indexing`)).json()).status).not.toBe('running');
+	await indexingFinished(page, origin);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.getByRole('region', { name: 'New course folders found' }).getByRole('button', { name: 'Import', exact: true }).click();
@@ -518,7 +518,7 @@ test('library grid aligns course status under single- and two-line titles', asyn
 test('imports a course folder from the interface and refuses a folder outside the library', async ({ page, origin, libraryDir }) => {
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
-	await expect.poll(async () => (await (await page.request.get(`${origin}/api/indexing`)).json()).status).not.toBe('running');
+	await indexingFinished(page, origin);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Course', level: 3, exact: true })).toHaveCount(1);
