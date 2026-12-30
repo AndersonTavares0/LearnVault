@@ -447,7 +447,7 @@ fn ipv4_first(mut addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
 }
 
 /// Builds an SMB UNC from a resolved endpoint. `UncPath` stores the server token verbatim;
-/// smb 0.12.1's transport parser accepts both `IPv4:port` and `[IPv6]:port` tokens.
+/// the smb transport parser accepts both `IPv4:port` and `[IPv6]:port` tokens.
 fn unc_base(address: SocketAddr, share: &str) -> SourceResult<UncPath> {
     UncPath::from_str(&format!("\\\\{address}\\{share}")).map_err(|_| SourceError::NotFound)
 }
