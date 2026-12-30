@@ -46,6 +46,12 @@ export async function signInWithLessons(page: Page, origin: string, count: numbe
 	return lessons;
 }
 
+/** Marks a lesson as completed without opening it: Progress shows its study sections after the first activity. */
+export async function completeLesson(page: Page, origin: string, lesson: Lesson) {
+	const response = await page.request.post(`${origin}/api/study/completed`, { headers: { Origin: origin }, data: { media_id: lesson.mediaId, completed: true } });
+	expect(response.status()).toBe(200);
+}
+
 /** Opens a lesson and waits for its notes panel. */
 export async function openLesson(page: Page, lesson: Lesson) {
 	await page.goto(lesson.url);
