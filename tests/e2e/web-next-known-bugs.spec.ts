@@ -218,6 +218,11 @@ namesTest('an audio file with # in its name uses the audio player', async ({ pag
 	const lessons = await signInWithLessons(page, origin, 4);
 	await openLesson(page, lessons[3]);
 	await expect(page.locator('audio')).toHaveCount(1);
+	const speeds = page.getByRole('radiogroup', { name: 'Speed' });
+	await speeds.getByRole('radio', { name: '1×' }).focus();
+	await page.keyboard.press('ArrowRight');
+	await expect(speeds.getByRole('radio', { name: '1.25×' })).toBeChecked();
+	await expect(speeds.getByRole('radio', { name: '1.25×' })).toBeFocused();
 });
 
 // Only an order number is a prefix; "3D" and "30 days" keep theirs.
