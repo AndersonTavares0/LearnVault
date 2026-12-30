@@ -35,6 +35,8 @@ pub struct Config {
     /// Defines whether the server queries LearnVault's latest release. When off,
     /// no network call leaves the process.
     pub update_check: bool,
+    /// Folder of the daily database backup; `None` turns it off.
+    pub auto_backup: Option<PathBuf>,
     /// Optional AI study help; `None` unless `AI_BASE_URL` and `AI_MODEL` are set.
     pub ai: Option<Box<AiConfig>>,
     /// Optional, locally configured Whisper CLI and model. Absent unless both paths are set.
@@ -269,21 +271,13 @@ where
     };
     let update_check = match update_check {
         Some(value) => value,
-        None => match env_update_check.as_deref().map(str::trim) {
-            None | Some("") => true,
-            Some(value)
-                if value.eq_ignore_ascii_case("off") || value.eq_ignore_ascii_case("false") =>
-            {
-                false
-            }
-            Some(value)
-                if value.eq_ignore_ascii_case("on") || value.eq_ignore_ascii_case("true") =>
-            {
-                true
-            }
-            Some(_) => return Err(ConfigError::InvalidArgument),
-        },
+        None => on_unless_off(env_update_check.as_deref())?,
     };
+    let auto_backup = on_unless_off(env("LEARNVAULT_AUTO_BACKUP").as_deref())?.then(|| {
+        env("LEARNVAULT_BACKUP_DIR")
+            .filter(|value| !value.is_empty())
+            .map_or_else(|| database_path.with_file_name("backups"), PathBuf::from)
+    });
 
     let transcription = match (whisper_cli_path, whisper_model_path) {
         (None, None) => None,
@@ -337,6 +331,7 @@ where
         admin_password,
         cookie_secure,
         update_check,
+        auto_backup,
         ai: AiConfig::from_env(&env)?.map(Box::new),
         transcription,
     };
@@ -532,6 +527,20 @@ where
         backup_path,
         database_path,
     }))
+}
+
+/// A switch that is on unless the variable says `off` or `false`.
+fn on_unless_off(value: Option<&str>) -> Result<bool, ConfigError> {
+    match value.map(str::trim) {
+        None | Some("") => Ok(true),
+        Some(value) if value.eq_ignore_ascii_case("off") || value.eq_ignore_ascii_case("false") => {
+            Ok(false)
+        }
+        Some(value) if value.eq_ignore_ascii_case("on") || value.eq_ignore_ascii_case("true") => {
+            Ok(true)
+        }
+        Some(_) => Err(ConfigError::InvalidArgument),
+    }
 }
 
 fn listen_addr_from_env(host: &str, port: &str) -> Result<SocketAddr, ConfigError> {
@@ -931,6 +940,27 @@ mod tests {
         };
 
         assert!(!config.update_check);
+    }
+
+    #[test]
+    fn the_daily_backup_sits_next_to_the_database_unless_told_otherwise() {
+        let folder = |environment: &[(&str, &str)]| {
+            let environment: HashMap<_, _> = environment.iter().copied().collect();
+            let Command::Run(config) = parse_command_with_env(
+                ["learnvault-server", "--database", "/data/lv.sqlite"],
+                |key| environment.get(key).copied().map(str::to_owned),
+            )
+            .unwrap() else {
+                panic!("expected run command");
+            };
+            config.auto_backup
+        };
+        assert_eq!(folder(&[]), Some(PathBuf::from("/data/backups")));
+        assert_eq!(
+            folder(&[("LEARNVAULT_BACKUP_DIR", "/mnt/copies")]),
+            Some(PathBuf::from("/mnt/copies"))
+        );
+        assert_eq!(folder(&[("LEARNVAULT_AUTO_BACKUP", "off")]), None);
     }
 
     #[test]

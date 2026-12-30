@@ -6,6 +6,7 @@ use std::io::Write;
 
 mod ai;
 mod auth;
+mod auto_backup;
 mod avatars;
 mod backup;
 mod backup_crypto;
@@ -339,6 +340,7 @@ pub fn build_router(state: AppState) -> Router {
             axum::routing::delete(source_roots::remove),
         )
         .route("/api/admin/backup", get(backup::download_backup))
+        .route("/api/admin/backup/automatic", get(auto_backup::status))
         .route(
             "/api/admin/backup/encrypted",
             post(backup::download_encrypted_backup),
@@ -510,6 +512,7 @@ where
     // The desktop does not open this loop; it keeps using the explicit rescan.
     state.indexer.start(state.clone());
     state.start_source_refresh_default();
+    state.start_auto_backup();
     let transcriptions = state.transcriptions.clone();
     let stopping = transcriptions.clone();
     let shutdown = async move {

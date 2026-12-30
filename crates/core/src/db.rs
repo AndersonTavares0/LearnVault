@@ -7,7 +7,8 @@ use std::{
 };
 
 use rusqlite::config::DbConfig;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params, types::ValueRef};
+use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
 use crate::migrations::{SCHEMA_VERSION, migrate_to_latest, schema_version};
@@ -328,6 +329,63 @@ impl Database {
             })?;
 
         Ok(())
+    }
+
+    /// Digest of what people made: accounts, progress, notes, cards and the rest of the study data.
+    ///
+    /// Tables a scan rebuilds and sign-in sessions are left out, because they change by themselves.
+    /// A table added later counts until it is listed here.
+    pub fn study_digest(&self) -> Result<String> {
+        const DERIVED: [&str; 9] = [
+            "library",
+            "library_root",
+            "media",
+            "scan",
+            "scan_inaccessible",
+            "session",
+            "subtitle_cue",
+            "subtitle_index",
+            "sync_device",
+        ];
+        let mut names = self.conn.prepare(
+            "SELECT name FROM sqlite_schema
+             WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_fts%'
+             ORDER BY name",
+        )?;
+        let names = names
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut hasher = Sha256::new();
+        for name in names
+            .iter()
+            .filter(|name| !DERIVED.contains(&name.as_str()))
+        {
+            hasher.update(name.as_bytes());
+            let mut statement = self.conn.prepare(&format!("SELECT * FROM \"{name}\""))?;
+            let columns = statement.column_count();
+            let mut rows = statement.query([])?;
+            while let Some(row) = rows.next()? {
+                for column in 0..columns {
+                    // The tag and the length keep neighbouring values from running together.
+                    let (tag, bytes): (u8, Vec<u8>) = match row.get_ref(column)? {
+                        ValueRef::Null => (0, Vec::new()),
+                        ValueRef::Integer(value) => (1, value.to_le_bytes().to_vec()),
+                        ValueRef::Real(value) => (2, value.to_le_bytes().to_vec()),
+                        ValueRef::Text(value) => (3, value.to_vec()),
+                        ValueRef::Blob(value) => (4, value.to_vec()),
+                    };
+                    hasher.update([tag]);
+                    hasher.update((bytes.len() as u64).to_le_bytes());
+                    hasher.update(&bytes);
+                }
+            }
+        }
+        Ok(hasher
+            .finalize()
+            .iter()
+            .take(8)
+            .map(|byte| format!("{byte:02x}"))
+            .collect())
     }
 
     /// Restores a database from a backup file at `backup_path`.

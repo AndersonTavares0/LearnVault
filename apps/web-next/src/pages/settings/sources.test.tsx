@@ -10,6 +10,7 @@ const source: RemoteSource = { id: 'src-1', name: 'Cursos', url: 'https://dav.ex
 beforeEach(() => {
 	vi.spyOn(transport, 'listSources').mockResolvedValue([source]);
 });
+beforeEach(() => { vi.spyOn(transport, 'automaticBackup').mockResolvedValue({ enabled: true, keep: 7, lastBackupAt: null, lastBackupName: null, lastError: null }); });
 afterEach(() => {
 	cleanup();
 	vi.restoreAllMocks();

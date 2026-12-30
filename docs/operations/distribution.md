@@ -35,6 +35,16 @@ In the banner or in Settings → Updates, **Download update** fetches the signed
 
 Inside the Flatpak the updater is off; a new version arrives as a new bundle.
 
+### Daily Backup
+
+The server copies its database once a day to `backups` next to it, as `learnvault-auto-<unix time>-<digest>.sqlite`, and keeps the seven newest copies. A day without new study data or account changes makes no copy, so an idle server does not lose older ones. Each copy passes an integrity check before it gets its final name. Other files in the folder are never touched.
+
+Settings, Backup shows the last copy and the last failure, which is also written to stderr. A failed copy is tried again every hour.
+
+To restore one, upload it in Settings, Backup, or stop the server and run `learnvault-server restore`. Like every backup of LearnVault, it holds the database only: course files, custom covers and the list of course folders are not in it.
+
+The default folder is on the same disk as the data. Point `LEARNVAULT_BACKUP_DIR` to another disk, or copy the folder elsewhere, to survive a disk failure. In a container, the folder must be inside a mounted volume.
+
 ### Database Copy Before an Upgrade
 
 When the installed version needs a newer schema than the database file has, the server and the desktop copy the file next to itself as `<database>.backup-<old-version>-<timestamp>` (for example `learnvault.sqlite.backup-12-1763000000`) before opening it. The server's `backup` command does the same, because opening the database upgrades it. The three newest copies are kept and older ones are deleted. A failed copy does not block startup; it is written to stderr.
@@ -189,6 +199,8 @@ Environment variables and CLI flags (a flag overrides its variable):
 | `ADMIN_PASSWORD` or `ADMIN_PASSWORD_FILE` | none | unset | Initial admin password. The `_FILE` form reads the password from a file. Setting both forms is an error. There is no password flag. |
 | `COOKIE_SECURE` | `--insecure-http` | `true` | Session cookie `Secure` flag; the flag sets it to `false` for local HTTP only |
 | `LEARNVAULT_UPDATE_CHECK` | `--no-update-check` | on | Unset or blank enables checks. After trimming, `on` and `true` enable and `off` and `false` disable, case-insensitively. Other values fail startup unless the CLI flag disables checks. |
+| `LEARNVAULT_AUTO_BACKUP` | none | on | [Daily backup](#daily-backup). Takes the same values as `LEARNVAULT_UPDATE_CHECK` |
+| `LEARNVAULT_BACKUP_DIR` | none | `backups` next to the database | Folder of the daily backup. It cannot be inside a course folder |
 | `AI_BASE_URL`, `AI_MODEL` | none | unset (off) | OpenAI-compatible API and model for [AI study help](#ai-study-help). Set both or neither. |
 | `AI_API_KEY` or `AI_API_KEY_FILE` | none | unset | Optional key sent as a bearer token. The `_FILE` form reads it from a file. Setting both forms is an error. |
 | `TRUSTED_PROXY_IPS` | none | empty | Comma-separated literal IP addresses of trusted reverse proxies, used only for login throttling (see below) |

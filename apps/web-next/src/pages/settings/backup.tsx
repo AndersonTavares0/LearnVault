@@ -1,11 +1,12 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, TriangleAlert, Upload } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { keys } from '@/app/data';
 import { PasswordField } from '@/components/password-field';
+import { QueryFailure } from '@/components/query-failure';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { tr } from '@/lib/i18n';
+import { getLocale, tr } from '@/lib/i18n';
 import { href } from '@/lib/router';
 import { transport } from '@/lib/transport';
 import { cn } from '@/lib/utils';
@@ -148,11 +149,39 @@ function Restore() {
 	);
 }
 
+/** The copy the server makes every day. Only the server's configuration turns it off or moves the folder. */
+function AutomaticBackupRow() {
+	const status = useQuery({ queryKey: ['automatic-backup'], queryFn: () => transport.automaticBackup!() });
+	const data = status.data;
+	if (status.isError && !data) return <div className="py-3.5"><QueryFailure message={status.error.message} retry={() => void status.refetch()} /></div>;
+	return (
+		<SettingsRow
+			label={tr('Automatic backup', 'Backup automático')}
+			help={data && !data.enabled
+				? tr('Turned off in the server configuration.', 'Desligado na configuração do servidor.')
+				: tr(`Every day with changes, keeping the last ${data?.keep ?? 7} copies on the server. They are on the server’s disk: if it is the same disk as the data, losing it loses the copies too.`, `Todo dia em que há mudanças, guardando as últimas ${data?.keep ?? 7} cópias no servidor. Elas ficam no disco do servidor: se for o mesmo disco dos dados, perdê-lo perde também as cópias.`)}
+		>
+			{data?.enabled && (
+				<div className="min-w-0 space-y-1 text-sm sm:text-right">
+					<p>{data.lastBackupAt === null
+						? tr('No copy yet', 'Nenhuma cópia ainda')
+						: new Date(data.lastBackupAt * 1000).toLocaleString(getLocale(), { dateStyle: 'medium', timeStyle: 'short' })}</p>
+					{data.lastBackupName && <p className="font-mono text-xs break-all text-muted-foreground">{data.lastBackupName}</p>}
+					{data.lastError && <p role="alert" className="text-destructive">{data.lastError === 'backup_inside_courses'
+						? tr('The backup folder is inside a course folder. Choose another one in the server configuration.', 'A pasta de backup fica dentro de uma pasta de curso. Escolha outra na configuração do servidor.')
+						: tr('The last attempt failed. Check the free space and the permissions of the backup folder. The server tries again every hour.', 'A última tentativa falhou. Verifique o espaço livre e as permissões da pasta de backup. O servidor tenta de novo a cada hora.')}</p>}
+				</div>
+			)}
+		</SettingsRow>
+	);
+}
+
 /** Admin-only backup tools of the server: plain or encrypted download, and restore. */
 export function BackupSettings() {
 	return (
 		<div className="space-y-6">
 			<SettingsGroup>
+				<AutomaticBackupRow />
 				<SettingsRow label={tr('Database copy', 'Cópia do banco')} help={tr('A single .sqlite file. Restores without a password.', 'Um único arquivo .sqlite. Restaura sem senha.')}>
 					<a href="/api/admin/backup" download className={buttonVariants({ variant: 'outline' })}><Download />{tr('Download backup (.sqlite)', 'Baixar backup (.sqlite)')}</a>
 				</SettingsRow>
