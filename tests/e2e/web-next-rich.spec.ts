@@ -11,8 +11,9 @@ const test = createTest(async (library) => {
 	await mkdir(join(library, '01 Video'), { recursive: true });
 	// VP9 video-only WebM works both natively and through ffmpeg's `-c:v copy -f mp4` smart remux in Chromium.
 	await writeFile(join(library, '01 Video', 'Lesson.webm'), Buffer.from(TINY_VP9_WEBM_BASE64, 'base64'));
-	// A language-suffixed sidecar subtitle must reach the lesson as a selectable caption track.
+	// Language-suffixed sidecar subtitles must reach the lesson as selectable caption and transcript tracks.
 	await writeFile(join(library, '01 Video', 'Lesson.en.vtt'), 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello\n');
+	await writeFile(join(library, '01 Video', 'Lesson.pt-BR.vtt'), 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nOlá\n');
 	// A lesson that holds two videos: switching between them changes the player's source.
 	await mkdir(join(library, '03 Pair', 'Both'), { recursive: true });
 	await writeFile(join(library, '03 Pair', 'Both', 'a.webm'), Buffer.from(TINY_WEBM_BASE64, 'base64'));
@@ -91,6 +92,57 @@ test('the player has one control bar that works, keeps cinema mode and passes ax
 	await expect(page.getByLabel('Speed')).toHaveValue('1.5');
 	await expect(page.locator('video track')).toHaveCount(1);
 	expect(violations).toEqual([]);
+});
+
+test('opening a video lesson from the course does not shift the layout', async ({ page, origin }) => {
+	await openCourse(page, origin);
+	await page.addInitScript(() => {
+		const state = window as typeof window & { __cls?: number };
+		state.__cls = 0;
+		new PerformanceObserver((list) => {
+			for (const entry of list.getEntries()) {
+				const shift = entry as PerformanceEntry & { value: number; hadRecentInput: boolean };
+				if (!shift.hadRecentInput) state.__cls = (state.__cls ?? 0) + shift.value;
+			}
+		}).observe({ type: 'layout-shift' });
+	});
+	await page.reload();
+	await page.getByRole('link', { name: 'Start course' }).waitFor();
+	await page.evaluate(() => { (window as typeof window & { __cls?: number }).__cls = 0; });
+	await page.getByRole('link', { name: 'Start course' }).click();
+	await expect(page.getByRole('slider', { name: 'Seek' })).toBeVisible();
+	await page.waitForTimeout(500);
+	expect(await page.evaluate(() => (window as typeof window & { __cls?: number }).__cls ?? 0)).toBeLessThan(0.1);
+});
+
+test('the transcript switches subtitle language, keeps sidebar focus and gives cue timestamps a 44px phone target', async ({ page, origin }) => {
+	await openVideoLesson(page, origin);
+	const controls = page.getByRole('toolbar', { name: 'Player controls' });
+	await controls.getByRole('button', { name: 'Transcript' }).click();
+	const transcript = page.getByRole('complementary', { name: 'Transcript' });
+	const list = transcript.getByRole('list', { name: 'Transcript' });
+	await expect(list).toContainText('Hello');
+	await expectNoAxeViolations(page, 'lesson transcript', NO_CAPTIONS);
+	await transcript.getByRole('combobox', { name: 'Subtitle language' }).click();
+	await page.getByRole('option', { name: /PT-BR/ }).click();
+	await expect(list).toContainText('Olá');
+
+	const back = transcript.getByRole('button', { name: 'Contents' });
+	await back.focus();
+	await back.press('Enter');
+	const outline = page.getByRole('complementary', { name: 'Course outline' });
+	await expect(outline).toBeVisible();
+	await expect(outline.getByRole('button', { name: 'Transcript' })).toBeFocused();
+
+	await page.setViewportSize({ width: 375, height: 812 });
+	await page.getByRole('tab', { name: 'Transcript' }).click();
+	const sheet = page.getByRole('tabpanel');
+	const time = sheet.getByRole('button', { name: /Play from/ }).first();
+	await expect(time).toBeVisible();
+	const box = await time.boundingBox();
+	expect(box).not.toBeNull();
+	expect(box!.width).toBeGreaterThanOrEqual(44);
+	expect(box!.height).toBeGreaterThanOrEqual(44);
 });
 
 test('the player settings menu opens inside the fullscreen player', async ({ page, origin }) => {

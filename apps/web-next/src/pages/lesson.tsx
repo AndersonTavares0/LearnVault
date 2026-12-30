@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, ChevronLeft, CircleCheck, FileQuestion, PanelLeft, PanelRight, Search, Star, X } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { safeStorage } from '@/app/preferences';
 import { EmptyState } from '@/components/empty-state';
@@ -36,7 +36,7 @@ import { neighboringLessons } from '@/lib/navigation';
 import { findLessonPdf, formatFileSize } from '@/lib/pdf';
 import { findLessonText } from '@/lib/text-lesson';
 import { formatDuration, mediaAvailability, mediaPlaybackKind, selectPlayableMedia, selectPlayableSubtitle, shouldAutoAdvance, studySyncSupported, subtitleFormat, subtitleLanguage } from '@/lib/player';
-import { lessonPreferenceKey } from '@/lib/player-preferences';
+import { lessonPreferenceKey, updateLessonPreference } from '@/lib/player-preferences';
 import { normalizeForSearch } from '@/lib/search';
 import { pomodoro, resetTimer, skipTimer, startTimer } from '@/lib/pomodoro-store';
 import { findLesson, findLessonLocation, href } from '@/lib/router';
@@ -77,11 +77,9 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const tabStrip = useRef<HTMLDivElement>(null);
 	const transcriptTab = useRef<HTMLButtonElement>(null);
 	const sheetBody = useRef<HTMLDivElement>(null);
-	// From lg the lesson uses the full content width (app.css, html[data-lesson]).
-	useLayoutEffect(() => {
-		document.documentElement.dataset.lesson = '';
-		return () => { delete document.documentElement.dataset.lesson; };
-	}, []);
+	const sidebarBack = useRef<HTMLButtonElement>(null);
+	const sidebarTranscript = useRef<HTMLButtonElement>(null);
+	const focusSidebarHeader = useRef<'contents' | 'transcript' | null>(null);
 	const [time, setTime] = useState(0);
 	const [duration, setDuration] = useState(0);
 	// The PDF reader reports where it is, so the top bar can say how far the learner has read.
@@ -131,6 +129,12 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const phoneSheet = phone && !audioLesson;
 	const cinemaActive = cinema && Boolean(selectedMedia && mediaPlaybackKind(selectedMedia) === 'video');
 	const sidebarVisible = !cinemaActive && contentOpen;
+	useEffect(() => {
+		const target = focusSidebarHeader.current;
+		if (!target || !sidebarVisible) return;
+		focusSidebarHeader.current = null;
+		(target === 'transcript' ? sidebarBack.current : sidebarTranscript.current)?.focus();
+	}, [sideMode, sidebarVisible]);
 	const mediaId = pdf?.mediaId ?? text?.mediaId ?? (lesson ? lessonStudyMediaId(lesson.media, preferredMediaId) : null);
 	const hasNotes = studySyncSupported && Boolean(mediaId);
 	const completed = useMemo(() => new Set((recent.data ?? []).filter((item) => item.completed).map((item) => item.mediaId)), [recent.data]);
@@ -202,7 +206,16 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const bookmarks = useBookmarks(playableMedia ? mediaId : null);
 	const visibleBookmarks = useMemo(() => (bookmarks.data ?? []).filter((item) => !hidden.has(item.bookmarkId)), [bookmarks.data, hidden]);
 	// The transcript is the lesson's own subtitle file (.vtt or .srt), chosen the way the player chooses its track.
-	const transcriptFile = lesson ? selectPlayableSubtitle(lesson.subtitles.filter((file) => ['vtt', 'srt'].includes(subtitleFormat(file.path))), preferences.lessons[lessonPreferenceKey(courseId, lessonPath)]?.subtitleId ?? undefined, preferences.subtitleLanguage) : null;
+	// Turning captions off in the player hides the overlay; it still leaves the transcript readable here.
+	const transcriptSubtitles = lesson ? lesson.subtitles.filter((file) => ['vtt', 'srt'].includes(subtitleFormat(file.path)) && file.availability?.trim().toLowerCase() !== 'missing') : [];
+	const transcriptPreference = preferences.lessons[lessonPreferenceKey(courseId, lessonPath)]?.subtitleId;
+	const transcriptFile = selectPlayableSubtitle(transcriptSubtitles, transcriptPreference === null ? undefined : transcriptPreference, preferences.subtitleLanguage);
+	const chooseTranscript = (subtitleMediaId: string) => {
+		const chosen = transcriptSubtitles.find((file) => file.mediaId === subtitleMediaId);
+		if (!chosen) return;
+		const next = updateLessonPreference(preferences, courseId, lessonPath, { subtitleId: chosen.mediaId ?? null });
+		savePreferences({ ...next, subtitleLanguage: subtitleLanguage(chosen.name) ?? preferences.subtitleLanguage });
+	};
 
 	// One saver keeps writes ordered per lesson; every successful save updates the cache even
 	// after navigating away, and a failed or coalesced position stays in the durable outbox.
@@ -537,7 +550,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 		/>
 	) : null;
 	const transcriptPanel = hasNotes && mediaId && playableMedia ? (
-		<Transcript key={mediaId} file={transcriptFile} courseId={courseId} mediaId={mediaId} time={time} onSeek={seekTranscript} onMakeCard={makeCard} />
+		<Transcript key={mediaId} file={transcriptFile} files={transcriptSubtitles} onSelectFile={chooseTranscript} courseId={courseId} mediaId={mediaId} time={time} onSeek={seekTranscript} onMakeCard={makeCard} />
 	) : null;
 	const cardsPanel = hasCards && mediaId ? (
 		<Flashcards key={mediaId} mediaId={mediaId} courseId={courseId} currentTime={time} cardSeed={cardSeed} onSeek={!pdf && !text ? (seconds) => player.current?.seek(seconds) : undefined} />
@@ -903,7 +916,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 					<div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
 						{sideMode === 'transcript' ? (
 							<div className="flex min-w-0 items-center gap-2">
-								<Button variant="ghost" size="xs" className="-ml-2 text-muted-foreground" onClick={() => setSideMode('contents')}><ChevronLeft aria-hidden="true" />{tr('Contents', 'Conteúdo')}</Button>
+								<Button ref={sidebarBack} variant="ghost" size="xs" className="-ml-2 text-muted-foreground" onClick={() => { focusSidebarHeader.current = 'contents'; setSideMode('contents'); }}><ChevronLeft aria-hidden="true" />{tr('Contents', 'Conteúdo')}</Button>
 								<span aria-hidden="true" className="text-border-strong">/</span>
 								<span className="truncate text-sm font-medium text-foreground">{tr('Transcript', 'Transcrição')}</span>
 							</div>
@@ -915,7 +928,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						)}
 						<div className="flex shrink-0 items-center gap-1">
 							{sideMode === 'contents' && transcriptPanel && (
-								<Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setSideMode('transcript')}>{tr('Transcript', 'Transcrição')}</Button>
+								<Button ref={sidebarTranscript} variant="ghost" size="xs" className="text-muted-foreground" onClick={() => { focusSidebarHeader.current = 'transcript'; setSideMode('transcript'); }}>{tr('Transcript', 'Transcrição')}</Button>
 							)}
 							<Button variant="ghost" size="icon-xs" onClick={() => setContentOpen(false)} aria-label={tr('Close panel', 'Fechar painel')} className="shrink-0 text-muted-foreground hover:text-foreground">
 								<X className="size-4" aria-hidden="true" />

@@ -730,7 +730,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		onPreferencesChange({ ...next, subtitleLanguage: chosen ? subtitleLanguage(chosen.name) ?? preferences.subtitleLanguage : preferences.subtitleLanguage });
 	};
 	// On the picture the bar is white on a dark fade; under audio it is an ordinary card.
-	const look = cn(onVideo && 'text-white hover:bg-white/20 hover:text-white aria-pressed:bg-white/25');
+	const look = cn(onVideo && 'text-white hover:bg-white/20 hover:text-white aria-pressed:bg-white/25 focus-visible:border-white focus-visible:ring-white/80');
 	const loopText = !loop ? null : loop.b === null ? tr(`Loop from ${formatDuration(loop.a)}: set end`, `Laço de ${formatDuration(loop.a)}: marcar fim`) : tr(`Looping ${formatDuration(loop.a)}–${formatDuration(loop.b)}: clear`, `Repetindo ${formatDuration(loop.a)}–${formatDuration(loop.b)}: limpar`);
 	const cycleLoop = () => setLoop(!loop ? { a: absoluteTime(), b: null } : loop.b === null ? (absoluteTime() > loop.a + 1 ? { a: loop.a, b: absoluteTime() } : loop) : null);
 	const togglePlay = () => { const element = media.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()); };
@@ -805,7 +805,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 					const position = Number(event.target.value);
 					if (seekPointer.current === null) seek(position);
 					else setDragPosition(position);
-				}} className={cn('player-seek block h-11 min-h-11 w-full cursor-pointer disabled:cursor-default disabled:opacity-40 lg:h-5 lg:min-h-5', onVideo && 'player-seek-video')} style={{ '--p': `${total > 0 ? Math.min(100, (seekPosition / span) * 100) : 0}%`, '--buf': `${bufferedPct}%` } as React.CSSProperties} />
+				}} className={cn('player-seek block h-11 min-h-11 w-full cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-40 lg:h-5 lg:min-h-5', onVideo && 'player-seek-video focus-visible:outline-white')} style={{ '--p': `${total > 0 ? Math.min(100, (seekPosition / span) * 100) : 0}%`, '--buf': `${bufferedPct}%` } as React.CSSProperties} />
 			{loop && loop.b !== null && span > 0 && (
 				<span
 					aria-hidden="true"
@@ -826,7 +826,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 				<div className="pointer-events-none absolute inset-x-0 top-0 flex h-11 items-center">
 					{timelineMarkers.map((marker) => (
 						<button key={marker.id} type="button" onClick={() => seek(marker.positionSeconds)} style={{ left: `${(marker.positionSeconds / span) * 100}%` }}
-							className="pointer-events-auto absolute size-3 -translate-x-1/2 rounded-full border border-black/40 bg-[var(--reward-fill)] after:absolute after:-inset-3 after:content-[''] hover:scale-125 focus-visible:ring-2 focus-visible:ring-ring"
+							className={cn('pointer-events-auto absolute size-3 -translate-x-1/2 rounded-full border border-black/40 bg-[var(--reward-fill)] after:absolute after:-inset-3 after:content-[\'\'] hover:scale-125 focus-visible:ring-2', onVideo ? 'focus-visible:ring-white' : 'focus-visible:ring-ring')}
 							aria-label={tr(`Jump to timestamp: ${marker.label}`, `Ir para o marcador: ${marker.label}`)} title={marker.label} />
 					))}
 				</div>
@@ -987,7 +987,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 				<Button variant="ghost" size="icon-sm" className={look} onClick={() => seek(absoluteTime() - 10)} title={tr('Back 10 s (J)', 'Voltar 10 s (J)')} aria-keyshortcuts="ArrowLeft j"><Rewind /><span className="sr-only">{tr('Back 10s', 'Voltar 10s')}</span></Button>
 				<Button variant="ghost" size="icon-sm" className={look} onClick={() => seek(absoluteTime() + 10)} title={tr('Forward 10 s (L)', 'Avançar 10 s (L)')} aria-keyshortcuts="ArrowRight l"><FastForward /><span className="sr-only">{tr('Forward 10s', 'Avançar 10s')}</span></Button>
 				<Button variant="ghost" size="icon-sm" className={cn(look, 'max-sm:hidden')} aria-pressed={muted} onClick={toggleMute} aria-label={muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')} title={muted ? tr('Unmute (M)', 'Ativar o som (M)') : tr('Mute (M)', 'Silenciar (M)')} aria-keyshortcuts="m">{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
-				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => setPlayerVolume(Number(event.target.value))} style={{ '--p': `${muted ? 0 : volume * 100}%` } as React.CSSProperties} className={cn('player-seek hidden h-9 w-20 cursor-pointer touch:h-11 sm:block', onVideo && 'player-seek-video')} />
+				<input type="range" aria-label={tr('Volume', 'Volume')} min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => setPlayerVolume(Number(event.target.value))} style={{ '--p': `${muted ? 0 : volume * 100}%` } as React.CSSProperties} className={cn('player-seek hidden h-9 w-20 cursor-pointer touch:h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:block', onVideo && 'player-seek-video focus-visible:outline-white')} />
 				<span className="mx-0.5 text-xs max-[359px]:hidden sm:mx-2"><span className="sr-only">{tr('Time', 'Tempo')}: </span>{formatDuration(now)}{total > 0 && <span className={onVideo ? 'text-white/70' : 'text-muted-foreground'}> / {formatDuration(total)}</span>}</span>
 				<div className="ml-auto flex flex-wrap items-center justify-end">
 					{captions.src && <Button variant="ghost" size="icon-sm" className={look} aria-pressed={captionsOn} onClick={toggleCaptions} aria-label={tr('Subtitles', 'Legendas')} title={tr('Subtitles (C)', 'Legendas (C)')} aria-keyshortcuts="c"><Captions /></Button>}
@@ -996,7 +996,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 						<Button variant="ghost" size="sm" className={look} aria-pressed onClick={cycleLoop}><Repeat />{loopText}</Button>
 					)}
 					<Label htmlFor="player-speed" className="sr-only">{tr('Speed', 'Velocidade')}</Label>
-					<select id="player-speed" value={speed} title={tr('Speed ([ / ])', 'Velocidade ([ / ])')} onChange={(event) => changeSpeed(Number(event.target.value) as PlaybackSpeed)} className={cn('hidden h-9 w-12 cursor-pointer appearance-none rounded-lg bg-transparent px-1 text-center text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:h-11 sm:block sm:w-14', onVideo ? 'text-white hover:bg-white/20 [&>option]:bg-card [&>option]:text-foreground' : 'hover:bg-muted')} aria-keyshortcuts="[ ]">
+					<select id="player-speed" value={speed} title={tr('Speed ([ / ])', 'Velocidade ([ / ])')} onChange={(event) => changeSpeed(Number(event.target.value) as PlaybackSpeed)} className={cn('hidden h-9 w-12 cursor-pointer appearance-none rounded-lg bg-transparent px-1 text-center text-sm font-medium focus-visible:ring-3 focus-visible:outline-none touch:h-11 sm:block sm:w-14', onVideo ? 'text-white hover:bg-white/20 focus-visible:ring-white/80 [&>option]:bg-card [&>option]:text-foreground' : 'hover:bg-muted focus-visible:ring-ring/50')} aria-keyshortcuts="[ ]">
 						{PLAYBACK_SPEEDS.map((value) => <option key={value} value={value}>{value}×</option>)}
 					</select>
 					{settingsMenu}
@@ -1087,7 +1087,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 				<audio key={attempt} {...mediaProps}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default={captionsOn} />}</audio>
 			) : (
 				// eslint-disable-next-line jsx-a11y/media-has-caption
-				<video key={attempt} {...mediaProps} onClick={onVideoClick} onPointerUp={onVideoPointerUp} className={cn('aspect-video w-full bg-black sm:max-lg:max-h-[40svh] lg:max-h-[calc(100svh-14rem)]', controlsVisible ? 'cursor-pointer' : 'cursor-none')}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default={captionsOn} />}</video>
+				<video key={attempt} {...mediaProps} playsInline onClick={onVideoClick} onPointerUp={onVideoPointerUp} className={cn('aspect-video w-full bg-black sm:max-lg:max-h-[40svh] lg:max-h-[calc(100svh-14rem)]', controlsVisible ? 'cursor-pointer' : 'cursor-none')}>{captions.src && <track kind="captions" src={captions.src} label={tr('Subtitles', 'Legenda')} default={captionsOn} />}</video>
 			)}
 			{kind === 'video' && showLoading && (
 				<div role="status" aria-live="polite" className="pointer-events-none absolute top-1/2 left-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-black/75 px-4 py-2 text-xs font-medium text-white">

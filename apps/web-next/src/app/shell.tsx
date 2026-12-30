@@ -264,6 +264,16 @@ function AppFrame({ user }: { user: User }) {
 	// A review session is a full-screen focus layout with its own bar (Review board).
 	const focusSession = sessionOn && !locked;
 	const lessonRoute = !locked && /^\/course\/[^/]+\/.+/.test(location.pathname);
+	// The lesson layout is wider than every other page. Set it in the shell that loads with the
+	// route so the lazy lesson chunk does not shift the page after its first paint.
+	useLayoutEffect(() => {
+		const root = document.documentElement;
+		if (lessonRoute) root.dataset.lesson = '';
+		else delete root.dataset.lesson;
+		return () => {
+			delete root.dataset.lesson;
+		};
+	}, [lessonRoute]);
 	if (locked && location.pathname !== '/settings') return <Navigate to="/settings#profile" replace />;
 	return (
 		// The bar and the banners stay put and the content region owns the scroll, so the page

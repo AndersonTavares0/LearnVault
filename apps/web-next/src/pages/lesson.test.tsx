@@ -4,8 +4,10 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { studyDrafts } from '@/components/player/study-drafts';
 import { pauseTimer, pomodoro, startTimer } from '@/lib/pomodoro-store';
+import { lessonPreferenceKey, playerPreferencesKey } from '@/lib/player-preferences';
 import { clearProgressOutbox, progressOutboxKey, readProgressOutbox } from '@/lib/progress-outbox';
 import { DesktopTransport, transport, type Catalog, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
+import { chooseOption } from '@/test/choose-option';
 import { flushDeletes, setDeleteOwner } from '@/lib/undo';
 import { renderApp } from '@/test/render-app';
 
@@ -52,6 +54,38 @@ describe('lesson page', () => {
 		await act(() => router.navigate('/settings'));
 		expect(video.isConnected).toBe(false);
 		expect(video.querySelector('track')).toBeNull();
+	});
+
+	it('marks the document as a lesson route before the page paints and clears it after leaving', async () => {
+		const { router } = renderApp('/course/c/c%2FOne', { catalog });
+		expect(document.documentElement.dataset.lesson).toBe('');
+		await act(() => router.navigate('/course/c'));
+		await waitFor(() => expect(document.documentElement.dataset.lesson).toBeUndefined());
+		await act(() => router.navigate('/course/c/c%2FOne'));
+		expect(document.documentElement.dataset.lesson).toBe('');
+	});
+
+	it('switches the transcript subtitle track and stays readable when captions are off', async () => {
+		const english: FileEntry = { name: 'one.en.vtt', path: 'c/one.en.vtt', size: 1, mediaId: 'one.en.vtt', kind: 'subtitle', availability: 'available' };
+		const portuguese: FileEntry = { name: 'one.pt-BR.vtt', path: 'c/one.pt-BR.vtt', size: 1, mediaId: 'one.pt-BR.vtt', kind: 'subtitle', availability: 'available' };
+		const read = vi.spyOn(transport, 'readMediaSlice').mockImplementation(async (file) => {
+			const text = file.mediaId === english.mediaId
+				? 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nEnglish line\n'
+				: 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nPortuguese line\n';
+			return { bytes: new TextEncoder().encode(text), total: text.length };
+		});
+		const withSubtitles = { ...catalog, nodes: [{ ...catalog.nodes[0], children: [lesson('One', [media('one.mp4'), english, portuguese])] }] };
+		// Captions turned off in the player must not hide the lesson's transcript.
+		localStorage.setItem(playerPreferencesKey('http-user:u1'), JSON.stringify({ lessons: { [lessonPreferenceKey('c', 'c/One')]: { subtitleId: null } } }));
+		renderApp('/course/c/c%2FOne', { catalog: withSubtitles });
+		const toolbar = await screen.findByRole('toolbar', { name: 'Player controls' });
+		fireEvent.click(within(toolbar).getByRole('button', { name: 'Transcript' }));
+		expect(await screen.findByText('English line')).toBeTruthy();
+		await chooseOption('Subtitle language', /PT-BR · one\.pt-BR\.vtt/);
+		expect(await screen.findByText('Portuguese line')).toBeTruthy();
+		expect(read).toHaveBeenCalledWith(expect.objectContaining({ mediaId: 'one.pt-BR.vtt' }), 'c', 1_000_000);
+		const stored = JSON.parse(localStorage.getItem(playerPreferencesKey('http-user:u1'))!) as { lessons: Record<string, { subtitleId?: string | null }> };
+		expect(stored.lessons[lessonPreferenceKey('c', 'c/One')].subtitleId).toBe('one.pt-BR.vtt');
 	});
 
 	it('plays the lesson media and links to neighbouring lessons', async () => {
@@ -765,6 +799,18 @@ describe('lesson page', () => {
 			expect(screen.getByRole('complementary', { name: 'Transcript' })).toBeTruthy();
 			fireEvent.click(transcriptBtn);
 			expect(screen.getByRole('complementary', { name: 'Course outline' })).toBeTruthy();
+		});
+
+		it('keeps keyboard focus inside the sidebar header when switching between contents and transcript', async () => {
+			renderApp('/course/c/c%2FOne', { catalog });
+			const outline = await screen.findByRole('complementary', { name: 'Course outline' });
+			fireEvent.click(within(outline).getByRole('button', { name: 'Transcript' }));
+			const transcript = screen.getByRole('complementary', { name: 'Transcript' });
+			const back = within(transcript).getByRole('button', { name: 'Contents' });
+			await waitFor(() => expect(document.activeElement).toBe(back));
+			fireEvent.click(back);
+			const outlineAgain = screen.getByRole('complementary', { name: 'Course outline' });
+			await waitFor(() => expect(document.activeElement).toBe(within(outlineAgain).getByRole('button', { name: 'Transcript' })));
 		});
 
 		it('creates a card at the current player time', async () => {

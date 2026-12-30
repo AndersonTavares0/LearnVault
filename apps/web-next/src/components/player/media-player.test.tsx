@@ -33,6 +33,16 @@ afterEach(() => {
 });
 
 describe('MediaPlayer preferences', () => {
+	it('keeps video inline and gives the dark video controls a light keyboard focus indicator', async () => {
+		renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		expect(video.hasAttribute('playsinline')).toBe(true);
+		expect(screen.getByRole('button', { name: 'Play' }).className).toContain('focus-visible:ring-white/80');
+		expect(screen.getByRole('slider', { name: 'Seek' }).className).toContain('focus-visible:outline-white');
+		expect(screen.getByRole('slider', { name: 'Volume' }).className).toContain('focus-visible:outline-white');
+		expect(screen.getByRole('combobox', { name: 'Speed' }).className).toContain('focus-visible:ring-white/80');
+	});
+
 	it('remembers volume, mute and captions across lessons and sets caption size attribute', async () => {
 		renderApp('/course/c/c%2FOne', { catalog });
 		const player = await screen.findByRole('group', { name: 'Media player' });
