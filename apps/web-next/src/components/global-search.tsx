@@ -453,8 +453,8 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 			<div ref={box} onPointerDown={(event) => { if (overlay && event.target === box.current) close(true); }} role={overlay ? 'dialog' : undefined} aria-modal={overlay || undefined} aria-label={overlay ? tr('Search library and study tools', 'Buscar na biblioteca e nas ferramentas de estudo') : undefined} className={cn('relative', overlay
 				? 'fixed inset-0 z-50 flex flex-col bg-[rgba(25,29,26,.38)] p-4 lg:items-center lg:pt-[88px]'
 				: collapsed ? 'hidden' : 'hidden w-44 lg:block lg:w-full')}>
-				<div className={cn(overlay && 'w-full overflow-hidden rounded-xl bg-popover shadow-[0_30px_80px_-30px_rgba(0,0,0,.55)] lg:max-w-[720px]')}>
-				<div className={cn('relative flex items-center', overlay && 'h-14 border-b border-border lg:h-[60px]')}>
+				<div className={cn(overlay && 'w-full overflow-hidden rounded-xl bg-popover shadow-[0_30px_80px_-30px_rgba(0,0,0,.55)] max-lg:flex max-lg:max-h-full max-lg:flex-col lg:max-w-[720px]')}>
+				<div className={cn('relative flex items-center', overlay && 'h-14 shrink-0 border-b border-border lg:h-[60px]')}>
 					<Search className={cn('pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 text-muted-foreground', overlay ? 'left-4 lg:left-4.5' : 'left-3')} aria-hidden="true" />
 					<Input
 						ref={input}
@@ -505,7 +505,7 @@ export function GlobalSearch({ collapsed = false, shortcut }: { collapsed?: bool
 				{showPanel && (
 					<>
 					{ready && (
-						<div role="tablist" aria-label={tr('Search scope', 'Escopo da busca')} className="flex items-center gap-0.5 overflow-x-auto border-b border-border/60 px-3 py-2 [scrollbar-width:none]">
+						<div role="tablist" aria-label={tr('Search scope', 'Escopo da busca')} className="flex shrink-0 flex-wrap items-center gap-0.5 border-b border-border/60 px-3 py-2 lg:flex-nowrap lg:overflow-x-auto lg:[scrollbar-width:none]">
 							{tabs.map((entry) => (
 								<button key={entry.id} type="button" role="tab" aria-selected={tab === entry.id} tabIndex={-1} onClick={() => { setTab(entry.id); setActive(-1); }} className={cn('inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs whitespace-nowrap transition-colors touch:h-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', tab === entry.id ? 'bg-[var(--segment)] font-medium text-foreground' : 'text-secondary-foreground hover:text-foreground')}>
 									{entry.label}

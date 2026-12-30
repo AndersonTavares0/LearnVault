@@ -166,6 +166,23 @@ test('global search opens a subtitle cue at its timestamp without fetching media
 	await expect.poll(() => page.locator('video').evaluate((video) => video.currentTime)).toBeCloseTo(0.625, 2);
 });
 
+test('global search shows every scope filter on a phone', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 375, height: 812 });
+	await signIn(page, origin);
+	await page.getByRole('button', { name: 'Search', exact: true }).click();
+	await page.getByRole('combobox', { name: 'Search notes, courses and lessons' }).fill('guarantees');
+	const scopes = page.getByRole('tablist', { name: 'Search scope' });
+	await expect(scopes.getByRole('tab')).toHaveCount(6);
+	expect(await scopes.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+
+	const transcripts = scopes.getByRole('tab', { name: /Transcripts/ });
+	await expect(transcripts).toBeInViewport({ ratio: 1 });
+	expect((await transcripts.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+	await transcripts.click();
+	await expect(transcripts).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByRole('option', { name: /guarantees memory safety/i })).toBeVisible();
+});
+
 test('the player settings menu opens inside the fullscreen player', async ({ page, origin }) => {
 	await openVideoLesson(page, origin);
 	await page.getByRole('button', { name: 'Fullscreen' }).click();
