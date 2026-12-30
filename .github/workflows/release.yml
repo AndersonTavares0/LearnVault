@@ -362,10 +362,19 @@ jobs:
     with:
       ref: ${{ needs.validate-tag.outputs.commit_sha }}
 
+  desktop-smoke:
+    needs: [validate-tag, windows, flatpak]
+    uses: ./.github/workflows/desktop-smoke.yml
+    with:
+      ref: ${{ needs.validate-tag.outputs.commit_sha }}
+      current_tag: ${{ needs.validate-tag.outputs.tag }}
+      windows_artifact_name: release-windows
+      flatpak_artifact_name: release-linux-desktop-amd64
+
   container-approval:
     name: Approve the container image publication
-    # Every platform build must pass before anything is pushed, tagged or offered for approval.
-    needs: [validate-tag, linux, linux-arm64, windows, flatpak]
+    # Every platform build and desktop smoke check must pass before anything is pushed, tagged or offered for approval.
+    needs: [validate-tag, linux, linux-arm64, windows, flatpak, desktop-smoke]
     runs-on: ubuntu-latest
     # Waits for a reviewer approval in the `release` environment before any image is pushed.
     environment: release
@@ -664,7 +673,7 @@ jobs:
 
   publish:
     name: Publish release assets
-    needs: [validate-tag, linux, linux-arm64, windows, flatpak, container]
+    needs: [validate-tag, linux, linux-arm64, windows, flatpak, desktop-smoke, container]
     outputs:
       asset_upload_started: ${{ steps.upload-assets.outputs.started }}
     runs-on: ubuntu-latest
