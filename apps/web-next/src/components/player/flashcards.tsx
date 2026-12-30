@@ -125,6 +125,8 @@ export function Flashcards({
 		void client.invalidateQueries({ queryKey: ['flashcards', 'due'] });
 	};
 	const reviewBox = useRef<HTMLDivElement>(null);
+	const showAnswerRef = useRef<HTMLButtonElement>(null);
+	const wasInReview = useRef(false);
 	const review = useMutation({
 		mutationFn: ({ cardId, rating }: { cardId: string; rating: ReviewRating }) => transport.reviewFlashcard(cardId, rating),
 		onSuccess: (card) => {
@@ -133,7 +135,6 @@ export function Flashcards({
 			void client.invalidateQueries({ queryKey: ['flashcard-reviews', card.cardId] });
 			setRevealed(false);
 			setNow(nowSeconds());
-			requestAnimationFrame(() => reviewBox.current?.focus());
 		}
 	});
 	const [message, setMessage] = useState('');
@@ -184,6 +185,19 @@ export function Flashcards({
 	const error = review.error?.message || save.error?.message;
 	// A leftover review of a lesson whose due cards are all done goes back to the creator.
 	const inReview = reviewing && Boolean(current || review.isPending);
+	// Entry and the next card land on the action the learner can take; finishing the queue returns to the form.
+	useEffect(() => {
+		if (!inReview || revealed) return;
+		const frame = requestAnimationFrame(() => showAnswerRef.current?.focus({ preventScroll: true }));
+		return () => cancelAnimationFrame(frame);
+	}, [inReview, revealed]);
+	useEffect(() => {
+		const was = wasInReview.current;
+		wasInReview.current = inReview;
+		if (!was || inReview || !reviewing) return;
+		const frame = requestAnimationFrame(() => frontRef.current?.focus({ preventScroll: true }));
+		return () => cancelAnimationFrame(frame);
+	}, [inReview, reviewing]);
 
 	const position = form.locked === undefined ? (onSeek ? Math.floor(currentTime) : null) : form.locked;
 	const frontHasCloze = hasCloze(form.front);
@@ -212,6 +226,26 @@ export function Flashcards({
 		event?.preventDefault();
 		if (canSave) save.mutate({ cardId: form.cardId, front: form.front.trim(), back: resolvedBack, position });
 	};
+	const reveal = () => {
+		setRevealed(true);
+		requestAnimationFrame(() => reviewBox.current?.focus({ preventScroll: true }));
+	};
+	const cardTypes = [[false, tr('Front and back', 'Frente e verso')], [true, tr('Cloze', 'Lacuna')]] as const;
+	const onCardTypeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+		if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const options = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+		const currentIndex = options.findIndex((option) => option === document.activeElement);
+		if (currentIndex < 0) return;
+		const nextIndex = event.key === 'Home' ? 0
+			: event.key === 'End' ? options.length - 1
+				: (currentIndex + (event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+		const next = cardTypes[nextIndex]?.[0];
+		if (next === undefined) return;
+		options[nextIndex].focus();
+		setForm({ ...form, cloze: next });
+	};
 	// Shortcuts stay inside the panel so they never fight the player's.
 	const onKeyDown = (event: KeyboardEvent) => {
 		const typing = (event.target as HTMLElement).closest('textarea, input');
@@ -219,7 +253,7 @@ export function Flashcards({
 		if (!inReview && (event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); submit(); return; }
 		if (!inReview && event.key === 'Escape' && typing) { event.preventDefault(); replace(blank); return; }
 		if (!inReview || typing || !current || review.isPending) return;
-		if (!revealed && event.key === 'Enter') { event.preventDefault(); setRevealed(true); requestAnimationFrame(() => reviewBox.current?.focus()); }
+		if (!revealed && event.key === 'Enter') { event.preventDefault(); reveal(); }
 		else if (revealed && event.key === '1') { event.preventDefault(); review.mutate({ cardId: current.cardId, rating: 'again' }); }
 		else if (revealed && event.key === '2') { event.preventDefault(); review.mutate({ cardId: current.cardId, rating: 'hard' }); }
 		else if (revealed && event.key === '3') { event.preventDefault(); review.mutate({ cardId: current.cardId, rating: 'good' }); }
@@ -266,11 +300,11 @@ export function Flashcards({
 									</div>
 								</>
 							) : (
-								<Button onClick={() => { setRevealed(true); requestAnimationFrame(() => reviewBox.current?.focus()); }} aria-keyshortcuts="Enter">{tr('Show answer', 'Mostrar resposta')}</Button>
+								<Button ref={showAnswerRef} onClick={reveal} aria-keyshortcuts="Enter">{tr('Show answer', 'Mostrar resposta')}</Button>
 							)}
 						</div>
 					)}
-					<Button variant="outline" onClick={() => { setReviewing(false); setRevealed(false); }}>{tr('Back to the card form', 'Voltar ao novo cartão')}</Button>
+					<Button variant="outline" onClick={() => { setReviewing(false); setRevealed(false); requestAnimationFrame(() => frontRef.current?.focus({ preventScroll: true })); }}>{tr('Back to the card form', 'Voltar ao novo cartão')}</Button>
 				</section>
 			) : (
 				<form onSubmit={submit} className="space-y-3" aria-label={form.cardId ? tr('Edit card', 'Editar cartão') : tr('New card', 'Novo cartão')}>
@@ -280,9 +314,9 @@ export function Flashcards({
 							<Button type="button" variant="ghost" size="xs" className="underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current" onClick={() => { replace(aside); frontRef.current?.focus(); }}>{tr('Bring it back', 'Trazer de volta')}</Button>
 						</div>
 					)}
-					<div role="radiogroup" aria-label={tr('Card type', 'Tipo de cartão')} className="flex w-fit gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
-						{([[false, tr('Front and back', 'Frente e verso')], [true, tr('Cloze', 'Lacuna')]] as const).map(([cloze, label]) => (
-							<button key={label} type="button" role="radio" aria-checked={form.cloze === cloze} onClick={() => setForm({ ...form, cloze })} className={cn('h-8 rounded-md px-3 text-xs font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:h-11', form.cloze === cloze ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
+					<div role="radiogroup" aria-label={tr('Card type', 'Tipo de cartão')} tabIndex={-1} onKeyDown={onCardTypeKeyDown} className="flex w-fit gap-0.5 rounded-lg bg-[var(--segment)] p-0.5">
+						{cardTypes.map(([cloze, label]) => (
+							<button key={label} type="button" role="radio" aria-checked={form.cloze === cloze} tabIndex={form.cloze === cloze ? 0 : -1} onClick={() => setForm({ ...form, cloze })} className={cn('h-8 rounded-md px-3 text-xs font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:h-11', form.cloze === cloze ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
 						))}
 					</div>
 					<div className="space-y-1">
@@ -333,7 +367,7 @@ export function Flashcards({
 					<div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
 						<h2 className={caption}>{tr('In this lesson', 'Nesta aula')} <span className="tabular-nums">{all.length}</span></h2>
 						<div className="ml-auto flex flex-wrap items-center gap-x-3">
-							{due.length > 0 && !inReview && <Button variant="ghost" size="sm" className="px-2 text-xs underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current" onClick={() => setReviewing(true)}>{tr(`Review ${due.length} due`, `Revisar ${due.length} devido${due.length === 1 ? '' : 's'}`)}</Button>}
+							{due.length > 0 && !inReview && <Button variant="ghost" size="sm" className="px-2 text-xs underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current" onClick={() => { setReviewing(true); setRevealed(false); }}>{tr(`Review ${due.length} due`, `Revisar ${due.length} devido${due.length === 1 ? '' : 's'}`)}</Button>}
 							{courseId && all.length > 0 && (
 								<Link to={`/review?course=${encodeURIComponent(courseId)}`} className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-muted-foreground underline decoration-[var(--border-strong)] underline-offset-4 hover:text-foreground">
 									{tr('Open deck in Review', 'Abrir baralho em Revisão')}<ArrowUpRight className="size-3.5" aria-hidden="true" />
@@ -351,7 +385,7 @@ export function Flashcards({
 									<li key={card.cardId} className="flex items-start gap-1 py-1.5">
 										<span className={cn('mt-3 shrink-0 rounded-[5px] px-1.5 py-px text-2xs font-medium', tag.due ? 'bg-due-soft text-due-text' : 'bg-[var(--panel)] text-secondary-foreground')}>{tag.text}</span>
 										<div className="min-w-0 flex-1 space-y-0.5 px-1.5 py-2.5">
-											<CardFace text={card.front} revealed className="text-xs" />
+											<CardFace text={card.front} revealed={false} className="text-xs" />
 											{card.positionSeconds !== null && (
 												onSeek ? (
 													<button type="button" onClick={() => onSeek(card.positionSeconds!)} className="inline-flex min-h-8 items-center rounded-md hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none touch:min-h-11" aria-label={tr(`Play from ${formatDuration(card.positionSeconds)}`, `Reproduzir de ${formatDuration(card.positionSeconds)}`)}>
