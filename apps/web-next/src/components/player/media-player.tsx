@@ -21,7 +21,7 @@ import { lessonPreferenceKey, updateLessonPreference, type PlayerPreferences } f
 import { decodeText } from '@/lib/text-lesson';
 import { transport, type FileEntry, type Lesson } from '@/lib/transport';
 
-export type PlayerHandle = { seek: (seconds: number) => void; pause: () => void; play: () => void };
+export type PlayerHandle = { seek: (seconds: number) => void; pause: () => void; play: () => void; isPlaying: () => boolean };
 
 type Props = {
 	lesson: Lesson;
@@ -402,7 +402,8 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 		sink({
 			seek: (seconds) => { seekRef.current(seconds); void media.current?.play().catch(() => undefined); },
 			pause: () => media.current?.pause(),
-			play: () => { void media.current?.play().catch(() => undefined); }
+			play: () => { void media.current?.play().catch(() => undefined); },
+			isPlaying: () => Boolean(media.current && !media.current.paused)
 		});
 		return () => sink(null);
 	}, []);
@@ -603,6 +604,11 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			const next = nextSpeed(speed, event.key === '[' ? 'down' : 'up');
 			changeSpeed(next);
 			if (kind === 'video') showFeedback(`${next}×`);
+			return;
+		}
+		if (event.shiftKey && (event.key.toLowerCase() === 'n' || event.key.toLowerCase() === 'p')) {
+			if (event.key.toLowerCase() === 'n' && onNext) { event.preventDefault(); onNext(); }
+			else if (event.key.toLowerCase() === 'p' && onPrevious) { event.preventDefault(); onPrevious(); }
 			return;
 		}
 		if (event.key.toLowerCase() === 'f' && kind === 'video') { event.preventDefault(); toggleFullscreen(); return; }
@@ -1091,7 +1097,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 			data-controls-hidden={onVideo && !controlsVisible ? '' : undefined}
 			aria-label={tr('Media player', 'Player de mídia')}
 			aria-describedby="player-shortcuts"
-			aria-keyshortcuts="Space ArrowLeft ArrowRight ArrowUp ArrowDown k j l [ ] f t p c m n b 0 1 2 3 4 5 6 7 8 9 ?"
+			aria-keyshortcuts="Space ArrowLeft ArrowRight ArrowUp ArrowDown k j l [ ] f t p c m n b Shift+N Shift+P 0 1 2 3 4 5 6 7 8 9 ?"
 			className={cn(
 				'relative group/player focus-visible:ring-3 focus-visible:ring-ring',
 				kind === 'audio' ? 'rounded-lg' : 'overflow-hidden bg-black max-sm:rounded-none sm:rounded-xl',

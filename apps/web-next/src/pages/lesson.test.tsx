@@ -1433,4 +1433,108 @@ describe('lesson page', () => {
 		expect(screen.queryByRole('tab', { name: /^Timestamps/ })).toBeNull();
 	});
 
+	it('displays the next lesson title visibly on the Next button', async () => {
+		renderApp('/course/c/c%2FOne', { catalog });
+		const nextBtn = await screen.findByRole('button', { name: /^Next:/ });
+		expect(nextBtn.textContent).toContain('Two');
+		expect(nextBtn.querySelector('.sr-only')).toBeNull();
+		expect(nextBtn.getAttribute('title')).toContain('Two');
+		expect(nextBtn.getAttribute('aria-keyshortcuts')).toBe('Shift+N');
+	});
+
+	it('navigates between lessons with Shift+N and Shift+P, ignores inputs, and lists them in shortcuts dialog', async () => {
+		renderApp('/course/c/c%2FOne', { catalog });
+		const player = await screen.findByRole('group', { name: 'Media player' });
+
+		// On first lesson, Shift+P is a no-op
+		fireEvent.keyDown(player, { key: 'P', shiftKey: true });
+		expect(screen.getByRole('heading', { level: 1, name: 'One' })).toBeTruthy();
+
+		// Ignored inside an input
+		const input = document.createElement('input');
+		document.body.append(input);
+		fireEvent.keyDown(input, { key: 'N', shiftKey: true });
+		expect(screen.getByRole('heading', { level: 1, name: 'One' })).toBeTruthy();
+		input.remove();
+
+		// Listed in the shortcuts dialog
+		fireEvent.keyDown(player, { key: '?', shiftKey: true });
+		const dialog = await screen.findByRole('dialog', { name: 'Player shortcuts' });
+		expect(dialog.textContent).toContain('Next lesson');
+		expect(dialog.textContent).toContain('Previous lesson');
+		fireEvent.keyDown(dialog, { key: 'Escape' });
+
+		// Shift+N navigates to lesson Two
+		fireEvent.keyDown(player, { key: 'N', shiftKey: true });
+		expect(await screen.findByRole('heading', { level: 1, name: 'Two' })).toBeTruthy();
+
+		// On last playable lesson, Shift+N is a no-op
+		const playerTwo = await screen.findByRole('group', { name: 'Media player' });
+		fireEvent.keyDown(playerTwo, { key: 'N', shiftKey: true });
+		expect(screen.getByRole('heading', { level: 1, name: 'Two' })).toBeTruthy();
+
+		// Shift+P navigates back to lesson One (works from outside the player too)
+		fireEvent.keyDown(document.body, { key: 'P', shiftKey: true });
+		expect(await screen.findByRole('heading', { level: 1, name: 'One' })).toBeTruthy();
+	});
+
+	it('pauses playback while typing a note and resumes on save or cancel if it was playing', async () => {
+		vi.spyOn(transport, 'createNote').mockResolvedValue({ noteId: 'n1', mediaId: 'one.mp4', positionSeconds: 0, content: 'Hello', createdAt: 1, updatedAt: 1 });
+		renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		let paused = false;
+		Object.defineProperty(video, 'paused', { get: () => paused, configurable: true });
+		const pauseSpy = vi.spyOn(video, 'pause').mockImplementation(() => { paused = true; });
+		const playSpy = vi.spyOn(video, 'play').mockImplementation(async () => { paused = false; });
+
+		fireEvent.click(screen.getByRole('button', { name: 'New note' }));
+		const field = await screen.findByLabelText(/Note at/);
+		fireEvent.change(field, { target: { value: 'Hello' } });
+		expect(pauseSpy).toHaveBeenCalledTimes(1);
+		expect(paused).toBe(true);
+
+		// Closing the editor resumes playback because it was playing before typing
+		fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+		expect(playSpy).toHaveBeenCalledTimes(1);
+		expect(paused).toBe(false);
+
+		// Typing again pauses, saving resumes
+		fireEvent.click(screen.getByRole('button', { name: 'Continue draft' }));
+		const field2 = await screen.findByLabelText(/Note at/);
+		fireEvent.change(field2, { target: { value: 'Hello world' } });
+		expect(pauseSpy).toHaveBeenCalledTimes(2);
+		fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
+		await waitFor(() => expect(playSpy).toHaveBeenCalledTimes(2));
+		expect(paused).toBe(false);
+	});
+
+	it('does not auto-resume if video was already paused', async () => {
+		renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		let paused = true;
+		Object.defineProperty(video, 'paused', { get: () => paused, configurable: true });
+		const pauseSpy = vi.spyOn(video, 'pause').mockImplementation(() => { paused = true; });
+		const playSpy = vi.spyOn(video, 'play').mockImplementation(async () => { paused = false; });
+
+		fireEvent.click(screen.getByRole('button', { name: 'New note' }));
+		fireEvent.change(await screen.findByLabelText(/Note at/), { target: { value: 'Paused note' } });
+		expect(pauseSpy).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+		expect(playSpy).not.toHaveBeenCalled();
+	});
+
+	it('does not auto-pause when pauseWhileTypingNote setting is off', async () => {
+		localStorage.setItem(playerPreferencesKey('http-user:u1'), JSON.stringify({ pauseWhileTypingNote: false }));
+		renderApp('/course/c/c%2FOne', { catalog });
+		const video = await screen.findByLabelText('Lesson player: One') as HTMLVideoElement;
+		Object.defineProperty(video, 'paused', { get: () => false, configurable: true });
+		const pauseSpy = vi.spyOn(video, 'pause').mockImplementation(() => undefined);
+		const playSpy = vi.spyOn(video, 'play').mockImplementation(async () => undefined);
+		fireEvent.click(screen.getByRole('button', { name: 'New note' }));
+		fireEvent.change(await screen.findByLabelText(/Note at/), { target: { value: 'No pause' } });
+		expect(pauseSpy).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+		expect(playSpy).not.toHaveBeenCalled();
+	});
+
 });

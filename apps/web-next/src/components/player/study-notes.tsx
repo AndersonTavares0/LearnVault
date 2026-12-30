@@ -40,7 +40,7 @@ type NoteDraft = { locked: number | null; content: string };
 const NO_DRAFT: NoteDraft = { locked: null, content: '' };
 
 /** Timestamped notes for one lesson; a note's time button seeks the player when playback time exists. */
-export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCard, allNotesTo }: { mediaId: string; currentTime: number; onSeek?: (seconds: number) => void; addRequest: number; onMakeCard?: (note: Pick<StudyNote, 'content' | 'positionSeconds'>) => void; allNotesTo?: string }) {
+export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCard, allNotesTo, onTypingStart, onTypingEnd }: { mediaId: string; currentTime: number; onSeek?: (seconds: number) => void; addRequest: number; onMakeCard?: (note: Pick<StudyNote, 'content' | 'positionSeconds'>) => void; allNotesTo?: string; onTypingStart?: () => void; onTypingEnd?: () => void }) {
 	const client = useQueryClient();
 	const notes = useLessonNotes(mediaId);
 	const [draft, setDraft] = useDraft(`note:${mediaId}`, NO_DRAFT);
@@ -67,6 +67,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 	const closeEdit = (noteId: string) => {
 		rememberFocus(editEditor.current, noteId);
 		setEditing(null);
+		onTypingEnd?.();
 	};
 	const refresh = () => Promise.all([client.invalidateQueries({ queryKey: lessonNotesKey(mediaId) }), client.invalidateQueries({ queryKey: ['notes'], exact: true })]);
 	const create = useMutation({
@@ -79,6 +80,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 				return rest ? { ...value, content: rest } : NO_DRAFT;
 			});
 			setSaved(true);
+			onTypingEnd?.();
 			if (composer.current?.contains(document.activeElement) || document.activeElement === document.body) {
 				composer.current?.querySelector('textarea')?.focus();
 			}
@@ -154,7 +156,8 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 				</div>
 				<Button ref={composerToggle} type="button" variant="outline" size="sm" aria-expanded={showComposer} aria-controls={showComposer ? 'lesson-note-composer' : undefined} onClick={() => {
 					setComposerOpen(!showComposer);
-					if (!showComposer) setFocusDraft((value) => value + 1);
+					if (showComposer) onTypingEnd?.();
+					else setFocusDraft((value) => value + 1);
 				}}>
 					{!showComposer && <PenLine aria-hidden="true" />}
 					{showComposer ? tr('Close editor', 'Fechar editor') : hasDraft ? tr('Continue draft', 'Continuar rascunho') : tr('New note', 'Nova nota')}
@@ -174,6 +177,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 					value={draft.content}
 					onChange={(content) => {
 						setSaved(false);
+						onTypingStart?.();
 						setDraft((value) => ({ locked: content ? value.locked ?? draftPosition : null, content }));
 					}}
 					onKeyDown={onKeyDown}
@@ -207,7 +211,7 @@ export function StudyNotes({ mediaId, currentTime, onSeek, addRequest, onMakeCar
 							<div className="flex min-w-0 flex-col gap-1.5">
 								{editing?.id === note.noteId ? (
 									<form ref={editEditor} className="space-y-2" onSubmit={(event) => { event.preventDefault(); saveEdit(); }}>
-										<NoteEditor id={`edit-${note.noteId}`} label={tr('Note text', 'Texto da nota')} focusOnOpen rows={4} value={editing.content} onChange={(content) => setEditing({ ...editing, content })} onKeyDown={onEditKeyDown} />
+										<NoteEditor id={`edit-${note.noteId}`} label={tr('Note text', 'Texto da nota')} focusOnOpen rows={4} value={editing.content} onChange={(content) => { onTypingStart?.(); setEditing({ ...editing, content }); }} onKeyDown={onEditKeyDown} />
 										<div className="flex justify-end gap-2">
 											<Button type="button" variant="outline" onClick={() => closeEdit(note.noteId)} disabled={update.isPending}>{tr('Cancel', 'Cancelar')}</Button>
 											<Button type="submit" disabled={update.isPending || !editing.content.trim()}>{update.isPending ? tr('Saving…', 'Salvando…') : tr('Save', 'Salvar')}</Button>

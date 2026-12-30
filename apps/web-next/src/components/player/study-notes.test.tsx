@@ -20,13 +20,13 @@ const note = (noteId: string, content = `note ${noteId}`): StudyNote => ({
 	updatedAt: 100
 });
 
-function renderNotes() {
+function renderNotes(props: { onTypingStart?: () => void; onTypingEnd?: () => void } = {}) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	client.setQueryData(keys.session, { user: admin, error: '' });
 	return render(
 		<QueryClientProvider client={client}>
 			<MemoryRouter>
-				<StudyNotes mediaId="m1" currentTime={15} onSeek={vi.fn()} addRequest={0} />
+				<StudyNotes mediaId="m1" currentTime={15} onSeek={vi.fn()} addRequest={0} onTypingStart={props.onTypingStart} onTypingEnd={props.onTypingEnd} />
 				<Toaster />
 			</MemoryRouter>
 		</QueryClientProvider>
@@ -72,5 +72,43 @@ describe('lesson StudyNotes', () => {
 		fireEvent.click(screen.getByRole('button', { name: /Delete note/ }));
 		await flushDeletes();
 		await waitFor(() => expect(remove).toHaveBeenCalledWith('n1'));
+	});
+
+	it('notifies when typing starts and ends across create, close, edit cancel and save', async () => {
+		vi.spyOn(transport, 'listNotes').mockResolvedValue([note('n1', 'Initial note')]);
+		vi.spyOn(transport, 'createNote').mockResolvedValue(note('n2', 'Second note'));
+		vi.spyOn(transport, 'updateNote').mockResolvedValue(note('n1', 'Updated note'));
+		const onTypingStart = vi.fn();
+		const onTypingEnd = vi.fn();
+		renderNotes({ onTypingStart, onTypingEnd });
+
+		// New note composer: type then close editor
+		fireEvent.click(await screen.findByRole('button', { name: 'New note' }));
+		const draft = await screen.findByLabelText(/Note at/);
+		fireEvent.change(draft, { target: { value: 'Draft text' } });
+		expect(onTypingStart).toHaveBeenCalledTimes(1);
+		fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+		expect(onTypingEnd).toHaveBeenCalledTimes(1);
+
+		// Reopen and save
+		fireEvent.click(screen.getByRole('button', { name: 'Continue draft' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
+		await waitFor(() => expect(onTypingEnd).toHaveBeenCalledTimes(2));
+
+		// Edit existing note: type then cancel
+		fireEvent.click(await screen.findByRole('button', { name: /Edit note/ }));
+		const editField = await screen.findByLabelText('Note text');
+		fireEvent.change(editField, { target: { value: 'Updated note' } });
+		expect(onTypingStart).toHaveBeenCalledTimes(2);
+		fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		expect(onTypingEnd).toHaveBeenCalledTimes(3);
+
+		// Edit existing note: type then save
+		fireEvent.click(screen.getByRole('button', { name: /Edit note/ }));
+		const editField2 = await screen.findByLabelText('Note text');
+		fireEvent.change(editField2, { target: { value: 'Updated note' } });
+		expect(onTypingStart).toHaveBeenCalledTimes(3);
+		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(onTypingEnd).toHaveBeenCalledTimes(4));
 	});
 });
