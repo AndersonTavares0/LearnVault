@@ -30,10 +30,9 @@ describe('audio lesson', () => {
 		expect(within(speeds).getByRole('radio', { name: '1×', checked: true })).toBeTruthy();
 		fireEvent.click(within(speeds).getByRole('radio', { name: '1.5×' }));
 		expect(within(speeds).getByRole('radio', { name: '1.5×', checked: true })).toBeTruthy();
-		// The card lists the learner's timestamps as chapters, in time order, and the tab keeps the editable list.
+		// The card lists the learner's timestamps as chapters, in time order, and the Notes tab keeps the editable list.
 		const chapters = within(await screen.findByRole('complementary', { name: 'Chapters' }));
 		expect((await chapters.findAllByRole('button')).map((row) => row.textContent)).toEqual(['First0:30', 'Second2:00']);
-		fireEvent.click(await screen.findByRole('tab', { name: /^Chapters/ }));
 		expect(await screen.findByLabelText('Timestamp name')).toBeTruthy();
 	});
 

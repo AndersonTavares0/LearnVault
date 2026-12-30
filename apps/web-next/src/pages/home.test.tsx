@@ -179,17 +179,21 @@ describe('My learning', () => {
 		expect(screen.queryByRole('button', { name: 'Refresh courses' })).toBeNull();
 	});
 
-	it('honors the badges visibility setting on My learning', async () => {
-		const previous = appearanceStore.get();
-		try {
-			updateAppearance({ showBadges: true }, null);
-			renderApp('/', { catalog, rewards });
-			expect(await screen.findByText(/Badges \d+\/\d+/)).toBeTruthy();
-			updateAppearance({ showBadges: false }, null);
-			await waitFor(() => expect(screen.queryByText(/Badges \d+\/\d+/)).toBeNull());
-		} finally {
-			updateAppearance(previous, null);
-		}
+	it('shows the streak on My learning and leaves level, XP and badges to Progress', async () => {
+		renderApp('/', { catalog, rewards });
+		const today = within(await screen.findByRole('region', { name: 'Today' }));
+		expect(today.getByText('Streak')).toBeTruthy();
+		expect(today.queryByText(/Level|XP|Badges/)).toBeNull();
+	});
+
+	it('does not repeat the course of the hero on the shelf', async () => {
+		renderApp('/', { catalog, rewards, recent: [] });
+		const hero = await screen.findByRole('heading', { name: /Start here/ });
+		const shelf = within(screen.getByRole('region', { name: 'On the shelf' }));
+		const shown = shelf.queryAllByRole('link').map((link) => link.getAttribute('href')).filter((to) => to?.startsWith('/course/'));
+		expect(shown).toHaveLength(catalog.nodes.length - 1);
+		const course = catalog.nodes.find((node) => hero.textContent?.includes(node.title))!;
+		expect(shown).not.toContain(`/course/${course.courseId}`);
 	});
 
 	it('opens the import dialog, says files stay read-only and closes on cancel', async () => {
@@ -206,7 +210,7 @@ describe('My learning', () => {
 		setLocale('pt-BR');
 		renderApp('/', { catalog, rewards });
 		const today = await screen.findByRole('region', { name: 'Hoje' });
-		expect(today.textContent).toContain('Emblemas');
+		expect(today.textContent).toContain('Sequência');
 		expect(within(today).getByText('Meta da semana')).toBeTruthy();
 		expect(within(today).getByRole('list', { name: '1 de 7 dias estudados nesta semana' })).toBeTruthy();
 		expect(today.textContent).not.toContain('conq.');
@@ -289,9 +293,6 @@ describe('Sign in', () => {
 		expect(screen.queryByRole('complementary', { name: 'Your habit and bookmarks' })).toBeNull();
 		expect(screen.queryByRole('list', { name: 'Your habit' })).toBeNull();
 		expect(library.nextElementSibling).toBeNull();
-		expect(within(today).getByText(/Level 1/)).toBeTruthy();
-		expect(within(today).getByText(/10 XP/)).toBeTruthy();
-		expect(within(today).getByText(/Badges 1\/6/)).toBeTruthy();
 		expect(today.contains(bookmarks)).toBe(false);
 		expect(today.compareDocumentPosition(bookmarks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(within(today).getByRole('link', { name: 'Progress' }).getAttribute('href')).toBe('/progress');
@@ -307,21 +308,19 @@ describe('Sign in', () => {
 		expect(within(resume).getByRole('progressbar', { name: '0 of 3 lessons' })).toBeTruthy();
 		const today = screen.getByRole('region', { name: 'Today' });
 		expect(resume.compareDocumentPosition(today) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		for (const text of ['Weekly goal', 'Streak', /Level 1/, /Badges 1\/6/]) expect(within(today).getByText(text)).toBeTruthy();
+		for (const text of ['Weekly goal', 'Streak']) expect(within(today).getByText(text)).toBeTruthy();
 		expect(within(today).getByRole('link', { name: 'Progress' })).toBeTruthy();
 	});
 
 	it('keeps Today cards due visible when every habit setting is off', async () => {
 		const previous = appearanceStore.get();
 		try {
-			updateAppearance({ showGoal: false, showStreak: false, showXp: false, showBadges: false }, null);
+			updateAppearance({ showGoal: false, showStreak: false }, null);
 			renderApp('/', { catalog, rewards });
 			await screen.findByRole('region', { name: 'On the shelf' });
 			const today = screen.getByRole('region', { name: 'Today' });
 			expect(within(today).queryByText('Weekly goal')).toBeNull();
 			expect(within(today).queryByText('Streak')).toBeNull();
-			expect(within(today).queryByText(/Level 1/)).toBeNull();
-			expect(within(today).queryByText(/Badges/)).toBeNull();
 		} finally {
 			updateAppearance(previous, null);
 		}

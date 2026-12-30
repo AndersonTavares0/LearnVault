@@ -120,8 +120,6 @@ export function AppearanceSettings() {
 						<SwitchCard label={tr('Continue learning row', 'Linha “Continuar estudando”')} checked={value.showContinue} onChange={(showContinue) => change({ showContinue })} />
 						<SwitchCard label={tr('Weekly goal', 'Meta semanal')} checked={value.showGoal} onChange={(showGoal) => change({ showGoal })} />
 						<SwitchCard label={tr('Streak', 'Sequência')} checked={value.showStreak} onChange={(showStreak) => change({ showStreak })} />
-						<SwitchCard label={tr('Level and XP', 'Nível e XP')} checked={value.showXp} onChange={(showXp) => change({ showXp })} />
-						<SwitchCard label={tr('Badges', 'Emblemas')} checked={value.showBadges} onChange={(showBadges) => change({ showBadges })} />
 						<SwitchCard label={tr('Bookmarks', 'Favoritos')} checked={value.showBookmarks} onChange={(showBookmarks) => change({ showBookmarks })} />
 						<SwitchCard label={tr('Course progress bars', 'Barras de progresso nos cursos')} checked={value.showProgress} onChange={(showProgress) => change({ showProgress })} />
 						<SwitchCard label={tr('Course categories', 'Categorias dos cursos')} checked={value.showCategories} onChange={(showCategories) => change({ showCategories })} />

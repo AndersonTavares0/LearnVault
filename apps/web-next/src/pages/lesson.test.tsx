@@ -45,6 +45,14 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+/** Autoplay is an option of the player's settings menu. */
+async function toggleAutoplay() {
+	fireEvent.click(await screen.findByRole('button', { name: 'Player settings' }));
+	fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Autoplay next' }));
+	fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+	await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+}
+
 describe('lesson page', () => {
 	it('takes the caption track out of the discarded player, so the browser can free the page', async () => {
 		const subtitle: FileEntry = { name: 'one.vtt', path: 'c/one.vtt', size: 1, mediaId: 'one.vtt', kind: 'subtitle', availability: 'available' };
@@ -99,7 +107,7 @@ describe('lesson page', () => {
 		const outline = within(screen.getByRole('complementary', { name: 'Course outline' }));
 		expect(await outline.findByRole('link', { name: /Two/ })).toBeTruthy();
 		expect(outline.getByText('0 of 2 video lessons done')).toBeTruthy();
-		expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Notes 0', 'Cards 0', 'Contents', 'Overview', 'Timestamps 0', 'Transcript']);
+		expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Contents', 'Notes 0', 'Cards 0', 'Overview', 'Transcript']);
 	});
 
 	it('opens the shortcut cheat sheet with ? anywhere except while typing', async () => {
@@ -291,7 +299,7 @@ describe('lesson page', () => {
 	it('counts down to the next lesson when auto-advance is on', async () => {
 		vi.spyOn(transport, 'setCompleted').mockImplementation(async (id, completed) => progress(id, completed));
 		const { router } = renderApp('/course/c/c%2FOne', { catalog });
-		fireEvent.click(await screen.findByRole('checkbox', { name: 'Autoplay next' }));
+		await toggleAutoplay();
 		vi.useFakeTimers();
 		fireEvent.ended(screen.getByLabelText('Lesson player: One'));
 		expect(screen.getByText('Starts in 5 s')).toBeTruthy();
@@ -302,11 +310,10 @@ describe('lesson page', () => {
 
 	it('cancels a pending advance when autoplay is turned off', async () => {
 		renderApp('/course/c/c%2FOne', { catalog });
-		const autoplay = await screen.findByRole('checkbox', { name: 'Autoplay next' });
-		fireEvent.click(autoplay);
+		await toggleAutoplay();
 		fireEvent.ended(screen.getByLabelText('Lesson player: One'));
 		expect(screen.getByText('Starts in 5 s')).toBeTruthy();
-		fireEvent.click(autoplay);
+		await toggleAutoplay();
 		expect(screen.queryByText('Starts in 5 s')).toBeNull();
 		expect(screen.getByRole('heading', { level: 1, name: 'One' })).toBeTruthy();
 	});
@@ -314,10 +321,10 @@ describe('lesson page', () => {
 	it('stops counting down when the learner starts writing', async () => {
 		vi.spyOn(transport, 'setCompleted').mockImplementation(async (id, completed) => progress(id, completed));
 		const { router } = renderApp('/course/c/c%2FOne', { catalog });
-		fireEvent.click(await screen.findByRole('checkbox', { name: 'Autoplay next' }));
+		await toggleAutoplay();
 		fireEvent.click(await screen.findByRole('button', { name: 'New note' }));
 		const note = await screen.findByLabelText('Note at 0:00');
-		screen.getByRole('checkbox', { name: 'Autoplay next' }).focus();
+		note.blur();
 		vi.useFakeTimers();
 		fireEvent.ended(screen.getByLabelText('Lesson player: One'));
 		await act(async () => { vi.advanceTimersByTime(1000); });
@@ -1309,11 +1316,10 @@ describe('lesson page', () => {
 			});
 			const remove = vi.spyOn(transport, 'deleteBookmark').mockResolvedValue(undefined);
 			renderApp('/course/c/c%2FOne', { catalog });
-			fireEvent.click(await screen.findByRole('tab', { name: /Timestamps/ }));
 			fireEvent.change(await screen.findByLabelText('Timestamp name'), { target: { value: 'Intro' } });
 			fireEvent.click(screen.getByRole('button', { name: /^Mark 0:00/ }));
 			await waitFor(() => expect(create).toHaveBeenCalledWith('one.mp4', 0, 'Intro'));
-			expect(await within(screen.getByRole('tabpanel', { name: /Timestamps/ })).findByText('Intro')).toBeTruthy();
+			expect(await within(screen.getByRole('region', { name: /^Timestamps/ })).findByText('Intro')).toBeTruthy();
 			fireEvent.click(screen.getByRole('button', { name: 'Delete timestamp: Intro' }));
 			expect(remove).not.toHaveBeenCalled();
 			expect(await screen.findByText('Timestamp deleted')).toBeTruthy();
@@ -1325,7 +1331,7 @@ describe('lesson page', () => {
 
 	it('advances to the next lesson on schedule even while the Pomodoro timer ticks every second', async () => {
 		const { router } = renderApp('/course/c/c%2FOne', { catalog });
-		fireEvent.click(await screen.findByRole('checkbox', { name: 'Autoplay next' }));
+		await toggleAutoplay();
 		vi.useFakeTimers();
 		act(() => { startTimer(); });
 		fireEvent.ended(screen.getByLabelText('Lesson player: One'));
@@ -1430,7 +1436,7 @@ describe('lesson page', () => {
 		expect(screen.getByRole('tab', { name: /^Cards/ })).toBeTruthy();
 		fireEvent.click(await screen.findByRole('button', { name: 'New note' }));
 		expect(await screen.findByLabelText('Note text')).toBeTruthy();
-		expect(screen.queryByRole('tab', { name: /^Timestamps/ })).toBeNull();
+		expect(screen.queryByRole('heading', { name: /^Timestamps/ })).toBeNull();
 	});
 
 	it('displays the next lesson title visibly on the Next button', async () => {

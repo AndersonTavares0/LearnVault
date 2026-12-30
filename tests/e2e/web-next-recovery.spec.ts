@@ -17,7 +17,7 @@ const test = createTest(async (course) => {
 
 for (const [route, dependency, message, recovered] of [
 	['library', '**/api/catalog', 'Could not load your library.', 'Library'],
-	['history', '**/api/study/**', 'Could not load your history.', 'Watch history'],
+	['history', '**/api/study/**', 'Could not load your history.', 'Progress'],
 	['notes', '**/api/catalog', 'Could not load your notebook.', 'Notes'],
 	['review', '**/api/catalog', 'Could not load your review cards.', 'Review']
 ] as const) {
@@ -28,7 +28,9 @@ for (const [route, dependency, message, recovered] of [
 		await page.reload();
 		await expect(page.getByRole('alert').filter({ hasText: message })).toBeVisible();
 		await page.unroute(dependency);
-		await page.getByRole('button', { name: 'Try again' }).click();
+		// Progress has other sections that failed too, each with its own retry.
+		const failed = route === 'history' ? page.getByRole('region', { name: 'Watch history' }) : page;
+		await failed.getByRole('button', { name: 'Try again' }).click();
 		await expect(page.getByRole('heading', { level: 1, name: recovered })).toBeVisible();
 		await expect(page.getByRole('alert').filter({ hasText: message })).toHaveCount(0);
 	});

@@ -47,7 +47,9 @@ test('a note being written survives a visit to another lesson', async ({ page, o
 test('autoplay does not leave the lesson while a note is being written', async ({ page, origin }) => {
 	const [lesson] = await signInWithLessons(page, origin, 2);
 	await openLesson(page, lesson);
-	await page.locator('label', { hasText: 'Autoplay next' }).click();
+	await page.getByRole('button', { name: 'Player settings' }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'Autoplay next' }).click();
+	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'New note', exact: true }).click();
 	await page.locator('#note-draft').fill('Still typing');
 	await playToEnd(page);

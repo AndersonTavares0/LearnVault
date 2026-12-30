@@ -36,26 +36,26 @@ describe('Bookmarks undo delete', () => {
 	it('hides the timestamp immediately, updates the count, and restores it on Undo without calling the server', async () => {
 		const del = vi.spyOn(transport, 'deleteBookmark').mockResolvedValue(undefined);
 		renderApp('/course/c/c%2FOne', { catalog });
-		fireEvent.click(await screen.findByRole('tab', { name: /Timestamps 1/ }));
+		await screen.findByRole('heading', { name: 'Timestamps 1' });
 		expect(await screen.findByText('Key moment')).toBeTruthy();
 
 		fireEvent.click(screen.getByRole('button', { name: 'Delete timestamp: Key moment' }));
 		expect(screen.queryByRole('alertdialog')).toBeNull();
 		expect(screen.queryByText('Key moment')).toBeNull();
-		expect(screen.getByRole('tab', { name: /Timestamps 0/ })).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'Timestamps 0' })).toBeTruthy();
 		expect(await screen.findByText('Timestamp deleted')).toBeTruthy();
 		expect(del).not.toHaveBeenCalled();
 
 		fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
 		expect(await screen.findByText('Key moment')).toBeTruthy();
-		expect(screen.getByRole('tab', { name: /Timestamps 1/ })).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'Timestamps 1' })).toBeTruthy();
 		expect(del).not.toHaveBeenCalled();
 	});
 
 	it('commits the deletion when flushed and removes it from the cache', async () => {
 		const del = vi.spyOn(transport, 'deleteBookmark').mockResolvedValue(undefined);
 		renderApp('/course/c/c%2FOne', { catalog });
-		fireEvent.click(await screen.findByRole('tab', { name: /Timestamps 1/ }));
+		await screen.findByRole('heading', { name: 'Timestamps 1' });
 		await screen.findByText('Key moment');
 
 		fireEvent.click(screen.getByRole('button', { name: 'Delete timestamp: Key moment' }));

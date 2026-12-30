@@ -4,8 +4,8 @@ import { ACCENT_PRESETS, applyAppearance, appearanceStore, DEFAULT_APPEARANCE, S
 describe('appearance', () => {
 	it('falls back to the defaults for anything missing or invalid', () => {
 		expect(parseAppearance(null)).toEqual(DEFAULT_APPEARANCE);
-		expect(parseAppearance({ accent: 'red', radius: 'huge', showXp: 'yes' })).toEqual(DEFAULT_APPEARANCE);
-		expect(parseAppearance({ accent: '#c2185b', radius: 'round', showXp: false })).toMatchObject({ accent: '#C2185B', radius: 'round', showXp: false });
+		expect(parseAppearance({ accent: 'red', radius: 'huge', showStreak: 'yes' })).toEqual(DEFAULT_APPEARANCE);
+		expect(parseAppearance({ accent: '#c2185b', radius: 'round', showStreak: false })).toMatchObject({ accent: '#C2185B', radius: 'round', showStreak: false });
 	});
 
 	it('reads unreadable storage as the defaults', () => {

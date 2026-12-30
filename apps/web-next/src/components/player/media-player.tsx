@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { Bookmark, Captions, Check, Clapperboard, Download, ExternalLink, Gauge, Keyboard, Loader2, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, RotateCcw, RotateCw, ScrollText, Settings, TriangleAlert, VideoOff, Volume2, VolumeX, Zap } from 'lucide-react';
+import { Bookmark, Captions, Check, Clapperboard, Download, ExternalLink, Gauge, Keyboard, Loader2, Maximize, Minimize, Pause, PictureInPicture2, Play, Repeat, Rewind, FastForward, RotateCcw, RotateCw, ScrollText, Settings, SkipForward, TriangleAlert, VideoOff, Volume2, VolumeX, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Link } from 'react-router';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AudioStage } from '@/components/player/audio-stage';
@@ -896,6 +896,11 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 						{muted ? <VolumeX className="size-4" aria-hidden="true" /> : <Volume2 className="size-4" aria-hidden="true" />}
 						<span>{muted ? tr('Unmute', 'Ativar o som') : tr('Mute', 'Silenciar')}</span>
 					</DropdownMenuItem>
+				)}
+				{onNext && (
+					<DropdownMenuCheckboxItem checked={preferences.autoNext} onCheckedChange={(autoNext) => onPreferencesChange({ ...preferences, autoNext })} className="focus:bg-white/10 focus:text-white">
+						<SkipForward className="size-4" aria-hidden="true" />{tr('Autoplay next', 'Próxima automática')}
+					</DropdownMenuCheckboxItem>
 				)}
 				<DropdownMenuItem onClick={cycleLoop} className="focus:bg-white/10 focus:text-white">
 					<Repeat className="size-4" aria-hidden="true" />

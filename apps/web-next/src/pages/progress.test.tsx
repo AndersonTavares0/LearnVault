@@ -56,13 +56,26 @@ describe('progress', () => {
 		expect(screen.getByText('0 min')).toBeTruthy();
 	});
 
-	it('lists the courses under way in a compact table with the watch history link, and the study days heatmap', async () => {
+	it('waits for the first activity before showing study days, missions, level and badges', async () => {
+		const fresh: RewardSummary = { ...rewards, xp: 0, completedLessons: 0, missions: rewards.missions.map((mission) => ({ ...mission, progress: 0 })), study: { ...rewards.study, currentStreak: 0, longestStreak: 0, weekActiveDays: 0, activeDaysYear: [] } };
+		renderApp('/progress', { catalog, rewards: fresh });
+		expect(await screen.findByRole('heading', { name: 'Weekly goal' })).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'Watch history' })).toBeTruthy();
+		for (const name of ['Study days', 'Today’s missions', /^Level/]) expect(screen.queryByRole('heading', { name })).toBeNull();
+	});
+
+	it('keeps the watch history when the rewards cannot be loaded', async () => {
+		vi.spyOn(transport, 'rewardSummary').mockRejectedValue(new Error('offline'));
+		renderApp('/progress', { catalog, recent: [done('a')] });
+		expect(await screen.findByRole('list', { name: 'Watched lessons' })).toBeTruthy();
+	});
+
+	it('lists the courses under way in a compact table and the study days heatmap', async () => {
 		renderApp('/progress', { catalog, rewards, recent: [done('a')] });
 		const courses = within(await screen.findByRole('region', { name: 'Courses' }));
 		const courseLink = courses.getByRole('link', { name: 'Rust' });
 		expect(courseLink.getAttribute('href')).toBe('/course/rust');
 		expect(courseLink.className).toContain('focus-visible:ring-');
-		expect(courses.getByRole('link', { name: 'Watch history' }).getAttribute('href')).toBe('/history');
 		const row = courses.getByRole('row', { name: /Rust/ });
 		expect(row.textContent).toContain('50%');
 		expect(courses.getByRole('columnheader', { name: /Course/ })).toBeTruthy();
