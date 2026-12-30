@@ -296,8 +296,9 @@ where
                     .ok()
                     .filter(|threads| (1..=256).contains(threads))
                     .ok_or(ConfigError::InvalidTranscriptionConfiguration)?,
-                None => std::thread::available_parallelism()
-                    .map_or(1, |cores| (cores.get() / 2).max(1)),
+                None => {
+                    std::thread::available_parallelism().map_or(1, |cores| (cores.get() / 2).max(1))
+                }
             };
             Some(TranscriptionConfig {
                 ffmpeg_path,
@@ -884,7 +885,10 @@ mod tests {
         let transcription = config.transcription.unwrap();
         assert_eq!(transcription.whisper_cli_path, canonical(&whisper));
         assert_eq!(transcription.model_path, canonical(&model));
-        assert_eq!(transcription.ffmpeg_path, PathBuf::from("/synthetic/ffmpeg"));
+        assert_eq!(
+            transcription.ffmpeg_path,
+            PathBuf::from("/synthetic/ffmpeg")
+        );
         assert_eq!(transcription.threads, 3);
 
         for invalid in ["0", "257", "threads"] {

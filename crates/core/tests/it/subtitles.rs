@@ -7,7 +7,8 @@ use learnvault_core::{
     Database, MAX_SUBTITLE_BYTES, ParsedCue, RemoteSubtitleRead, apply_remote_subtitle_read,
     available_generated_subtitle, delete_generated_subtitle, generated_subtitle,
     generated_subtitle_cues, index_subtitles, parse_subtitle_cues, publish_generated_subtitle,
-    remote_subtitle_candidates, render_webvtt, rescan, search, set_user_course_access, transcription_source,
+    remote_subtitle_candidates, render_webvtt, rescan, search, set_user_course_access,
+    transcription_source,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -119,6 +120,39 @@ fn generated_tracks_survive_rescans_and_missing_sources_then_invalidate_on_conte
             .subtitles
             .is_empty()
     );
+    Ok(())
+}
+
+#[test]
+fn a_generated_track_and_its_search_index_survive_backup_and_restore() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("course");
+    write_file(&root, "lesson.mp4", b"synthetic video")?;
+    let mut db = Database::open(dir.path().join("live.sqlite"))?;
+    rescan(&mut db, LIB, &root)?;
+    let media_id: String = db
+        .connection()
+        .query_row("SELECT media_id FROM media", [], |row| row.get(0))?;
+    let source = transcription_source(&db, &media_id)?.unwrap();
+    let cues = vec![ParsedCue {
+        start_ms: 0,
+        end_ms: 1_000,
+        text: "backed up phrase".to_owned(),
+    }];
+    assert!(publish_generated_subtitle(&mut db, &source, "en", &cues)?);
+    let backup = dir.path().join("backup.sqlite");
+    db.backup_to(&backup)?;
+
+    let restored_path = dir.path().join("restored.sqlite");
+    Database::restore_from(&backup, &restored_path)?;
+    let restored = Database::open(&restored_path)?;
+    assert_eq!(
+        generated_subtitle(&restored, &media_id)?,
+        generated_subtitle(&db, &media_id)?
+    );
+    assert_eq!(generated_subtitle_cues(&restored, &media_id)?, cues);
+    let hits = search(&restored, "owner-a", false, "backed", 20)?.subtitles;
+    assert_eq!(hits.len(), 1);
     Ok(())
 }
 

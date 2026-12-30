@@ -76,6 +76,8 @@ pub struct AppState {
     pub(crate) indexer: Indexer,
     /// AI study help: its HTTP client and the requests in flight.
     pub(crate) ai: crate::ai::Ai,
+    /// The single on-demand transcription job.
+    pub(crate) transcriptions: crate::transcription::Transcriptions,
     pub(crate) inline_script_hashes: Arc<[String]>,
     pub(crate) inline_style_hashes: Arc<[String]>,
     /// Product update check, done by the local server.
@@ -149,6 +151,7 @@ impl AppState {
             restore_lock: Arc::new(tokio::sync::RwLock::new(())),
             indexer: Indexer::default(),
             ai: Default::default(),
+            transcriptions: Default::default(),
             spa_gzip: Arc::default(),
             blocking_tasks: Arc::new(Semaphore::new(MAX_BLOCKING_TASKS)),
             password_hashes: Arc::new(Semaphore::new(MAX_PASSWORD_HASHES)),
@@ -274,6 +277,9 @@ impl AppState {
         .map_err(StateError::Blocking)??;
         let (inline_script_hashes, inline_style_hashes) = shell_hashes(spa_shell.as_deref());
         let update = UpdateChecker::new(config.update_check, github_fetcher());
+        let mut config = config;
+        config.transcription =
+            crate::transcription::require_ffmpeg(config.transcription.take()).await;
         Ok(Self {
             orders: Arc::new(RwLock::new(orders)),
             orders_file: order_path(&config.database_path),
@@ -292,6 +298,7 @@ impl AppState {
             restore_lock: Arc::new(tokio::sync::RwLock::new(())),
             indexer: Indexer::default(),
             ai: Default::default(),
+            transcriptions: Default::default(),
             inline_script_hashes: inline_script_hashes.into(),
             inline_style_hashes: inline_style_hashes.into(),
             spa_shell,
@@ -636,6 +643,7 @@ fn sweep_orphaned_backup_temps(dir: &Path) {
         if !name.starts_with(".learnvault-backup-")
             && !name.starts_with(".learnvault-restore-")
             && !name.starts_with(".learnvault-staging-")
+            && !name.starts_with(crate::transcription::TEMP_PREFIX)
         {
             continue;
         }

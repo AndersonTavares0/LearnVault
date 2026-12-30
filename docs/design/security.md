@@ -178,6 +178,28 @@ Off unless an administrator sets `AI_BASE_URL` and `AI_MODEL` in the environment
   root never sees the rest of the source, and removing a root never turns a restricted user into
   an unrestricted one.
 
+### On-demand transcription
+
+Off by default. The two executables and the model come only from the environment of the server
+process (`FFMPEG_PATH`, `WHISPER_CLI_PATH`, `WHISPER_MODEL_PATH`), so no account can choose what
+runs. `crates/server/src/transcription.rs` owns it.
+
+- Starting needs a same-origin request from an admin, or from an account with `can_transcribe` and
+  access to the course. The starter or an admin cancels; only an admin deletes or regenerates a
+  finished track. Reading a track follows course access.
+- The lesson is opened with the confined opener and FFmpeg receives only that handle on stdin, with
+  `-protocol_whitelist fd` and a demuxer forced from the extension, so a file cannot make FFmpeg open
+  another one. No shell is involved, and the only request value that reaches a command line is a
+  language from a fixed list.
+- One job at a time, without a queue. It is bounded to 8 hours, 1 GiB of decoded audio and 4 MiB of
+  output, and its processes are killed and reaped on cancel, timeout, error and graceful shutdown.
+- Audio and intermediate output stay in a private `0700` directory beside the database (never
+  `/tmp`), removed when the job ends and swept at startup.
+- A track is published in one transaction, only after success and only if the source did not change.
+  Clients receive stable error codes; paths and tool output go only to the server log, truncated.
+- Transcripts are course content: they are stored in the database and its backups and are never
+  synchronized or sent to another service.
+
 ## 6. Browser hardening
 
 - Each response carries a Content Security Policy: `default-src 'self'`; `script-src 'self'` plus
@@ -294,6 +316,10 @@ Off unless an administrator sets `AI_BASE_URL` and `AI_MODEL` in the environment
   same store, but remote sources have no custom cover, manual ordering or
   transcoding. SMB uses NTLM only (no Kerberos) and no end-to-end test against a real SMB server
   runs in CI; URL validation, error mapping and credential non-disclosure are covered by unit tests.
+- **Transcription tools are not sandboxed.** FFmpeg and `whisper-cli` run as the server user and
+  decode course files; keep them updated. A permitted account can keep the machine's CPU busy for one
+  job at a time. After a forced kill of the server (not `SIGTERM`), a child process can outlive it.
+  Permissions are checked when a job starts, so revoking them does not stop a running job.
 
 ## 12. Verification
 
@@ -308,6 +334,7 @@ keep them green.
 | Media confinement | `crates/core/tests/media.rs` |
 | AI permission, egress contents, limits and cancellation | `crates/server/tests/it/ai_http.rs` |
 | Catalog access filtering | `crates/server/tests/catalog_http.rs` |
+| Transcription permissions, confinement, limits and cleanup | `crates/server/src/transcription/tests.rs`, `crates/core/tests/it/subtitles.rs` |
 | Desktop IPC and capability surface | `crates/desktop/tests/ipc.rs`, `crates/desktop/capabilities/default.json` |
 | No raw HTML injection in the SPA | `pnpm --filter learnvault-web-next lint` |
 | Dependency and supply-chain checks | `.github/workflows/ci.yml` |
