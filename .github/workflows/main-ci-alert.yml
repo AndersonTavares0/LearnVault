@@ -4,7 +4,7 @@ name: Main CI failure alert
 on:
   workflow_run:
     # Flatpak desktop only fails a release from inside `Release`; this entry covers manual runs on main.
-    workflows: [CI, Release Please, Release, Flatpak desktop, CodeQL]
+    workflows: [CI, Release Please, Release, Flatpak desktop, Desktop install and upgrade smoke, CodeQL]
     types: [completed]
 
 permissions:
