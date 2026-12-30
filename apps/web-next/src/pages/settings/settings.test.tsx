@@ -133,6 +133,35 @@ describe('settings', () => {
 		expect(update).not.toHaveBeenCalled();
 	});
 
+	it('grants and revokes the subtitle permission for a student account only', async () => {
+		const studentUser: LocalUser = { userId: 'u2', username: 'ana', isAdmin: false, createdAt: 2, canTranscribe: false, canUseAi: false, allowedCourseIds: null };
+		vi.mocked(transport.listUsers!).mockResolvedValue([...users, studentUser]);
+		const update = vi.spyOn(transport, 'updateUser').mockResolvedValue({ ...studentUser, canTranscribe: true });
+		const access = vi.spyOn(transport, 'setUserCourseAccess').mockResolvedValue(null);
+		renderApp('/settings#users', { catalog, user: admin });
+		const edit = await screen.findByRole('button', { name: 'Edit ana' });
+		expect(screen.queryByRole('checkbox', { name: 'Generate subtitles' })).toBeNull();
+		fireEvent.click(edit);
+		const permission = screen.getByRole('checkbox', { name: 'Generate subtitles' }) as HTMLInputElement;
+		expect(permission.checked).toBe(false);
+		fireEvent.click(permission);
+		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(update).toHaveBeenCalledWith('u2', { canTranscribe: true }));
+		expect(access).toHaveBeenCalledWith('u2', null);
+	});
+
+	it('keeps the subtitle permission checkbox in step with a refetched account', async () => {
+		const studentUser: LocalUser = { userId: 'u2', username: 'ana', isAdmin: false, createdAt: 2, canTranscribe: false, canUseAi: false, allowedCourseIds: null };
+		vi.mocked(transport.listUsers!).mockResolvedValue([...users, studentUser]);
+		const { client } = renderApp('/settings#users', { catalog, user: admin });
+		fireEvent.click(await screen.findByRole('button', { name: 'Edit ana' }));
+		const permission = screen.getByRole('checkbox', { name: 'Generate subtitles' }) as HTMLInputElement;
+		expect(permission.checked).toBe(false);
+		vi.mocked(transport.listUsers!).mockResolvedValue([...users, { ...studentUser, canTranscribe: true }]);
+		await act(async () => { await client.invalidateQueries({ queryKey: ['admin-users'] }); });
+		await waitFor(() => expect(permission.checked).toBe(true));
+	});
+
 	it('creates accounts with no course access by default', async () => {
 		const create = vi.spyOn(transport, 'createUser').mockResolvedValue({ userId: 'u3', username: 'bia', isAdmin: false, createdAt: 2, canTranscribe: false, canUseAi: false, allowedCourseIds: [] });
 		renderApp('/settings#users', { catalog, user: admin });

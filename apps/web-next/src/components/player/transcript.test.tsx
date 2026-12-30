@@ -75,4 +75,16 @@ describe('Transcript', () => {
 		await screen.findByRole('searchbox', { name: 'Search the transcript' });
 		expect(screen.queryByRole('combobox', { name: 'Subtitle language' })).toBeNull();
 	});
+
+	it('shows the generated track as selectable and says it was generated', async () => {
+		const generated: FileEntry = { name: 'Generated automatically (PT).vtt', path: 'generated/one.vtt', size: 0, kind: 'subtitle', mediaId: 'generated:one', generatedUrl: '/api/media/one/transcription.vtt?v=1' };
+		const read = vi.spyOn(transport, 'readMediaSlice').mockResolvedValue({ bytes: new TextEncoder().encode(vtt), total: vtt.length });
+		const onSelectFile = vi.fn();
+		show({ file: generated, files: [file, generated], onSelectFile });
+		expect(await screen.findByText(/Generated automatically on this server/)).toBeTruthy();
+		expect(screen.queryByText(/from the course folder/)).toBeNull();
+		expect(read).toHaveBeenCalledWith(generated, 'c', 1_000_000);
+		await chooseOption('Subtitle language', /Generated automatically \(PT\)\.vtt/);
+		expect(onSelectFile).toHaveBeenCalledWith('generated:one');
+	});
 });

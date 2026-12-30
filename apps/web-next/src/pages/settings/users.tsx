@@ -140,9 +140,12 @@ function UserRow({ user, isSelf, courses, onSaved, onRemove }: { user: LocalUser
 	const [access, setAccess] = useState({ unrestricted: user.allowedCourseIds === null, selected: user.allowedCourseIds ?? [] });
 	const [displayName, setDisplayName] = useState(user.displayName ?? '');
 	// The draft belongs to the account value it was edited from, so a refetched account updates it.
-	const [permission, setPermission] = useState({ source: user.canUseAi, value: user.canUseAi });
-	if (permission.source !== user.canUseAi) setPermission({ source: user.canUseAi, value: user.canUseAi });
-	const canUseAi = permission.value;
+	const [transcribePermission, setTranscribePermission] = useState({ source: user.canTranscribe, value: user.canTranscribe });
+	if (transcribePermission.source !== user.canTranscribe) setTranscribePermission({ source: user.canTranscribe, value: user.canTranscribe });
+	const canTranscribe = transcribePermission.value;
+	const [aiPermission, setAiPermission] = useState({ source: user.canUseAi, value: user.canUseAi });
+	if (aiPermission.source !== user.canUseAi) setAiPermission({ source: user.canUseAi, value: user.canUseAi });
+	const canUseAi = aiPermission.value;
 	const [editing, setEditing] = useState(false);
 	const save = useMutation({
 		mutationFn: async () => {
@@ -153,6 +156,7 @@ function UserRow({ user, isSelf, courses, onSaved, onRemove }: { user: LocalUser
 			// Administrators always have every permission, so only a student account carries changes to them.
 			const patch = {
 				...(nextName !== (user.displayName ?? null) && { displayName: nextName }),
+				...(!user.isAdmin && canTranscribe !== user.canTranscribe && { canTranscribe }),
 				...(!user.isAdmin && canUseAi !== user.canUseAi && { canUseAi })
 			};
 			if (typeof transport.updateUser === 'function' && Object.keys(patch).length > 0) {
@@ -214,11 +218,15 @@ function UserRow({ user, isSelf, courses, onSaved, onRemove }: { user: LocalUser
 						</>
 					)}
 					{!user.isAdmin && typeof transport.updateUser === 'function' && (
-						<fieldset>
+						<fieldset className="min-w-0 space-y-2">
 							<legend className="text-sm font-medium">{tr('Permissions', 'Permissões')}</legend>
 							<div className="flex flex-wrap gap-x-6">
 								<label className="flex min-h-11 items-center gap-3 text-sm">
-									<input type="checkbox" className="size-5 shrink-0 accent-[var(--primary)]" checked={canUseAi} onChange={(event) => setPermission({ source: user.canUseAi, value: event.target.checked })} />
+									<input type="checkbox" className="size-5 shrink-0 accent-[var(--primary)]" checked={canTranscribe} onChange={(event) => setTranscribePermission({ source: user.canTranscribe, value: event.target.checked })} />
+									{tr('Generate subtitles', 'Gerar legendas')}
+								</label>
+								<label className="flex min-h-11 items-center gap-3 text-sm">
+									<input type="checkbox" className="size-5 shrink-0 accent-[var(--primary)]" checked={canUseAi} onChange={(event) => setAiPermission({ source: user.canUseAi, value: event.target.checked })} />
 									{tr('Use AI', 'Usar IA')}
 								</label>
 							</div>

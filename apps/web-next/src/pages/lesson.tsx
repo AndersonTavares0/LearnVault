@@ -22,10 +22,12 @@ import { MediaPlayer, type PlayerHandle } from '@/components/player/media-player
 import { hasDraft } from '@/components/player/study-drafts';
 import { StudyNotes, useLessonNotes } from '@/components/player/study-notes';
 import { Transcript } from '@/components/player/transcript';
+import { TranscriptionSlot } from '@/components/transcription/transcription-slot';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { usePlayerPreferences } from '@/hooks/use-player-preferences';
+import { useTranscription } from '@/hooks/use-transcription';
 import { useLocale } from '@/hooks/use-locale';
 import { usePhone } from '@/hooks/use-phone';
 import { useWide } from '@/hooks/use-wide';
@@ -43,7 +45,8 @@ import { pomodoro, resetTimer, skipTimer, startTimer } from '@/lib/pomodoro-stor
 import { findLesson, findLessonLocation, href } from '@/lib/router';
 import { clearPosition, nextAttemptAt, progressOutbox, queuePosition } from '@/lib/progress-outbox';
 import { createPositionSaver } from '@/lib/study';
-import { transport, type CatalogNode, type StudyProgress } from '@/lib/transport';
+import { withGeneratedTrack } from '@/lib/transcription';
+import { transport, type CatalogNode, type FileEntry, type StudyProgress } from '@/lib/transport';
 import { pendingDeletes } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 import { keys, useCatalog, useFavorites, useRecent, useSession, useSetLessonCompleted, useToggleLessonFavorite, useBookmarks } from '@/app/data';
@@ -139,6 +142,8 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	}, [sideMode, sidebarVisible]);
 	const mediaId = pdf?.mediaId ?? text?.mediaId ?? (lesson ? lessonStudyMediaId(lesson.media, preferredMediaId) : null);
 	const hasNotes = studySyncSupported && Boolean(mediaId);
+	// Transcription exists only on the server, for available local media; the hook stays off elsewhere.
+	const transcription = useTranscription(lesson && !course.remote && playableMedia ? mediaId : null);
 	const completed = useMemo(() => new Set((recent.data ?? []).filter((item) => item.completed).map((item) => item.mediaId)), [recent.data]);
 	const favoritesUnknown = favorites.isError && !favorites.data;
 	const favoriteMedia = useMemo(() => new Set(favorites.data?.mediaIds ?? []), [favorites.data]);
@@ -207,11 +212,15 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 	const hidden = useStore(pendingDeletes);
 	const bookmarks = useBookmarks(playableMedia ? mediaId : null);
 	const visibleBookmarks = useMemo(() => (bookmarks.data ?? []).filter((item) => !hidden.has(item.bookmarkId)), [bookmarks.data, hidden]);
-	// The transcript is the lesson's own subtitle file (.vtt or .srt), chosen the way the player chooses its track.
-	// Turning captions off in the player hides the overlay; it still leaves the transcript readable here.
-	const transcriptSubtitles = lesson ? lesson.subtitles.filter((file) => ['vtt', 'srt'].includes(subtitleFormat(file.path)) && file.availability?.trim().toLowerCase() !== 'missing') : [];
+	// The transcript is the lesson's own subtitle file (.vtt or .srt), or the track the server generated, chosen the way
+	// the player chooses its track. Turning captions off in the player hides the overlay; it still leaves the transcript readable here.
+	const lessonWithTrack = lesson && mediaId ? withGeneratedTrack(lesson, mediaId, transcription.data?.track ?? null) : lesson;
+	const shownSubtitles = (file: FileEntry) => ['vtt', 'srt'].includes(subtitleFormat(file.path)) && file.availability?.trim().toLowerCase() !== 'missing';
+	const transcriptSubtitles = lessonWithTrack ? lessonWithTrack.subtitles.filter(shownSubtitles) : [];
+	const sidecarSubtitles = lesson ? lesson.subtitles.filter(shownSubtitles) : [];
 	const transcriptPreference = preferences.lessons[lessonPreferenceKey(courseId, lessonPath)]?.subtitleId;
 	const transcriptFile = selectPlayableSubtitle(transcriptSubtitles, transcriptPreference === null ? undefined : transcriptPreference, preferences.subtitleLanguage);
+	const sidecarFile = selectPlayableSubtitle(sidecarSubtitles, transcriptPreference === null ? undefined : transcriptPreference, preferences.subtitleLanguage);
 	const chooseTranscript = (subtitleMediaId: string) => {
 		const chosen = transcriptSubtitles.find((file) => file.mediaId === subtitleMediaId);
 		if (!chosen) return;
@@ -553,9 +562,13 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 			allNotesTo={`/notes?course=${encodeURIComponent(courseId)}`}
 		/>
 	) : null;
-	const transcriptPanel = hasNotes && mediaId && playableMedia ? (
-		<Transcript key={mediaId} file={transcriptFile} files={transcriptSubtitles} onSelectFile={chooseTranscript} courseId={courseId} mediaId={mediaId} time={time} onSeek={seekTranscript} onMakeCard={makeCard} />
-	) : null;
+	let transcriptPanel = null;
+	if (hasNotes && mediaId && playableMedia) {
+		const controls = <TranscriptionSlot key="controls" status={transcription} mediaId={mediaId} courseId={courseId} sidecar={sidecarFile} />;
+		const lines = <Transcript key="lines" file={transcriptFile} files={transcriptSubtitles} onSelectFile={chooseTranscript} courseId={courseId} mediaId={mediaId} time={time} onSeek={seekTranscript} onMakeCard={makeCard} />;
+		// Without a generated track the offer follows the empty state it answers; with one it stays above the lines, which can be long.
+		transcriptPanel = <div key={mediaId} className="flex flex-col gap-4">{transcription.data?.track ? [controls, lines] : [lines, controls]}</div>;
+	}
 	const cardsPanel = hasCards && mediaId ? (
 		<Flashcards key={mediaId} mediaId={mediaId} courseId={courseId} currentTime={time} cardSeed={cardSeed} onSeek={!pdf && !text ? (seconds) => player.current?.seek(seconds) : undefined} />
 	) : null;
@@ -720,7 +733,7 @@ export function LessonPage({ course, courseId, lessonPath: requestedPath }: { co
 						) : (
 						<ErrorBoundary key={`${courseId}/${lessonPath}`}>
 						<MediaPlayer
-							lesson={lesson}
+							lesson={lessonWithTrack ?? lesson}
 							courseId={courseId}
 							remote={course.remote}
 							initialPosition={resumeAt}

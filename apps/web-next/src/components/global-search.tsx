@@ -9,7 +9,7 @@ import { recentSearchesKey, safeStorage } from '@/app/preferences';
 import { appearanceStore, resolveTheme, updateAppearance } from '@/lib/appearance';
 import { highlightParts, matchActions, type PaletteAction } from '@/lib/palette';
 import { startTimer } from '@/lib/pomodoro-store';
-import { formatDuration, subtitleLanguage } from '@/lib/player';
+import { formatDuration, subtitleFormat, subtitleLanguage } from '@/lib/player';
 import { isTextFile } from '@/lib/text-lesson';
 import { tr } from '@/lib/i18n';
 import { formatNotePosition } from '@/lib/notes-export';
@@ -594,7 +594,9 @@ function ItemRow({ item, pdfNoteIds, documentKinds, query, resume }: { item: Ite
 	}
 	if (item.kind === 'subtitle') {
 		const { subtitle } = item;
-		const track = subtitle.subtitleName ? subtitleLanguage(subtitle.subtitleName) ?? subtitle.subtitleName : undefined;
+		// A generated cue has no subtitle file: the name it comes with is the lesson's own media file.
+		const name = subtitle.subtitleName;
+		const track = !name ? undefined : subtitleFormat(name) === 'unsupported' ? tr('generated automatically', 'gerada automaticamente') : subtitleLanguage(name) ?? name;
 		return (<>{time(formatDuration(subtitle.startMs / 1000))}{body(<><Marked text={subtitle.snippet} className="text-sm text-foreground" />{sub([subtitle.lessonTitle, subtitle.courseTitle, track].filter(Boolean).join(' · '))}</>)}</>);
 	}
 	if (item.kind === 'recent_lesson') {

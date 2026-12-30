@@ -38,7 +38,7 @@ const fetch = async (...call: [url: string, init?: RequestInit]): Promise<Respon
 	}
 	return response;
 };
-/** The same request, for a client that lives outside this file (lib/ai.ts). */
+/** The same request, for clients that live outside this file (lib/ai.ts, lib/transcription.ts). */
 export { fetch as accountFetch };
 
 /** Ends a read that hangs, where the browser can. */
@@ -66,7 +66,7 @@ export type SourceListing = { path: string; folders: SourceFolder[]; mediaFiles:
 export type SourceRootEntry = { id: string; name: string; path: string };
 export type SourceRootsResult = { created: SourceRootEntry[]; skipped: { path: string; reason: string }[] };
 export type SourceScanSummary = { complete: boolean; inserted: number };
-export type FileEntry = { name: string; path: string; size: number; mediaId?: string; mtimeSeconds?: number; kind?: string; availability?: string; unverified?: boolean; durationSeconds?: number; pageCount?: number };
+export type FileEntry = { name: string; path: string; size: number; mediaId?: string; mtimeSeconds?: number; kind?: string; availability?: string; unverified?: boolean; durationSeconds?: number; pageCount?: number; /** Set on a subtitle track the server generated: where it is read, instead of the course folder. */ generatedUrl?: string };
 export type Lesson = { title: string; path: string; media: FileEntry[]; subtitles: FileEntry[]; materials: FileEntry[]; availability?: string; unverified?: boolean };
 // Each top-level catalog node is a course with an opaque identity (`courseId`). Inner nodes
 // do not carry the identity: the whole tree belongs to the top-level course.
@@ -2016,7 +2016,7 @@ export class HttpTransport implements Transport {
 			return { transcoding: false };
 		}
 	}
-	mediaUrl(file: FileEntry, courseId?: string) { return `/api/media?course=${encodeURIComponent(courseId ?? '')}&path=${encodeURIComponent(file.path)}`; }
+	mediaUrl(file: FileEntry, courseId?: string) { return file.generatedUrl ?? `/api/media?course=${encodeURIComponent(courseId ?? '')}&path=${encodeURIComponent(file.path)}`; }
 	async readMediaSlice(file: FileEntry, courseId?: string, maxBytes?: number) {
 		const url = this.mediaUrl(file, courseId);
 		const response = await fetch(url, maxBytes ? { headers: { Range: `bytes=0-${maxBytes - 1}` } } : undefined);
