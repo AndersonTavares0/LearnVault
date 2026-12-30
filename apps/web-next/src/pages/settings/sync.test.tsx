@@ -5,8 +5,8 @@ import { PLAYBACK_PREFERENCES_KEY } from '@/lib/player-preferences';
 import { transport, type SyncResult, type SyncState } from '@/lib/transport';
 import { SyncSettings } from './sync';
 
-const state = (patch: Partial<SyncState> = {}): SyncState => ({ deviceId: 'device-1', pullCursor: 0, serverUrl: '', signedIn: false, pending: 0, lastError: null, lastResult: null, ...patch });
-const SYNC_METHODS = ['syncState', 'syncConfigure', 'syncSignIn', 'syncSignOut', 'syncNow'] as const;
+const state = (patch: Partial<SyncState> = {}): SyncState => ({ deviceId: 'device-1', pullCursor: 0, serverUrl: '', signedIn: false, pending: 0, refusedForbidden: 0, refusedRejected: 0, lastError: null, lastResult: null, ...patch });
+const SYNC_METHODS = ['syncState', 'syncConfigure', 'syncSignIn', 'syncSignOut', 'syncNow', 'syncDiscardRefused'] as const;
 
 function renderSync() {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -110,6 +110,45 @@ describe('sync settings', () => {
 
 		expect(await screen.findByText('This server is too old for sync. Update the server; your queue is kept.')).toBeTruthy();
 		expect(screen.getByText('3 change(s) waiting to upload.')).toBeTruthy();
+	});
+
+	it('lists refused changes apart from the waiting ones and discards them after confirmation', async () => {
+		const signedIn = { serverUrl: 'https://lv.example', signedIn: true, pending: 1 };
+		transport.syncState = vi.fn().mockResolvedValue(state({ ...signedIn, refusedForbidden: 2, refusedRejected: 3 }));
+		transport.syncDiscardRefused = vi.fn().mockResolvedValue(state(signedIn));
+		renderSync();
+
+		expect(await screen.findByRole('heading', { name: '5 change(s) refused by the server' })).toBeTruthy();
+		expect(screen.getByText('1 change(s) waiting to upload.')).toBeTruthy();
+		expect(screen.getByText(/2: your account has no access to the course/)).toBeTruthy();
+		expect(screen.getByText(/3: the server does not accept them/)).toBeTruthy();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Discard refused changes' }));
+		expect(screen.getByRole('alertdialog').textContent).toContain('5 refused change(s) will never reach the server');
+		fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		expect(transport.syncDiscardRefused).not.toHaveBeenCalled();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Discard refused changes' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+		await waitFor(() => expect(transport.syncDiscardRefused).toHaveBeenCalledWith(2, 3));
+		expect(await screen.findByText('Refused changes discarded.')).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: /refused by the server/ })).toBeNull();
+		expect(screen.getByText('1 change(s) waiting to upload.')).toBeTruthy();
+	});
+
+	it('shows why a discard failed and reloads the refused changes', async () => {
+		const signedIn = { serverUrl: 'https://lv.example', signedIn: true };
+		transport.syncState = vi.fn()
+			.mockResolvedValueOnce(state({ ...signedIn, refusedRejected: 1 }))
+			.mockResolvedValue(state({ ...signedIn, refusedRejected: 4 }));
+		transport.syncDiscardRefused = vi.fn().mockRejectedValue(new Error('The refused changes are different now.'));
+		renderSync();
+
+		fireEvent.click(await screen.findByRole('button', { name: 'Discard refused changes' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+		expect((await screen.findByRole('alert')).textContent).toBe('The refused changes are different now.');
+		expect(await screen.findByRole('heading', { name: '4 change(s) refused by the server' })).toBeTruthy();
+		expect(screen.queryByText('Refused changes discarded.')).toBeNull();
 	});
 
 	it('refreshes cached study views after a sync pulls changes', async () => {

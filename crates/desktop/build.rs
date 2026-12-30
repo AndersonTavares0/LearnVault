@@ -77,6 +77,7 @@ fn main() {
             "desktop_sync_login",
             "desktop_sync_logout",
             "desktop_sync_now",
+            "desktop_sync_discard_refused",
         ]));
     tauri_build::try_build(attributes).expect("falha ao executar o tauri-build do LearnVault");
 }

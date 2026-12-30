@@ -33,8 +33,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use learnvault_core::{
-    Database, MAX_SYNC_BATCH, PushOperationStatus, PushOutcome, SYNC_PROTOCOL_VERSION, SyncBatch,
-    SyncMedia, SyncOperation, SyncOperationInput, SyncPayload, SyncState,
+    Database, MAX_SYNC_BATCH, OutboxTally, PushOutcome, RefusedOperations, SYNC_PROTOCOL_VERSION,
+    SyncBatch, SyncMedia, SyncOperation, SyncOperationInput, SyncPayload, SyncState,
 };
 use reqwest::Url;
 use reqwest::blocking::Client;
@@ -267,7 +267,7 @@ pub fn run(
     server_url: &str,
     session: &str,
 ) -> Result<SyncResultDto, SyncFailure> {
-    run_checked(database, server_url, session, || true)
+    run_checked(database, server_url, session, &Default::default(), || true)
 }
 
 /// Like [`run`], but aborts before local writes once `current` reports the account/server
@@ -277,6 +277,7 @@ pub(crate) fn run_checked(
     database: &std::sync::Mutex<Database>,
     server_url: &str,
     session: &str,
+    refused: &std::sync::Mutex<RefusedOperations>,
     current: impl Fn() -> bool,
 ) -> Result<SyncResultDto, SyncFailure> {
     if server_url.trim().is_empty() || session.is_empty() {
@@ -355,31 +356,21 @@ pub(crate) fn run_checked(
             if outcome.protocol < SYNC_PROTOCOL_VERSION {
                 return Err(SyncFailure::ServerOutdated);
             }
-            let ack_ids: Vec<String> = if outcome.results.is_empty() {
-                // Should not happen on protocol 2, fallback safely without dropping rejected ops.
-                Vec::new()
-            } else {
-                outcome
-                    .results
-                    .iter()
-                    .filter(|result| {
-                        matches!(
-                            result.status,
-                            PushOperationStatus::Applied | PushOperationStatus::Duplicate
-                        )
-                    })
-                    .map(|result| result.op_id.clone())
-                    .collect()
-            };
-            if !ack_ids.is_empty() {
+            {
                 let db = database.lock().map_err(|_| SyncFailure::Local)?;
                 if !current() {
                     return Err(SyncFailure::Cancelled);
                 }
-                learnvault_core::acknowledge_operations(&db, LOCAL_OWNER_ID, &ack_ids)
-                    .map_err(|_| SyncFailure::Local)?;
+                let mut refused = refused.lock().map_err(|_| SyncFailure::Local)?;
+                let removed = learnvault_core::record_push_results(
+                    &db,
+                    LOCAL_OWNER_ID,
+                    &outcome.results,
+                    &mut refused,
+                )
+                .map_err(|_| SyncFailure::Local)?;
                 // Account for removed rows in our offset.
-                push_cursor = push_cursor.saturating_sub(ack_ids.len());
+                push_cursor = push_cursor.saturating_sub(removed);
             }
             pushed += outcome.applied + outcome.duplicated;
         }
@@ -451,7 +442,10 @@ pub(crate) fn run_checked(
         if !current() {
             return Err(SyncFailure::Cancelled);
         }
-        learnvault_core::pending_count(&db, LOCAL_OWNER_ID).map_err(|_| SyncFailure::Local)?
+        let refused = refused.lock().map_err(|_| SyncFailure::Local)?;
+        learnvault_core::outbox_tally(&db, LOCAL_OWNER_ID, &refused)
+            .map_err(|_| SyncFailure::Local)?
+            .pending
     };
     Ok(SyncResultDto {
         pushed,
@@ -490,6 +484,23 @@ pub fn pending(database: &Database, limit: usize) -> Result<Vec<SyncOperationInp
 /// Number of operations still pending.
 pub fn pending_count(database: &Database) -> Result<i64, IpcError> {
     learnvault_core::pending_count(database, LOCAL_OWNER_ID)
+        .map_err(|_| IpcError::sync_unavailable())
+}
+
+/// Outbox counts, with the refused operations apart.
+pub fn tally(database: &Database, refused: &RefusedOperations) -> Result<OutboxTally, IpcError> {
+    learnvault_core::outbox_tally(database, LOCAL_OWNER_ID, refused)
+        .map_err(|_| IpcError::sync_unavailable())
+}
+
+/// Discards the refused operations; `false` when they no longer match the confirmed counts.
+pub fn discard_refused(
+    database: &Database,
+    refused: &mut RefusedOperations,
+    forbidden: i64,
+    rejected: i64,
+) -> Result<bool, IpcError> {
+    learnvault_core::discard_refused(database, LOCAL_OWNER_ID, refused, forbidden, rejected)
         .map_err(|_| IpcError::sync_unavailable())
 }
 

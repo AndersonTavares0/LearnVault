@@ -75,6 +75,7 @@
     "allow-desktop-sync-configure",
     "allow-desktop-sync-login",
     "allow-desktop-sync-logout",
-    "allow-desktop-sync-now"
+    "allow-desktop-sync-now",
+    "allow-desktop-sync-discard-refused"
   ]
 }

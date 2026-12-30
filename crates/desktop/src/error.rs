@@ -85,6 +85,10 @@ pub enum IpcErrorCode {
     InvalidPlayerPreference,
     /// The local sync queue could not be read or written.
     SyncUnavailable,
+    /// A sync is running, so the queue cannot be edited.
+    SyncInProgress,
+    /// The refused changes differ from the confirmed ones.
+    SyncRefusedChanged,
     /// The sync server's URL is invalid.
     InvalidSyncServer,
     /// The server refused the sync credentials.
@@ -394,6 +398,22 @@ impl IpcError {
         Self {
             code: IpcErrorCode::SyncUnavailable,
             message: "não foi possível sincronizar o estudo",
+        }
+    }
+
+    /// A sync is running, so the queue cannot be edited.
+    pub fn sync_in_progress() -> Self {
+        Self {
+            code: IpcErrorCode::SyncInProgress,
+            message: "já existe uma sincronização em andamento",
+        }
+    }
+
+    /// The refused changes are no longer the ones the user confirmed.
+    pub fn sync_refused_changed() -> Self {
+        Self {
+            code: IpcErrorCode::SyncRefusedChanged,
+            message: "as alterações recusadas mudaram",
         }
     }
 
