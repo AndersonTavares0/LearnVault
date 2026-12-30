@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildPdf } from './fixtures/make-pdf';
-import { chooseModuleAction, collectCspViolations, createTest, expectNoAxeViolations, setTheme, signIn } from './web-next-support';
+import { chooseModuleAction, collectCspViolations, createTest, expectNoAxeViolations, setTheme, signIn, indexingFinished } from './web-next-support';
 
 // Continuous reading, keyboard shortcuts and night mode in the PDF reader, behind the real
 // server and its CSP. Fixtures are generated in memory, so no PDF is committed.
@@ -67,6 +67,7 @@ const pageField = (page: Page) => page.getByLabel('Page', { exact: true });
 async function openReader(page: Page, origin: string, name = 'Continuous') {
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
+	await indexingFinished(page, origin);
 	const refreshButton = page.getByRole('button', { name: 'Refresh courses' });
 	if (await refreshButton.isVisible()) {
 		await refreshButton.click();

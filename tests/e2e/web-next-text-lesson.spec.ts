@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { collectCspViolations, createTest, expectNoAxeViolations, signIn } from './web-next-support';
+import { collectCspViolations, createTest, expectNoAxeViolations, signIn, indexingFinished } from './web-next-support';
 
 // A lesson that holds only a text file shows the text on the page. The text is never read as
 // HTML, and a Latin-1 file is decoded correctly.
@@ -16,6 +16,7 @@ test('a lesson with only a text file shows the text, as text', async ({ page, or
 	const violations = collectCspViolations(page);
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
+	await indexingFinished(page, origin);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	const library = page.getByRole('region', { name: 'Your library' });
