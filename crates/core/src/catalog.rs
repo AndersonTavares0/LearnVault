@@ -682,7 +682,7 @@ pub struct SubtitleLessonOwner {
     pub title: String,
 }
 
-/// Maps subtitle file media identities to the lesson that owns them in a course.
+/// Maps subtitle and generated-track media identities to the lesson that owns them in a course.
 ///
 /// The catalog is shaped exactly like the reader's: courses with a remote root prefix start
 /// below that prefix, and subtitles stay with the lesson they belong to. A lesson maps its
@@ -710,15 +710,23 @@ pub fn subtitle_lesson_owners(
         let rows = statement.query_map([course_id], |row| row.get(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
+    let generated: HashSet<String> = {
+        let mut statement = db
+            .connection()
+            .prepare("SELECT media_id FROM generated_subtitle")?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
     let (nodes, _) = shape_course_catalog(build_catalog_below(db, course_id, skip)?);
     let mut owners = HashMap::new();
-    collect_subtitle_lesson_owners(nodes, &removed, &mut owners);
+    collect_subtitle_lesson_owners(nodes, &removed, &generated, &mut owners);
     Ok(owners)
 }
 
 fn collect_subtitle_lesson_owners(
     nodes: Vec<CatalogNode>,
     removed: &HashSet<String>,
+    generated: &HashSet<String>,
     owners: &mut HashMap<String, SubtitleLessonOwner>,
 ) {
     for node in nodes {
@@ -736,6 +744,16 @@ fn collect_subtitle_lesson_owners(
             let mut media_by_stem = HashMap::with_capacity(media.len());
             for (index, file) in media.iter().enumerate() {
                 media_by_stem.entry(file_stem(&file.name)).or_insert(index);
+                if generated.contains(&file.media_id) {
+                    owners.insert(
+                        file.media_id.clone(),
+                        SubtitleLessonOwner {
+                            media_id: file.media_id.clone(),
+                            path: file.path.clone(),
+                            title: file_lesson_title(&file.name),
+                        },
+                    );
+                }
             }
             if !media.is_empty() {
                 for file in node.files.iter().chain(&node.loose_files) {
@@ -758,7 +776,7 @@ fn collect_subtitle_lesson_owners(
                 }
             }
         }
-        collect_subtitle_lesson_owners(node.children, removed, owners);
+        collect_subtitle_lesson_owners(node.children, removed, generated, owners);
     }
 }
 

@@ -632,6 +632,7 @@ mod tests {
             cookie_secure: false,
             update_check: false,
             ai: None,
+            transcription: None,
         };
         AppState::new(config)
     }

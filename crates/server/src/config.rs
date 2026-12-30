@@ -2,6 +2,7 @@ use std::{
     ffi::OsStr,
     net::{IpAddr, SocketAddr},
     path::PathBuf,
+    time::Duration,
 };
 
 use thiserror::Error;
@@ -36,7 +37,27 @@ pub struct Config {
     pub update_check: bool,
     /// Optional AI study help; `None` unless `AI_BASE_URL` and `AI_MODEL` are set.
     pub ai: Option<Box<AiConfig>>,
+    /// Optional, locally configured Whisper CLI and model. Absent unless both paths are set.
+    pub transcription: Option<TranscriptionConfig>,
 }
+
+/// Local programs and resource ceiling used by on-demand transcription.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TranscriptionConfig {
+    /// FFmpeg executable (the existing `FFMPEG_PATH` setting or `ffmpeg` on `PATH`).
+    pub ffmpeg_path: PathBuf,
+    /// Configured whisper.cpp `whisper-cli` executable.
+    pub whisper_cli_path: PathBuf,
+    /// Configured ggml model file.
+    pub model_path: PathBuf,
+    /// Number of CPU threads passed to `whisper-cli`.
+    pub threads: usize,
+    /// Upper bound for one job, FFmpeg and Whisper together. Not configurable from outside.
+    pub timeout: Duration,
+}
+
+/// Longest a transcription job may run before its processes are killed.
+const TRANSCRIPTION_TIMEOUT: Duration = Duration::from_secs(8 * 60 * 60);
 
 /// Command accepted by the executable before starting the listener.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +125,9 @@ pub enum ConfigError {
     /// The AI variables are incomplete or name a destination that is not allowed.
     #[error("invalid AI configuration")]
     InvalidAiConfiguration,
+    /// Whisper is either only partly configured or has invalid file paths or thread count.
+    #[error("invalid transcription configuration")]
+    InvalidTranscriptionConfiguration,
     /// `--version` does not represent a run configuration.
     #[error("version requested")]
     VersionRequested,
@@ -185,6 +209,12 @@ where
     let env_cookie_secure = env("COOKIE_SECURE");
     let mut cookie_secure = None;
     let env_update_check = env("LEARNVAULT_UPDATE_CHECK");
+    let whisper_cli_path = env("WHISPER_CLI_PATH").filter(|value| !value.is_empty());
+    let whisper_model_path = env("WHISPER_MODEL_PATH").filter(|value| !value.is_empty());
+    let whisper_threads = env("WHISPER_THREADS").filter(|value| !value.is_empty());
+    let ffmpeg_path = env("FFMPEG_PATH")
+        .filter(|value| !value.is_empty())
+        .map_or_else(|| PathBuf::from("ffmpeg"), PathBuf::from);
     let mut update_check = None;
     let mut version_requested = false;
 
@@ -255,6 +285,31 @@ where
         },
     };
 
+    let transcription = match (whisper_cli_path, whisper_model_path) {
+        (None, None) => None,
+        (Some(cli), Some(model)) => {
+            let cli = transcription_file(&cli)?;
+            let model = transcription_file(&model)?;
+            let threads = match whisper_threads {
+                Some(value) => value
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|threads| (1..=256).contains(threads))
+                    .ok_or(ConfigError::InvalidTranscriptionConfiguration)?,
+                None => std::thread::available_parallelism()
+                    .map_or(1, |cores| (cores.get() / 2).max(1)),
+            };
+            Some(TranscriptionConfig {
+                ffmpeg_path,
+                whisper_cli_path: cli,
+                model_path: model,
+                threads,
+                timeout: TRANSCRIPTION_TIMEOUT,
+            })
+        }
+        _ => return Err(ConfigError::InvalidTranscriptionConfiguration),
+    };
+
     let library_root = library_root
         .map(|path| {
             path.canonicalize()
@@ -282,12 +337,21 @@ where
         cookie_secure,
         update_check,
         ai: AiConfig::from_env(&env)?.map(Box::new),
+        transcription,
     };
     if let Some(warning) = config.insecure_non_loopback_warning() {
         eprintln!("{warning}");
     }
 
     Ok(Command::Run(config))
+}
+
+fn transcription_file(value: &str) -> Result<PathBuf, ConfigError> {
+    PathBuf::from(value)
+        .canonicalize()
+        .ok()
+        .filter(|path| path.is_file())
+        .ok_or(ConfigError::InvalidTranscriptionConfiguration)
 }
 
 pub(crate) fn bootstrap_credential<F>(env: &F, name: &str) -> Result<Option<String>, ConfigError>
@@ -793,6 +857,61 @@ mod tests {
         };
 
         assert!(config.update_check);
+        assert!(config.transcription.is_none());
+    }
+
+    #[test]
+    fn transcription_is_off_unless_both_files_are_configured_and_threads_are_bounded() {
+        let temp = tempfile::tempdir().unwrap();
+        let whisper = temp.path().join("whisper-cli");
+        let model = temp.path().join("model.bin");
+        std::fs::write(&whisper, b"synthetic whisper executable").unwrap();
+        std::fs::write(&model, b"synthetic model").unwrap();
+
+        let environment = HashMap::from([
+            ("WHISPER_CLI_PATH", whisper.to_str().unwrap()),
+            ("WHISPER_MODEL_PATH", model.to_str().unwrap()),
+            ("WHISPER_THREADS", "3"),
+            ("FFMPEG_PATH", "/synthetic/ffmpeg"),
+        ]);
+        let command = parse_command_with_env(["learnvault-server"], |key| {
+            environment.get(key).copied().map(str::to_owned)
+        })
+        .unwrap();
+        let Command::Run(config) = command else {
+            panic!("expected run command");
+        };
+        let transcription = config.transcription.unwrap();
+        assert_eq!(transcription.whisper_cli_path, canonical(&whisper));
+        assert_eq!(transcription.model_path, canonical(&model));
+        assert_eq!(transcription.ffmpeg_path, PathBuf::from("/synthetic/ffmpeg"));
+        assert_eq!(transcription.threads, 3);
+
+        for invalid in ["0", "257", "threads"] {
+            let environment = HashMap::from([
+                ("WHISPER_CLI_PATH", whisper.to_str().unwrap()),
+                ("WHISPER_MODEL_PATH", model.to_str().unwrap()),
+                ("WHISPER_THREADS", invalid),
+            ]);
+            assert_eq!(
+                parse_command_with_env(["learnvault-server"], |key| {
+                    environment.get(key).copied().map(str::to_owned)
+                })
+                .unwrap_err(),
+                ConfigError::InvalidTranscriptionConfiguration
+            );
+        }
+    }
+
+    #[test]
+    fn partial_transcription_configuration_is_rejected_without_echoing_paths() {
+        let environment = HashMap::from([("WHISPER_CLI_PATH", "/private/whisper-cli")]);
+        let error = parse_command_with_env(["learnvault-server"], |key| {
+            environment.get(key).copied().map(str::to_owned)
+        })
+        .unwrap_err();
+        assert_eq!(error, ConfigError::InvalidTranscriptionConfiguration);
+        assert!(!error.to_string().contains("/private/whisper-cli"));
     }
 
     #[test]

@@ -40,7 +40,9 @@ pub use auth::{
     validate_current_password, validate_password, validate_username, verify_password,
 };
 pub use backup::{execute_backup, execute_restore};
-pub use config::{BackupOptions, Command, Config, ConfigError, RestoreOptions, parse_command};
+pub use config::{
+    BackupOptions, Command, Config, ConfigError, RestoreOptions, TranscriptionConfig, parse_command,
+};
 pub use learnvault_core::{LegacyImportOptions, LegacyImportReport, import_go_database};
 pub use state::{AppState, StateError};
 

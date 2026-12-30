@@ -1004,6 +1004,7 @@ mod tests {
             cookie_secure: false,
             update_check: true,
             ai: None,
+            transcription: None,
         }
     }
 
