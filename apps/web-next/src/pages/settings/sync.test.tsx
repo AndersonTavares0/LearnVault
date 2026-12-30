@@ -1,6 +1,7 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PLAYBACK_PREFERENCES_KEY } from '@/lib/player-preferences';
 import { transport, type SyncResult, type SyncState } from '@/lib/transport';
 import { SyncSettings } from './sync';
 
@@ -109,6 +110,27 @@ describe('sync settings', () => {
 
 		expect(await screen.findByText('This server is too old for sync. Update the server; your queue is kept.')).toBeTruthy();
 		expect(screen.getByText('3 change(s) waiting to upload.')).toBeTruthy();
+	});
+
+	it('refreshes cached study views after a sync pulls changes', async () => {
+		let dueReads = 0;
+		let preferenceReads = 0;
+		const dueQuery = vi.fn(async () => ++dueReads);
+		const preferenceQuery = vi.fn(async () => ({ videoSpeed: 1 + ++preferenceReads / 10, audioSpeed: 1, subtitleLanguage: '' }));
+		function StudyViews() {
+			const due = useQuery({ queryKey: ['flashcards', 'due'], queryFn: dueQuery, staleTime: Infinity });
+			const preferences = useQuery({ queryKey: PLAYBACK_PREFERENCES_KEY, queryFn: preferenceQuery, staleTime: Infinity });
+			return <p>{`${due.data ?? 0}:${preferences.data?.videoSpeed ?? 0}`}</p>;
+		}
+		transport.syncState = vi.fn().mockResolvedValue(state({ serverUrl: 'https://lv.example', signedIn: true }));
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+		render(<QueryClientProvider client={client}><StudyViews /><SyncSettings /></QueryClientProvider>);
+
+		expect(await screen.findByText('1:1.1')).toBeTruthy();
+		fireEvent.click(await screen.findByRole('button', { name: 'Sync now' }));
+		expect(await screen.findByText('2:1.2')).toBeTruthy();
+		expect(dueQuery).toHaveBeenCalledTimes(2);
+		expect(preferenceQuery).toHaveBeenCalledTimes(2);
 	});
 
 	it('asks for confirmation before signing in to a different account with pending items', async () => {
