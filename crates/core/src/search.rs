@@ -442,6 +442,8 @@ pub fn search(
 
     let mut subtitles = Vec::new();
     {
+        // FTS5 returns equal ranks in rowid (cue) order. A second ORDER BY term would make
+        // SQLite sort every match in a temporary B-tree before applying the limit.
         let mut statement = conn.prepare(&format!(
             "SELECT c.cue_id, c.media_id, m.library_id, m.relative_path, c.start_ms, c.end_ms,
                     snippet(subtitle_cue_fts, 0, '<mark>', '</mark>', '…', 16)
@@ -455,7 +457,7 @@ pub fn search(
                                 WHERE r.library_id = m.library_id
                                   AND r.media_id = m.media_id)
                AND {access_predicate}
-             ORDER BY rank, c.cue_id
+             ORDER BY rank
              LIMIT ?4",
             access_predicate = access_predicate("m.library_id"),
         ))?;

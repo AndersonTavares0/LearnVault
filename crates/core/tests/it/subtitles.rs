@@ -264,6 +264,30 @@ fn subtitle_cues_are_searchable_with_diacritics_prefix_and_timestamps() -> TestR
 }
 
 #[test]
+fn equally_ranked_subtitle_hits_keep_cue_order() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    // Cues of the same length rank the same, so only the tie order picks the page.
+    let cues = (0..60)
+        .map(|second| {
+            format!("00:00:{second:02},000 --> 00:00:{second:02},900\nCommonword cue {second}\n\n")
+        })
+        .collect::<String>();
+    write_file(dir.path(), "Course/01 Lesson/01 Video.srt", cues.as_bytes())?;
+    let mut db = Database::open_in_memory()?;
+    rescan(&mut db, LIB, dir.path())?;
+
+    for _ in 0..2 {
+        let found = search(&db, "owner-a", true, "commonword", 20)?;
+        let starts: Vec<i64> = found.subtitles.iter().map(|hit| hit.start_ms).collect();
+        assert_eq!(
+            starts,
+            (0..20).map(|second| second * 1_000).collect::<Vec<_>>()
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn indexing_is_incremental_and_replaces_changed_cues() -> TestResult {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
