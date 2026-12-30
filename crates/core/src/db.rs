@@ -991,6 +991,7 @@ const REQUIRED_TABLES: &[TableDefinition] = &[
             ("course_id", "TEXT", true, None, 1),
             ("description", "TEXT", false, None, 0),
             ("updated_at", "INTEGER", true, None, 0),
+            ("display_title", "TEXT", false, None, 0),
         ],
     },
     TableDefinition {
@@ -1273,6 +1274,7 @@ fn expected_checks(table: &str) -> &'static [&'static str] {
         "course_metadata" => &[
             "length(trim(course_id)) > 0 and length(course_id) <= 256",
             "description is null or length(description) <= 2000",
+            "display_title is null or length(display_title) <= 200",
         ],
         "subtitle_cue" => &[
             "start_ms >= 0",

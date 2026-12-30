@@ -71,11 +71,12 @@ pub use command::{
     desktop_reset_flashcard, desktop_restart_to_update, desktop_review_flashcard,
     desktop_reward_summary, desktop_save_playback_preferences, desktop_search,
     desktop_set_completed, desktop_set_course_favorite, desktop_set_course_order,
-    desktop_set_daily_focus_goal, desktop_set_lesson_favorite, desktop_set_weekly_goal,
-    desktop_study_progress, desktop_study_state, desktop_study_summary, desktop_suspend_flashcard,
-    desktop_sync_configure, desktop_sync_discard_refused, desktop_sync_login, desktop_sync_logout,
-    desktop_sync_now, desktop_sync_state, desktop_undo_flashcard_review, desktop_update_flashcard,
-    desktop_update_note, desktop_update_pdf_annotation, desktop_weekly_goal, open_in_system_player,
+    desktop_set_course_title, desktop_set_daily_focus_goal, desktop_set_lesson_favorite,
+    desktop_set_weekly_goal, desktop_study_progress, desktop_study_state, desktop_study_summary,
+    desktop_suspend_flashcard, desktop_sync_configure, desktop_sync_discard_refused,
+    desktop_sync_login, desktop_sync_logout, desktop_sync_now, desktop_sync_state,
+    desktop_undo_flashcard_review, desktop_update_flashcard, desktop_update_note,
+    desktop_update_pdf_annotation, desktop_weekly_goal, open_in_system_player,
 };
 pub use config::{DATABASE_FILE_NAME, DesktopConfigDto, database_path};
 pub use courses::{
@@ -183,6 +184,7 @@ pub fn run() {
             command::desktop_remove_course_cover,
             command::desktop_set_course_order,
             command::desktop_reset_course_order,
+            command::desktop_set_course_title,
             command::desktop_search,
             command::desktop_check_update,
             command::desktop_download_update,

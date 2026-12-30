@@ -334,6 +334,8 @@ export interface Transport {
 	// Removes a course from the registry, without touching the files.
 	removeCourse(courseId: string): Promise<void>;
 	setCourseDescription?(courseId: string, description: string | null): Promise<string | null>;
+	/** Title shown instead of the folder name; `null` goes back to it. The folder is never renamed. */
+	setCourseTitle?(courseId: string, title: string | null): Promise<void>;
 	rescan(): Promise<RescanResult | void>;
 	/** State of the automatic indexing job; the desktop returns `idle`. */
 	indexingStatus(): Promise<IndexingSnapshot>;
@@ -1377,6 +1379,8 @@ async function sourceErrorMessage(response: Response): Promise<string> {
 }
 
 
+const invalidCourseTitle = () => tr('Use a title of at most 200 characters.', 'Use um título de até 200 caracteres.');
+
 // A 409 without a code: another scan holds the server's rescan lock.
 const scanRunningMessage = () => tr('A library scan is running. Try again when it finishes.', 'Uma varredura da biblioteca está em andamento. Tente de novo quando terminar.');
 
@@ -1494,6 +1498,10 @@ export class HttpTransport implements Transport {
 	async removeCourse(courseId: string) {
 		const response = await fetch(`/api/admin/courses/${encodeURIComponent(courseId)}`, { method: 'DELETE' });
 		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : tr('Could not remove course.', 'Não foi possível remover o curso.'));
+	}
+	async setCourseTitle(courseId: string, title: string | null): Promise<void> {
+		const response = await fetch(`/api/admin/courses/${encodeURIComponent(courseId)}/title`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }) });
+		if (!response.ok) throw new Error(response.status === 403 ? credentialsChangeMessage() : response.status === 422 ? invalidCourseTitle() : tr('Could not save the course title.', 'Não foi possível salvar o título do curso.'));
 	}
 	async setCourseDescription(courseId: string, description: string | null): Promise<string | null> {
 		const response = await fetch(`/api/admin/courses/${encodeURIComponent(courseId)}/description`, {
@@ -2146,6 +2154,7 @@ function desktopErrorMessage(code: string): string | null {
 		case 'invalid_sync_server': return tr('Use the server address only, with no path or login.', 'Informe só o endereço do servidor, sem caminho ou login.');
 		case 'sync_login_failed': return tr('Incorrect username or password.', 'Usuário ou senha incorretos.');
 		case 'sync_unavailable': return tr('Could not reach the sync server.', 'Não foi possível alcançar o servidor de sincronização.');
+		case 'invalid_course_title': return invalidCourseTitle();
 		case 'sync_in_progress': return tr('A sync is running. Try again when it finishes.', 'Há uma sincronização em andamento. Tente novamente quando ela terminar.');
 		case 'sync_refused_changed': return tr('The refused changes are different now. Check them and try again.', 'As alterações recusadas mudaram. Confira e tente novamente.');
 		default: return null;
@@ -2553,6 +2562,7 @@ export class DesktopTransport implements Transport {
 	async setCourseOrder(courseId: string, parent: string, children: string[]) { try { await invoke<unknown>('desktop_set_course_order', { courseId, parent, children }); } catch (cause) { throw desktopError(cause, tr('Could not save order.', 'Não foi possível salvar a ordem.')); } }
 	// Without `parent`, the command restores the whole course; the argument is omitted instead of
 	// sent as `undefined`.
+	async setCourseTitle(courseId: string, title: string | null) { try { await invoke('desktop_set_course_title', { courseId, title }); } catch (cause) { throw desktopError(cause, tr('Could not save the course title.', 'Não foi possível salvar o título do curso.')); } }
 	async resetCourseOrder(courseId: string, parent?: string) { try { const result = await invoke<boolean | null>('desktop_reset_course_order', parent === undefined ? { courseId } : { courseId, parent }); return result === true; } catch (cause) { throw desktopError(cause, tr('Could not restore order.', 'Não foi possível restaurar a ordem.')); } }
 }
 

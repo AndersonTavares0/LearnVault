@@ -162,6 +162,10 @@ pub fn build_router(state: AppState) -> Router {
             axum::routing::put(courses::set_description),
         )
         .route(
+            "/api/admin/courses/{id}/title",
+            axum::routing::put(courses::set_title),
+        )
+        .route(
             "/api/admin/courses/{id}/order",
             axum::routing::put(ordering::put_order)
                 .delete(ordering::reset_order)

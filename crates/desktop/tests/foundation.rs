@@ -292,6 +292,7 @@ fn build_registers_the_app_commands_in_the_acl_manifest() {
         "desktop_remove_media",
         "desktop_set_course_order",
         "desktop_reset_course_order",
+        "desktop_set_course_title",
         "desktop_check_update",
         "desktop_download_update",
         "desktop_restart_to_update",
@@ -383,6 +384,7 @@ fn capability_grants_only_the_core_default_and_the_app_commands() {
     assert!(permissions.contains(&"allow-desktop-remove-media"));
     assert!(permissions.contains(&"allow-desktop-set-course-order"));
     assert!(permissions.contains(&"allow-desktop-reset-course-order"));
+    assert!(permissions.contains(&"allow-desktop-set-course-title"));
     assert!(permissions.contains(&"allow-desktop-check-update"));
     assert!(permissions.contains(&"allow-desktop-download-update"));
     assert!(permissions.contains(&"allow-desktop-restart-to-update"));
@@ -399,7 +401,7 @@ fn capability_grants_only_the_core_default_and_the_app_commands() {
     assert!(permissions.contains(&"allow-desktop-sync-discard-refused"));
     assert_eq!(
         permissions.len(),
-        72,
+        73,
         "the capability must not extend beyond the core, the titlebar controls and the app commands: {permissions:?}"
     );
 }
@@ -572,6 +574,7 @@ fn invoke_handler_registers_only_the_desktop_commands() {
         "desktop_remove_course_cover",
         "desktop_set_course_order",
         "desktop_reset_course_order",
+        "desktop_set_course_title",
         "desktop_check_update",
         "desktop_download_update",
         "desktop_restart_to_update",

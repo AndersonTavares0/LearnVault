@@ -59,6 +59,7 @@ Before bootstrapping or running migrations, the server checks for legacy Go data
 | `PUT` | `/api/admin/courses/{id}/cover` | Admin Session | Saves custom course cover (raw image body up to 4 MiB; PNG/JPEG/WebP). Returns `{ "cover_version": <timestamp> }` |
 | `DELETE` | `/api/admin/courses/{id}/cover` | Admin Session | Removes custom cover image atomically without modifying course folder. Returns `{ "removed": bool }` |
 | `PUT` | `/api/admin/courses/{id}/description` | Admin Session (same origin) | Sets the course description `{ "description": "..." }` (up to 2000 characters; `null` or blank clears it), for local and remote courses. Returns `{ course_id, description }`; `404 course_not_found` or `422 invalid_description` |
+| `PUT` | `/api/admin/courses/{id}/title` | Admin Session (same origin) | Sets the title shown for a course `{ "title": "..." }` (up to 200 characters on one line; `null` or blank goes back to the folder name), for local and remote courses. The folder is not renamed. Returns `{ course_id, title }`; `404 course_not_found` or `422 invalid_title` |
 | `GET` | `/api/courses/{id}/cover` | Session | Serves custom course cover with appropriate `Content-Type` and `Cache-Control: private, no-store` |
 | `GET`, `HEAD` | `/api/media?course=...&path=...` | Session | Streams approved media file with HTTP Range support (`200`/`206`/`416`) |
 | `GET` | `/api/admin/media/{id}/impact` | Admin Session | Queries impact of removing media: `{ media_id, relative_path, availability, progress_owners, already_removed }` |

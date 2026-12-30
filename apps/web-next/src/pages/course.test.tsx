@@ -465,7 +465,7 @@ describe('course page', () => {
 			const noteBox = await screen.findByLabelText('Note text');
 			fireEvent.change(noteBox, { target: { value: 'Unsaved note draft' } });
 
-			await chooseFromMenu('Manage Rust from zero', 'Category and description');
+			await chooseFromMenu('Manage Rust from zero', 'Edit title and details');
 			const descBox = await screen.findByLabelText('Description');
 			fireEvent.change(descBox, { target: { value: 'Unsaved description draft' } });
 
@@ -475,7 +475,7 @@ describe('course page', () => {
 			expect((await screen.findByLabelText('Note text') as HTMLTextAreaElement).value).toBe('Unsaved note draft');
 			fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-			await chooseFromMenu('Manage Rust from zero', 'Category and description');
+			await chooseFromMenu('Manage Rust from zero', 'Edit title and details');
 			expect((await screen.findByLabelText('Description') as HTMLTextAreaElement).value).toBe('Unsaved description draft');
 			fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 		} finally {

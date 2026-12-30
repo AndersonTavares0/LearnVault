@@ -974,3 +974,95 @@ async fn a_rescan_brings_back_a_course_whose_drive_was_absent_at_start() {
     assert_eq!(json["courses"], 1);
     assert_eq!(json["inserted"], 1);
 }
+
+#[tokio::test]
+async fn course_title_replaces_the_folder_name_in_the_catalog_and_search_and_can_be_cleared() {
+    let temp = tempfile::tempdir().unwrap();
+    let course_dir = temp.path().join("CRS-101 compilers");
+    std::fs::create_dir_all(course_dir.join("01 - Intro")).unwrap();
+    std::fs::write(course_dir.join("01 - Intro/video.mp4"), b"video").unwrap();
+    let app = build_router(AppState::initialize(config(&temp)).await.unwrap());
+    let cookie = login(&app).await;
+    let imported = json_body(import(&app, &cookie, &course_dir).await).await;
+    let id = imported["course"]["id"].as_str().unwrap().to_owned();
+    let folder_title = imported["course"]["title"].clone();
+
+    let put = async |path: String, origin: &str, body: serde_json::Value| {
+        app.clone()
+            .oneshot(
+                Request::put(path)
+                    .header("origin", origin)
+                    .header("cookie", &cookie)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    };
+    let get = async |path: &str| {
+        json_body(
+            app.clone()
+                .oneshot(
+                    Request::get(path)
+                        .header("cookie", &cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await
+    };
+    let title = format!("/api/admin/courses/{id}/title");
+    let local = "http://localhost";
+
+    let given = serde_json::json!({ "title": "  Como nasce um compilador  " });
+    let evil = put(title.clone(), "http://evil.example", given.clone()).await;
+    assert_eq!(evil.status(), StatusCode::FORBIDDEN);
+    for bad in ["a".repeat(201), "duas\nlinhas".to_owned()] {
+        let refused = put(title.clone(), local, serde_json::json!({ "title": bad })).await;
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let unknown = put(
+        "/api/admin/courses/nope/title".to_owned(),
+        local,
+        given.clone(),
+    )
+    .await;
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+
+    let saved = put(title.clone(), local, given).await;
+    assert_eq!(saved.status(), StatusCode::OK);
+    assert_eq!(json_body(saved).await["title"], "Como nasce um compilador");
+    assert_eq!(
+        get("/api/catalog").await["nodes"][0]["title"],
+        "Como nasce um compilador"
+    );
+    assert_eq!(
+        get("/api/search?q=nasce").await["courses"][0]["title"],
+        "Como nasce um compilador"
+    );
+    assert!(course_dir.is_dir(), "the folder keeps its name");
+
+    // Clearing the description must not take the title with it, and the other way round.
+    let description = format!("/api/admin/courses/{id}/description");
+    put(
+        description.clone(),
+        local,
+        serde_json::json!({ "description": "Resumo" }),
+    )
+    .await;
+    put(
+        description,
+        local,
+        serde_json::json!({ "description": null }),
+    )
+    .await;
+    assert_eq!(
+        get("/api/catalog").await["nodes"][0]["title"],
+        "Como nasce um compilador"
+    );
+    put(title, local, serde_json::json!({ "title": "" })).await;
+    assert_eq!(get("/api/catalog").await["nodes"][0]["title"], folder_title);
+}

@@ -64,6 +64,7 @@ fn main() {
             "desktop_remove_media",
             "desktop_set_course_order",
             "desktop_reset_course_order",
+            "desktop_set_course_title",
             "desktop_check_update",
             "desktop_download_update",
             "desktop_restart_to_update",
