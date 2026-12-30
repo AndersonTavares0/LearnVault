@@ -1,7 +1,13 @@
 //! HTTP tests of the course roots of a remote source (ADR 0004): browsing one folder level,
 //! choosing courses, and scans split by those roots, against an in-process synthetic WebDAV.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 use axum::{
     body::Body,
@@ -16,6 +22,11 @@ use tokio::{
     net::TcpListener,
 };
 use tower::ServiceExt;
+
+const REMOTE_SUBTITLE: &str =
+    "WEBVTT\n\n00:00:01.250 --> 00:00:02.500\nRemote subtitle search marker\n";
+const UPDATED_REMOTE_SUBTITLE: &str =
+    "WEBVTT\n\n00:00:01.250 --> 00:00:02.500\nRemote subtitle search update\n";
 
 /// Synthetic tree: `None` is a folder, `Some(size)` a file.
 fn tree() -> HashMap<&'static str, Vec<(&'static str, Option<u64>)>> {
@@ -36,6 +47,7 @@ fn tree() -> HashMap<&'static str, Vec<(&'static str, Option<u64>)>> {
             "Cursos/Pentest/Redes",
             vec![
                 ("aula1.mp4", Some(10)),
+                ("aula1.vtt", Some(REMOTE_SUBTITLE.len() as u64)),
                 ("aula2.mp4", Some(10)),
                 ("Sub", None),
             ],
@@ -79,7 +91,16 @@ async fn dav_server() -> (String, tokio::task::JoinHandle<()>) {
 }
 
 async fn dav_server_with(tree: Tree) -> (String, tokio::task::JoinHandle<()>) {
+    let (url, task, _) = dav_server_with_state(tree).await;
+    (url, task)
+}
+
+async fn dav_server_with_state(
+    tree: Tree,
+) -> (String, tokio::task::JoinHandle<()>, Arc<AtomicUsize>) {
     let tree = std::sync::Arc::new(tree);
+    let subtitle_version = Arc::new(AtomicUsize::new(0));
+    let server_subtitle_version = Arc::clone(&subtitle_version);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
@@ -88,6 +109,7 @@ async fn dav_server_with(tree: Tree) -> (String, tokio::task::JoinHandle<()>) {
                 return;
             };
             let tree = std::sync::Arc::clone(&tree);
+            let subtitle_version = Arc::clone(&server_subtitle_version);
             tokio::spawn(async move {
                 let mut request = Vec::new();
                 loop {
@@ -139,11 +161,21 @@ async fn dav_server_with(tree: Tree) -> (String, tokio::task::JoinHandle<()>) {
                                     to.trim().parse::<usize>().ok()?,
                                 ))
                             });
-                        let (from, to) = range.unwrap_or((0, 9));
-                        let to = to.min(9);
-                        let body = &"0123456789"[from..=to];
+                        let bytes = if dir.ends_with(".vtt") {
+                            if subtitle_version.load(Ordering::Relaxed) == 0 {
+                                REMOTE_SUBTITLE.as_bytes()
+                            } else {
+                                UPDATED_REMOTE_SUBTITLE.as_bytes()
+                            }
+                        } else {
+                            b"0123456789"
+                        };
+                        let (from, to) = range.unwrap_or((0, bytes.len().saturating_sub(1)));
+                        let to = to.min(bytes.len() - 1);
+                        let body = std::str::from_utf8(&bytes[from..=to]).unwrap();
                         format!(
-                            "HTTP/1.1 206 Partial Content\r\ncontent-range: bytes {from}-{to}/10\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                            "HTTP/1.1 206 Partial Content\r\ncontent-range: bytes {from}-{to}/{}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                            bytes.len(),
                             body.len()
                         )
                     }
@@ -155,7 +187,7 @@ async fn dav_server_with(tree: Tree) -> (String, tokio::task::JoinHandle<()>) {
             });
         }
     });
-    (format!("dav://{address}/dav"), task)
+    (format!("dav://{address}/dav"), task, subtitle_version)
 }
 
 fn config(temp: &TempDir) -> Config {
@@ -178,6 +210,7 @@ struct Harness {
     cookie: String,
     source: String,
     temp: TempDir,
+    subtitle_version: Arc<AtomicUsize>,
     _server: tokio::task::JoinHandle<()>,
 }
 
@@ -215,7 +248,7 @@ async fn harness() -> Harness {
 
 async fn harness_with(tree: Tree) -> Harness {
     let temp = tempfile::tempdir().unwrap();
-    let (url, server) = dav_server_with(tree).await;
+    let (url, server, subtitle_version) = dav_server_with_state(tree).await;
     let state = AppState::initialize(config(&temp)).await.unwrap();
     let app = build_router(state.clone());
     let cookie = login(&app, "admin", "uma senha local muito segura").await;
@@ -241,6 +274,7 @@ async fn harness_with(tree: Tree) -> Harness {
         cookie,
         source,
         temp,
+        subtitle_version,
         _server: server,
     }
 }
@@ -794,6 +828,14 @@ async fn removing_a_source_detaches_its_roots_and_keeps_every_media_row() {
         .query_row("SELECT COUNT(*) FROM library_root", [], |row| row.get(0))
         .unwrap();
     assert_eq!(roots, 0);
+    let subtitle_cues: i64 = db
+        .connection()
+        .query_row("SELECT COUNT(*) FROM subtitle_cue", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        subtitle_cues, 0,
+        "removed source cues must not crowd FTS limits"
+    );
     assert_eq!(
         h.library_of("Cursos/Pentest/Redes/aula1.mp4").as_deref(),
         Some(h.source.as_str())
@@ -851,6 +893,7 @@ async fn the_catalog_shows_one_course_per_root_and_keeps_the_rest_of_the_source(
         [
             "Cursos/Pentest/Redes/Sub/extra.mp4",
             "Cursos/Pentest/Redes/aula1.mp4",
+            "Cursos/Pentest/Redes/aula1.vtt",
             "Cursos/Pentest/Redes/aula2.mp4"
         ]
     );
@@ -863,6 +906,117 @@ async fn the_catalog_shows_one_course_per_root_and_keeps_the_rest_of_the_source(
             "Solto.mp4"
         ]
     );
+}
+
+#[tokio::test]
+async fn scan_indexes_remote_subtitles_after_promoting_the_final_course_root() {
+    let h = harness().await;
+    h.scan().await;
+    let root_id = json(h.pick("Cursos/Pentest/Redes", "course").await).await["created"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let scanned = h.scan().await;
+    assert_eq!(scanned.status(), StatusCode::OK);
+
+    let db = learnvault_core::Database::open(h.temp.path().join("roots.sqlite")).unwrap();
+    let (library_id, cue_count, cue_text): (String, i64, String) = db
+        .connection()
+        .query_row(
+            "SELECT m.library_id, COUNT(c.cue_id), MIN(c.text)
+             FROM media m JOIN subtitle_cue c ON c.media_id = m.media_id
+             WHERE m.relative_path = 'Cursos/Pentest/Redes/aula1.vtt'
+             GROUP BY m.library_id",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        library_id, root_id,
+        "the track is written under its final root ID"
+    );
+    assert_eq!(cue_count, 1);
+    assert_eq!(cue_text, "Remote subtitle search marker");
+
+    let results = learnvault_core::search(&db, "admin", true, "remote", 10).unwrap();
+    assert_eq!(results.subtitles.len(), 1);
+    assert_eq!(results.subtitles[0].course_id, root_id);
+    assert_eq!(results.subtitles[0].start_ms, 1_250);
+}
+
+#[tokio::test]
+async fn webdav_tracks_without_mtime_reindex_same_size_edits() {
+    assert_eq!(REMOTE_SUBTITLE.len(), UPDATED_REMOTE_SUBTITLE.len());
+    let h = harness().await;
+    assert_eq!(h.scan().await.status(), StatusCode::OK);
+    h.subtitle_version.store(1, Ordering::Relaxed);
+
+    assert_eq!(h.scan().await.status(), StatusCode::OK);
+    let db = learnvault_core::Database::open(h.temp.path().join("roots.sqlite")).unwrap();
+    let (mtime, cue_text): (i64, String) = db
+        .connection()
+        .query_row(
+            "SELECT m.mtime, c.text FROM media m
+             JOIN subtitle_cue c ON c.media_id = m.media_id
+             WHERE m.relative_path = 'Cursos/Pentest/Redes/aula1.vtt'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(mtime, 0, "the fixture omits WebDAV getlastmodified");
+    assert_eq!(cue_text, "Remote subtitle search update");
+}
+
+#[tokio::test]
+async fn webdav_tracks_without_size_use_a_bounded_probe() {
+    let mut fixture = tree();
+    fixture
+        .get_mut("Cursos/Pentest/Redes")
+        .unwrap()
+        .push(("unknown-size.vtt", Some(0)));
+    let h = harness_with(fixture).await;
+    assert_eq!(h.scan().await.status(), StatusCode::OK);
+
+    let db = learnvault_core::Database::open(h.temp.path().join("roots.sqlite")).unwrap();
+    let (size, cue_text): (i64, String) = db
+        .connection()
+        .query_row(
+            "SELECT m.size, c.text FROM media m
+             JOIN subtitle_cue c ON c.media_id = m.media_id
+             WHERE m.relative_path = 'Cursos/Pentest/Redes/unknown-size.vtt'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(size, 0, "the fixture omits WebDAV getcontentlength");
+    assert_eq!(cue_text, "Remote subtitle search marker");
+}
+
+#[tokio::test]
+async fn partial_webdav_scans_index_observed_subtitles() {
+    let fixture = HashMap::from([(
+        "",
+        vec![
+            ("readable.vtt", Some(REMOTE_SUBTITLE.len() as u64)),
+            ("unavailable", None),
+        ],
+    )]);
+    let h = harness_with(fixture).await;
+    let scanned = json(h.scan().await).await;
+    assert_eq!(scanned["complete"], false);
+
+    let db = learnvault_core::Database::open(h.temp.path().join("roots.sqlite")).unwrap();
+    let cues: i64 = db
+        .connection()
+        .query_row(
+            "SELECT COUNT(*) FROM subtitle_cue c JOIN media m ON m.media_id = c.media_id
+             WHERE m.relative_path = 'readable.vtt'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(cues, 1, "readable observed subtitles remain searchable");
 }
 
 #[tokio::test]
@@ -1037,6 +1191,7 @@ async fn a_root_starts_at_its_own_folder_and_never_shows_the_folders_above_it() 
         [
             "Cursos/Pentest/Redes/Sub/extra.mp4",
             "Cursos/Pentest/Redes/aula1.mp4",
+            "Cursos/Pentest/Redes/aula1.vtt",
             "Cursos/Pentest/Redes/aula2.mp4"
         ]
     );

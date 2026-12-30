@@ -4,8 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use learnvault_core::{
-    Database, MAX_SUBTITLE_BYTES, index_subtitles, parse_subtitle_cues, rescan, search,
-    set_user_course_access,
+    Database, MAX_SUBTITLE_BYTES, RemoteSubtitleRead, apply_remote_subtitle_read, index_subtitles,
+    parse_subtitle_cues, remote_subtitle_candidates, rescan, search, set_user_course_access,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -106,6 +106,62 @@ fn indexing_is_incremental_and_replaces_changed_cues() -> TestResult {
             .subtitles
             .is_empty(),
         "replaced cues must not stay in FTS"
+    );
+    Ok(())
+}
+
+#[test]
+fn remote_reads_preserve_old_cues_on_failure_and_ignore_stale_candidates() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    write_file(
+        dir.path(),
+        "Course/01 Lesson/01 Video.vtt",
+        b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOriginal remote cue\n",
+    )?;
+    let mut db = Database::open_in_memory()?;
+    rescan(&mut db, LIB, dir.path())?;
+    db.connection().execute(
+        "UPDATE subtitle_index SET indexed_mtime = indexed_mtime - 1",
+        [],
+    )?;
+
+    let candidates = remote_subtitle_candidates(
+        &db,
+        &[LIB.to_owned()],
+        &["Course/01 Lesson/01 Video.vtt".to_owned()],
+    )?;
+    assert_eq!(candidates.len(), 1);
+    let candidate = &candidates[0];
+    assert_eq!(candidate.library_id, LIB);
+    assert_eq!(candidate.relative_path, "Course/01 Lesson/01 Video.vtt");
+    assert!(!apply_remote_subtitle_read(
+        &mut db,
+        candidate,
+        RemoteSubtitleRead::Unreadable,
+    )?);
+    assert_eq!(
+        search(&db, "owner-a", false, "original", 20)?
+            .subtitles
+            .len(),
+        1,
+        "failed remote reads leave the last valid cues available"
+    );
+
+    db.connection().execute(
+        "UPDATE media SET mtime = mtime + 1 WHERE media_id = ?1",
+        [&candidate.media_id],
+    )?;
+    assert!(!apply_remote_subtitle_read(
+        &mut db,
+        candidate,
+        RemoteSubtitleRead::Bytes(
+            b"WEBVTT\n\n00:00:03.000 --> 00:00:04.000\nStale remote cue\n".to_vec(),
+        ),
+    )?);
+    assert_eq!(
+        search(&db, "owner-a", false, "stale", 20)?.subtitles.len(),
+        0,
+        "a changed fingerprint invalidates the read snapshot"
     );
     Ok(())
 }

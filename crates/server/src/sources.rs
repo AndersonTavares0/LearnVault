@@ -22,7 +22,11 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use learnvault_core::{CourseSource, SourceEntry, SourceError, SourceResult, scan_source};
+use learnvault_core::{
+    CourseSource, RemoteSubtitleRead, SourceEntry, SourceError, SourceResult,
+    clear_remote_subtitles_for_libraries, clear_unavailable_remote_subtitles,
+    remote_subtitle_candidates, scan_source,
+};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -468,6 +472,9 @@ pub(crate) async fn remove(
     if !same_origin(&headers) {
         return csrf_failed();
     }
+    let Ok(_rescan_lock) = state.rescan_lock.clone().try_lock_owned() else {
+        return status_private_no_store(StatusCode::CONFLICT);
+    };
     if !state.has_blocking_capacity() {
         return service_unavailable();
     }
@@ -500,6 +507,14 @@ pub(crate) async fn remove(
         // fails the source is already gone and repeating the request finishes the cleanup.
         {
             let mut database = database.blocking_lock();
+            let mut library_ids = learnvault_core::list_roots(&database, &source_id)
+                .map_err(|_| SourcesError::WriteFailed)?
+                .into_iter()
+                .map(|root| root.library_id)
+                .collect::<Vec<_>>();
+            library_ids.push(source_id.clone());
+            clear_remote_subtitles_for_libraries(&mut database, &library_ids)
+                .map_err(|_| SourcesError::WriteFailed)?;
             crate::source_roots::demote_all(&mut database, &source_id)
                 .map_err(|_| SourcesError::WriteFailed)?;
         }
@@ -600,10 +615,23 @@ async fn scan_one(state: &AppState, source: RemoteSource) -> Response {
 
     // The network happens before the database lock: a slow source does not block the other
     // catalog read operations.
-    let outcome = match tokio::time::timeout(SOURCE_SCAN_TIMEOUT, scan_source(&client)).await {
+    let deadline = tokio::time::Instant::now() + SOURCE_SCAN_TIMEOUT;
+    let outcome = match tokio::time::timeout_at(deadline, scan_source(&client)).await {
         Ok(outcome) => outcome,
         Err(_) => return json_error(StatusCode::GATEWAY_TIMEOUT, "source_scan_timeout"),
     };
+    let (observed_subtitle_paths, scan_complete) = outcome
+        .as_ref()
+        .map(|scan| {
+            (
+                scan.files
+                    .iter()
+                    .map(|file| file.relative_path.clone())
+                    .collect::<Vec<_>>(),
+                scan.inaccessible.is_empty(),
+            )
+        })
+        .unwrap_or_default();
 
     let failure = outcome
         .as_ref()
@@ -626,6 +654,26 @@ async fn scan_one(state: &AppState, source: RemoteSource) -> Response {
 
     match blocking {
         Ok(Ok(summary)) => {
+            if summary.complete || !observed_subtitle_paths.is_empty() {
+                match tokio::time::timeout_at(
+                    deadline,
+                    index_remote_subtitles_after_scan(
+                        state,
+                        &source.id,
+                        &client,
+                        &observed_subtitle_paths,
+                        scan_complete && summary.complete,
+                    ),
+                )
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(())) => return internal_error("subtitle_index_failed"),
+                    // Indexing is best effort inside the scan's existing deadline. A later
+                    // complete refresh retries tracks that did not fit in the remaining time.
+                    Err(_) => {}
+                }
+            }
             private_no_store(Json(crate::catalog::RescanResponse::from(summary)).into_response())
         }
         // The source failure has already been recorded in the history by
@@ -637,6 +685,107 @@ async fn scan_one(state: &AppState, source: RemoteSource) -> Response {
         },
         Err(_) => internal_error("source_scan_failed"),
     }
+}
+
+/// Indexes changed remote subtitles after scan roots have their final library IDs.
+/// Database locks cover only planning and writes; every network read runs between them.
+async fn index_remote_subtitles_after_scan(
+    state: &AppState,
+    source_id: &str,
+    client: &RemoteClient,
+    observed_paths: &[String],
+    scan_complete: bool,
+) -> Result<(), ()> {
+    let Some(blocking_task) = state.try_acquire_blocking_task() else {
+        return Err(());
+    };
+    let database = state.database.clone().lock_owned().await;
+    let planning_source_id = source_id.to_owned();
+    let observed_paths = observed_paths.to_vec();
+    let candidates = tokio::task::spawn_blocking(move || {
+        let _blocking_task = blocking_task;
+        let mut library_ids = learnvault_core::list_roots(&database, &planning_source_id)
+            .map_err(|_| ())?
+            .into_iter()
+            .map(|root| root.library_id)
+            .collect::<Vec<_>>();
+        library_ids.push(planning_source_id);
+        remote_subtitle_candidates(&database, &library_ids, &observed_paths).map_err(|_| ())
+    })
+    .await
+    .map_err(|_| ())??;
+
+    for candidate in candidates {
+        if !is_clean_source_path(&candidate.relative_path) {
+            continue;
+        }
+        let read = if candidate.size as u64 > learnvault_core::MAX_SUBTITLE_BYTES {
+            RemoteSubtitleRead::TooLarge
+        } else {
+            let length = if candidate.size == 0 {
+                learnvault_core::MAX_SUBTITLE_BYTES as usize + 1
+            } else {
+                candidate.size as usize
+            };
+            match client.read_range(&candidate.relative_path, 0, length).await {
+                Ok(bytes) if bytes.len() > learnvault_core::MAX_SUBTITLE_BYTES as usize => {
+                    RemoteSubtitleRead::TooLarge
+                }
+                Ok(bytes) if candidate.size == 0 || bytes.len() == candidate.size as usize => {
+                    RemoteSubtitleRead::Bytes(bytes)
+                }
+                _ => RemoteSubtitleRead::Unreadable,
+            }
+        };
+
+        let Some(blocking_task) = state.try_acquire_blocking_task() else {
+            return Err(());
+        };
+        let database = state.database.clone().lock_owned().await;
+        tokio::task::spawn_blocking(move || {
+            let _blocking_task = blocking_task;
+            let mut database = database;
+            learnvault_core::apply_remote_subtitle_read(&mut database, &candidate, read)
+                .map(|_| ())
+                .map_err(|_| ())
+        })
+        .await
+        .map_err(|_| ())??;
+    }
+
+    if scan_complete {
+        let Some(blocking_task) = state.try_acquire_blocking_task() else {
+            return Err(());
+        };
+        let database = state.database.clone().lock_owned().await;
+        let cleanup_source_id = source_id.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let _blocking_task = blocking_task;
+            let mut database = database;
+            let mut library_ids = learnvault_core::list_roots(&database, &cleanup_source_id)
+                .map_err(|_| ())?
+                .into_iter()
+                .map(|root| root.library_id)
+                .collect::<Vec<_>>();
+            library_ids.push(cleanup_source_id);
+            clear_unavailable_remote_subtitles(&mut database, &library_ids)
+                .map(|_| ())
+                .map_err(|_| ())
+        })
+        .await
+        .map_err(|_| ())??;
+    }
+    Ok(())
+}
+
+/// The source adapters receive only normalized relative paths produced by a scan.
+fn is_clean_source_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains('\\')
+        && path
+            .split('/')
+            .all(|segment| !segment.is_empty() && segment != "." && segment != "..")
 }
 
 /// How long after start, and how often, the server reads every remote source by itself, so

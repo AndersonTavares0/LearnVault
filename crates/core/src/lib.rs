@@ -128,7 +128,10 @@ pub use study::{
     update_study_note,
 };
 pub use subtitles::{
-    MAX_SUBTITLE_BYTES, ParsedCue, SubtitleIndexSummary, index_subtitles, parse_subtitle_cues,
+    MAX_SUBTITLE_BYTES, ParsedCue, RemoteSubtitleCandidate, RemoteSubtitleRead,
+    SubtitleIndexSummary, apply_remote_subtitle_read, clear_remote_subtitles_for_libraries,
+    clear_unavailable_remote_subtitles, index_subtitles, parse_subtitle_cues,
+    remote_subtitle_candidates,
 };
 pub use sync::{
     DEFAULT_RETENTION_SECS, MAX_PULL_BATCH, MAX_SYNC_BATCH, MAX_SYNC_ID_CHARS,
