@@ -103,7 +103,6 @@ fn empty_database_produces_a_complete_empty_catalog() {
     assert!(catalog.complete);
     assert!(catalog.loose_files.is_empty());
     assert!(catalog.nodes.is_empty());
-    assert!(catalog.categories.is_empty());
 }
 
 #[test]
@@ -153,35 +152,34 @@ fn catalog_dto_uses_the_snake_case_spa_contract() {
     let dto = CatalogDto {
         complete,
         loose_files: Vec::new(),
-        nodes: nodes.clone(),
-        categories: nodes,
+        nodes,
     };
 
     let json = serde_json::to_value(dto).unwrap();
 
     assert_eq!(json["complete"], serde_json::json!(false));
-    assert_eq!(json["categories"][0]["title"], "Curso");
-    assert_eq!(json["categories"][0]["path"], "");
-    assert_eq!(json["categories"][0]["role"], "course");
-    assert_eq!(json["categories"][0]["course_id"], "course-42");
-    assert_eq!(json["categories"][0]["files"], serde_json::json!([]));
-    assert_eq!(json["categories"][0]["loose_files"][0]["media_id"], "loose");
-    assert_eq!(json["categories"][0]["loose_files"][0]["name"], "aula.mp4");
+    assert_eq!(json["nodes"][0]["title"], "Curso");
+    assert_eq!(json["nodes"][0]["path"], "");
+    assert_eq!(json["nodes"][0]["role"], "course");
+    assert_eq!(json["nodes"][0]["course_id"], "course-42");
+    assert_eq!(json["nodes"][0]["files"], serde_json::json!([]));
+    assert_eq!(json["nodes"][0]["loose_files"][0]["media_id"], "loose");
+    assert_eq!(json["nodes"][0]["loose_files"][0]["name"], "aula.mp4");
     assert_eq!(
-        json["categories"][0]["loose_files"][0]["path"],
+        json["nodes"][0]["loose_files"][0]["path"],
         "cat/aula.mp4"
     );
-    assert_eq!(json["categories"][0]["loose_files"][0]["size"], 10);
-    assert!(json["categories"][0]["loose_files"][0]["mtime_seconds"].is_number());
-    assert_eq!(json["categories"][0]["loose_files"][0]["kind"], "material");
+    assert_eq!(json["nodes"][0]["loose_files"][0]["size"], 10);
+    assert!(json["nodes"][0]["loose_files"][0]["mtime_seconds"].is_number());
+    assert_eq!(json["nodes"][0]["loose_files"][0]["kind"], "material");
     assert_eq!(
-        json["categories"][0]["loose_files"][0]["availability"],
+        json["nodes"][0]["loose_files"][0]["availability"],
         "missing"
     );
-    assert_eq!(json["categories"][0]["loose_files"][0]["unverified"], true);
-    assert_eq!(json["categories"][0]["children"][0]["role"], "lesson");
+    assert_eq!(json["nodes"][0]["loose_files"][0]["unverified"], true);
+    assert_eq!(json["nodes"][0]["children"][0]["role"], "lesson");
     assert_eq!(
-        json["categories"][0]["children"][0]["files"][0]["kind"],
+        json["nodes"][0]["children"][0]["files"][0]["kind"],
         "media"
     );
     // The desktop aggregates courses: the top-level loose list stays empty and the loose files live
@@ -192,7 +190,7 @@ fn catalog_dto_uses_the_snake_case_spa_contract() {
     // same top-level course node: opaque identity, media identity, relative paths,
     // availability and verification of the files stay preserved, and the lesson is still
     // reachable under the course without depending on any legacy projection.
-    assert_eq!(json["nodes"], json["categories"]);
+    assert!(json.get("categories").is_none(), "the tree is sent once");
     let node = &json["nodes"][0];
     assert_eq!(node["title"], "Curso");
     assert_eq!(node["path"], "");
@@ -272,8 +270,7 @@ fn every_core_enum_maps_to_a_stable_string() {
         let dto = CatalogDto {
             complete: true,
             loose_files: Vec::new(),
-            nodes: vec![course.clone()],
-            categories: vec![course],
+            nodes: vec![course],
         };
         let json = serde_json::to_value(dto).unwrap();
         assert_eq!(
@@ -281,7 +278,7 @@ fn every_core_enum_maps_to_a_stable_string() {
             "tipo {kind:?} precisa ser estável na árvore canônica"
         );
         assert_eq!(
-            json["categories"][0]["loose_files"][0]["kind"], expected,
+            json["nodes"][0]["loose_files"][0]["kind"], expected,
             "tipo {kind:?} precisa ser estável"
         );
     }
@@ -683,8 +680,8 @@ fn media_removal_impact_and_removal_flow_in_desktop() {
     state.rescan().unwrap();
 
     let cat = state.catalog().unwrap();
-    assert_eq!(cat.categories.len(), 1);
-    let media_id = cat.categories[0].children[0].children[0].files[0]
+    assert_eq!(cat.nodes.len(), 1);
+    let media_id = cat.nodes[0].children[0].children[0].files[0]
         .media_id
         .clone();
 
@@ -718,12 +715,12 @@ fn media_removal_impact_and_removal_flow_in_desktop() {
 
     // 7. The catalog now omits the media
     let cat_after = state.catalog().unwrap();
-    assert!(cat_after.categories[0].children.is_empty());
+    assert!(cat_after.nodes[0].children.is_empty());
 
     // 8. A rescan does not undo the removal
     state.rescan().unwrap();
     let cat_rescan = state.catalog().unwrap();
-    assert!(cat_rescan.categories[0].children.is_empty());
+    assert!(cat_rescan.nodes[0].children.is_empty());
 
     // 9. Progress is still readable and preserved
     let progress = state.study_progress(&media_id).unwrap();
@@ -748,7 +745,7 @@ fn open_in_system_player_validates_media_id_and_rejects_unknown() {
     state.import_course(|| Some(course_dir.clone())).unwrap();
     state.rescan().unwrap();
     let cat = state.catalog().unwrap();
-    let media_id = &cat.categories[0].children[0].children[0].files[0].media_id;
+    let media_id = &cat.nodes[0].children[0].children[0].files[0].media_id;
 
     let res = state.open_in_system_player(media_id);
     assert!(res.is_ok());
@@ -758,10 +755,10 @@ fn open_in_system_player_validates_media_id_and_rejects_unknown() {
     fs::write(aula_dir.join("material.pdf"), b"pdf content").unwrap();
     state.rescan().unwrap();
     let cat2 = state.catalog().unwrap();
-    let material = cat2.categories[0].children[0]
+    let material = cat2.nodes[0].children[0]
         .loose_files
         .iter()
-        .chain(cat2.categories[0].children[0].children[0].files.iter())
+        .chain(cat2.nodes[0].children[0].children[0].files.iter())
         .find(|f| f.kind == "material")
         .expect("material file should be in catalog");
     let mat_err = state.open_in_system_player(&material.media_id).unwrap_err();
@@ -780,7 +777,7 @@ fn flashcards_and_focus_sessions_work_over_desktop_state() {
     state.rescan().unwrap();
 
     let cat = state.catalog().unwrap();
-    let media_id = &cat.categories[0].children[0].children[0].files[0].media_id;
+    let media_id = &cat.nodes[0].children[0].children[0].files[0].media_id;
 
     // 1. Flashcards CRUD + review
     assert!(state.list_flashcards(media_id).unwrap().is_empty());
@@ -845,7 +842,7 @@ fn flashcards_and_focus_sessions_work_over_desktop_state() {
     assert!(favs0.course_ids.is_empty());
     assert!(favs0.media_ids.is_empty());
 
-    let course_id = cat.categories[0].course_id.as_deref().unwrap();
+    let course_id = cat.nodes[0].course_id.as_deref().unwrap();
     assert!(state.set_course_favorite(course_id, true).unwrap());
     assert!(state.set_lesson_favorite(media_id, true).unwrap());
 

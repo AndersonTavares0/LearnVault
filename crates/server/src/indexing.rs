@@ -96,6 +96,11 @@ pub(crate) struct IndexingSnapshot {
     pub status: IndexingStatus,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
+    /// End of the last run that left the catalog different. A run that finds nothing keeps it,
+    /// so a reader that missed the run in between still learns about the change.
+    pub changed_at: Option<i64>,
+    /// Server time of this answer, to age `changed_at` without trusting the reader's clock.
+    pub checked_at: i64,
     pub progress: IndexingProgress,
     pub courses_total: usize,
     pub courses_completed: usize,
@@ -114,6 +119,9 @@ pub(crate) struct Indexer {
 #[derive(Debug, Default)]
 struct IndexerState {
     snapshot: Mutex<IndexingSnapshot>,
+    /// Course count and error of the previous run: a course that comes back or goes away changes
+    /// the catalog without changing a file.
+    previous: Mutex<(usize, Option<&'static str>)>,
     cancel: AtomicBool,
     wake: Arc<Notify>,
     failed: FailedProbes,
@@ -128,7 +136,26 @@ impl Indexer {
 
     /// Current snapshot of the job.
     pub(crate) async fn snapshot(&self) -> IndexingSnapshot {
-        self.inner.snapshot.lock().await.clone()
+        IndexingSnapshot {
+            checked_at: unix_now(),
+            ..self.inner.snapshot.lock().await.clone()
+        }
+    }
+
+    /// Closes a run: `finished_at`, and `changed_at` when the catalog is no longer the same.
+    async fn finish(&self, snapshot: &mut IndexingSnapshot) {
+        let now = unix_now();
+        snapshot.finished_at = Some(now);
+        let progress = &snapshot.progress;
+        let state = (snapshot.courses_total, snapshot.last_error);
+        let mut previous = self.inner.previous.lock().await;
+        if progress.added + progress.changed + progress.removed + progress.moved + progress.probed
+            > 0
+            || *previous != state
+        {
+            snapshot.changed_at = Some(now);
+        }
+        *previous = state;
     }
 
     pub(crate) async fn start_manual(&self, courses_total: usize) {
@@ -138,6 +165,7 @@ impl Indexer {
             started_at: Some(unix_now()),
             courses_total,
             cancelable: false,
+            changed_at: snapshot.changed_at,
             ..IndexingSnapshot::default()
         };
         self.inner.cancel.store(false, Ordering::SeqCst);
@@ -179,8 +207,8 @@ impl Indexer {
             } else {
                 IndexingStatus::Done
             };
-            snapshot.finished_at = Some(unix_now());
             snapshot.last_error = error;
+            self.finish(&mut snapshot).await;
         }
     }
 
@@ -275,6 +303,7 @@ impl Indexer {
                         started_at: Some(unix_now()),
                         courses_total: courses.len(),
                         cancelable: true,
+                        changed_at: snapshot.changed_at,
                         ..IndexingSnapshot::default()
                     };
                     break (guard, courses);
@@ -344,9 +373,9 @@ impl Indexer {
         } else {
             IndexingStatus::Done
         };
-        snapshot.finished_at = Some(unix_now());
         snapshot.last_error = if cancelled { None } else { error };
         snapshot.cancelable = false;
+        self.finish(&mut snapshot).await;
     }
 
     /// Publishes progress without overwriting an already-finalized status.
@@ -1087,6 +1116,30 @@ mod tests {
         }
         drop(running);
         assert!(request.await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn only_a_run_that_changes_the_catalog_moves_changed_at() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(&root);
+        register(&state, &root);
+        fs::write(root.path().join("Curso/aula.mp4"), b"conteudo").unwrap();
+        let indexer = state.indexer.clone();
+        let changed = async |at: Option<i64>| {
+            // A second is the resolution of the field, so each run starts from a marked value.
+            indexer.inner.snapshot.lock().await.changed_at = at;
+            indexer.execute(&state).await;
+            indexer.snapshot().await.changed_at
+        };
+
+        assert!(changed(None).await.is_some(), "the first run found a file");
+        assert_eq!(changed(Some(1)).await, Some(1), "nothing new");
+        fs::write(root.path().join("Curso/outra.mp4"), b"novo conteudo").unwrap();
+        assert_ne!(changed(Some(1)).await, Some(1), "a new file");
+        assert_eq!(changed(Some(1)).await, Some(1));
+        fs::rename(root.path().join("Curso"), root.path().join("Fora")).unwrap();
+        assert_ne!(changed(Some(1)).await, Some(1), "the course went away");
+        assert_eq!(changed(Some(1)).await, Some(1), "still away");
     }
 
     #[tokio::test]
