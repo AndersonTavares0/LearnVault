@@ -1,4 +1,4 @@
-import { ChartNoAxesColumn, ChevronRight, History, LogOut, Moon, NotebookPen, Palette, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
+import { ChartNoAxesColumn, ChevronRight, LogOut, Moon, NotebookPen, Palette, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useSession } from '@/app/data';
@@ -58,7 +58,6 @@ export function YouPage() {
 			<Group title={tr('Study', 'Estudo')}>
 				<Row icon={ChartNoAxesColumn} to="/progress">{tr('Progress', 'Progresso')}</Row>
 				<Row icon={NotebookPen} to="/notes">{tr('Notes', 'Notas')}</Row>
-				<Row icon={History} to="/history">{tr('Watch history', 'Histórico de aulas')}</Row>
 			</Group>
 			<Group title={tr('Account', 'Conta')}>
 				<Row icon={UserRound} to="/settings#profile">{tr('Profile', 'Perfil')}</Row>

@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { ActivityHeatmap, type DayActivity } from '@/components/activity-heatmap';
 import { FilterGroup } from '@/components/filter-group';
+import { WatchHistory } from '@/components/watch-history';
 import { WeekMarks, goalDays } from '@/components/week-marks';
 import { routerPath } from '@/components/course-card';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -69,7 +70,8 @@ function buildPeriodDays(period: Period, today: string, weekDays: ChartDay[], da
 
 /**
  * Progress: the weekly goal leads, with the period's numbers beside it. Below, open sections: study days, focus per
- * day beside the recent sessions, then missions, level with badges, and the course table.
+ * day beside the recent sessions, then missions, level with badges, the course table and the watch history. Study days,
+ * missions and level wait for the first activity, so a new account does not open on a page of zeros.
  */
 export function ProgressPage() {
 	useLocale();
@@ -147,7 +149,7 @@ export function ProgressPage() {
 	if (!studySyncSupported) return <PageHeader title={tr('Progress', 'Progresso')} description={tr('Study tracking is off on this server.', 'O acompanhamento de estudo está desligado neste servidor.')} />;
 	if (rewards.isPending) return <><PageHeader title={tr('Progress', 'Progresso')} /><PageSkeleton label={tr('Loading your progress…', 'Carregando seu progresso…')} /></>;
 	// A failed refetch keeps showing the last good data.
-	if (!rewards.data || !game) return <><PageHeader title={tr('Progress', 'Progresso')} /><QueryFailure page message={rewards.error?.message ?? tr('Could not load your progress.', 'Não foi possível carregar seu progresso.')} retry={() => void rewards.refetch()} /></>;
+	if (!rewards.data || !game) return <><PageHeader title={tr('Progress', 'Progresso')} /><QueryFailure page message={rewards.error?.message ?? tr('Could not load your progress.', 'Não foi possível carregar seu progresso.')} retry={() => void rewards.refetch()} /><WatchHistory className={block} /></>;
 
 	const study = rewards.data.study;
 	const goal = rewards.data.weeklyGoal;
@@ -171,6 +173,7 @@ export function ProgressPage() {
 	const periodNote = period === 'week' ? tr('this week', 'esta semana') : period === 'month' ? tr('last 30 days', 'últimos 30 dias') : tr('last 12 months', 'últimos 12 meses');
 	const reviewed = cardStats.data ? cardStats.data[period] : (cards.data ?? []).filter((card) => card.intervalDays > 0).length;
 	const dueCards = (cards.data ?? []).filter((card) => !card.suspended && card.nextDue <= cards.dataUpdatedAt / 1000).length;
+	const started = rewards.data.completedLessons > 0 || study.activeDaysYear.length > 0 || game.level.xp > 0;
 	const missing = Math.max(0, goal - study.weekActiveDays);
 	// Longest and average focus day, from the finished sessions on record.
 	const focusDays = [...dayMinutes.entries()].filter(([, minutes]) => minutes > 0);
@@ -210,7 +213,7 @@ export function ProgressPage() {
 				</dl>
 			</section>
 
-			<div className={block}>
+			{started && <div className={block}>
 				<ActivityHeatmap
 					today={study.today}
 					activeDays={study.activeDaysYear}
@@ -220,7 +223,7 @@ export function ProgressPage() {
 						<div><p className={caption}>{tr('Average on focus days', 'Média nos dias de foco')}</p><p className="tabular-nums">{average > 0 ? formatMinutes(average) : '—'}</p></div>
 					</>}
 				/>
-			</div>
+			</div>}
 
 			<div className="grid gap-8 lg:grid-cols-[1.3fr_1fr] lg:gap-12">
 				<section aria-labelledby="focus-heading" className={cn(block, 'space-y-2')}>
@@ -265,8 +268,8 @@ export function ProgressPage() {
 				</section>
 			</div>
 
-			<div className="grid gap-8 lg:grid-cols-3 lg:gap-10">
-				<section aria-labelledby="missions-heading" className={cn(block, 'flex flex-col gap-3')}>
+			<div className={cn('grid gap-8 lg:gap-10', started && 'lg:grid-cols-3')}>
+				{started && <section aria-labelledby="missions-heading" className={cn(block, 'flex flex-col gap-3')}>
 					<div className="flex items-baseline gap-2">
 						<h2 id="missions-heading" className={heading}>{tr('Today’s missions', 'Missões de hoje')}</h2>
 						<span className={cn(caption, 'ml-auto')}>{tr('renew every day', 'renovam todo dia')}</span>
@@ -288,9 +291,9 @@ export function ProgressPage() {
 							</li>
 						))}
 					</ul>
-				</section>
+				</section>}
 
-				<LevelPanel game={game} />
+				{started && <LevelPanel game={game} />}
 
 				{(catalog.isError && !catalog.data) || (recent.isError && !recent.data) ? (
 					<div className={block}><QueryFailure message={tr('Could not load course progress.', 'Não foi possível carregar o progresso dos cursos.')} retry={() => {
@@ -301,6 +304,8 @@ export function ProgressPage() {
 					<div className={block}><p role="status" className="text-sm text-muted-foreground">{tr('Loading course progress…', 'Carregando o progresso dos cursos…')}</p></div>
 				) : <CoursesPanel entries={library.entries} weekLessons={weekLessons} />}
 			</div>
+
+			<WatchHistory className={block} />
 		</div>
 	);
 }
@@ -365,7 +370,6 @@ function CoursesPanel({ entries, weekLessons }: { entries: LibraryEntries; weekL
 				</table>
 			)}
 			<div className="mt-2 -ml-3 flex flex-wrap items-center gap-1">
-				<Link to={routerPath(href('history'))} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{tr('Watch history', 'Histórico de aulas')}</Link>
 				<Link to="/library" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>{tr('All courses', 'Todos os cursos')}</Link>
 			</div>
 		</section>

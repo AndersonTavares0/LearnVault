@@ -8,7 +8,6 @@ export const pages = {
 	review: lazyPage(() => import('@/pages/review').then((module) => module.ReviewPage)),
 	notes: lazyPage(() => import('@/pages/notes').then((module) => module.NotesPage)),
 	progress: lazyPage(() => import('@/pages/progress').then((module) => module.ProgressPage)),
-	history: lazyPage(() => import('@/pages/history').then((module) => module.HistoryPage)),
 	settings: lazyPage(() => import('@/pages/settings').then((module) => module.SettingsPage)),
 	you: lazyPage(() => import('@/pages/you').then((module) => module.YouPage)),
 	login: lazyPage(() => import('@/pages/login').then((module) => module.LoginPage))

@@ -55,8 +55,6 @@ export type Appearance = {
 	showContinue: boolean;
 	showGoal: boolean;
 	showStreak: boolean;
-	showXp: boolean;
-	showBadges: boolean;
 	showBookmarks: boolean;
 	showProgress: boolean;
 	showCategories: boolean;
@@ -79,8 +77,6 @@ export const DEFAULT_APPEARANCE: Appearance = {
 	showContinue: true,
 	showGoal: true,
 	showStreak: true,
-	showXp: true,
-	showBadges: true,
 	showBookmarks: true,
 	showProgress: true,
 	showCategories: true
@@ -114,8 +110,6 @@ export function parseAppearance(value: unknown): Appearance {
 		showContinue: flag(raw.showContinue, d.showContinue),
 		showGoal: flag(raw.showGoal, d.showGoal),
 		showStreak: flag(raw.showStreak, d.showStreak),
-		showXp: flag(raw.showXp, d.showXp),
-		showBadges: flag(raw.showBadges, d.showBadges),
 		showBookmarks: flag(raw.showBookmarks, d.showBookmarks),
 		showProgress: flag(raw.showProgress, d.showProgress),
 		showCategories: flag(raw.showCategories, d.showCategories)
