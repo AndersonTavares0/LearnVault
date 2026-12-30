@@ -721,6 +721,7 @@ mod tests {
             admin_password: None,
             cookie_secure: false,
             update_check: false,
+            auto_backup: None,
             ai: None,
             transcription: None,
         };

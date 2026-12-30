@@ -533,6 +533,26 @@ async fn restore_and_encrypted_backup_require_admin_and_same_origin() {
         .unwrap();
     assert_eq!(short.status(), StatusCode::BAD_REQUEST);
     still_serving(&app, &cookie).await;
+
+    for (cookie, expected) in [(&student, StatusCode::FORBIDDEN), (&cookie, StatusCode::OK)] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get("/api/admin/backup/automatic")
+                    .header("cookie", cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+        if expected == StatusCode::OK {
+            let json: serde_json::Value =
+                serde_json::from_slice(&body_bytes(response).await).unwrap();
+            assert_eq!(json["enabled"], true);
+            assert_eq!(json["last_backup_at"], serde_json::Value::Null);
+        }
+    }
 }
 
 #[tokio::test]

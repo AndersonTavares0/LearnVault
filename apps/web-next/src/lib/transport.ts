@@ -319,6 +319,9 @@ export function desktopCoverUrl(courseId: string, userAgent: string): string {
 	return `${desktopProtocolBase(DESKTOP_COVER_SCHEME, userAgent)}/${encodeURIComponent(courseId)}`;
 }
 
+/** Daily copy of the database kept in the server's backup folder. Times are Unix seconds. */
+export type AutomaticBackup = { enabled: boolean; keep: number; lastBackupAt: number | null; lastBackupName: string | null; lastError: string | null };
+
 export interface Transport {
 	me(): Promise<User | null>;
 	login(username: string, password: string): Promise<User>;
@@ -355,6 +358,8 @@ export interface Transport {
 	removeSourceRoot?(sourceId: string, rootId: string): Promise<boolean>;
 	// Server admin: downloads a passphrase-encrypted backup (.lvbackup); the passphrase never leaves the request body.
 	downloadEncryptedBackup?(passphrase: string): Promise<void>;
+	// Server admin: state of the daily copy the server makes by itself.
+	automaticBackup?(): Promise<AutomaticBackup>;
 	// Server admin: replaces the whole database with a .sqlite or .lvbackup file; everyone must sign in again.
 	restoreBackup?(file: File, passphrase?: string): Promise<{ safetyCopy: string | null }>;
 	scanSource?(sourceId: string): Promise<SourceScanSummary>;
@@ -1689,6 +1694,19 @@ export class HttpTransport implements Transport {
 		link.download = name;
 		link.click();
 		setTimeout(() => URL.revokeObjectURL(url), 60_000);
+	}
+	async automaticBackup(): Promise<AutomaticBackup> {
+		const response = await fetch('/api/admin/backup/automatic');
+		if (!response.ok) throw new Error(tr('Could not load the automatic backup status.', 'Não foi possível carregar o estado do backup automático.'));
+		const data = await response.json() as Record<string, unknown>;
+		if (typeof data?.enabled !== 'boolean') throw invalidPayload('invalid backup status.', 'estado do backup inválido.');
+		return {
+			enabled: data.enabled,
+			keep: Number(data.keep) || 0,
+			lastBackupAt: typeof data.last_backup_at === 'number' ? data.last_backup_at : null,
+			lastBackupName: typeof data.last_backup_name === 'string' ? data.last_backup_name : null,
+			lastError: typeof data.last_error === 'string' ? data.last_error : null
+		};
 	}
 	async restoreBackup(file: File, passphrase?: string): Promise<{ safetyCopy: string | null }> {
 		// Percent-encoded so any Unicode password survives as an HTTP header value.
