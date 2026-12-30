@@ -36,11 +36,18 @@ test('container cache writes stay on main and apt attempts are bounded', () => {
 });
 
 test('release scans use the same pinned Trivy version as CI', () => {
-	const ci = read('.github/workflows/ci.yml');
-	const release = read('.github/workflows/release.yml');
-	const version = ci.match(/trivy-action@[^\n]+\n\s+with:\n(?:\s+[^\n]+\n)*?\s+version: (v[^\n]+)/)?.[1];
-	assert.ok(version, 'CI pins a Trivy version');
-	assert.equal(release.split(`version: ${version}\n`).length - 1, 2, 'both release scans use that version');
+	const trivyVersions = (workflow) => {
+		const lines = workflow.split('\n');
+		return lines.flatMap((line, index) => {
+			if (!line.includes('aquasecurity/trivy-action@')) return [];
+			const version = lines.slice(index + 1, index + 12).map((next) => next.match(/^\s+version: (v\S+)$/)?.[1]).find(Boolean);
+			return version ? [version] : [];
+		});
+	};
+	const ci = trivyVersions(read('.github/workflows/ci.yml'));
+	assert.equal(ci.length, 1, 'CI pins one Trivy version');
+	const release = trivyVersions(read('.github/workflows/release.yml'));
+	assert.deepEqual(release, [ci[0], ci[0]], 'both release scans use the CI version');
 });
 
 test('the failure alert watches every workflow that runs on main', () => {
