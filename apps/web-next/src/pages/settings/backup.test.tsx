@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { transport, type Catalog } from '@/lib/transport';
 import { admin, renderApp } from '@/test/render-app';
 import { canEncrypt, isEncryptedBackupName, passwordStrength } from './backup';
@@ -9,6 +9,7 @@ const catalog: Catalog = { complete: true, looseFiles: [], nodes: [] };
 // The page stacks every section, so other sections' alerts (unmocked lists) must not match.
 const inBackup = () => within(document.getElementById('backup')!);
 
+beforeEach(() => { vi.spyOn(transport, 'automaticBackup').mockResolvedValue({ enabled: true, keep: 7, lastBackupAt: null, lastBackupName: null, lastError: null }); });
 afterEach(() => {
 	cleanup();
 	vi.restoreAllMocks();
@@ -31,6 +32,20 @@ describe('backup helpers', () => {
 });
 
 describe('backup settings', () => {
+	it('shows the last automatic copy and explains a failure', async () => {
+		vi.spyOn(transport, 'automaticBackup').mockResolvedValue({ enabled: true, keep: 7, lastBackupAt: 1_800_000_000, lastBackupName: 'learnvault-auto-1800000000-ab12.sqlite', lastError: 'backup_failed' });
+		renderApp('/settings#backup', { catalog, user: admin });
+		expect(await screen.findByText('learnvault-auto-1800000000-ab12.sqlite')).toBeTruthy();
+		expect(inBackup().getByText(/last 7 copies/)).toBeTruthy();
+		expect(inBackup().getByRole('alert').textContent).toContain('tries again every hour');
+	});
+
+	it('says when automatic backup is turned off', async () => {
+		vi.spyOn(transport, 'automaticBackup').mockResolvedValue({ enabled: false, keep: 7, lastBackupAt: null, lastBackupName: null, lastError: null });
+		renderApp('/settings#backup', { catalog, user: admin });
+		expect(await screen.findByText('Turned off in the server configuration.')).toBeTruthy();
+	});
+
 	it('keeps plain .sqlite separate from the optional encrypted backup subsection and requires matching passwords for .lvbackup', async () => {
 		const download = vi.spyOn(transport, 'downloadEncryptedBackup').mockResolvedValue();
 		renderApp('/settings#backup', { catalog, user: admin });

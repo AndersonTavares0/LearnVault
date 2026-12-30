@@ -24,7 +24,7 @@ Requirements are in [requirements.md](requirements.md); architecture is in
 - **PDF Reader:** continuous or single-page reading, search within the open document, highlights, underlines, notes, and annotated PDF export. The original PDF stays unchanged.
 - **Focus & Habits:** Pomodoro timer with an offline queue, study streaks, daily missions, and a weekly study-day goal.
 - **Course Covers:** automatic title-based covers, root image detection (`cover.*`, `folder.*`, `poster.*`, `thumb.*`), and custom cover upload / native picker with PNG/JPEG/WebP validation, 4 MiB limit, and atomic file saving outside course folders.
-- **Backup & Restore:** an admin downloads a consistent, integrity-checked copy from Settings, as SQLite or as a password-encrypted `.lvbackup`, and restores either one from the same page. `learnvault-server restore` does the same from the command line for SQLite copies, with the service stopped.
+- **Backup & Restore:** an admin downloads a consistent, integrity-checked copy from Settings, as SQLite or as a password-encrypted `.lvbackup`, and restores either one from the same page. The server also makes a daily copy by itself and keeps the last seven. `learnvault-server restore` does the same from the command line for SQLite copies, with the service stopped.
 - **Multi-User Accounts & Course Access:** local student accounts, admin management, and per-course grants.
 - **Remote Sources:** WebDAV and SMB sources with administrator-chosen course folders ([ADR 0004](../architecture/adr/0004-remote-course-roots.md)), including automatic course detection.
 - **Desktop Sync:** optional link to a server account with an offline outbox; browser writes reach the desktop on pull, and a pull applies the user's current course grants ([ADR 0005](../architecture/adr/0005-sync-journal-for-browser-writes.md)).
@@ -59,7 +59,6 @@ Requirements are in [requirements.md](requirements.md); architecture is in
 ## Long-term Explorations
 
 - [ ] On-demand transcription in the desktop app, with the user's explicit opt-in, and an evaluation of an OpenAI-compatible audio adapter ([#899](https://github.com/AndersonTavares0/LearnVault/issues/899), follow-on).
-- [ ] Automated scheduled database backups with retention policies.
 - [ ] Native mobile companion client once desktop/web APIs stabilize.
 
 ## Delivery Invariants

@@ -29,12 +29,15 @@ export function IndexingIndicator({ isAdmin }: { isAdmin: boolean }) {
 	});
 	const data = status.data ?? IDLE_INDEXING;
 
-	// A finished run changed the catalog: refresh every reader once, not on every poll.
-	const lastFinished = useRef<number | null>(null);
+	// A run changed the catalog: refresh every reader once. Runs that find nothing leave `changedAt` alone.
+	const lastChange = useRef<number | null>(null);
 	useEffect(() => {
-		if (!enabled || data.finishedAt === lastFinished.current) return;
-		lastFinished.current = data.finishedAt;
-		if (data.finishedAt === null) return;
+		if (!enabled || data.changedAt === lastChange.current) return;
+		const first = lastChange.current === null;
+		lastChange.current = data.changedAt;
+		if (data.changedAt === null) return;
+		// Older than this page, so the catalog it asked for already has the change. Both times are the server's.
+		if (first && data.checkedAt !== null && data.checkedAt - data.changedAt > performance.now() / 1000 + 2) return;
 
 		// The first poll can already be complete while the initial catalog request is still in flight.
 		// Cancel that request in the query cache so invalidation starts a new fetch.

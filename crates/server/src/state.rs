@@ -72,6 +72,8 @@ pub struct AppState {
     pub(crate) manual_rescan_jobs: Arc<Mutex<crate::catalog::ManualRescanJobs>>,
     /// Coordinates live database replacement during backup restore with concurrent readers.
     pub(crate) restore_lock: Arc<tokio::sync::RwLock<()>>,
+    /// Last result of the daily backup.
+    pub(crate) auto_backup: crate::auto_backup::AutoBackup,
     /// Automatic indexing job. Inert until [`Indexer::start`] is called by the server.
     pub(crate) indexer: Indexer,
     /// AI study help: its HTTP client and the requests in flight.
@@ -149,6 +151,7 @@ impl AppState {
             rescan_lock: Arc::new(Mutex::new(())),
             manual_rescan_jobs: Arc::new(Mutex::new(crate::catalog::ManualRescanJobs::default())),
             restore_lock: Arc::new(tokio::sync::RwLock::new(())),
+            auto_backup: Default::default(),
             indexer: Indexer::default(),
             ai: Default::default(),
             transcriptions: Default::default(),
@@ -297,6 +300,7 @@ impl AppState {
             rescan_lock: Arc::new(Mutex::new(())),
             manual_rescan_jobs: Arc::new(Mutex::new(crate::catalog::ManualRescanJobs::default())),
             restore_lock: Arc::new(tokio::sync::RwLock::new(())),
+            auto_backup: Default::default(),
             indexer: Indexer::default(),
             ai: Default::default(),
             transcriptions: Default::default(),
@@ -1012,6 +1016,7 @@ mod tests {
             admin_password: None,
             cookie_secure: false,
             update_check: true,
+            auto_backup: None,
             ai: None,
             transcription: None,
         }
