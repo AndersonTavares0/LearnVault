@@ -69,7 +69,7 @@ pub use course_detect::{
 pub use courses::{
     CourseRoot, CourseRootError, LEGACY_LIBRARY_ID, MAX_COURSE_DESCRIPTION_CHARS,
     course_id_from_path, course_source_folder, course_title, list_course_descriptions,
-    preserve_unreadable, set_course_description,
+    list_course_titles, preserve_unreadable, set_course_description, set_course_title,
 };
 pub use db::{
     CURRENT_SCHEMA_VERSION, Database, PrivateTempDir, file_has_current_schema, file_schema_version,

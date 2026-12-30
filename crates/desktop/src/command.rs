@@ -69,6 +69,8 @@ pub fn catalog_with_orders(
     let empty = learnvault_core::CatalogOrder::new();
     let descriptions = learnvault_core::list_course_descriptions(database)
         .map_err(|_| IpcError::catalog_unavailable())?;
+    let titles = learnvault_core::list_course_titles(database)
+        .map_err(|_| IpcError::catalog_unavailable())?;
     let mut complete = true;
     let mut nodes = Vec::with_capacity(courses.len());
     let mut courses: Vec<_> = courses.iter().collect();
@@ -104,7 +106,7 @@ pub fn catalog_with_orders(
         let source_folder = learnvault_core::course_source_folder(course.root.as_path());
         let mut dto = CatalogNodeDto::course(
             &course.id,
-            &course.title(),
+            titles.get(&course.id).unwrap_or(&course.title()),
             shaped,
             crate::covers::cover_version(covers_dir, &course.id),
             source_folder,
@@ -236,6 +238,21 @@ pub async fn desktop_reset_course_order(
     })
     .await
     .map_err(|_| IpcError::order_unavailable())?
+}
+
+/// IPC command: sets the title shown for a course, or goes back to the folder name.
+#[tauri::command]
+pub async fn desktop_set_course_title(
+    state: State<'_, DesktopState>,
+    course_id: String,
+    title: Option<String>,
+) -> Result<Option<String>, IpcError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        state.set_course_title(&course_id, title.as_deref())
+    })
+    .await
+    .map_err(|_| IpcError::database_unavailable())?
 }
 
 /// IPC command: runs the explicit rescan of the configured library.

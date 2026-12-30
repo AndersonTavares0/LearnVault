@@ -49,6 +49,8 @@ pub enum IpcErrorCode {
     MediaRemovalUnavailable,
     /// The course given is not registered in the application.
     CourseNotFound,
+    /// The course title is too long or has control characters.
+    InvalidCourseTitle,
     /// The image chosen for the cover is not PNG, JPEG or WebP, or exceeds the limit.
     InvalidCover,
     /// The course's cover could not be written or removed.
@@ -246,6 +248,14 @@ impl IpcError {
         Self {
             code: IpcErrorCode::MediaRemovalUnavailable,
             message: "não foi possível remover a mídia",
+        }
+    }
+
+    /// The course title is too long or has control characters.
+    pub fn invalid_course_title() -> Self {
+        Self {
+            code: IpcErrorCode::InvalidCourseTitle,
+            message: "título do curso inválido",
         }
     }
 

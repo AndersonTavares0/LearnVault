@@ -421,6 +421,10 @@ pub enum Error {
     #[error("descrição do curso excede o limite de caracteres")]
     InvalidCourseDescription,
 
+    /// The course title is too long or has control characters.
+    #[error("título do curso inválido")]
+    InvalidCourseTitle,
+
     /// There is no recorded review to undo for this flashcard.
     #[error("não há revisão para desfazer neste cartão")]
     NoReviewToUndo,

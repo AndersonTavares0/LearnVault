@@ -331,6 +331,7 @@ fn build_course_catalog(
 ) -> Result<CatalogResponse, learnvault_core::Error> {
     let empty = learnvault_core::CatalogOrder::new();
     let descriptions = learnvault_core::list_course_descriptions(database)?;
+    let titles = learnvault_core::list_course_titles(database)?;
     let mut complete = true;
     let mut nodes = Vec::with_capacity(courses.len());
     let mut courses: Vec<_> = courses.iter().collect();
@@ -362,7 +363,7 @@ fn build_course_catalog(
             scan_status == learnvault_core::CatalogScanStatus::Complete,
         ));
         nodes.push(CatalogNodeResponse {
-            title: course.title.clone(),
+            title: titles.get(&course.id).unwrap_or(&course.title).clone(),
             path: String::new(),
             role: "course",
             course_id: Some(course.id.clone()),
@@ -396,8 +397,8 @@ fn build_course_catalog(
             .filter(|root| is_allowed(&root.library_id))
             .cloned()
             .collect();
-        let titles = root_titles(&visible);
-        let mut chosen: Vec<_> = visible.iter().zip(titles).collect();
+        let folder_titles = root_titles(&visible);
+        let mut chosen: Vec<_> = visible.iter().zip(folder_titles).collect();
         chosen.sort_by(|(left, left_title), (right, right_title)| {
             learnvault_core::natural_cmp(left_title, right_title)
                 .then_with(|| left.library_id.cmp(&right.library_id))
@@ -408,7 +409,7 @@ fn build_course_catalog(
                 database,
                 orders,
                 &empty,
-                title,
+                titles.get(&root.library_id).cloned().unwrap_or(title),
                 &root.library_id,
                 skip,
                 descriptions.get(&root.library_id).cloned(),
@@ -423,7 +424,7 @@ fn build_course_catalog(
             database,
             orders,
             &empty,
-            source.name.clone(),
+            titles.get(&source.id).unwrap_or(&source.name).clone(),
             &source.id,
             0,
             descriptions.get(&source.id).cloned(),
