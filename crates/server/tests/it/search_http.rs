@@ -51,6 +51,31 @@ fn fixture() -> Fixture {
     Fixture { temp, course_id }
 }
 
+fn add_subtitle(temp: &TempDir, course_id: &str, media_id: &str, path: &str, text: &str) {
+    let db = Database::open(temp.path().join("search.sqlite")).unwrap();
+    let key = path.to_lowercase();
+    db.connection()
+        .execute_batch(&format!(
+            "INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability)
+             VALUES ('{media_id}', '{course_id}', '{path}', '{key}', 512, 1760000000, 'available');
+             INSERT INTO subtitle_cue (media_id, start_ms, end_ms, text)
+             VALUES ('{media_id}', 1500, 3000, '{text}');"
+        ))
+        .unwrap();
+}
+
+fn add_course_media(temp: &TempDir, course_id: &str, media_id: &str, path: &str) {
+    let db = Database::open(temp.path().join("search.sqlite")).unwrap();
+    let key = path.to_lowercase();
+    db.connection()
+        .execute_batch(&format!(
+            "INSERT INTO library (library_id, available) VALUES ('{course_id}', 1);
+             INSERT INTO media (media_id, library_id, relative_path, relative_path_key, size, mtime, availability)
+             VALUES ('{media_id}', '{course_id}', '{path}', '{key}', 1024, 1760000000, 'available');"
+        ))
+        .unwrap();
+}
+
 fn config(temp: &TempDir) -> Config {
     let mut config = Config::from_args([
         "learnvault-server",
@@ -270,6 +295,13 @@ async fn search_tracks_note_edits_and_deletion() {
 #[tokio::test]
 async fn short_and_hostile_queries_are_safe() {
     let fixture = fixture();
+    add_subtitle(
+        &fixture.temp,
+        &fixture.course_id,
+        "short-subtitle",
+        "Module/01 - Ownership.en.vtt",
+        "Borrow checker guarantees memory safety",
+    );
     let state = AppState::initialize(config(&fixture.temp)).await.unwrap();
     let app = build_router(state);
     let admin = login(&app, ADMIN, ADMIN_PASSWORD).await;
@@ -280,6 +312,7 @@ async fn short_and_hostile_queries_are_safe() {
     assert!(body["notes"].as_array().unwrap().is_empty());
     assert!(body["courses"].as_array().unwrap().is_empty());
     assert!(body["lessons"].as_array().unwrap().is_empty());
+    assert!(body["subtitles"].as_array().unwrap().is_empty());
 
     for query in [
         "NEAR(foo",
@@ -292,4 +325,88 @@ async fn short_and_hostile_queries_are_safe() {
         let (status, _) = search(&app, &admin, query).await;
         assert_eq!(status, StatusCode::OK, "query {query:?}");
     }
+}
+
+#[tokio::test]
+async fn search_returns_subtitle_hits_with_owning_lesson_metadata() {
+    let fixture = fixture();
+    add_subtitle(
+        &fixture.temp,
+        &fixture.course_id,
+        "subtitle-en",
+        "Module/01 - Ownership.en.vtt",
+        "Ownership guarantees memory safety",
+    );
+    let state = AppState::initialize(config(&fixture.temp)).await.unwrap();
+    let app = build_router(state);
+    let admin = login(&app, ADMIN, ADMIN_PASSWORD).await;
+
+    let (status, body) = search(&app, &admin, "guarantees").await;
+    assert_eq!(status, StatusCode::OK);
+    let subtitles = body["subtitles"].as_array().unwrap();
+    assert_eq!(subtitles.len(), 1);
+    let hit = &subtitles[0];
+    assert!(hit["cue_id"].is_i64());
+    assert_eq!(hit["media_id"], "media-1");
+    assert_eq!(hit["course_id"], fixture.course_id);
+    assert_eq!(hit["course_title"], "Course Folder");
+    assert_eq!(hit["lesson_path"], "Module/01 - Ownership.mp4");
+    assert_eq!(hit["lesson_title"], "Ownership");
+    assert_eq!(hit["start_ms"], 1500);
+    assert_eq!(hit["end_ms"], 3000);
+    let snippet = hit["snippet"].as_str().unwrap();
+    assert!(snippet.contains("<mark>"));
+    assert!(snippet.contains("guarantees"));
+}
+
+#[tokio::test]
+async fn search_omits_subtitle_hits_from_unregistered_courses() {
+    let fixture = fixture();
+    add_course_media(
+        &fixture.temp,
+        "unregistered-course",
+        "hidden-media",
+        "Other/01 - Hidden.mp4",
+    );
+    add_subtitle(
+        &fixture.temp,
+        "unregistered-course",
+        "hidden-subtitle",
+        "Other/01 - Hidden.vtt",
+        "Unregistered visibility secret",
+    );
+    let state = AppState::initialize(config(&fixture.temp)).await.unwrap();
+    let app = build_router(state);
+    let admin = login(&app, ADMIN, ADMIN_PASSWORD).await;
+
+    let (status, body) = search(&app, &admin, "visibility").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["subtitles"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn search_omits_subtitle_hits_when_the_owning_lesson_was_removed() {
+    let fixture = fixture();
+    add_subtitle(
+        &fixture.temp,
+        &fixture.course_id,
+        "removed-owner-subtitle",
+        "Module/01 - Ownership.en.vtt",
+        "Ownership guarantees memory safety",
+    );
+    let db = Database::open(fixture.temp.path().join("search.sqlite")).unwrap();
+    db.connection()
+        .execute_batch(&format!(
+            "INSERT INTO media_removal (library_id, media_id, removed_at)
+             VALUES ('{}', 'media-1', 1);",
+            fixture.course_id
+        ))
+        .unwrap();
+    let state = AppState::initialize(config(&fixture.temp)).await.unwrap();
+    let app = build_router(state);
+    let admin = login(&app, ADMIN, ADMIN_PASSWORD).await;
+
+    let (status, body) = search(&app, &admin, "guarantees").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["subtitles"].as_array().unwrap().is_empty());
 }

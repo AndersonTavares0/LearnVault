@@ -6,7 +6,8 @@
 use learnvault_core::paths::relative_path_key;
 use learnvault_core::{
     Availability, Catalog, CatalogFile, CatalogNode, CatalogScanStatus, Database, Error, KeyMode,
-    MediaKind, NodeRole, build_catalog, course_file_lessons, shape_course_catalog,
+    MediaKind, NodeRole, SubtitleLessonOwner, build_catalog, course_file_lessons,
+    shape_course_catalog, subtitle_lesson_owners,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -1070,5 +1071,64 @@ fn large_directory_hierarchy_builds_fast_without_quadratic_slowdown() -> TestRes
         elapsed < std::time::Duration::from_millis(800),
         "build_catalog demorou {elapsed:?}, indicando regressão quadrática"
     );
+    Ok(())
+}
+
+#[test]
+fn subtitle_lesson_owners_maps_subtitles_to_their_available_media() -> TestResult {
+    let db = library_db()?;
+    media(&db, "video", "Module/01 - Ownership.mp4")?;
+    media(&db, "subtitle", "Module/01 - Ownership.en.vtt")?;
+    insert_media(
+        &db,
+        "missing-video",
+        "Module/02 - Missing.mp4",
+        1024,
+        "missing",
+    )?;
+    media(&db, "missing-subtitle", "Module/02 - Missing.vtt")?;
+    media(&db, "removed-video", "Module/03 - Removed.mp4")?;
+    media(&db, "removed-subtitle", "Module/03 - Removed.vtt")?;
+    db.connection().execute(
+        "INSERT INTO media_removal (library_id, media_id, removed_at) VALUES (?1, 'removed-video', 1)",
+        [LIB],
+    )?;
+
+    let owners = subtitle_lesson_owners(&db, LIB)?;
+    assert_eq!(owners.len(), 1);
+    assert_eq!(
+        owners.get("subtitle"),
+        Some(&SubtitleLessonOwner {
+            media_id: "video".to_owned(),
+            path: "Module/01 - Ownership.mp4".to_owned(),
+            title: "Ownership".to_owned(),
+        })
+    );
+    assert!(!owners.contains_key("missing-subtitle"));
+    assert!(!owners.contains_key("removed-subtitle"));
+    Ok(())
+}
+
+#[test]
+fn subtitle_lesson_owners_respects_the_course_root_prefix() -> TestResult {
+    let db = library_db()?;
+    db.connection().execute(
+        "INSERT INTO library (library_id, available) VALUES ('source', 1)",
+        [],
+    )?;
+    db.connection().execute(
+        "INSERT INTO library_root (library_id, source_id, prefix, prefix_key)
+         VALUES (?1, 'source', 'Store/Course', 'Store/Course')",
+        [LIB],
+    )?;
+    media(&db, "video", "Store/Course/Module/01 - Ownership.mp4")?;
+    media(&db, "subtitle", "Store/Course/Module/01 - Ownership.vtt")?;
+
+    let owners = subtitle_lesson_owners(&db, LIB)?;
+    assert_eq!(owners.len(), 1);
+    let owner = owners.get("subtitle").unwrap();
+    assert_eq!(owner.media_id, "video");
+    assert_eq!(owner.path, "Store/Course/Module/01 - Ownership.mp4");
+    assert_eq!(owner.title, "Ownership");
     Ok(())
 }

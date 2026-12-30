@@ -34,7 +34,9 @@
 //! Each node is identified by the **full relative path**, never by the title: two
 //! courses with the same name at different paths remain distinct nodes.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use rusqlite::OptionalExtension;
 
 use crate::db::Database;
 use crate::error::Result;
@@ -667,6 +669,83 @@ pub fn shape_course_catalog(catalog: Catalog) -> (Vec<CatalogNode>, Vec<CatalogF
 
 fn file_stem(name: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
+}
+
+/// Owning lesson metadata for a subtitle file of a course.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubtitleLessonOwner {
+    /// Media identity of the lesson that owns the subtitle.
+    pub media_id: String,
+    /// Relative path of the owning lesson media inside the course.
+    pub path: String,
+    /// Cleaned lesson title derived from the owning media file name.
+    pub title: String,
+}
+
+/// Maps subtitle file media identities to the lesson that owns them in a course.
+///
+/// The catalog is shaped exactly like the reader's: courses with a remote root prefix start
+/// below that prefix, and subtitles stay with the lesson they belong to. A lesson maps its
+/// subtitles only when it has an available media file that was not explicitly removed; a
+/// lesson without a playable owner omits all of its subtitle mappings.
+pub fn subtitle_lesson_owners(
+    db: &Database,
+    course_id: &str,
+) -> Result<HashMap<String, SubtitleLessonOwner>> {
+    let prefix: Option<String> = db
+        .connection()
+        .query_row(
+            "SELECT prefix FROM library_root WHERE library_id = ?1",
+            [course_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let skip = prefix
+        .as_deref()
+        .map_or(0, |prefix| prefix.split('/').count());
+    let removed: HashSet<String> = {
+        let mut statement = db
+            .connection()
+            .prepare("SELECT media_id FROM media_removal WHERE library_id = ?1")?;
+        let rows = statement.query_map([course_id], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let (nodes, _) = shape_course_catalog(build_catalog_below(db, course_id, skip)?);
+    let mut owners = HashMap::new();
+    collect_subtitle_lesson_owners(nodes, &removed, &mut owners);
+    Ok(owners)
+}
+
+fn collect_subtitle_lesson_owners(
+    nodes: Vec<CatalogNode>,
+    removed: &HashSet<String>,
+    owners: &mut HashMap<String, SubtitleLessonOwner>,
+) {
+    for node in nodes {
+        if node.role == NodeRole::Lesson {
+            let owner = node
+                .files
+                .iter()
+                .find(|file| {
+                    file.kind == MediaKind::Media
+                        && file.availability == Availability::Available
+                        && !removed.contains(&file.media_id)
+                })
+                .map(|media| SubtitleLessonOwner {
+                    media_id: media.media_id.clone(),
+                    path: media.path.clone(),
+                    title: file_lesson_title(&media.name),
+                });
+            if let Some(owner) = owner {
+                for file in &node.files {
+                    if file.kind == MediaKind::Subtitle {
+                        owners.insert(file.media_id.clone(), owner.clone());
+                    }
+                }
+            }
+        }
+        collect_subtitle_lesson_owners(node.children, removed, owners);
+    }
 }
 
 /// Sidecar subtitles share the media stem, optionally followed by a language tag.

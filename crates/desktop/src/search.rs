@@ -1,4 +1,4 @@
-//! Global search over notes and catalog titles for the desktop.
+//! Global search over notes, catalog titles and subtitle cues for the desktop.
 //!
 //! This adapter does not implement search: it fixes the local owner, refreshes the course
 //! index with the registered course titles and delegates to [`learnvault_core::search`].
@@ -8,13 +8,13 @@
 //! The payload mirrors the HTTP shape field by field, so the SPA validates both transports
 //! with the same normalizer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
-use learnvault_core::{Database, SearchResults};
+use learnvault_core::{Database, SearchResults, SubtitleLessonOwner};
 
 use crate::dto::{
     SearchBookmarkDto, SearchCourseDto, SearchFlashcardDto, SearchLessonDto, SearchNoteDto,
-    SearchResultsDto,
+    SearchResultsDto, SearchSubtitleDto,
 };
 use crate::error::IpcError;
 use crate::study::LOCAL_OWNER_ID;
@@ -24,7 +24,7 @@ use crate::study::LOCAL_OWNER_ID;
 /// Mirrors the HTTP adapter; [`learnvault_core::MAX_SEARCH_RESULTS`] remains the ceiling.
 pub const DEFAULT_SEARCH_LIMIT: usize = 10;
 
-/// Searches notes and catalog titles of the local owner.
+/// Searches notes, catalog titles and subtitle cues of the local owner.
 ///
 /// `courses` is the registry snapshot: it feeds the course index before each query, like
 /// the server does. A missing or too-short query is a valid request with empty groups.
@@ -48,11 +48,15 @@ pub fn search(
         .iter()
         .map(|(id, title)| (id.as_str(), title.as_str()))
         .collect();
-    Ok(present(results, &titles))
+    present(results, &titles, database)
 }
 
 /// Keeps only registered courses, so every result has a page to open.
-fn present(results: SearchResults, titles: &HashMap<&str, &str>) -> SearchResultsDto {
+fn present(
+    results: SearchResults,
+    titles: &HashMap<&str, &str>,
+    database: &Database,
+) -> Result<SearchResultsDto, IpcError> {
     let notes = results
         .notes
         .into_iter()
@@ -126,13 +130,45 @@ fn present(results: SearchResults, titles: &HashMap<&str, &str>) -> SearchResult
             })
         })
         .collect();
-    SearchResultsDto {
+    let mut subtitle_owners: HashMap<String, HashMap<String, SubtitleLessonOwner>> = HashMap::new();
+    let mut subtitles = Vec::new();
+    for hit in results.subtitles {
+        let Some(course_title) = titles
+            .get(hit.course_id.as_str())
+            .map(|title| title.to_string())
+        else {
+            continue;
+        };
+        let owners = match subtitle_owners.entry(hit.course_id.clone()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(
+                learnvault_core::subtitle_lesson_owners(database, &hit.course_id)
+                    .map_err(|_| IpcError::study_unavailable())?,
+            ),
+        };
+        let Some(owner) = owners.get(&hit.media_id) else {
+            continue;
+        };
+        subtitles.push(SearchSubtitleDto {
+            cue_id: hit.cue_id,
+            media_id: owner.media_id.clone(),
+            course_id: hit.course_id,
+            course_title,
+            lesson_path: owner.path.clone(),
+            lesson_title: owner.title.clone(),
+            start_ms: hit.start_ms,
+            end_ms: hit.end_ms,
+            snippet: hit.snippet,
+        });
+    }
+    Ok(SearchResultsDto {
         notes,
         courses,
         lessons,
         flashcards,
         bookmarks,
-    }
+        subtitles,
+    })
 }
 
 /// Lesson title from its relative path: file name without extension, cleaned like the catalog.
