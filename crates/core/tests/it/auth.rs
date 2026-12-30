@@ -5,7 +5,7 @@ use learnvault_core::{
     create_session, create_session_for_verified_password, create_user, delete_session, delete_user,
     find_user_by_username, list_users, prune_expired_sessions, record_session_activity,
     session_user, set_user_course_access, touch_session, update_credentials,
-    update_credentials_and_session,
+    update_credentials_and_session, update_user_admin,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -343,5 +343,49 @@ fn local_users_and_course_permissions_lifecycle() -> TestResult {
     assert!(delete_user(&mut db, "usr-alice")?);
     assert!(!delete_user(&mut db, "usr-alice")?);
     assert_eq!(list_users(&db)?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn feature_permissions_default_off_and_open_sessions_read_changes() -> TestResult {
+    let mut db = Database::open_in_memory()?;
+    bootstrap_admin(&mut db, USER_ID, USERNAME, PASSWORD_HASH, 1_700_000_000)?;
+    create_user(
+        &mut db,
+        "usr-student",
+        "student",
+        PASSWORD_HASH,
+        1_700_000_100,
+        None,
+    )?;
+    create_session(&mut db, TOKEN_HASH, "usr-student", 2_000_000_000)?;
+    let student = session_user(&db, TOKEN_HASH, 1_700_000_200)?.unwrap();
+    assert!(!student.can_transcribe && !student.can_use_ai);
+    let initial = list_users(&db)?
+        .into_iter()
+        .find(|user| user.user_id == "usr-student")
+        .unwrap();
+    assert!(!initial.can_transcribe && !initial.can_use_ai);
+
+    let updated = update_user_admin(
+        &mut db,
+        USER_ID,
+        "usr-student",
+        None,
+        None,
+        Some(true),
+        Some(true),
+    )?;
+    assert!(updated.can_transcribe && updated.can_use_ai);
+    let refreshed = session_user(&db, TOKEN_HASH, 1_700_000_201)?.unwrap();
+    assert!(refreshed.can_transcribe && refreshed.can_use_ai);
+
+    create_session(&mut db, "admin-token", USER_ID, 2_000_000_000)?;
+    let admin = session_user(&db, "admin-token", 1_700_000_201)?.unwrap();
+    assert!(admin.can_transcribe && admin.can_use_ai);
+    assert!(matches!(
+        update_user_admin(&mut db, USER_ID, USER_ID, None, None, Some(false), None),
+        Err(Error::CannotModifyAdminUser)
+    ));
     Ok(())
 }

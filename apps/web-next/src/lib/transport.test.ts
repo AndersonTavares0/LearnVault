@@ -4,7 +4,7 @@ import { setLocale } from './i18n';
 import type { NewPdfAnnotation } from './transport';
 import { findLesson } from './router';
 import { SESSION_EXPIRED_EVENT } from './session-guard';
-import { backupErrorMessage, credentialsChangeMessage, desktopCoverUrl, desktopMediaUrl, DesktopTransport, FocusSessionConflict, HttpTransport, InvalidFocusSession, lessonFromNode, MAX_COVER_BYTES, normalizeBookmark, normalizeCatalog, normalizeFocusSession, normalizeFocusSummary, normalizeRecentStudy, normalizeRewardSummary, normalizeStudyState, normalizeSearchResults, normalizeSourceListing, normalizeSourceRoots, normalizeSourceRootsResult, normalizeSourceScan, normalizeStudyProgress, normalizeStudySummary, normalizeSyncResult, normalizeSyncState, normalizeUpdateStatus, normalizeUser, STUDY_NOT_AVAILABLE, CATALOG_LIMITS, validSyncServerUrl, type Transport } from './transport';
+import { backupErrorMessage, credentialsChangeMessage, desktopCoverUrl, desktopMediaUrl, DesktopTransport, FocusSessionConflict, HttpTransport, InvalidFocusSession, lessonFromNode, MAX_COVER_BYTES, normalizeBookmark, normalizeCatalog, normalizeFocusSession, normalizeFocusSummary, normalizeLocalUser, normalizeRecentStudy, normalizeRewardSummary, normalizeStudyState, normalizeSearchResults, normalizeSourceListing, normalizeSourceRoots, normalizeSourceRootsResult, normalizeSourceScan, normalizeStudyProgress, normalizeStudySummary, normalizeSyncResult, normalizeSyncState, normalizeUpdateStatus, normalizeUser, STUDY_NOT_AVAILABLE, CATALOG_LIMITS, validSyncServerUrl, type Transport } from './transport';
 
 // Tauri is only loaded on the desktop: outside it the module is replaced by the mock, so
 // the suite never touches `window.__TAURI_INTERNALS__`.
@@ -34,6 +34,17 @@ describe('transport contract', () => {
 		try {
 			await expect(new HttpTransport().mediaCapabilities()).resolves.toEqual({ transcoding: true, supportedCodecs: [] });
 			expect(fetchMock).toHaveBeenCalledWith('/api/media/capabilities');
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+	it('sends per-account feature permission updates using the API field names', async () => {
+		const fetchMock = vi.fn().mockResolvedValue(Response.json({ user_id: 'student', username: 'student', is_admin: false, created_at: 1, can_transcribe: true, can_use_ai: false }));
+		vi.stubGlobal('fetch', fetchMock);
+		try {
+			await expect(new HttpTransport().updateUser('student', { canTranscribe: true, canUseAi: false })).resolves.toMatchObject({ canTranscribe: true, canUseAi: false });
+			expect(fetchMock.mock.calls[0][0]).toBe('/api/admin/users/student');
+			expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ can_transcribe: true, can_use_ai: false });
 		} finally {
 			vi.unstubAllGlobals();
 		}
@@ -251,7 +262,7 @@ describe('transport contract', () => {
 		vi.unstubAllGlobals();
 	});
 	it('normalizes the Rust user and recursive catalog contract', () => {
-		expect(normalizeUser({ user_id: 'u1', username: 'admin', is_admin: true, must_change_credentials: true })).toEqual({ userId: 'u1', username: 'admin', role: 'admin', isAdmin: true, mustChangeCredentials: true });
+		expect(normalizeUser({ user_id: 'u1', username: 'admin', is_admin: true, must_change_credentials: true })).toEqual({ userId: 'u1', username: 'admin', role: 'admin', isAdmin: true, mustChangeCredentials: true, canTranscribe: true, canUseAi: true });
 		const catalog = normalizeCatalog({ complete: true, loose_files: [], categories: [{ title: 'Física', path: '', role: 'course', course_id: 'course-1', scan_status: 'incomplete', files: [], loose_files: [{ media_id: 'loose', name: 'nota.pdf', path: 'nota.pdf', size: 3, kind: 'material', availability: 'missing', unverified: true }], children: [{ title: 'Módulo', path: 'mod', role: 'module', files: [], loose_files: [], children: [{ title: 'Aula', path: 'mod/aula', role: 'lesson', files: [{ media_id: 'm1', name: 'aula.mp4', path: 'mod/aula.mp4', size: 10, mtime_seconds: 1_760_000_000, kind: 'media', availability: 'available', unverified: false }, { media_id: 's1', name: 'aula.vtt', path: 'mod/aula.vtt', size: 2, kind: 'subtitle', availability: 'available', unverified: false }], loose_files: [], children: [] }] }] }] });
 		expect(catalog.complete).toBe(true);
 		expect(catalog.nodes[0]).toMatchObject({ title: 'Física', role: 'course', courseId: 'course-1', scanStatus: 'incomplete' });
@@ -262,6 +273,10 @@ describe('transport contract', () => {
 		expect(catalog.nodes[0].children[0].children[0].files[1].kind).toBe('subtitle');
 		// Inner nodes do not carry a course identity: it lives only at the top.
 		expect(catalog.nodes[0].children[0].courseId).toBeUndefined();
+	});
+	it('maps local account feature permissions and makes administrator permissions effective', () => {
+		expect(normalizeLocalUser({ user_id: 'student', username: 'student', is_admin: false, created_at: 1, can_transcribe: true, can_use_ai: false })).toMatchObject({ canTranscribe: true, canUseAi: false });
+		expect(normalizeLocalUser({ user_id: 'admin', username: 'admin', is_admin: true, created_at: 1, can_transcribe: false, can_use_ai: false })).toMatchObject({ canTranscribe: true, canUseAi: true });
 	});
 	it('rejects invalid media revision metadata when present', () => {
 		const file = { media_id: 'm1', name: 'aula.mp4', path: 'aula.mp4', size: 10, kind: 'media' };
@@ -1524,6 +1539,8 @@ describe('desktop transport over IPC', () => {
 			username: 'ana',
 			isAdmin: false,
 			createdAt: 200,
+			canTranscribe: false,
+			canUseAi: false,
 			allowedCourseIds: ['c-1']
 		});
 

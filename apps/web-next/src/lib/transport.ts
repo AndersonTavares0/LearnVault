@@ -52,8 +52,8 @@ export const credentialsChangeMessage = () => tr('Change your temporary password
 /** True for the localized message and for the raw code, so a caller never has to know which one it holds. */
 export const isCredentialsChange = (error: unknown): boolean => error instanceof Error && (error.message === CREDENTIALS_CHANGE_CODE || error.message === credentialsChangeMessage());
 
-export type User = { userId: string; username: string; displayName?: string | null; role: string; isAdmin: boolean; mustChangeCredentials: boolean; avatarVersion?: number | null };
-export type LocalUser = { userId: string; username: string; displayName?: string | null; isAdmin: boolean; createdAt: number; lastSeenAt?: number | null; disabled?: boolean; allowedCourseIds: string[] | null };
+export type User = { userId: string; username: string; displayName?: string | null; role: string; isAdmin: boolean; mustChangeCredentials: boolean; canTranscribe?: boolean; canUseAi?: boolean; avatarVersion?: number | null };
+export type LocalUser = { userId: string; username: string; displayName?: string | null; isAdmin: boolean; createdAt: number; lastSeenAt?: number | null; disabled?: boolean; canTranscribe: boolean; canUseAi: boolean; allowedCourseIds: string[] | null };
 export type UserSession = { sessionId: number; createdAt: number | null; lastSeenAt: number | null; expiresAt: number; userAgent: string | null; isCurrent: boolean };
 /** A remote WebDAV source as the API reports it: never the secret, only whether one is stored. */
 export type RemoteSource = { id: string; name: string; url: string; username: string | null; hasPassword: boolean; credentialError: boolean };
@@ -334,7 +334,7 @@ export interface Transport {
 	revokeSession?(sessionId: number): Promise<boolean>;
 	listUsers?(): Promise<LocalUser[]>;
 	createUser?(username: string, password: string, allowedCourseIds?: string[] | null): Promise<LocalUser>;
-	updateUser?(userId: string, patch: { displayName?: string | null; disabled?: boolean }): Promise<LocalUser>;
+	updateUser?(userId: string, patch: { displayName?: string | null; disabled?: boolean; canTranscribe?: boolean; canUseAi?: boolean }): Promise<LocalUser>;
 	setUserCourseAccess?(userId: string, allowedCourseIds: string[] | null): Promise<string[] | null>;
 	deleteUser?(userId: string): Promise<boolean>;
 	listSources?(): Promise<RemoteSource[]>;
@@ -675,7 +675,7 @@ function normalizeRustCatalog(value: RustCatalog): Catalog {
 
 export function normalizeUser(value: unknown): User {
 	if (!value || typeof value !== 'object' || typeof (value as { username?: unknown }).username !== 'string') throw invalidPayload('user without a username.', 'usuário sem username.');
-	const user = value as { user_id?: unknown; username: string; display_name?: unknown; role?: unknown; is_admin?: unknown; must_change_credentials?: unknown; avatar_version?: unknown };
+	const user = value as { user_id?: unknown; username: string; display_name?: unknown; role?: unknown; is_admin?: unknown; must_change_credentials?: unknown; can_transcribe?: unknown; can_use_ai?: unknown; avatar_version?: unknown };
 	const avatarVersion = user.avatar_version === null
 		? null
 		: typeof user.avatar_version === 'number' && Number.isSafeInteger(user.avatar_version) && user.avatar_version > 0
@@ -688,13 +688,15 @@ export function normalizeUser(value: unknown): User {
 		isAdmin: user.is_admin === true || user.role === 'admin',
 		role: user.is_admin === true || user.role === 'admin' ? 'admin' : 'user',
 		mustChangeCredentials: user.must_change_credentials === true,
+		canTranscribe: user.is_admin === true || user.can_transcribe === true,
+		canUseAi: user.is_admin === true || user.can_use_ai === true,
 		...(avatarVersion !== undefined ? { avatarVersion } : {})
 	};
 }
 
 export function normalizeLocalUser(value: unknown): LocalUser {
 	if (!value || typeof value !== 'object') throw invalidPayload('missing local user.', 'usuário local ausente.');
-	const raw = value as { user_id?: unknown; username?: unknown; display_name?: unknown; is_admin?: unknown; created_at?: unknown; last_seen_at?: unknown; disabled?: unknown; allowed_course_ids?: unknown };
+	const raw = value as { user_id?: unknown; username?: unknown; display_name?: unknown; is_admin?: unknown; created_at?: unknown; last_seen_at?: unknown; disabled?: unknown; can_transcribe?: unknown; can_use_ai?: unknown; allowed_course_ids?: unknown };
 	if (typeof raw.user_id !== 'string' || typeof raw.username !== 'string') throw invalidPayload('invalid local user.', 'usuário local inválido.');
 	const allowed = Array.isArray(raw.allowed_course_ids)
 		? raw.allowed_course_ids.filter((id): id is string => typeof id === 'string')
@@ -707,6 +709,8 @@ export function normalizeLocalUser(value: unknown): LocalUser {
 		createdAt: typeof raw.created_at === 'number' ? raw.created_at : 0,
 		...(raw.last_seen_at !== undefined ? { lastSeenAt: typeof raw.last_seen_at === 'number' ? raw.last_seen_at : null } : {}),
 		...(raw.disabled !== undefined ? { disabled: raw.disabled === true } : {}),
+		canTranscribe: raw.is_admin === true || raw.can_transcribe === true,
+		canUseAi: raw.is_admin === true || raw.can_use_ai === true,
 		allowedCourseIds: allowed
 	};
 }
@@ -1599,10 +1603,12 @@ export class HttpTransport implements Transport {
 		}
 		return normalizeLocalUser(await response.json());
 	}
-	async updateUser(userId: string, patch: { displayName?: string | null; disabled?: boolean }): Promise<LocalUser> {
+	async updateUser(userId: string, patch: { displayName?: string | null; disabled?: boolean; canTranscribe?: boolean; canUseAi?: boolean }): Promise<LocalUser> {
 		const body: Record<string, unknown> = {};
 		if (patch.displayName !== undefined) body.display_name = patch.displayName;
 		if (patch.disabled !== undefined) body.disabled = patch.disabled;
+		if (patch.canTranscribe !== undefined) body.can_transcribe = patch.canTranscribe;
+		if (patch.canUseAi !== undefined) body.can_use_ai = patch.canUseAi;
 		const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
 			method: 'PATCH',
 			headers: { 'Content-Type': 'application/json' },

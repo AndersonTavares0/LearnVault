@@ -27,7 +27,9 @@ export const desktopLocalUser: User = {
 	username: 'Biblioteca local',
 	role: 'admin',
 	isAdmin: true,
-	mustChangeCredentials: false
+	mustChangeCredentials: false,
+	canTranscribe: true,
+	canUseAi: true
 };
 
 /**

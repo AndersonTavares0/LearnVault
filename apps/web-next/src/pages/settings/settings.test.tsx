@@ -10,7 +10,7 @@ const catalog: Catalog = { complete: true, looseFiles: [], nodes: [
 	{ title: 'Rust', path: 'r', role: 'course', courseId: 'rust', files: [], looseFiles: [], children: [] },
 	{ title: 'Go', path: 'g', role: 'course', courseId: 'go', files: [], looseFiles: [], children: [] }
 ] };
-const users: LocalUser[] = [{ userId: 'u1', username: 'admin', isAdmin: true, createdAt: 1, allowedCourseIds: null }];
+const users: LocalUser[] = [{ userId: 'u1', username: 'admin', isAdmin: true, createdAt: 1, canTranscribe: true, canUseAi: true, allowedCourseIds: null }];
 
 beforeEach(() => {
 	vi.spyOn(transport, 'checkUpdate').mockResolvedValue({ current: '0.9.0', enabled: true, available: false, latest: '0.9.0', releasedAt: null, url: null, changelog: null, checkedAt: null, error: null });
@@ -134,7 +134,7 @@ describe('settings', () => {
 	});
 
 	it('creates accounts with no course access by default', async () => {
-		const create = vi.spyOn(transport, 'createUser').mockResolvedValue({ userId: 'u3', username: 'bia', isAdmin: false, createdAt: 2, allowedCourseIds: [] });
+		const create = vi.spyOn(transport, 'createUser').mockResolvedValue({ userId: 'u3', username: 'bia', isAdmin: false, createdAt: 2, canTranscribe: false, canUseAi: false, allowedCourseIds: [] });
 		renderApp('/settings#users', { catalog, user: admin });
 		expect(screen.queryByRole('heading', { name: 'New account' })).toBeNull();
 		fireEvent.click(await screen.findByRole('button', { name: 'Invite person' }));

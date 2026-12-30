@@ -105,6 +105,10 @@ described below. The desktop application is single-user and has no accounts.
 - Course access is per user. With no `user_course_access` rows the user sees every course (the "all courses"
   choice in Settings). With rows, only the listed courses, and the sentinel `__none__` means no access.
   The new-account form starts with no course selected, so a new student sees nothing until an admin grants access.
+- Students have separate, administrator-managed `can_transcribe` and `can_use_ai` permissions, both off by
+  default. The authenticated session reads their current values on each request; administrators always have
+  both effective permissions. Course grants continue to apply independently, and account permissions stay
+  in the server database rather than entering desktop sync payloads.
 - A sync pull reads the caller's journal and excludes the requesting device's writes. For non-admins it
   skips operations that reference known media outside the current course grants and advances the cursor past
   them. A later grant can expose entries the device has yet to pass. Copies already pulled remain on the
