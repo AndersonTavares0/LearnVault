@@ -24,7 +24,7 @@ describe('phone tab bar and "Você"', () => {
 		renderApp('/you');
 		expect(screen.getByRole('heading', { level: 1, name: 'You' })).toBeTruthy();
 		const main = within(screen.getByRole('main'));
-		for (const [name, href] of [['Progress', '/progress'], ['Notes', '/notes'], ['Watch history', '/history'], ['Profile', '/settings#profile'], ['Appearance', '/settings#appearance'], ['Settings', '/settings']] as const) {
+		for (const [name, href] of [['Progress', '/progress'], ['Notes', '/notes'], ['Profile', '/settings#profile'], ['Appearance', '/settings#appearance'], ['Settings', '/settings']] as const) {
 			expect(main.getByRole('link', { name }).getAttribute('href')).toBe(href);
 		}
 		expect(main.getByRole('button', { name: 'Sign out' })).toBeTruthy();

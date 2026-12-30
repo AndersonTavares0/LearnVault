@@ -1,13 +1,11 @@
-import { PageSkeleton } from '@/components/skeleton';
-import { History, Search } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { ConfirmDelete } from '@/components/confirm-delete';
 import { EmptyState } from '@/components/empty-state';
 import { FilterGroup } from '@/components/filter-group';
 import { QueryFailure } from '@/components/query-failure';
-import { PageHeader } from '@/app/shell';
 import { routerPath } from '@/components/course-card';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -33,15 +31,15 @@ const readClearedAt = (userId: string) => {
 	}
 };
 
-const FIRST_ROWS = 30;
+const FIRST_ROWS = 10;
 const MORE_ROWS = 100;
 
 /**
  * Every lesson the learner watched, most recent first. It is derived from the same study
  * state that drives the resume card, so completing a lesson or moving its position updates
- * this page without a second history store.
+ * this list without a second history store. A section of Progress; `#history` opens the page on it.
  */
-export function HistoryPage() {
+export function WatchHistory({ className }: { className?: string }) {
 	useLocale();
 	const catalog = useCatalog();
 	const recent = useRecent();
@@ -104,17 +102,31 @@ export function HistoryPage() {
 		});
 		return [...groups.values()].filter((group) => group.rows.length > 0);
 	})();
-	if (catalog.isPending || recent.isPending) return <PageSkeleton label={tr('Loading your history…', 'Carregando seu histórico…')} />;
+	const title = useRef<HTMLHeadingElement>(null);
+	const { hash } = useLocation();
+	const pending = catalog.isPending || recent.isPending;
+	useEffect(() => {
+		if (hash !== '#history' || pending) return;
+		title.current?.scrollIntoView?.({ block: 'start' });
+		title.current?.focus({ preventScroll: true });
+	}, [hash, pending]);
+	const heading = (
+		<div className="mb-3 flex items-baseline gap-2">
+			<h2 id="history-heading" ref={title} tabIndex={-1} className="scroll-mt-20 rounded-sm text-base font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50">{tr('Watch history', 'Histórico de aulas')}</h2>
+			{rows.length > 0 && <span className="ml-auto text-xs text-muted-foreground">{formatCount(rows.length, tr('lesson opened', 'aula aberta'), tr('lessons opened', 'aulas abertas'))}</span>}
+		</div>
+	);
+	if (pending) return <section aria-labelledby="history-heading" className={className}>{heading}<p role="status" className="text-sm text-muted-foreground">{tr('Loading your history…', 'Carregando seu histórico…')}</p></section>;
 	if (catalog.isError || recent.isError) {
 		const failed = catalog.isError ? catalog : recent;
-		return <QueryFailure page message={tr('Could not load your history.', 'Não foi possível carregar seu histórico.')} retry={() => void failed.refetch()} />;
+		return <section aria-labelledby="history-heading" className={className}>{heading}<QueryFailure message={tr('Could not load your history.', 'Não foi possível carregar seu histórico.')} retry={() => void failed.refetch()} /></section>;
 	}
 
 	return (
-		<div>
-			<PageHeader icon={History} title={tr('Watch history', 'Histórico de aulas')} description={rows.length > 0 && formatCount(rows.length, tr('lesson opened', 'aula aberta'), tr('lessons opened', 'aulas abertas'))} />
+		<section aria-labelledby="history-heading" className={className}>
+			{heading}
 			{rows.length > 0 && (
-				<div className="mb-6 flex flex-wrap items-center gap-2">
+				<div className="mb-4 flex flex-wrap items-center gap-2">
 					<div className="relative min-w-0 flex-1 basis-60">
 						<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 						<Input type="search" value={text} onChange={(event) => { setText(event.target.value); setLimit(FIRST_ROWS); }} aria-label={tr('Search lesson or course', 'Buscar aula ou curso')} placeholder={tr('Search lesson or course', 'Buscar aula ou curso')} className="pl-9" />
@@ -124,18 +136,19 @@ export function HistoryPage() {
 				</div>
 			)}
 			{rows.length === 0 ? (
-				<EmptyState icon={History} title={clearedAt > 0 && (recent.data ?? []).length > 0 ? tr('Your history is clear', 'Seu histórico está limpo') : tr('No lessons watched yet', 'Nenhuma aula assistida ainda')} actions={<Link to="/library" className={buttonVariants()}>{tr('Browse your library', 'Ver sua biblioteca')}</Link>}>
-					{tr('Open a course and the lessons you study will appear here.', 'Abra um curso e as aulas que você estudar aparecerão aqui.')}
-				</EmptyState>
+				<p className="text-sm text-muted-foreground">
+					<span className="font-medium text-foreground">{clearedAt > 0 && (recent.data ?? []).length > 0 ? tr('Your history is clear', 'Seu histórico está limpo') : tr('No lessons watched yet', 'Nenhuma aula assistida ainda')}</span>{'. '}
+					{tr('The lessons you study will appear here.', 'As aulas que você estudar aparecerão aqui.')}
+				</p>
 			) : shown.length === 0 ? (
 				<EmptyState icon={Search} title={tr('No lessons match', 'Nenhuma aula encontrada')} actions={<Button onClick={() => { setText(''); setKind('all'); }}>{tr('Clear filters', 'Limpar filtros')}</Button>}>
 					{tr('The search reads the lesson and the course name.', 'A busca lê o nome da aula e do curso.')}
 				</EmptyState>
 			) : (
-				<div ref={list} className="space-y-7">
+				<div ref={list} className="space-y-6">
 					{days.map(({ label, total, rows: dayRows }) => (
 						<section key={label} aria-label={label}>
-							<h2 className="flex items-baseline gap-2.5 pb-2 text-base font-semibold"><span className="first-letter:uppercase">{label}</span><span className="text-xs font-normal text-muted-foreground">{formatCount(total, tr('lesson', 'aula'), tr('lessons', 'aulas'))}</span></h2>
+							<h3 className="flex items-baseline gap-2.5 pb-2 text-sm font-semibold"><span className="first-letter:uppercase">{label}</span><span className="text-xs font-normal text-muted-foreground">{formatCount(total, tr('lesson', 'aula'), tr('lessons', 'aulas'))}</span></h3>
 							<ol aria-label={tr('Watched lessons', 'Aulas assistidas')} className="divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]">
 								{dayRows.map(({ item, location }) => {
 									const watchedAt = item.updatedAt ? new Date(item.updatedAt * 1000) : null;
@@ -150,9 +163,9 @@ export function HistoryPage() {
 										<li key={`${location.courseId}/${location.lesson.path}`} className="relative grid grid-cols-[0.375rem_minmax(0,1fr)_auto] items-center gap-x-3 px-2 py-2.5 hover:bg-[var(--segment)]/50 has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50 max-sm:gap-y-0.5 sm:h-12 sm:grid-cols-[4rem_0.375rem_minmax(0,6fr)_minmax(0,5fr)_9rem_4.5rem] sm:py-0">
 											<time dateTime={watchedAt?.toISOString()} className="text-xs whitespace-nowrap text-muted-foreground max-sm:col-start-3 max-sm:row-start-2 max-sm:text-right">{watchedAt && clock.format(watchedAt)}</time>
 											<span aria-hidden="true" className={`cloth-tick cover-g${coverIndex(location.courseId, location.courseTitle)} h-6 w-1.5 rounded-[2px] max-sm:row-span-2 max-sm:row-start-1 max-sm:h-8`} />
-											<h3 className="truncate text-sm font-medium max-sm:row-start-1">
+											<h4 className="truncate text-sm font-medium max-sm:row-start-1">
 												<Link to={routerPath(href('course', location.courseId, location.lesson.path))} className="outline-none after:absolute after:inset-0">{displayLessonTitle(location.lesson.title, location.moduleTitle)}</Link>
-											</h3>
+											</h4>
 											<p className="truncate text-xs text-muted-foreground max-sm:col-start-2 max-sm:row-start-2">{formatLocationContext(location.courseTitle, location.moduleTitle)}</p>
 											<p className={cn('text-xs whitespace-nowrap max-sm:col-start-3 max-sm:row-start-1 max-sm:text-right sm:text-right', stopped ? 'font-medium text-ink-blue-text' : 'text-muted-foreground')}>{status}</p>
 											{!item.completed && <span aria-hidden="true" className={cn(buttonVariants({ variant: 'outline', size: 'xs' }), 'max-sm:hidden')}>{stopped ? tr('Resume', 'Retomar') : tr('Open', 'Abrir')}</span>}
@@ -166,6 +179,6 @@ export function HistoryPage() {
 				</div>
 			)}
 			<ConfirmDelete open={confirmClear} onOpenChange={setConfirmClear} title={tr('Clear history?', 'Limpar o histórico?')} description={tr('The list will be emptied in this browser. Your progress, completed lessons and notes are kept.', 'A lista será esvaziada neste navegador. Seu progresso, as aulas concluídas e as notas são mantidos.')} label={tr('Clear history', 'Limpar histórico')} onConfirm={clearHistory} />
-		</div>
+		</section>
 	);
 }

@@ -86,7 +86,7 @@ export const routes: RouteObject[] = [
 				{ path: 'progress', element: <TitledPage en="Your progress" ptBr="Seu progresso"><pages.progress /></TitledPage> },
 				{ path: 'review', element: <TitledPage en="Review" ptBr="Revisão"><pages.review /></TitledPage> },
 				{ path: 'notes', element: <TitledPage en="Notes" ptBr="Notas"><pages.notes /></TitledPage> },
-				{ path: 'history', element: <TitledPage en="Watch history" ptBr="Histórico de aulas"><pages.history /></TitledPage> },
+				{ path: 'history', element: <Navigate to="/progress#history" replace /> },
 				{ path: 'you', element: <TitledPage en="You" ptBr="Você"><pages.you /></TitledPage> },
 				{ path: 'settings', element: <TitledPage en="Settings" ptBr="Configurações"><pages.settings /></TitledPage> }
 			]

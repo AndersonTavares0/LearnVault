@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronsUpDown, createLucideIcon, History, Keyboard, KeyRound, LogOut, Moon, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, ChevronsUpDown, createLucideIcon, Keyboard, KeyRound, LogOut, Moon, Palette, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -48,14 +48,13 @@ const NotesGlyph = glyph('board-notes', 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 1
 const ProgressGlyph = glyph('board-progress', 'M4 20V10M10 20V4M16 20v-7M22 20H2');
 const YouGlyph = glyph('board-you', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0');
 
-/** Rail order follows the Rail board: Início, Biblioteca, Revisão, Notas, Progresso, Histórico. */
+/** Rail order follows the Rail board: Início, Biblioteca, Revisão, Notas, Progresso. */
 const navItems = () => [
 	{ to: '/', label: tr('My learning', 'Início'), icon: HomeGlyph, end: true },
 	{ to: '/library', label: tr('Library', 'Biblioteca'), icon: LibraryGlyph, end: true },
 	{ to: '/review', label: tr('Review', 'Revisão'), icon: ReviewGlyph },
 	{ to: '/notes', label: tr('Notes', 'Notas'), icon: NotesGlyph },
-	{ to: '/progress', label: tr('Progress', 'Progresso'), icon: ProgressGlyph },
-	{ to: '/history', label: tr('Watch history', 'Histórico de aulas'), icon: History, end: true }
+	{ to: '/progress', label: tr('Progress', 'Progresso'), icon: ProgressGlyph }
 ];
 
 /** Cards due now, for the Review badge; the same query the Review page uses. */
@@ -490,7 +489,6 @@ function AccountMenu({ user, collapsed = false }: { user: Pick<User, 'userId' | 
 					<DropdownMenuSeparator />
 					<DropdownMenuItem onClick={() => navigate('/settings#profile')}><UserRound />{tr('Profile', 'Perfil')}</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => navigate('/settings#appearance')}><Palette />{tr('Appearance', 'Aparência')}</DropdownMenuItem>
-					<DropdownMenuItem onClick={() => navigate('/history')}><History />{tr('Watch history', 'Histórico de aulas')}</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => navigate('/settings')}><Settings />{tr('Settings', 'Configurações')}</DropdownMenuItem>
 					{transportKind === 'http' && <DropdownMenuItem onClick={requestSignOut}><LogOut />{tr('Sign out', 'Sair')}</DropdownMenuItem>}
 				</DropdownMenuContent>
@@ -543,7 +541,7 @@ function PhoneBarStart() {
 	const { pathname } = useLocation();
 	const style = 'inline-flex min-h-11 items-center rounded-lg px-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
 	const back = /^\/course\/[^/]+$/.test(pathname) ? { to: libraryPath(), label: tr('Library', 'Biblioteca') }
-		: ['/notes', '/history', '/settings'].includes(pathname) ? { to: '/you', label: tr('You', 'Você') } : null;
+		: ['/notes', '/settings'].includes(pathname) ? { to: '/you', label: tr('You', 'Você') } : null;
 	if (back) return <Link to={back.to} aria-label={tr(`Back to ${back.label}`, `Voltar para ${back.label}`)} className={cn(style, 'gap-0.5 pl-0.5 text-sm font-medium')}><ChevronLeft className="size-5" strokeWidth={1.75} aria-hidden="true" />{back.label}</Link>;
 	return <Link to="/" aria-label={tr('LearnVault home', 'Início do LearnVault')} className={cn(style, 'font-reading text-lg font-semibold tracking-tight')}>LearnVault</Link>;
 }
@@ -575,7 +573,7 @@ function MobileTabs({ due, hidden }: { due: number; hidden?: boolean }) {
 		{ to: '/library', label: tr('Library', 'Biblioteca'), icon: LibraryGlyph, end: true },
 		{ to: '/review', label: tr('Review', 'Revisão'), icon: CardGlyph, badge: due },
 		{ to: '/progress', label: tr('Progress', 'Progresso'), icon: ProgressGlyph },
-		{ to: '/you', label: tr('You', 'Você'), icon: YouGlyph, also: ['/notes', '/history', '/settings'] }
+		{ to: '/you', label: tr('You', 'Você'), icon: YouGlyph, also: ['/notes', '/settings'] }
 	];
 	return (
 		<nav data-app-chrome aria-label={tr('Sections', 'Seções')} className={cn('fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden', hidden && 'max-sm:hidden')}>

@@ -25,7 +25,6 @@ import { useStore } from '@/hooks/use-store';
 import { appearanceStore } from '@/lib/appearance';
 import { categoryDisplayName, courseCategoriesStore, setCourseCategory } from '@/lib/course-categories';
 import { aboutReviewTime } from '@/lib/cards';
-import { buildGamification } from '@/lib/gamification';
 import { getLocale, tr } from '@/lib/i18n';
 import { plainTextMarkdown } from '@/lib/markdown';
 import { neighboringLessons } from '@/lib/navigation';
@@ -224,7 +223,10 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 				.filter((entry) => entry.status === 'not_started' && entry.next)
 				.sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.course.title.localeCompare(b.course.title))[0]
 			: undefined;
-		const today = <Today rewards={rewards.data} rewardsPending={rewards.isPending} completedCourses={completedCourses} wide={wide} />;
+		// The course the hero already shows, whichever hero that is.
+		const heroId = (next ?? unstartedEntry)?.courseId ?? library.entries[0]?.courseId;
+		const shelf = library.entries.filter((entry) => entry.courseId !== heroId && !studying.includes(entry));
+		const today = <Today rewards={rewards.data} rewardsPending={rewards.isPending} wide={wide} />;
 		return (
 			<div className="flex flex-col gap-6 lg:gap-8">
 				<header className="flex flex-wrap items-end gap-3">
@@ -256,7 +258,7 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 								)}
 								{!wide && today}
 								{(studying.length > 0 || recent.isPending || (recent.isError && !historyFailed)) && <UpNextQueue entries={studying} catalog={catalog.data} profile={profile} loading={recent.isPending} error={recent.isError} retry={() => void recent.refetch()} />}
-								{studying.length < 3 && !recent.isPending && <ShelfPreview entries={library.entries.filter((entry) => entry.courseId !== next?.courseId && !studying.includes(entry))} profile={profile} total={library.entries.length} />}
+								{studying.length < 3 && !recent.isPending && <ShelfPreview entries={shelf} profile={profile} total={library.entries.length} />}
 							</div>
 							<div className="flex min-w-0 flex-col gap-8">
 								{wide && today}
@@ -662,15 +664,13 @@ function LibraryHero({ course, profile, isAdmin, complete }: { course: CatalogNo
  * Today: cards due, the week, and the streak, one line each. Cards due always show when study is supported;
  * streak, XP, goal and badges obey their own settings.
  */
-function Today({ rewards, rewardsPending, completedCourses, wide }: { rewards: RewardSummary | undefined; rewardsPending: boolean; completedCourses: number; wide: boolean }) {
+function Today({ rewards, rewardsPending, wide }: { rewards: RewardSummary | undefined; rewardsPending: boolean; wide: boolean }) {
 	const look = useStore(appearanceStore);
 	const dueQuery = useDueFlashcardCount();
 	if (!studySyncSupported) return null;
 	const study = rewards?.study;
-	const showHabits = Boolean(rewards && study && (look.showStreak || look.showXp || look.showGoal || look.showBadges));
-	const game = rewards && study ? buildGamification({ rewards, completedCourses }) : null;
+	const showHabits = Boolean(rewards && study && (look.showStreak || look.showGoal));
 	const streak = study?.currentStreak ?? 0;
-	const earned = game ? game.badges.filter((badge) => badge.earned).length : 0;
 	const due = dueQuery.data ?? 0;
 	return (
 		<section aria-labelledby="today-heading" className="flex min-w-0 flex-col gap-1">
@@ -698,7 +698,7 @@ function Today({ rewards, rewardsPending, completedCourses, wide }: { rewards: R
 						</>
 					)}
 				</div>
-				{!rewards && rewardsPending && (look.showGoal || look.showStreak || look.showXp || look.showBadges) && (
+				{!rewards && rewardsPending && (look.showGoal || look.showStreak) && (
 					<div aria-hidden="true" className="flex flex-col gap-2 py-3.5 motion-safe:animate-pulse">
 						<i className="block h-3.5 w-24 rounded bg-[var(--segment)]" />
 						<i className="block h-6 w-full rounded bg-[var(--segment)]" />
@@ -711,16 +711,9 @@ function Today({ rewards, rewardsPending, completedCourses, wide }: { rewards: R
 						<span className="sr-only">{study.weekActiveDays >= rewards.weeklyGoal ? tr('Goal reached', 'Meta atingida') : tr(`${rewards.weeklyGoal - study.weekActiveDays} more to reach the goal of ${rewards.weeklyGoal}`, `Faltam ${rewards.weeklyGoal - study.weekActiveDays} para a meta de ${rewards.weeklyGoal}`)}</span>
 					</div>
 				)}
-				{showHabits && game && wide && (
+				{showHabits && wide && (
 					<div className="flex min-w-0 items-center justify-between gap-3 py-3">
-						<p className="flex min-w-0 flex-col">
-							{look.showStreak && <span className="text-sm font-medium tabular-nums"><span className="sr-only">{tr('Streak', 'Sequência')}</span> <span>{streak} {streak === 1 ? tr('day in a row', 'dia seguido') : tr('days in a row', 'dias seguidos')}</span></span>}
-							<span className="text-xs text-muted-foreground tabular-nums">
-								{look.showXp && tr(`Level ${game.level.level} · ${game.level.xp} XP`, `Nível ${game.level.level} · ${game.level.xp} XP`)}
-								{look.showXp && look.showBadges && ' · '}
-								{look.showBadges && tr(`Badges ${earned}/${game.badges.length}`, `Emblemas ${earned}/${game.badges.length}`)}
-							</span>
-						</p>
+						{look.showStreak && <p className="text-sm font-medium tabular-nums"><span className="sr-only">{tr('Streak', 'Sequência')}</span> <span>{streak} {streak === 1 ? tr('day in a row', 'dia seguido') : tr('days in a row', 'dias seguidos')}</span></p>}
 						<Link to="/progress" className={quietLink}>{tr('Progress', 'Progresso')}</Link>
 					</div>
 				)}
