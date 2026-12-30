@@ -12,7 +12,7 @@ const test = createTest(async (library) => {
 	// VP9 video-only WebM works both natively and through ffmpeg's `-c:v copy -f mp4` smart remux in Chromium.
 	await writeFile(join(library, '01 Video', 'Lesson.webm'), Buffer.from(TINY_VP9_WEBM_BASE64, 'base64'));
 	// Language-suffixed sidecar subtitles must reach the lesson as selectable caption and transcript tracks.
-	await writeFile(join(library, '01 Video', 'Lesson.en.vtt'), 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello\n');
+	await writeFile(join(library, '01 Video', 'Lesson.en.vtt'), 'WEBVTT\n\n00:00:00.000 --> 00:00:00.500\nHello\n\n00:00:00.625 --> 00:00:01.900\nOwnership guarantees memory safety\n');
 	await writeFile(join(library, '01 Video', 'Lesson.pt-BR.vtt'), 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nOlá\n');
 	// A lesson that holds two videos: switching between them changes the player's source.
 	await mkdir(join(library, '03 Pair', 'Both'), { recursive: true });
@@ -143,6 +143,44 @@ test('the transcript switches subtitle language, keeps sidebar focus and gives c
 	expect(box).not.toBeNull();
 	expect(box!.width).toBeGreaterThanOrEqual(44);
 	expect(box!.height).toBeGreaterThanOrEqual(44);
+});
+
+test('global search opens a subtitle cue at its timestamp without fetching media files', async ({ page, origin }) => {
+	await openCourse(page, origin);
+	const mediaRequests: string[] = [];
+	const searchRequests: string[] = [];
+	page.on('request', (request) => {
+		const path = new URL(request.url()).pathname;
+		if (path === '/api/media') mediaRequests.push(request.url());
+		if (path === '/api/search') searchRequests.push(request.url());
+	});
+	const search = page.getByRole('combobox', { name: 'Search notes, courses and lessons' });
+	await search.fill('guarantees');
+	const option = page.getByRole('option', { name: /guarantees memory safety/i });
+	await expect(option).toBeVisible();
+	expect(mediaRequests).toEqual([]);
+	expect(searchRequests.length).toBeGreaterThan(0);
+	await option.click();
+	await expect(page).toHaveURL(/\/course\/[^/]+\/[^?]+\?t=0\.625$/);
+	await expect(page.getByRole('heading', { level: 1, name: 'Video' })).toBeVisible();
+	await expect.poll(() => page.locator('video').evaluate((video) => video.currentTime)).toBeCloseTo(0.625, 2);
+});
+
+test('global search shows every scope filter on a phone', async ({ page, origin }) => {
+	await page.setViewportSize({ width: 375, height: 812 });
+	await signIn(page, origin);
+	await page.getByRole('button', { name: 'Search', exact: true }).click();
+	await page.getByRole('combobox', { name: 'Search notes, courses and lessons' }).fill('guarantees');
+	const scopes = page.getByRole('tablist', { name: 'Search scope' });
+	await expect(scopes.getByRole('tab')).toHaveCount(6);
+	expect(await scopes.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+
+	const transcripts = scopes.getByRole('tab', { name: /Transcripts/ });
+	await expect(transcripts).toBeInViewport({ ratio: 1 });
+	expect((await transcripts.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+	await transcripts.click();
+	await expect(transcripts).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByRole('option', { name: /guarantees memory safety/i })).toBeVisible();
 });
 
 test('the player settings menu opens inside the fullscreen player', async ({ page, origin }) => {

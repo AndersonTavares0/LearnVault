@@ -151,6 +151,12 @@ fn present(
         };
         subtitles.push(SearchSubtitleDto {
             cue_id: hit.cue_id,
+            subtitle_name: hit
+                .relative_path
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
             media_id: owner.media_id.clone(),
             course_id: hit.course_id,
             course_title,

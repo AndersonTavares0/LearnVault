@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { highlightParts, parseCues, searchCues } from '@/lib/palette';
+import { highlightParts, parseCues } from '@/lib/palette';
 import { findLessonLocation } from '@/lib/router';
 import { normalizeForSearch } from '@/lib/search';
 import type { Catalog, CatalogNode } from '@/lib/transport';
@@ -50,15 +50,13 @@ function buildCatalog(courses: number, lessonsPerCourse: number): Catalog {
 }
 
 describe('algorithmic complexity and scaling bounds', () => {
-	it('parses and searches 5,000 VTT cues in bounded linear time', () => {
+	it('parses 5,000 VTT cues in bounded linear time', () => {
 		const vtt = buildVtt(5_000);
 		const t0 = performance.now();
 		const cues = parseCues(vtt);
-		const hits = searchCues(cues, 'ownership', 20);
 		const elapsedMs = performance.now() - t0;
 
 		expect(cues).toHaveLength(5_000);
-		expect(hits).toHaveLength(20);
 		expect(elapsedMs).toBeLessThan(500);
 	});
 

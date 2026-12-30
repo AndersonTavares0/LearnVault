@@ -347,6 +347,7 @@ async fn search_returns_subtitle_hits_with_owning_lesson_metadata() {
     assert_eq!(subtitles.len(), 1);
     let hit = &subtitles[0];
     assert!(hit["cue_id"].is_i64());
+    assert_eq!(hit["subtitle_name"], "01 - Ownership.en.vtt");
     assert_eq!(hit["media_id"], "media-1");
     assert_eq!(hit["course_id"], fixture.course_id);
     assert_eq!(hit["course_title"], "Course Folder");

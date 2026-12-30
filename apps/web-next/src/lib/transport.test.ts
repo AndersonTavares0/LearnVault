@@ -585,8 +585,17 @@ describe('transport contract', () => {
 		expect(results.notes[0]).toMatchObject({ noteId: 'n1', lessonPath: 'r/own.mp4', positionSeconds: 75, snippet: 'the <mark>borrow</mark> checker' });
 		expect(results.courses).toEqual([{ courseId: 'c1', title: 'Rust' }]);
 		expect(results.lessons[0].path).toBe('r/own.mp4');
+		expect(results.subtitles).toEqual([]);
 		expect(() => normalizeSearchResults({ notes: 'nope' })).toThrow('Resposta inválida do servidor');
 		expect(() => normalizeSearchResults({ notes: [{ note_id: 'n1' }] })).toThrow('Resposta inválida do servidor');
+	});
+	it('normalizes subtitle search results and rejects malformed subtitle payloads', () => {
+		const valid = { cue_id: 7, media_id: 'm1', course_id: 'c1', course_title: 'Rust', lesson_path: 'r/own.mp4', lesson_title: 'Ownership', subtitle_name: 'own.en.vtt', start_ms: 4000, end_ms: 7500, snippet: 'the <mark>borrow</mark> checker' };
+		const results = normalizeSearchResults({ notes: [], courses: [], lessons: [], subtitles: [valid] });
+		expect(results.subtitles).toEqual([{ cueId: 7, mediaId: 'm1', courseId: 'c1', courseTitle: 'Rust', lessonPath: 'r/own.mp4', lessonTitle: 'Ownership', subtitleName: 'own.en.vtt', startMs: 4000, endMs: 7500, snippet: 'the <mark>borrow</mark> checker' }]);
+		for (const subtitles of [null, 'nope', {}, [null], [{}], [{ ...valid, cue_id: -1 }], [{ ...valid, cue_id: 1.5 }], [{ ...valid, cue_id: '7' }], [{ ...valid, media_id: 1 }], [{ ...valid, course_id: 1 }], [{ ...valid, course_title: 1 }], [{ ...valid, lesson_path: 1 }], [{ ...valid, lesson_title: 1 }], [{ ...valid, start_ms: -1 }], [{ ...valid, start_ms: 1.5 }], [{ ...valid, end_ms: '4000' }], [{ ...valid, snippet: 1 }]]) {
+			expect(() => normalizeSearchResults({ notes: [], courses: [], lessons: [], subtitles })).toThrow('Resposta inválida do servidor');
+		}
 	});
 	it('normalizes a recent study list', () => {
 		const recent = normalizeRecentStudy({ items: [{ media_id: 'm1', position_seconds: 10, completed: false, recorded: true }] });
@@ -1581,7 +1590,8 @@ describe('desktop transport over IPC', () => {
 		vi.mocked(invoke).mockResolvedValue({
 			notes: [{ note_id: 'n1', media_id: 'm1', course_id: 'c1', course_title: 'Curso', lesson_path: 'Aula/01.mp4', lesson_title: 'Aula', position_seconds: 42, updated_at: 7, snippet: '<mark>termo</mark>' }],
 			courses: [{ course_id: 'c1', title: 'Curso' }],
-			lessons: [{ course_id: 'c1', course_title: 'Curso', media_id: 'm1', path: 'Aula/01.mp4', title: 'Aula' }]
+			lessons: [{ course_id: 'c1', course_title: 'Curso', media_id: 'm1', path: 'Aula/01.mp4', title: 'Aula' }],
+			subtitles: [{ cue_id: 9, media_id: 'm1', course_id: 'c1', course_title: 'Curso', lesson_path: 'Aula/01.mp4', lesson_title: 'Aula', start_ms: 4500, end_ms: 8000, snippet: 'o <mark>termo</mark> exato' }]
 		});
 
 		const results = await new DesktopTransport().search('termo');
@@ -1590,6 +1600,7 @@ describe('desktop transport over IPC', () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 		expect(results.notes[0]).toMatchObject({ noteId: 'n1', positionSeconds: 42, snippet: '<mark>termo</mark>' });
 		expect(results.lessons[0].path).toBe('Aula/01.mp4');
+		expect(results.subtitles).toEqual([{ cueId: 9, mediaId: 'm1', courseId: 'c1', courseTitle: 'Curso', lessonPath: 'Aula/01.mp4', lessonTitle: 'Aula', startMs: 4500, endMs: 8000, snippet: 'o <mark>termo</mark> exato' }]);
 		vi.unstubAllGlobals();
 	});
 

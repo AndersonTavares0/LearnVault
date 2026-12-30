@@ -19,7 +19,7 @@ Requirements are in [requirements.md](requirements.md); architecture is in
 - **Video & Audio Player:** media and subtitle selection per lesson, keyboard shortcuts (`J`/`K`/`L`, `0-9`, `M`, `N`, `F`, `P`, `[`/`]`), persistent playback rate, Picture-in-Picture, interactive timeline with note markers, optional auto-advance, on-demand FFmpeg remuxing/transcoding for extended formats (`.mkv`, `.avi`, `.wmv`, `.ts`, HEVC, AC3), and opening in the default system media player on desktop.
 - **Course Study View:** integrated player and lesson playlist, resuming last watched lesson, quick lesson completion toggle in the course tree, active module auto-expansion, module materials separated from the video playlist, and course administration actions.
 - **Study Notes & Flashcards:** timestamped study notes with one-click seeking, global note search with course filtering, Markdown export, and spaced repetition flashcards on Web and desktop.
-- **Transcript Search:** the lesson page searches the transcript of the open lesson. Global search also covers `.vtt` and `.srt` files, limited to the first 60 lessons that have one and the first 1 MB of each file.
+- **Transcript Search:** the lesson page searches the transcript of the open lesson. Global search indexes `.vtt` and `.srt` files up to 1 MB for local courses in Web and desktop and for WebDAV and SMB courses on the server. A result opens the matching lesson at the cue's timestamp.
 - **PDF Reader:** continuous or single-page reading, search within the open document, highlights, underlines, notes, and annotated PDF export. The original PDF stays unchanged.
 - **Focus & Habits:** Pomodoro timer with an offline queue, study streaks, daily missions, and a weekly study-day goal.
 - **Course Covers:** automatic title-based covers, root image detection (`cover.*`, `folder.*`, `poster.*`, `thumb.*`), and custom cover upload / native picker with PNG/JPEG/WebP validation, 4 MiB limit, and atomic file saving outside course folders.
@@ -44,7 +44,7 @@ Requirements are in [requirements.md](requirements.md); architecture is in
 ## Next: Study Desk Enhancements
 
 - [ ] On-demand remux persistent cache for incompatible media formats.
-- [ ] Full-text search inside course materials, and an index that covers every subtitle track.
+- [ ] Full-text search inside course materials.
 
 ## Distribution & Packaging
 
