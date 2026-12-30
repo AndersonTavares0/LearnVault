@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # apt-get update + install for CI runners, with a hard limit per attempt: a slow mirror has hung jobs for minutes.
-# Usage: scripts/ci-apt-install.sh <package>...  (APT_ATTEMPT_SECONDS raises the 75 s per attempt)
+# Usage: scripts/ci-apt-install.sh <package>...  (APT_ATTEMPT_SECONDS sets the per-attempt timeout, default 75 s)
 set -euo pipefail
 
 sudo tee /etc/apt/apt.conf.d/99ci-resilience >/dev/null <<'CONF'
