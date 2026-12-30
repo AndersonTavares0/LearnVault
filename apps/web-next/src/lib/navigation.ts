@@ -1,10 +1,10 @@
 import type { CatalogNode, FileEntry } from './transport';
-import { displayLessonTitle, playableLessons } from './catalog';
+import { displayLessonTitle, isLessonMissing, playableLessons } from './catalog';
 
 export type LessonRef = { title: string; path: string };
 export type LessonSection = { title: string | null; lessons: LessonRef[] };
 
-type IndexedLesson = { ref: LessonRef; ancestors: CatalogNode[] };
+type IndexedLesson = { ref: LessonRef; ancestors: CatalogNode[]; missing: boolean };
 
 /**
  * Index of the lessons in the catalog's canonical order.
@@ -24,7 +24,7 @@ function indexLessons(nodes: CatalogNode[]): IndexedLesson[] {
 			if (!node) continue;
 			if (node.role === 'lesson') {
 				const context = sectionContainer(ancestors);
-				indexed.push({ ref: { title: displayLessonTitle(node.title, context?.role === 'course' ? null : context?.title), path: node.path }, ancestors });
+				indexed.push({ ref: { title: displayLessonTitle(node.title, context?.role === 'course' ? null : context?.title), path: node.path }, ancestors, missing: isLessonMissing(node) });
 			}
 			if (Array.isArray(node.children) && node.children.length > 0) walk(node.children, [...ancestors, node]);
 		}
@@ -45,13 +45,14 @@ export function lessonSequence(nodes: CatalogNode[]): LessonRef[] {
  * control instead of promising a navigation that does not exist. A missing or
  * unknown path (for example, after a reindex that removed the lesson) also
  * returns both sides null: the player does not invent neighbours for a lesson that vanished.
+ * Lessons whose media is missing are skipped, so Next and autoplay never stop at a file that cannot open.
  */
 export function neighboringLessons(nodes: CatalogNode[], lessonPath: string | null): { previous: LessonRef | null; next: LessonRef | null } {
 	if (lessonPath === null) return { previous: null, next: null };
-	const sequence = lessonSequence(nodes);
-	const position = sequence.findIndex((ref) => ref.path === lessonPath);
+	const sequence = indexLessons(nodes).filter(({ ref, missing }) => !missing || ref.path === lessonPath);
+	const position = sequence.findIndex(({ ref }) => ref.path === lessonPath);
 	if (position < 0) return { previous: null, next: null };
-	return { previous: sequence[position - 1] ?? null, next: sequence[position + 1] ?? null };
+	return { previous: sequence[position - 1]?.ref ?? null, next: sequence[position + 1]?.ref ?? null };
 }
 
 /**

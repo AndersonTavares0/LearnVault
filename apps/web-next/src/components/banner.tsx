@@ -26,8 +26,8 @@ export function Banner({ tone = 'plain', icon: Icon, label, children, actions, c
 		<section id={id} tabIndex={tabIndex} aria-label={label} className="mx-auto w-full max-w-[var(--container-max,72.5rem)] px-5 pt-3 sm:px-10 print:hidden">
 			<div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3.5 py-2 text-sm', t.box, className)}>
 				<Icon aria-hidden="true" strokeWidth={1.75} className={cn('size-[18px] shrink-0', t.icon)} />
-				<div role={tone === 'danger' ? 'alert' : 'status'} {...aria} className="min-w-0 flex-1">{children}</div>
-				{actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
+				<div role={tone === 'danger' ? 'alert' : 'status'} {...aria} className="min-w-0 flex-1 max-sm:basis-[calc(100%-2.5rem)]">{children}</div>
+				{actions && <div className="flex shrink-0 items-center gap-1 max-sm:ml-auto">{actions}</div>}
 			</div>
 		</section>
 	);

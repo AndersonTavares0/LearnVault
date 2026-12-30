@@ -364,12 +364,12 @@ export function CardTable({ cards, now, lessonLocations: externalLocations }: { 
 							<th scope="col" className="py-2 pr-3 pl-2 font-normal">{tr('Front', 'Frente')}</th>
 							<th scope="col" className="hidden w-24 px-3 py-2 font-normal sm:table-cell">{tr('Type', 'Tipo')}</th>
 							<th scope="col" aria-sort={ariaSort('state')} className="w-28 px-2 py-2 font-normal sm:w-36 sm:px-3">
-								<button type="button" onClick={() => toggleSort('state')} className="inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+								<button type="button" onClick={() => toggleSort('state')} className="inline-flex items-center gap-1 rounded-sm touch:min-h-11 touch:min-w-11 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 									{tr('State', 'Estado')}{sortIcon('state')}
 								</button>
 							</th>
 							<th scope="col" aria-sort={ariaSort('next')} className="hidden w-24 py-2 pr-2 pl-3 font-normal sm:table-cell">
-								<button type="button" onClick={() => toggleSort('next')} className="inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+								<button type="button" onClick={() => toggleSort('next')} className="inline-flex items-center gap-1 rounded-sm touch:min-h-11 touch:min-w-11 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
 									{tr('Next', 'Próxima')}{sortIcon('next')}
 								</button>
 							</th>
