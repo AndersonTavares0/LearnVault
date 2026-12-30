@@ -94,6 +94,17 @@ describe('lesson Flashcards', () => {
 		expect(await screen.findByRole('button', { name: 'Review 1 due' })).toBeTruthy();
 	});
 
+	it('does not make other cards due early because one card has a future creation time', async () => {
+		const now = Math.floor(Date.now() / 1000);
+		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([
+			card('future', { createdAt: now + 86_400, nextDue: now + 86_400 }),
+			card('later', { createdAt: 1, nextDue: now + 3_600 })
+		]);
+		renderFlashcards();
+		expect(await screen.findByRole('button', { name: 'Review 1 due' })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Review 2 due' })).toBeNull();
+	});
+
 	it('moves focus into lesson review and returns it to the form when leaving', async () => {
 		vi.spyOn(transport, 'listFlashcards').mockResolvedValue([card('a')]);
 		renderFlashcards();

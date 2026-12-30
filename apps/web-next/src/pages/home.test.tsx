@@ -335,11 +335,23 @@ describe('Sign in', () => {
 	});
 
 	it('offers no first lesson until the study history has loaded', async () => {
-		vi.spyOn(transport, 'recentStudy').mockReturnValue(new Promise(() => undefined));
+		vi.spyOn(transport, 'studyState').mockReturnValue(new Promise(() => undefined));
 		renderApp('/', { catalog, recent: null });
 		expect(await screen.findByText('Loading your progress…')).toBeTruthy();
+		await waitFor(() => expect(screen.getByText('Loading your progress…')).toBeTruthy());
 		expect(screen.queryByRole('heading', { name: /Start here/ })).toBeNull();
 		expect(screen.queryByRole('link', { name: /Start lesson/ })).toBeNull();
+	});
+
+	it('offers no first lesson when the study history fails to load', async () => {
+		const studyState = vi.spyOn(transport, 'studyState').mockRejectedValue(new Error('offline'));
+		renderApp('/', { catalog, recent: null });
+		const alert = await screen.findByText('Could not load your progress.');
+		expect(screen.queryByRole('heading', { name: /Start here/ })).toBeNull();
+		expect(screen.queryByRole('link', { name: /Start lesson/ })).toBeNull();
+		studyState.mockResolvedValueOnce({ items: [], nextCursor: null });
+		fireEvent.click(within(alert.parentElement!).getByRole('button', { name: 'Try again' }));
+		expect(await screen.findByRole('heading', { name: /Start here/ })).toBeTruthy();
 	});
 
 	it('keeps an unindexed course distinct from a finished library', async () => {

@@ -841,7 +841,7 @@ export function MediaPlayer({ lesson, courseId, remote = false, initialPosition,
 				<div className="pointer-events-none absolute inset-0 flex items-center">
 					{timelineMarkers.map((marker) => (
 						<button key={marker.id} type="button" onClick={() => seek(marker.positionSeconds)} style={{ left: `${(marker.positionSeconds / span) * 100}%` }}
-							className={cn('pointer-events-auto absolute grid size-6 -translate-x-1/2 place-items-center rounded-full after:absolute after:-inset-1.5 after:content-[\'\'] hover:scale-125 focus-visible:ring-2', onVideo ? 'focus-visible:ring-white' : 'focus-visible:ring-ring')}
+							className={cn('pointer-events-auto absolute grid size-6 touch:size-11 -translate-x-1/2 place-items-center rounded-full after:absolute after:-inset-1.5 touch:after:inset-0 after:content-[\'\'] hover:scale-125 focus-visible:ring-2', onVideo ? 'focus-visible:ring-white' : 'focus-visible:ring-ring')}
 							aria-label={tr(`Jump to timestamp: ${marker.label}`, `Ir para o marcador: ${marker.label}`)} title={marker.label}>
 							<i aria-hidden="true" className={cn('size-3 rounded-full border border-black/40', onVideo ? 'bg-[#E0AD4A]' : 'bg-[var(--reward-fill)]')} />
 						</button>
