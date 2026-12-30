@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { TINY_WEBM_BASE64 } from './fixtures/tiny-webm';
-import { createTest, signIn } from './web-next-support';
+import { createTest, signIn, indexingFinished } from './web-next-support';
 
 const LONG_COURSE_TITLE =
 	'Complete Distributed Systems Architecture, Fault-Tolerant Consensus Protocols, Raft, Paxos, and Production Cloud Engineering Masterclass Edition';
@@ -58,6 +58,7 @@ test('mobile bottom navigation does not obscure focused course controls (issue #
 
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
+	await indexingFinished(page, origin);
 	// On a phone refresh, import, sort and view live behind one menu.
 	await page.getByRole('button', { name: 'Library options' }).click();
 	await page.getByRole('menuitem', { name: 'Refresh courses' }).click();

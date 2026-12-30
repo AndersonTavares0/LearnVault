@@ -21,6 +21,11 @@ export async function signIn(page: Page, origin: string, username = 'admin', pas
 	await expect(page.getByRole('heading', { level: 1, name: HOME_GREETING })).toBeVisible();
 }
 
+/** The first index runs in the background, and a manual refresh is refused until it ends. */
+export async function indexingFinished(page: Page, origin: string) {
+	await expect.poll(async () => (await (await page.request.get(`${origin}/api/indexing`)).json()).status, { timeout: 15_000 }).toBe('done');
+}
+
 export type Lesson = { path: string; mediaId: string; courseId: string; url: string };
 
 /** Signs in, waits until the first index has `count` lessons, and returns them in library order. */

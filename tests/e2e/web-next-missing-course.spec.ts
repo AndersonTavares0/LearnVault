@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TINY_WEBM_BASE64 } from './fixtures/tiny-webm';
-import { chooseModuleAction, createTest, signIn } from './web-next-support';
+import { chooseModuleAction, createTest, signIn, indexingFinished } from './web-next-support';
 
 const test = createTest(async (course) => {
 	for (const lesson of ['01 Lesson', '02 Next lesson']) {
@@ -14,6 +14,7 @@ const test = createTest(async (course) => {
 test('renaming a course folder marks the old course media missing', async ({ page, origin, libraryDir }) => {
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
+	await indexingFinished(page, origin);
 	const refresh = page.getByRole('button', { name: 'Refresh courses' });
 	const updated = page.getByText('Catalog updated.', { exact: true });
 	await refresh.click();

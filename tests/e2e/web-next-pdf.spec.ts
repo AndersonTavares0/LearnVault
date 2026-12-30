@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { makePdf } from './fixtures/make-pdf';
-import { collectCspViolations, createTest, expectNoAxeViolations, signIn } from './web-next-support';
+import { collectCspViolations, createTest, expectNoAxeViolations, signIn, indexingFinished } from './web-next-support';
 
 // A course folder that holds only documents: the catalog keeps the PDF as a loose material of
 // the course folder, so the course page itself has to link it to the reader.
@@ -16,6 +16,7 @@ test('opens the PDF of a course that only holds materials and keeps its marks', 
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await signIn(page, origin);
 	await page.goto(`${origin}/#/library`);
+	await indexingFinished(page, origin);
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	await page.getByRole('link', { name: 'Course', exact: true }).first().click();

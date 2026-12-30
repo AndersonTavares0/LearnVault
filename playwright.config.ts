@@ -2,8 +2,9 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
 	testDir: './tests/e2e',
-	fullyParallel: false,
-	workers: 1,
+	// Every test starts its own server, database and library, so tests can run side by side.
+	fullyParallel: true,
+	workers: 4,
 	retries: process.env.CI ? 2 : 0,
 	use: {
 		baseURL: 'http://127.0.0.1',
