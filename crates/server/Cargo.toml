@@ -35,7 +35,7 @@ quick-xml = "0.42"
 httpdate = "1"
 # Pure-Rust SMB2/3 client for the SMB course sources. No Kerberos or NetBIOS:
 # the source uses TCP/445 with NTLM, signing and SMB3 encryption when the server requires it.
-smb = { version = "0.12.1", default-features = false, features = ["async", "sign", "encrypt"] }
+smb = { version = "0.13.0", default-features = false, features = ["async", "sign", "encrypt"] }
 url = "2.5"
 percent-encoding = "2.3"
 uuid = { version = "1", features = ["v4"] }
