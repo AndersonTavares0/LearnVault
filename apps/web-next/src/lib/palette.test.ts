@@ -16,6 +16,11 @@ describe('palette helpers', () => {
 		]);
 	});
 
+	it('decodes escaped characters from generated WebVTT without double decoding', () => {
+		const vtt = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nA &lt;tag&gt; &amp; B &nbsp; &amp;lt;kept&amp;gt;';
+		expect(parseCues(vtt)).toEqual([{ start: 1, text: 'A <tag> & B &lt;kept&gt;' }]);
+	});
+
 	it('matches actions by label or keywords, and `>` shows them all', () => {
 		const actions = [{ id: 'review', label: 'Go to Review', keywords: 'revisão cartões' }, { id: 'theme', label: 'Toggle theme', keywords: 'tema escuro' }];
 		expect(matchActions(actions, 'revisao').actions.map((a) => a.id)).toEqual(['review']);

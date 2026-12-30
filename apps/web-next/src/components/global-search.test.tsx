@@ -323,6 +323,17 @@ describe('global search', () => {
 		expect(readSlice).not.toHaveBeenCalled();
 	});
 
+	it('labels a generated subtitle cue without a subtitle file as generated automatically', async () => {
+		vi.mocked(transport.search).mockResolvedValue({
+			notes: [], courses: [], lessons: [],
+			subtitles: [{ cueId: 9, mediaId: 'own', courseId: 'rust', courseTitle: 'Rust', lessonPath: 'r/own.mp4', lessonTitle: 'Ownership', subtitleName: 'own.mp4', startMs: 1000, endMs: 2000, snippet: 'the <mark>borrow</mark> checker' }]
+		});
+		renderApp('/', {});
+		fireEvent.change(searchbox(), { target: { value: 'borrow' } });
+		const option = await screen.findByRole('option', { name: /generated automatically/i });
+		expect(option.textContent).toContain('Ownership · Rust · generated automatically');
+	});
+
 	it('shows Continue, Recent, Recent searches and Go to before typing and opens Playback settings', async () => {
 		localStorage.clear();
 		vi.spyOn(transport, 'dueFlashcardCount').mockResolvedValue(7);

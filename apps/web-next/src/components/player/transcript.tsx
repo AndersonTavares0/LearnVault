@@ -20,7 +20,8 @@ const TRANSCRIPT_BYTES = 1_000_000;
 /** The cues of a subtitle file, read the way the search palette reads them (.vtt and .srt only). */
 export function useTranscript(file: FileEntry | null, courseId: string) {
 	return useQuery({
-		queryKey: ['transcript', courseId, file?.mediaId ?? file?.path],
+		// A regenerated track keeps its identity and changes its address.
+		queryKey: ['transcript', courseId, file?.generatedUrl ?? file?.mediaId ?? file?.path],
 		enabled: Boolean(file),
 		staleTime: Infinity,
 		queryFn: async (): Promise<Cue[]> => {
@@ -48,7 +49,7 @@ function highlight(text: string, needle: string) {
 
 /**
  * The lesson's subtitles as a transcript: click a line to jump there, the line being played is marked
- * and followed, and a selection can become a note or a card. Nothing is generated: it is the course's own file.
+ * and followed, and a selection can become a note or a card. The file is the course's own or a generated track.
  */
 export function Transcript({ file, files = [], onSelectFile, courseId, mediaId, time, onSeek, onMakeCard }: { file: FileEntry | null; files?: FileEntry[]; onSelectFile?: (mediaId: string) => void; courseId: string; mediaId: string; time: number; onSeek: (seconds: number) => void; onMakeCard?: (text: string, at: number) => void }) {
 	const client = useQueryClient();
@@ -168,7 +169,9 @@ export function Transcript({ file, files = [], onSelectFile, courseId, mediaId, 
 			)}
 			<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:hidden">{message}</p>
 			{saveNote.isError && <p role="alert" className="text-sm text-destructive">{saveNote.error.message}</p>}
-			<p className="text-xs text-muted-foreground">{tr('Source: subtitle', 'Fonte: legenda')} <span className="font-mono">{file.name}</span> {tr('from the course folder. Nothing is generated.', 'da pasta do curso. Nada é gerado.')}</p>
+			<p className="text-xs text-muted-foreground">{file.generatedUrl
+				? tr('Generated automatically on this server by speech recognition. It may contain mistakes.', 'Gerada automaticamente neste servidor por reconhecimento de fala. Pode conter erros.')
+				: <>{tr('Source: subtitle', 'Fonte: legenda')} <span className="font-mono">{file.name}</span> {tr('from the course folder. Nothing is generated.', 'da pasta do curso. Nada é gerado.')}</>}</p>
 		</div>
 	);
 }

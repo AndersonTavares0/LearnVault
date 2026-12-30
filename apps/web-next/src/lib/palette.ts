@@ -22,7 +22,9 @@ function stripTags(input: string): string {
 	return out;
 }
 
-/** Reads WebVTT or SRT text into cues; tags and numbering lines are dropped. */
+const ENTITIES: Record<string, string> = { '&lt;': '<', '&gt;': '>', '&amp;': '&', '&nbsp;': ' ' };
+
+/** Reads WebVTT or SRT text into cues; tags and numbering lines are dropped and escaped characters read back. */
 export function parseCues(raw: string): Cue[] {
 	const cues: Cue[] = [];
 	for (const block of raw.replace(/\r/g, '').split(/\n{2,}/)) {
@@ -31,7 +33,7 @@ export function parseCues(raw: string): Cue[] {
 		if (at < 0) continue;
 		const match = stamp.exec(lines[at])!;
 		const start = Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3]);
-		const text = stripTags(lines.slice(at + 1).join(' ')).replace(/\s+/g, ' ').trim();
+		const text = stripTags(lines.slice(at + 1).join(' ')).replace(/&(?:lt|gt|amp|nbsp);/g, (entity) => ENTITIES[entity]).replace(/\s+/g, ' ').trim();
 		if (text) cues.push({ start, text });
 	}
 	return cues;
