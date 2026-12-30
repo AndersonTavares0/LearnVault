@@ -22,13 +22,16 @@ export class TranscriptionError extends Error {
 }
 
 function toTranscription(value: unknown): Transcription {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TranscriptionError('invalid_response');
 	const raw = value as { available?: unknown; can_generate?: unknown; languages?: unknown; track?: { language?: unknown; created_at?: unknown; url?: unknown } | null; job?: { percent?: unknown; can_cancel?: unknown } | null; last_error?: unknown };
 	const { track, job } = raw;
+	const createdAt = Number(track?.created_at);
+	const validTrack = typeof track?.url === 'string' && typeof track.language === 'string' && Number.isFinite(createdAt);
 	return {
 		available: raw.available === true,
 		canGenerate: raw.can_generate === true,
 		languages: Array.isArray(raw.languages) ? raw.languages.filter((code): code is string => typeof code === 'string') : [],
-		track: typeof track?.url === 'string' ? { language: String(track.language), createdAt: Number(track.created_at), url: track.url } : null,
+		track: validTrack ? { language: track.language as string, createdAt, url: track.url as string } : null,
 		job: job ? { percent: Number(job.percent) || 0, canCancel: job.can_cancel === true } : null,
 		lastError: typeof raw.last_error === 'string' ? raw.last_error : null
 	};
@@ -44,7 +47,7 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
 
 const route = (mediaId: string) => `/api/media/${encodeURIComponent(mediaId)}/transcription`;
 
-export const readTranscription = async (mediaId: string) => toTranscription(await (await send(route(mediaId))).json());
+export const readTranscription = async (mediaId: string, signal?: AbortSignal) => toTranscription(await (await send(route(mediaId), signal ? { signal } : undefined)).json());
 
 export const startTranscription = async (mediaId: string, language: string) =>
 	toTranscription(await (await send(route(mediaId), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language }) })).json());

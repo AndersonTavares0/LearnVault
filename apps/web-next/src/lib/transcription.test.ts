@@ -55,6 +55,10 @@ describe('transcription client', () => {
 	it('fills defaults for missing or malformed fields', async () => {
 		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ available: 'yes', languages: ['pt', 3], track: { url: 4 } })));
 		await expect(readTranscription('m1')).resolves.toEqual({ available: false, canGenerate: false, languages: ['pt'], track: null, job: null, lastError: null });
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ available: true, track: { language: 'pt', created_at: 'not-a-date', url: '/x.vtt' } })));
+		await expect(readTranscription('m1')).resolves.toMatchObject({ available: true, track: null });
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(null)));
+		await expect(readTranscription('m1')).rejects.toMatchObject({ code: 'invalid_response' });
 	});
 
 	it('starts a job with the chosen language', async () => {
@@ -120,6 +124,9 @@ describe('withGeneratedTrack', () => {
 		});
 		expect(new HttpTransport().mediaUrl(generated, 'c')).toBe(generated.generatedUrl);
 		expect(selectPlayableSubtitle(merged.subtitles, undefined, 'pt-BR')).toBe(merged.subtitles[0]);
+		// An unsupported sidecar with the preferred language must not hide the readable generated track.
+		const assOnly = withGeneratedTrack({ ...lesson, subtitles: [{ name: 'Lesson.en.ass', path: 'c/Lesson.en.ass', size: 1, kind: 'subtitle', mediaId: 'sub-ass' }] }, 'm1', track);
+		expect(selectPlayableSubtitle(assOnly.subtitles, undefined, 'en')?.mediaId).toBe('generated:m1');
 	});
 
 	it('selects the generated track when the lesson has no sidecar and names the language only when known', () => {

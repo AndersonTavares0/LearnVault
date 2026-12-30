@@ -49,6 +49,8 @@ describe('production shell contract', () => {
 		expect(http).toMatch(NETWORK_FETCH);
 		expect(desktop).toContain('learnvault-media');
 		expect(desktop).not.toContain('/api/media?course=');
+		expect(desktop).not.toContain('/transcription');
+		expect(desktop).not.toContain('Transcribing');
 		expect(http).toContain('/api/media?course=');
 		expect(http).not.toContain('learnvault-media');
 	}, 60_000);

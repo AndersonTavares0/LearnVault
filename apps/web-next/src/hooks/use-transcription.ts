@@ -12,9 +12,9 @@ export function useTranscription(mediaId: string | null) {
 		queryKey: transcriptionKey(mediaId),
 		enabled: __LEARNVAULT_TRANSPORT__ !== 'desktop' && Boolean(mediaId),
 		staleTime: 0,
-		queryFn: async (): Promise<Transcription | null> => {
+		queryFn: async ({ signal }): Promise<Transcription | null> => {
 			if (__LEARNVAULT_TRANSPORT__ === 'desktop') return null;
-			return readTranscription(mediaId!);
+			return readTranscription(mediaId!, signal);
 		},
 		// Only a running job changes by itself. React Query holds the interval while the page is hidden.
 		refetchInterval: (query) => (query.state.data?.job ? 2000 : false)

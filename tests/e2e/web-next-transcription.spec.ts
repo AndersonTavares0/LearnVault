@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { TINY_VP9_WEBM_BASE64 } from './fixtures/tiny-webm';
-import { createTest, openLesson, signIn, signInWithLessons } from './web-next-support';
+import { collectCspViolations, createTest, expectNoAxeViolations, openLesson, signIn, signInWithLessons } from './web-next-support';
 
 // The server runs real child processes for transcription; these scripts stand in for FFmpeg and whisper.cpp.
 // `mode=wait` keeps the whisper process alive until a `go` file appears, so the test can see progress and cancel.
@@ -66,6 +66,7 @@ async function openTranscript(page: Page) {
 
 test('generates subtitles, shows progress, regenerates, searches and deletes them', async ({ page, origin, libraryDir }) => {
 	test.setTimeout(60_000);
+	const csp = collectCspViolations(page);
 	const [lesson] = await signInWithLessons(page, origin, 1);
 	await openLesson(page, lesson);
 	const transcript = await openTranscript(page);
@@ -73,6 +74,7 @@ test('generates subtitles, shows progress, regenerates, searches and deletes the
 	await expect(transcript.getByRole('list', { name: 'Transcript' })).toContainText('zygomorphic ownership', { timeout: 15_000 });
 	await expect(transcript.getByText(/Generated automatically on this server/)).toBeVisible();
 	await expect(page.locator('video track')).toHaveCount(1);
+	await expectNoAxeViolations(page, 'Generated subtitles');
 
 	const openSearch = page.getByRole('button', { name: 'Open search' });
 	await openSearch.click();
@@ -90,6 +92,7 @@ test('generates subtitles, shows progress, regenerates, searches and deletes the
 	await expect(regenerate.getByRole('heading', { name: 'Generate the subtitles again?' })).toBeVisible();
 	await regenerate.getByRole('button', { name: 'Generate again' }).click();
 	await expect(transcript.getByRole('progressbar', { name: 'Subtitle generation' })).toBeVisible();
+	await expectNoAxeViolations(page, 'Subtitle generation progress');
 	await expect(transcript.getByRole('list', { name: 'Transcript' })).toContainText('zygomorphic ownership');
 	await page.waitForTimeout(1100);
 	await release(libraryDir, 'A regenerated lecture about zymurgy');
@@ -106,6 +109,7 @@ test('generates subtitles, shows progress, regenerates, searches and deletes the
 	await openSearch.click();
 	await page.getByRole('combobox', { name: 'Search notes, courses and lessons' }).fill('zymurgy');
 	await expect(page.getByRole('option', { name: /generated automatically/i })).toHaveCount(0);
+	expect(csp).toEqual([]);
 });
 
 test('shows a running job and cancels it, then starts again', async ({ page, origin, libraryDir }) => {
@@ -148,6 +152,7 @@ test('a student needs the transcription permission granted in Settings', async (
 		await page.goto(`${origin}/#/settings#users`);
 		await expect(page.getByRole('heading', { name: 'Accounts and course access' })).toBeVisible();
 		await page.getByRole('button', { name: 'Edit ana' }).click();
+		await expectNoAxeViolations(page, 'Transcription permission');
 		const permission = page.getByRole('checkbox', { name: 'Generate subtitles' });
 		await expect(permission).not.toBeChecked();
 		await permission.check();

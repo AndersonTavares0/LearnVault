@@ -26,9 +26,14 @@ export function failureMessage(code: string): string {
 
 /** Why a start, cancel or delete was refused. */
 export function refusalMessage(error: Error): string {
-	// A network failure already carries a readable message.
-	if (!(error instanceof TranscriptionError)) return error.message;
+	// A network failure already carries a readable message; malformed answers get a translated one.
+	if (!(error instanceof TranscriptionError)) {
+		return error instanceof SyntaxError || error instanceof TypeError
+			? tr('The server sent an unreadable answer. Try again.', 'O servidor enviou uma resposta ilegível. Tente de novo.')
+			: error.message;
+	}
 	switch (error.code) {
+		case 'invalid_response': return tr('The server sent an unreadable answer. Try again.', 'O servidor enviou uma resposta ilegível. Tente de novo.');
 		case 'transcription_busy': {
 			const running = error.running;
 			return running
@@ -85,6 +90,12 @@ export function TranscriptionPanel({ mediaId, courseId, status, isAdmin, sidecar
 
 	const phase = !job ? 'idle' : job.percent === 0 ? 'extracting' : 'transcribing';
 	const stamp = track?.createdAt ?? null;
+	const offer = !job && canGenerate && (track !== null || empty);
+	const manage = !job && track !== null && isAdmin;
+	const error = start.error ?? cancel.error ?? remove.error;
+	const visible = Boolean(job || offer || manage || lastError || error);
+	const percent = job?.percent ?? 0;
+	const step = percent === 0 ? tr('Extracting audio…', 'Extraindo o áudio…') : tr('Transcribing…', 'Transcrevendo…');
 	// Said when the state changes, never at each percent.
 	const [seen, setSeen] = useState({ phase, stamp });
 	const [announcement, setAnnouncement] = useState('');
@@ -98,20 +109,13 @@ export function TranscriptionPanel({ mediaId, courseId, status, isAdmin, sidecar
 	useEffect(() => {
 		if (!holdFocus.current) return;
 		holdFocus.current = false;
-		group.current?.focus({ preventScroll: true });
-	}, [phase, stamp]);
+		if (visible) group.current?.focus({ preventScroll: true });
+	}, [phase, stamp, visible]);
 	// The job may also end by itself while its Cancel button has the keyboard.
 	const hadFocus = useRef(false);
 	useEffect(() => {
-		if (phase === 'idle' && hadFocus.current && document.activeElement === document.body) group.current?.focus({ preventScroll: true });
-	}, [phase]);
-
-	const offer = !job && canGenerate && (track !== null || empty);
-	const manage = !job && track !== null && isAdmin;
-	const error = start.error ?? cancel.error ?? remove.error;
-	const visible = Boolean(job || offer || manage || lastError || error);
-	const percent = job?.percent ?? 0;
-	const step = percent === 0 ? tr('Extracting audio…', 'Extraindo o áudio…') : tr('Transcribing…', 'Transcrevendo…');
+		if (visible && phase === 'idle' && hadFocus.current && document.activeElement === document.body) group.current?.focus({ preventScroll: true });
+	}, [phase, visible]);
 
 	return (
 		<div ref={group} role="group" tabIndex={-1} aria-label={tr('Generated subtitles', 'Legendas geradas')} onFocus={() => { hadFocus.current = true; }} onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) hadFocus.current = false; }} className={cn('rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50', visible ? 'space-y-2' : 'sr-only')}>
@@ -120,7 +124,7 @@ export function TranscriptionPanel({ mediaId, courseId, status, isAdmin, sidecar
 				<div className="space-y-2">
 					<p className="flex items-baseline justify-between gap-3 text-sm"><span>{step}</span>{percent > 0 && <span className="text-muted-foreground tabular-nums">{percent}%</span>}</p>
 					<div role="progressbar" aria-label={tr('Subtitle generation', 'Geração de legendas')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent || undefined} aria-valuetext={percent === 0 ? step : undefined} className={cn('h-1 overflow-hidden rounded-full bg-[var(--segment)]', percent === 0 && 'motion-safe:animate-pulse')}>
-						<div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
+						<div className="h-full rounded-full bg-ink-blue" style={{ width: `${percent}%` }} />
 					</div>
 					<p className="text-xs text-muted-foreground">{tr('You can keep studying or leave this page; the work continues on the server.', 'Você pode continuar estudando ou sair desta página; o trabalho continua no servidor.')}</p>
 					{job.canCancel && <Button type="button" variant="outline" size="sm" disabled={cancel.isPending} onClick={() => { clearErrors(); cancel.mutate(); }}>{cancel.isPending ? tr('Cancelling…', 'Cancelando…') : tr('Cancel generation', 'Cancelar geração')}</Button>}

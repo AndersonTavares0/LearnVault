@@ -158,7 +158,7 @@ export function selectPlayableSubtitle(subtitles: FileEntry[], preferredSubtitle
 		if (preferred) return preferred;
 	}
 	if (preferredLanguage) {
-		const localized = subtitles.find((file) => available(file) && subtitleLanguage(file.name)?.toLowerCase() === preferredLanguage.toLowerCase());
+		const localized = subtitles.find((file) => available(file) && ['vtt', 'srt'].includes(subtitleFormat(file.path)) && subtitleLanguage(file.name)?.toLowerCase() === preferredLanguage.toLowerCase());
 		if (localized) return localized;
 	}
 	return subtitles.find(available) ?? null;

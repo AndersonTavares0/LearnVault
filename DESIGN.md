@@ -209,6 +209,9 @@ A 4px rounded bar, `--ink-blue` on `--segment`, always beside its value in text,
 
 Show saved notes by default. Open the compact composer from New note or the player shortcut. Closing the composer keeps its draft available to resume. Keep the composer ready for another note after a save. Show the save confirmation in its action row and show the card action once there is text to use. Give saved notes their own heading and keep the course-wide notes link beside it. The timestamp is a separate seek control when playback is available.
 
+### Generated subtitles
+The transcript tab says when a lesson has no subtitle file and offers **Generate subtitles** when the server can transcribe it and the account may ask (`can_transcribe`). Choose the spoken language, then follow the 4px `--ink-blue` progress bar with its percentage in text; Cancel generation stops a running job. A finished track appears like a sidecar subtitle in the player and transcript, labelled as generated automatically on this server; **Generate again** asks for confirmation and keeps the old track until the new one is ready. Administrators can delete the generated track after confirmation. The whole slot stays quiet when transcription is unavailable, not permitted, remote or in the desktop app.
+
 ### PDF reader
 Read-only canvas with text layer, search, and per-user marks (highlight, underline, note) kept in the database; files stay untouched. A file that does not open takes the `EmptyState` shape, with a retry and the original file. After a jump of more than one page a pill offers the way back. Page navigation and document search stay in the main toolbar. Below 1024px, the More menu holds reading mode and theme. The selection toolbar wraps inside the reading area to keep all actions reachable on touch screens.
 
