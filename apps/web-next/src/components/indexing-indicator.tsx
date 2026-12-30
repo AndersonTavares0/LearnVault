@@ -63,11 +63,15 @@ export function IndexingIndicator({ isAdmin }: { isAdmin: boolean }) {
 	if (!enabled || (!running && !failed)) return null;
 
 	const progress = data.progress;
+	// Most runs find nothing new, so a count of zero is left out.
+	const counts = [
+		tr(`${formatCount(progress.filesSeen, 'file', 'files')} seen`, formatCount(progress.filesSeen, 'arquivo visto', 'arquivos vistos')),
+		progress.added > 0 && tr(`${progress.added} added`, formatCount(progress.added, 'adicionado', 'adicionados')),
+		progress.changed > 0 && tr(`${progress.changed} changed`, formatCount(progress.changed, 'alterado', 'alterados')),
+		progress.removed > 0 && tr(`${progress.removed} removed`, formatCount(progress.removed, 'removido', 'removidos'))
+	].filter(Boolean).join(', ');
 	const message = scanRunning
-		? tr(
-			`Indexing your library… ${formatCount(progress.filesSeen, 'file', 'files')} seen, ${progress.added} added, ${progress.changed} changed, ${progress.removed} removed.`,
-			`Indexando sua biblioteca… ${formatCount(progress.filesSeen, 'arquivo visto', 'arquivos vistos')}, ${progress.added} adicionados, ${progress.changed} alterados, ${progress.removed} removidos.`
-		)
+		? tr(`Indexing your library… ${counts}.`, `Indexando sua biblioteca… ${counts}.`)
 		: manualRescanPending
 			? tr('Refreshing your library…', 'Atualizando sua biblioteca…')
 			: data.lastError === 'course_unavailable'

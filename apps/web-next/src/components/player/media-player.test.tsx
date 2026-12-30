@@ -110,7 +110,8 @@ describe('MediaPlayer preferences', () => {
 		expect(screen.getByRole('button', { name: 'Play' }).getAttribute('title')).toBe('Play (K)');
 
 		// Seek preview bubble at 50% (100s = 1:40) picks up the "Chorus" bookmark within 1%.
-		await screen.findByRole('button', { name: 'Jump to timestamp: Chorus' });
+		const marker = await screen.findByRole('button', { name: 'Jump to timestamp: Chorus' });
+		expect(marker.className).toContain('touch:size-11');
 		const seekSlider = screen.getByRole('slider', { name: 'Seek' });
 		const seekWrap = seekSlider.parentElement as HTMLElement;
 		vi.spyOn(seekWrap, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 200, top: 0, bottom: 20, right: 200, height: 20, x: 0, y: 0, toJSON: () => ({}) });
