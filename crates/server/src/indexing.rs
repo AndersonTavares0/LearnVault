@@ -297,6 +297,10 @@ impl Indexer {
                 break;
             }
             progress.probed += enrich_course(app, course_id, &root).await;
+            // A request that arrived between batches left this course unfinished.
+            if self.inner.cancel.load(Ordering::SeqCst) {
+                break;
+            }
             completed += 1;
             self.publish(progress.clone(), completed).await;
         }
@@ -446,6 +450,9 @@ async fn probe_course_media(app: &AppState, library_id: &str, course_root: &Path
     let mut cursor: Option<String> = None;
     let mut unprobed = HashSet::new();
     loop {
+        if app.indexer.inner.cancel.load(Ordering::SeqCst) {
+            return total;
+        }
         let batch = {
             let database = app.database.clone().lock_owned().await;
             let Some(permit) = app.try_acquire_blocking_task() else {
@@ -1021,6 +1028,31 @@ mod tests {
             assert_eq!(progress.position_seconds, 42);
             assert!(progress.completed);
         }
+    }
+
+    #[tokio::test]
+    async fn a_manual_rescan_takes_over_an_automatic_run_but_not_another_manual_one() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(&root);
+        let running = state.rescan_lock.clone().lock_owned().await;
+
+        state.indexer.start_manual(1).await;
+        assert!(crate::catalog::manual_rescan_lock(&state).await.is_none());
+
+        *state.indexer.inner.snapshot.lock().await = IndexingSnapshot {
+            status: IndexingStatus::Running,
+            cancelable: true,
+            ..Default::default()
+        };
+        let request = tokio::spawn({
+            let state = state.clone();
+            async move { crate::catalog::manual_rescan_lock(&state).await.is_some() }
+        });
+        while !state.indexer.inner.cancel.load(super::Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+        drop(running);
+        assert!(request.await.unwrap());
     }
 
     #[tokio::test]
