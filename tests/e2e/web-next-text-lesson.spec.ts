@@ -20,7 +20,7 @@ test('a lesson with only a text file shows the text, as text', async ({ page, or
 	await page.getByRole('button', { name: 'Refresh courses' }).click();
 	await expect(page.getByText('Catalog updated.')).toBeVisible();
 	const library = page.getByRole('region', { name: 'Your library' });
-	for (const view of ['Grid', 'List', 'Compact', 'Shelf']) {
+	for (const view of ['Grid', 'List']) {
 		await library.getByRole('button', { name: view, exact: true }).click();
 		await expect(library.getByText('2 lessons', { exact: true })).toBeVisible();
 		await expect(library.getByRole('progressbar')).toHaveCount(0);

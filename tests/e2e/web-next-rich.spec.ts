@@ -422,12 +422,18 @@ test('the chosen theme and palette are applied before the app starts, from a scr
 	const script = await page.request.get(`${origin}/theme-init.js`);
 	expect(script.status()).toBe(200);
 	expect(script.headers()['content-type']).toMatch(/javascript/);
-	await page.addInitScript(() => localStorage.setItem('learnvault-appearance', JSON.stringify({ theme: 'dark', surface: 'sage' })));
+	await page.addInitScript(() => localStorage.setItem('learnvault-appearance', JSON.stringify({ theme: 'dark', surface: 'warm' })));
 	// With the app's own script blocked, only theme-init.js can have set the theme.
 	await page.route('**/_app/**', (route) => route.abort());
 	await page.goto(`${origin}/#/login`);
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-	await expect(page.locator('html')).toHaveAttribute('data-surface', 'sage');
+	await expect(page.locator('html')).toHaveAttribute('data-surface', 'sepia');
+	// React must migrate the old surface to the same palette as the first paint.
+	await page.unroute('**/_app/**');
+	await page.reload();
+	await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+	await expect(page.locator('html')).toHaveAttribute('data-surface', 'sepia');
 	expect(violations).toEqual([]);
 });
 

@@ -57,7 +57,7 @@ function emptyCourseLabel(course: CourseEntry['course']): string {
 
 export type CourseResume = NonNullable<CourseEntry['next']>;
 
-type Props = { entry: CourseEntry; profile: string; variant?: 'grid' | 'list' | 'compact'; canManage?: boolean; /** The one course under way: its cover wears the blue ribbon. */ active?: boolean; /** Last-opened unfinished lesson for this course, matching Home and Course. */ resume?: CourseResume | null };
+type Props = { entry: CourseEntry; profile: string; variant?: 'grid' | 'list'; canManage?: boolean; /** The one course under way: its cover wears the blue ribbon. */ active?: boolean; /** Last-opened unfinished lesson for this course, matching Home and Course. */ resume?: CourseResume | null };
 
 /**
  * The cover anchors the card; the title and study status remain readable beside or below it.
@@ -76,31 +76,16 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 	// Cover, lesson order and registry removal only exist for local courses; a remote course is managed from Settings.
 	const manageable = canManage && !entry.course.remote;
 	const listed = variant === 'list';
+	const match = entry.match && entry.match.kind !== 'course' ? entry.match : null;
+	const found = match && (
+		<p className={cn('truncate text-muted-foreground', listed ? 'text-sm' : 'mb-2 text-xs')}>
+			{match.kind === 'lesson' ? tr('Lesson:', 'Aula:') : tr('Module:', 'Módulo:')}{' '}
+			{match.lessonPath
+				? <Link to={routerPath(href('course', entry.courseId, match.lessonPath))} title={match.title} className="relative z-10 rounded-sm font-medium text-foreground underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{match.title}</Link>
+				: match.title}
+		</p>
+	);
 	const lastStudied = entry.lastStudiedAt ? new Date(entry.lastStudiedAt * 1000).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' }) : '–';
-	if (variant === 'compact') {
-		const percent = entry.total ? Math.round((entry.done / entry.total) * 100) : 0;
-		return (
-			<li data-row className="group/row relative -mx-2.5 flex items-center gap-3 rounded-xl px-2.5 py-2.5 transition-colors duration-150 hover:bg-panel/45 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
-				<CourseCover course={entry.course} profile={profile} compact className="w-8 shrink-0" />
-				<div className="min-w-0 flex-1">
-					<h3 className="truncate text-sm font-semibold">
-						<Link to={routerPath(href('course', entry.courseId))} className="after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-none">{entry.course.title}</Link>
-					</h3>
-					<p className="truncate text-xs text-muted-foreground">{progressLabel(entry)}</p>
-				</div>
-				<div aria-hidden="true" className="hidden w-32 shrink-0 lg:block">
-					<div className="h-1 overflow-hidden rounded-full bg-[var(--segment)]"><div className="h-full rounded-full bg-ink-blue" style={{ width: `${percent}%` }} /></div>
-				</div>
-				<p className="hidden w-20 shrink-0 text-right text-xs text-muted-foreground lg:block">{lastStudied}</p>
-				{inProgress && next && nextHref ? (
-					<Link to={nextHref} className="relative z-10 inline-flex min-h-11 w-16 shrink-0 items-center justify-end rounded-md px-1 text-sm font-medium underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" aria-label={tr(`Resume ${entry.course.title}: ${next.title}`, `Retomar ${entry.course.title}: ${next.title}`)}>{tr('Resume', 'Retomar')}</Link>
-				) : (
-					<span className="w-16 shrink-0 px-1 text-right text-sm text-muted-foreground">{tr('Open', 'Abrir')}</span>
-				)}
-				{manageable && <div className="relative z-10"><CourseManagement course={entry.course} courseId={entry.courseId} lessons={entry.total} compact /></div>}
-			</li>
-		);
-	}
 	if (listed) {
 		const label = progressLabel(entry);
 		return (
@@ -110,7 +95,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 					<h3 className="text-base font-semibold">
 						<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="line-clamp-2 [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] hover:underline">{entry.course.title}</Link>
 					</h3>
-					<p className="truncate text-sm text-muted-foreground">{next && inProgress ? `${tr('Next:', 'Próxima:')} ${next.title}` : entry.total > 0 && entry.status === 'not_started' ? tr('Not started', 'Não iniciado') : label}</p>
+					{found ?? <p className="truncate text-sm text-muted-foreground">{next && inProgress ? `${tr('Next:', 'Próxima:')} ${next.title}` : entry.total > 0 && entry.status === 'not_started' ? tr('Not started', 'Não iniciado') : label}</p>}
 				</div>
 				<div className="hidden w-56 shrink-0 sm:block">{entry.done > 0 ? <ProgressBar value={entry.done / Math.max(1, entry.total)} label={label} /> : entry.total > 0 && <p className="text-sm text-muted-foreground">{label}</p>}</div>
 				<span className="hidden w-32 shrink-0 text-sm text-muted-foreground md:block">{entry.lastStudiedAt ? tr(`Studied ${lastStudied}`, `Estudado ${lastStudied}`) : tr('Not studied', 'Não estudado')}</span>
@@ -142,6 +127,7 @@ export function CourseCard({ entry, profile, variant = 'grid', canManage = false
 			<h3 className="mt-3 mb-2 text-sm leading-snug font-semibold">
 				<Link to={routerPath(href('course', entry.courseId))} title={entry.course.title} className="line-clamp-2 rounded-sm wrap-anywhere hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{entry.course.title}</Link>
 			</h3>
+			{found}
 			{/* Pinned to the foot of the row, so status and actions line up under one- and two-line titles. */}
 			<div className="mt-auto flex flex-col gap-0.5 text-xs text-muted-foreground tabular-nums">
 				{started && entry.status !== 'completed' && look.showProgress && (

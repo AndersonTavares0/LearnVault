@@ -1,12 +1,15 @@
 export const LIBRARY_VIEW_STORAGE_KEY = 'learnvault-library-view';
 
-export const LIBRARY_VIEWS = ['covers', 'list', 'compact', 'shelf'] as const;
+export const LIBRARY_VIEWS = ['covers', 'list'] as const;
 
 export type LibraryView = (typeof LIBRARY_VIEWS)[number];
 
+/** The removed Compact and Shelf views open as the closest one kept. */
+const REMOVED_VIEWS: Record<string, LibraryView> = { compact: 'list', shelf: 'covers' };
+
 export function parseLibraryView(value: unknown): LibraryView | null {
 	if (typeof value !== 'string') return null;
-	return (LIBRARY_VIEWS as readonly string[]).includes(value) ? (value as LibraryView) : null;
+	return (LIBRARY_VIEWS as readonly string[]).includes(value) ? (value as LibraryView) : (REMOVED_VIEWS[value] ?? null);
 }
 
 export function readLibraryView(storage: Pick<Storage, 'getItem'> | null | undefined): LibraryView {

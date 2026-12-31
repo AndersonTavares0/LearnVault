@@ -24,12 +24,17 @@ describe('phone tab bar and "Você"', () => {
 		renderApp('/you');
 		expect(screen.getByRole('heading', { level: 1, name: 'You' })).toBeTruthy();
 		const main = within(screen.getByRole('main'));
-		for (const [name, href] of [['Progress', '/progress'], ['Notes', '/notes'], ['Profile', '/settings#profile'], ['Appearance', '/settings#appearance'], ['Settings', '/settings']] as const) {
+		for (const [name, href] of [['Progress', '/progress'], ['Notes', '/notes'], ['Profile', '/settings#profile'], ['Appearance', '/settings#appearance'], ['Settings', '/settings'], ['Users', '/settings#users'], ['Remote sources', '/settings#sources'], ['Backup', '/settings#backup']] as const) {
 			expect(main.getByRole('link', { name }).getAttribute('href')).toBe(href);
 		}
 		expect(main.getByRole('button', { name: 'Sign out' })).toBeTruthy();
 		fireEvent.click(main.getByRole('button', { name: /theme/ }));
 		expect(document.documentElement.dataset.theme).toBe('dark');
+	});
+
+	it('keeps server administration out of a student account', () => {
+		renderApp('/you', { user: { userId: 'u2', username: 'ana', role: 'user', isAdmin: false, mustChangeCredentials: false } });
+		expect(within(screen.getByRole('main')).queryByRole('link', { name: 'Users' })).toBeNull();
 	});
 
 	it('stays signed in and offers a retry until the server confirms the sign-out', async () => {

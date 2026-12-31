@@ -4,7 +4,7 @@ import { getLocale } from './i18n';
 import { defaultLessonPath } from './navigation';
 import { findLessonPdf } from './pdf';
 import { findLesson, findLessonLocations, type LessonLocation } from './router';
-import { filterCatalog } from './search';
+import { matchCourse, normalizeForSearch, type CourseMatch } from './search';
 import { courseIdOf, type Catalog, type CatalogNode, type StudyProgress } from './transport';
 
 export type LibraryFilter = 'all' | 'in_progress' | 'not_started' | 'completed' | 'favorites';
@@ -21,6 +21,8 @@ export type CourseEntry = {
 	next: { path: string; title: string; /** It has a saved position, so the learner stopped there. */ started: boolean } | null;
 	/** Unix timestamp of the last progress update in this course, or 0. */
 	lastStudiedAt: number;
+	/** Why the course is in the search results. */
+	match?: CourseMatch;
 };
 
 export type ResumeEntry = { progress: StudyProgress; location: LessonLocation; courseProgress: number };
@@ -105,13 +107,14 @@ export function buildLibrary(input: {
 }
 
 export function filterLibraryEntries(entries: CourseEntry[], query: string, filter: LibraryFilter, category: string | null): CourseEntry[] {
-	const hasQuery = Boolean(query.trim());
-	if (!hasQuery && filter === 'all' && !category) return entries;
+	const needle = normalizeForSearch(query.trim());
+	if (!needle && filter === 'all' && !category) return entries;
 
-	const matching = hasQuery ? new Set(filterCatalog(entries.map((entry) => entry.course), query).map(courseIdOf)) : null;
-	return entries.filter((entry) =>
-		(!matching || matching.has(entry.courseId)) &&
-		(filter === 'all' || (filter === 'favorites' ? entry.favorite : entry.status === filter)) &&
-		(!category || entry.category === category)
-	);
+	return entries.flatMap((entry) => {
+		if (filter !== 'all' && !(filter === 'favorites' ? entry.favorite : entry.status === filter)) return [];
+		if (category && entry.category !== category) return [];
+		if (!needle) return [entry];
+		const match = matchCourse(entry.course, needle);
+		return match ? [{ ...entry, match }] : [];
+	});
 }

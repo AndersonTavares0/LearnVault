@@ -1,4 +1,4 @@
-import { BookOpen, FileText, Folder, FolderPlus, LayoutGrid, List, MoreHorizontal, Play, Plus, RefreshCw, Rows3, Search, X } from 'lucide-react';
+import { FileText, Folder, FolderPlus, LayoutGrid, List, MoreHorizontal, Play, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { flushSync } from 'react-dom';
@@ -308,8 +308,6 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 					<QueryFailure message={tr('Could not load your favorites.', 'Não foi possível carregar seus favoritos.')} retry={() => void favorites.refetch()} />
 				) : sorted.length === 0 ? (
 					<EmptyResults filter={query || category ? 'all' : filter} onClear={() => setParams({}, { replace: true })} />
-				) : view === 'shelf' ? (
-					<Shelf key={resultsKey} resultsKey={resultsKey} entries={sorted} profile={profile} canManage={Boolean(user?.isAdmin)} activeId={activeId} resumeByCourse={resumeByCourse} />
 				) : (
 					<div>
 						{view === 'list' && (
@@ -330,8 +328,8 @@ export function HomePage({ mode = 'home' }: { mode?: 'home' | 'library' } = {}) 
 							canManage={Boolean(user?.isAdmin)}
 							activeId={activeId}
 							resumeByCourse={resumeByCourse}
-							variant={view === 'covers' ? 'grid' : view}
-							className={view === 'covers' ? 'grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-x-6' : view === 'compact' ? 'divide-y divide-[var(--study-rule)] border-y border-[var(--study-rule)]' : ''}
+							variant={view === 'covers' ? 'grid' : 'list'}
+							className={view === 'covers' ? 'grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-x-6' : ''}
 						/>
 					</div>
 				)}
@@ -755,7 +753,7 @@ function CourseList({ batchKey, entries, profile, canManage, activeId, resumeByC
 	canManage: boolean;
 	activeId: string | null;
 	resumeByCourse: ReadonlyMap<string, CourseResume>;
-	variant: 'grid' | 'list' | 'compact';
+	variant: 'grid' | 'list';
 	className: string;
 }) {
 	const batches = useOutletContext<Map<string, number>>();
@@ -787,32 +785,6 @@ function CourseList({ batchKey, entries, profile, canManage, activeId, resumeByC
 	);
 }
 
-/** Courses grouped into shelves by study status. */
-function Shelf({ resultsKey, entries, profile, canManage, activeId, resumeByCourse }: { resultsKey: string; entries: CourseEntry[]; profile: string; canManage: boolean; activeId: string | null; resumeByCourse: ReadonlyMap<string, CourseResume> }) {
-	const groups = [
-		{ status: 'in_progress', label: tr('In progress', 'Em andamento') },
-		{ status: 'not_started', label: tr('Not started', 'Por iniciar') },
-		{ status: 'completed', label: tr('Completed', 'Concluídos') }
-	] as const;
-	return (
-		<div className="space-y-8">
-			{groups.map(({ status, label }) => {
-				const items = entries.filter((entry) => entry.status === status);
-				if (items.length === 0) return null;
-				return (
-					<section key={status} aria-label={label} className="space-y-3">
-						<div className="flex items-baseline justify-between gap-3 border-t border-[var(--study-rule)] pt-3">
-							<h3 className="text-base font-semibold">{label}</h3>
-							<span className="text-sm text-muted-foreground tabular-nums">{items.length}</span>
-						</div>
-						<CourseList batchKey={`${resultsKey}:${status}`} entries={items} profile={profile} canManage={canManage} activeId={activeId} resumeByCourse={resumeByCourse} variant="grid" className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-x-6" />
-					</section>
-				);
-			})}
-		</div>
-	);
-}
-
 /** Why a filter shows nothing: say what the tab means and how to fill it, instead of a bare "no results". */
 function EmptyResults({ filter, onClear }: { filter: LibraryFilter; onClear: () => void }) {
 	const copy: Partial<Record<LibraryFilter, [string, string]>> = {
@@ -829,13 +801,11 @@ function EmptyResults({ filter, onClear }: { filter: LibraryFilter; onClear: () 
 
 const libraryViews = (): [LibraryView, string, typeof LayoutGrid][] => [
 	['covers', tr('Grid', 'Grade'), LayoutGrid],
-	['list', tr('List', 'Lista'), List],
-	['compact', tr('Compact', 'Compacta'), Rows3],
-	['shelf', tr('Shelf', 'Estante'), BookOpen]
+	['list', tr('List', 'Lista'), List]
 ];
-const librarySortItems = (view: LibraryView) => [
+const librarySortItems = () => [
 	{ value: 'recent', label: tr('Recently studied', 'Visto recentemente') },
-	{ value: 'title', label: view === 'shelf' ? tr('Title within each shelf', 'Título por estante') : tr('Title', 'Título') },
+	{ value: 'title', label: tr('Title', 'Título') },
 	{ value: 'progress', label: tr('Progress', 'Progresso') }
 ];
 
@@ -845,7 +815,7 @@ function Filters(props: { categories: string[]; category: string | null; onCateg
 		{ value: null as string | null, label: tr('All categories', 'Todas as categorias') },
 		...props.categories.map((name) => ({ value: name, label: categoryDisplayName(name) }))
 	];
-	const sortItems = librarySortItems(props.view);
+	const sortItems = librarySortItems();
 	return (
 		<div className={cn('flex min-w-0 flex-wrap items-center gap-2 lg:ml-auto', props.categories.length <= 1 && 'max-sm:hidden')}>
 			{props.categories.length > 1 && (
@@ -904,7 +874,7 @@ function PhoneSortView({ sort, onSort, view, onView }: { sort: LibrarySort; onSo
 			<DropdownMenuGroup>
 				<DropdownMenuLabel>{tr('Sort', 'Ordenar')}</DropdownMenuLabel>
 				<DropdownMenuRadioGroup value={sort} onValueChange={(value) => onSort(value as LibrarySort)}>
-					{librarySortItems(view).map((item) => <DropdownMenuRadioItem key={item.value} value={item.value}>{item.label}</DropdownMenuRadioItem>)}
+					{librarySortItems().map((item) => <DropdownMenuRadioItem key={item.value} value={item.value}>{item.label}</DropdownMenuRadioItem>)}
 				</DropdownMenuRadioGroup>
 			</DropdownMenuGroup>
 			<DropdownMenuSeparator />

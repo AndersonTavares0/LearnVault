@@ -27,7 +27,7 @@ and **D** (desktop, IPC). The boxes stay unticked; this file does not record the
 - [ ] Catalog load with limits (`CATALOG_LIMITS`), course tree, and loose files.
 - [ ] Resume strip: the most recent lesson, its course, the saved point, and a Resume action.
 - [ ] Filters by progress and category, and search with accent-insensitive matching.
-- [ ] Views: Grid (covers), List, Compact and Shelf, stored in the `learnvault-library-view` preference.
+- [ ] Views: Grid (covers) and List, stored in the `learnvault-library-view` preference.
 - [ ] Courses without playable media show their catalog lesson count without a playback-progress bar.
 - [ ] Course covers: generated, automatic thumbnail (IndexedDB, ADR 0002), custom upload, change,
       and remove.
@@ -90,4 +90,4 @@ Decide in Phase 5 whether to expose these or leave them unused:
 - Forest, 2.5D island, tree species, nursery, drops, guardian messages, ecosystem bands, and the level
   crest illustration. Their data lived only in browser storage.
 - Library views from the earlier Svelte cutover are superseded by the current React library. The current
-  product intentionally supports Covers, List, Compact and Shelf; see `apps/web-next/src/lib/library-view.ts`.
+  product intentionally supports Covers and List; see `apps/web-next/src/lib/library-view.ts`.
