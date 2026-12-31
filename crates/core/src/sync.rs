@@ -115,6 +115,10 @@ pub(crate) const TOMBSTONE_FLASHCARD: &str = "flashcard";
 /// Tombstone kind of an undone review in `sync_tombstone`; the target is its [`review_key`].
 pub(crate) const TOMBSTONE_REVIEW: &str = "flashcard_review";
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// Study operation exchanged between devices.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -127,6 +131,10 @@ pub enum SyncPayload {
         position_seconds: i64,
         /// Lesson completion flag.
         completed: bool,
+        /// Completion recorded for a lesson studied elsewhere: keeping it must not award XP,
+        /// missions or a study day on the receiving device.
+        #[serde(default, skip_serializing_if = "is_false")]
+        elsewhere: bool,
     },
     /// Note created or edited on the device.
     Note {
@@ -680,19 +688,8 @@ pub fn list_local_sync_media(db: &Database) -> Result<Vec<SyncMedia>> {
         .map_err(Into::into)
 }
 
-fn ensure_media_map_table(db: &Database) -> Result<()> {
-    db.connection().execute_batch(
-        "CREATE TABLE IF NOT EXISTS sync_media_map (
-            local_media_id TEXT PRIMARY KEY,
-            remote_media_id TEXT NOT NULL UNIQUE
-        );",
-    )?;
-    Ok(())
-}
-
 /// Loads the stored local-to-remote media pairs used during sync translation.
 pub fn load_sync_media_pairs(db: &Database) -> Result<Vec<MediaPair>> {
-    ensure_media_map_table(db)?;
     let mut stmt = db.connection().prepare(
         "SELECT local_media_id, remote_media_id FROM sync_media_map ORDER BY local_media_id ASC",
     )?;
@@ -708,7 +705,6 @@ pub fn load_sync_media_pairs(db: &Database) -> Result<Vec<MediaPair>> {
 
 /// Replaces the stored local-to-remote media pairs atomically.
 pub fn store_sync_media_pairs(db: &Database, pairs: &[MediaPair]) -> Result<()> {
-    ensure_media_map_table(db)?;
     let tx = db.connection().unchecked_transaction()?;
     tx.execute("DELETE FROM sync_media_map", [])?;
     for pair in pairs {
@@ -1064,14 +1060,17 @@ fn enqueue_as(
             media_id,
             position_seconds,
             completed,
+            elsewhere,
         } => {
             // Coalescing must run even when this payload is already complete, so the
             // dropped operation cannot stay queued behind it.
-            let seen = coalesce_progress(conn, owner_id, media_id)?;
+            let (seen, seen_elsewhere) = coalesce_progress(conn, owner_id, media_id)?;
+            let completed = *completed || seen;
             SyncPayload::Progress {
                 media_id: media_id.clone(),
                 position_seconds: *position_seconds,
-                completed: *completed || seen,
+                completed,
+                elsewhere: completed && (*elsewhere || seen_elsewhere),
             }
         }
         other => other.clone(),
@@ -1098,7 +1097,7 @@ fn enqueue_as(
 /// older positions after newer ones. The scan is cheap: the pending queue is small and
 /// drained in batches of [`MAX_SYNC_BATCH`]. Notes, reviews and tombstones are never
 /// coalesced, because each one is a distinct version.
-fn coalesce_progress(conn: &Connection, owner_id: &str, media_id: &str) -> Result<bool> {
+fn coalesce_progress(conn: &Connection, owner_id: &str, media_id: &str) -> Result<(bool, bool)> {
     let mut statement =
         conn.prepare("SELECT op_id, payload FROM sync_outbox WHERE owner_id = ?1")?;
     let rows = statement.query_map([owner_id], |row| {
@@ -1106,16 +1105,19 @@ fn coalesce_progress(conn: &Connection, owner_id: &str, media_id: &str) -> Resul
     })?;
     let mut stale = Vec::new();
     let mut completed = false;
+    let mut elsewhere = false;
     for row in rows {
         let (op_id, payload) = row?;
         if let Ok(SyncPayload::Progress {
             media_id: pending,
             completed: done,
+            elsewhere: was_elsewhere,
             ..
         }) = decode(&payload)
             && pending == media_id
         {
             completed = completed || done;
+            elsewhere = elsewhere || (done && was_elsewhere);
             stale.push(op_id);
         }
     }
@@ -1127,7 +1129,7 @@ fn coalesce_progress(conn: &Connection, owner_id: &str, media_id: &str) -> Resul
             params![owner_id, op_id],
         )?;
     }
-    Ok(completed)
+    Ok((completed, elsewhere))
 }
 
 /// Records the resume position and queues the same change in a single transaction.
@@ -1149,6 +1151,7 @@ pub fn queue_position(
             media_id: media_id.to_owned(),
             position_seconds,
             completed: progress.completed,
+            elsewhere: false,
         };
         // Not older than the stored row, which may have been stamped ahead of this clock.
         let client_at = progress.updated_at.max(now_unix_seconds());
@@ -1170,6 +1173,7 @@ pub fn queue_completed(
             media_id: media_id.to_owned(),
             position_seconds: progress.position_seconds,
             completed,
+            elsewhere: false,
         };
         let client_at = progress.updated_at.max(now_unix_seconds());
         Ok((progress, payload, client_at))
@@ -1192,6 +1196,7 @@ pub fn queue_completed_elsewhere(
             media_id: media_id.to_owned(),
             position_seconds: progress.position_seconds,
             completed,
+            elsewhere: completed,
         };
         let client_at = progress.updated_at;
         Ok((progress, payload, client_at))
@@ -1721,12 +1726,14 @@ fn apply_payload(
             media_id,
             position_seconds,
             completed,
+            elsewhere,
         } => apply_progress(
             conn,
             owner_id,
             media_id,
             *position_seconds,
             *completed,
+            *elsewhere,
             client_at,
         ),
         SyncPayload::Note {
@@ -1828,12 +1835,14 @@ fn apply_payload(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply_progress(
     conn: &Connection,
     owner_id: &str,
     media_id: &str,
     position_seconds: i64,
     completed: bool,
+    elsewhere: bool,
     client_at: i64,
 ) -> Result<()> {
     if !media_known(conn, media_id)? {
@@ -1841,6 +1850,24 @@ fn apply_progress(
     }
     let position = position_seconds.clamp(0, MAX_SYNC_POSITION_SECONDS);
     let client_at = client_at.max(0);
+    let last = |table: &str| -> Result<i64> {
+        Ok(conn.query_row(
+            &format!("SELECT COALESCE(MAX(rowid), 0) FROM {table}"),
+            [],
+            |row| row.get(0),
+        )?)
+    };
+    // Completion recorded elsewhere must not reward the receiver. Capture the reward tables
+    // before writing and remove only what the triggers add for this row.
+    let reward_mark = if elsewhere {
+        Some((
+            last("xp_event")?,
+            last("study_day")?,
+            last("lesson_completion_event")?,
+        ))
+    } else {
+        None
+    };
     let existing: Option<(i64, i64, i64)> = conn
         .query_row(
             "SELECT position_seconds, completed, updated_at FROM study_state
@@ -1862,6 +1889,7 @@ fn apply_progress(
                 client_at
             ],
         )?;
+        clear_elsewhere_rewards(conn, owner_id, media_id, completed, reward_mark)?;
         return Ok(());
     };
 
@@ -1889,6 +1917,35 @@ fn apply_progress(
             media_id
         ],
     )?;
+    clear_elsewhere_rewards(conn, owner_id, media_id, completed, reward_mark)?;
+    Ok(())
+}
+
+/// Removes the rewards a completion trigger has just inserted for an `elsewhere` operation,
+/// keeping the lesson finished but undated so it still counts without XP, missions or a study day.
+fn clear_elsewhere_rewards(
+    conn: &Connection,
+    owner_id: &str,
+    media_id: &str,
+    completed: bool,
+    reward_mark: Option<(i64, i64, i64)>,
+) -> Result<()> {
+    let Some((last_xp, last_day, last_event)) = reward_mark else {
+        return Ok(());
+    };
+    conn.execute("DELETE FROM xp_event WHERE rowid > ?1", [last_xp])?;
+    conn.execute("DELETE FROM study_day WHERE rowid > ?1", [last_day])?;
+    conn.execute(
+        "UPDATE lesson_completion_event SET completed_at = 0 WHERE event_id > ?1",
+        [last_event],
+    )?;
+    if !completed {
+        conn.execute(
+            "DELETE FROM lesson_completion_event
+             WHERE owner_id = ?1 AND media_id = ?2 AND completed_at = 0",
+            params![owner_id, media_id],
+        )?;
+    }
     Ok(())
 }
 

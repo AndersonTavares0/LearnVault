@@ -97,7 +97,8 @@ fn a_browser_write_reaches_a_device_once_and_is_not_echoed() -> TestResult {
         [SyncPayload::Progress {
             media_id: "m1".into(),
             position_seconds: 77,
-            completed: false
+            completed: false,
+            elsewhere: false,
         }]
     );
     assert_eq!(
@@ -124,6 +125,7 @@ fn a_browser_write_reaches_a_device_once_and_is_not_echoed() -> TestResult {
                 media_id: "m2".into(),
                 position_seconds: 9,
                 completed: false,
+                elsewhere: false,
             },
         }],
     )?;
@@ -200,7 +202,8 @@ fn a_replacing_progress_always_gets_a_cursor_past_the_one_it_replaced() -> TestR
             [SyncPayload::Progress {
                 media_id: "m1".into(),
                 position_seconds: position,
-                completed: false
+                completed: false,
+                elsewhere: false,
             }]
         );
     }
@@ -377,6 +380,7 @@ fn pushed_progress_and_preferences_keep_one_operation_each_and_a_late_one_adds_n
         media_id: "m1".into(),
         position_seconds: position,
         completed,
+        elsewhere: false,
     };
     let op = |id: &str, at: i64, payload| SyncOperationInput {
         op_id: id.into(),
@@ -518,6 +522,7 @@ fn progress_op(id: &str, at: i64, completed: bool) -> SyncOperationInput {
             media_id: "m1".into(),
             position_seconds: at,
             completed,
+            elsewhere: false,
         },
     }
 }
@@ -648,6 +653,7 @@ fn owners_never_touch_each_others_journal() -> TestResult {
             media_id: "m1".into(),
             position_seconds: at,
             completed: false,
+            elsewhere: false,
         },
     };
     push_operations(&server, "bia", "pc", &[other("b-1", 100)])?;

@@ -1111,6 +1111,13 @@ const REQUIRED_TABLES: &[TableDefinition] = &[
             ("created_at", "INTEGER", true, None, 0),
         ],
     },
+    TableDefinition {
+        name: "sync_media_map",
+        columns: &[
+            ("local_media_id", "TEXT", false, None, 1),
+            ("remote_media_id", "TEXT", true, None, 0),
+        ],
+    },
 ];
 
 fn definition_matches(conn: &Connection, definition: &TableDefinition) -> Result<bool> {

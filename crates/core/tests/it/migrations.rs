@@ -103,6 +103,7 @@ fn all_domain_tables_are_created() -> TestResult {
         "subtitle_index",
         "subtitle_cue_fts",
         "generated_subtitle",
+        "sync_media_map",
     ] {
         let found: i64 = db.connection().query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
@@ -126,9 +127,36 @@ fn version_27_database_gets_generated_subtitle_storage() -> TestResult {
         db.connection().pragma_update(None, "user_version", 27)?;
     }
     let db = Database::open(&path)?;
-    assert_eq!(db.schema_version()?, 29);
+    assert_eq!(db.schema_version()?, 30);
     assert!(db.has_current_schema()?);
     assert_eq!(count(&db, "generated_subtitle"), 0);
+    Ok(())
+}
+
+#[test]
+fn version_29_database_adopts_the_sync_media_map_created_at_runtime() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("version-29.sqlite");
+    {
+        let db = Database::open(&path)?;
+        db.connection().execute_batch(
+            "INSERT INTO sync_media_map (local_media_id, remote_media_id)
+             VALUES ('local-1', 'remote-1');",
+        )?;
+        db.connection().pragma_update(None, "user_version", 29)?;
+    }
+    let db = Database::open(&path)?;
+    assert_eq!(db.schema_version()?, 30);
+    assert!(
+        db.has_current_schema()?,
+        "the exact schema check accepts the mapped table"
+    );
+    let pair: (String, String) = db.connection().query_row(
+        "SELECT local_media_id, remote_media_id FROM sync_media_map",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!(pair, ("local-1".to_owned(), "remote-1".to_owned()));
     Ok(())
 }
 

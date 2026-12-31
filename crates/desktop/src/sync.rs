@@ -690,10 +690,12 @@ fn translate_payload(payload: &SyncPayload, map: &BTreeMap<String, String>) -> O
             media_id,
             position_seconds,
             completed,
+            elsewhere,
         } => SyncPayload::Progress {
             media_id: mapped(media_id)?,
             position_seconds: *position_seconds,
             completed: *completed,
+            elsewhere: *elsewhere,
         },
         SyncPayload::Note {
             note_id,

@@ -44,7 +44,7 @@ fn backup_if_older(database: &Path, target_version: usize) -> io::Result<Option<
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let directory = database.parent().unwrap_or_else(|| Path::new("."));
+    let directory = parent_directory(database);
     // A suffix keeps two backups taken in the same second from overwriting each other.
     let mut target = directory.join(format!("{name}.backup-{found}-{timestamp}"));
     let mut suffix = 1;
@@ -77,6 +77,14 @@ fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Directory holding the database and its backups; a bare file name lives in the current directory.
+fn parent_directory(database: &Path) -> &Path {
+    database
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
 /// Removes one backup and the sidecars a read may have created next to it.
 fn remove_backup(target: &Path) {
     for path in [
@@ -93,7 +101,7 @@ fn prune_backups(database: &Path, keep: usize) -> io::Result<()> {
     let Some(name) = database.file_name() else {
         return Ok(());
     };
-    let directory = database.parent().unwrap_or_else(|| Path::new("."));
+    let directory = parent_directory(database);
     let prefix = format!("{}.backup-", name.to_string_lossy());
     let mut backups = Vec::new();
     for entry in fs::read_dir(directory)? {
@@ -211,6 +219,22 @@ mod tests {
                 "learnvault.sqlite.backup-3-3".to_owned(),
                 "learnvault.sqlite.backup-4-4".to_owned(),
             ]
+        );
+    }
+
+    #[test]
+    fn a_relative_database_path_uses_the_current_directory() {
+        assert_eq!(
+            parent_directory(Path::new("learnvault.sqlite")),
+            Path::new(".")
+        );
+        assert_eq!(
+            parent_directory(Path::new("data/learnvault.sqlite")),
+            Path::new("data")
+        );
+        assert_eq!(
+            parent_directory(Path::new("/var/lib/learnvault/db.sqlite")),
+            Path::new("/var/lib/learnvault")
         );
     }
 }

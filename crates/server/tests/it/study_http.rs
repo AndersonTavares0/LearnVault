@@ -520,6 +520,60 @@ async fn completion_and_position_are_independent() {
 }
 
 #[tokio::test]
+async fn marking_a_previous_lesson_elsewhere_keeps_it_out_of_xp_and_study_days() {
+    let temp = tempfile::tempdir().unwrap();
+    seed(&temp, &["m1"], &[]);
+    let app = build_router(AppState::initialize(config(&temp)).await.unwrap());
+    let cookie = login(&app, ADMIN, ADMIN_PASSWORD).await;
+
+    let response = app
+        .clone()
+        .oneshot(post_json(
+            "/api/study/completed",
+            &cookie,
+            r#"{"media_id":"m1","completed":true,"elsewhere":true}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = json_body(response).await;
+    assert_eq!(body["completed"], true);
+    assert_eq!(
+        body["updated_at"], 0,
+        "kept undated so it is not study done today"
+    );
+
+    let rewards = app
+        .clone()
+        .oneshot(get_with_cookie("/api/rewards/summary", &cookie))
+        .await
+        .unwrap();
+    let rewards = json_body(rewards).await;
+    assert_eq!(rewards["completed_lessons"], 1);
+    assert_eq!(rewards["xp"], 0);
+    assert_eq!(rewards["study"]["today_active"], false);
+    assert_eq!(rewards["study"]["week_active_days"], 0);
+
+    let cleared = app
+        .clone()
+        .oneshot(post_json(
+            "/api/study/completed",
+            &cookie,
+            r#"{"media_id":"m1","completed":false,"elsewhere":true}"#,
+        ))
+        .await
+        .unwrap();
+    let cleared = json_body(cleared).await;
+    assert_eq!(cleared["completed"], false);
+    let rewards = app
+        .clone()
+        .oneshot(get_with_cookie("/api/rewards/summary", &cookie))
+        .await
+        .unwrap();
+    assert_eq!(json_body(rewards).await["completed_lessons"], 0);
+}
+
+#[tokio::test]
 async fn recent_is_ordered_and_respects_the_limit() {
     let temp = tempfile::tempdir().unwrap();
     seed(

@@ -231,21 +231,30 @@ fn backfill(conn: &Connection, owner_id: &str) -> Result<()> {
     };
 
     let mut statement = conn.prepare("SELECT media_id, position_seconds, completed, updated_at FROM study_state WHERE owner_id = ?1")?;
-    for row in statement.query_map([owner_id], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, i64>(1)?,
-            row.get::<_, bool>(2)?,
-            row.get::<_, i64>(3)?,
-        ))
-    })? {
-        let (media_id, position_seconds, completed, updated_at) = row?;
+    let progress_rows: Vec<(String, i64, bool, i64)> = statement
+        .query_map([owner_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, bool>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    drop(statement);
+    for (media_id, position_seconds, completed, updated_at) in progress_rows {
+        let rewarded: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM xp_event WHERE owner_id = ?1 AND event_key = ?2)",
+            rusqlite::params![owner_id, format!("lesson:{media_id}")],
+            |row| row.get(0),
+        )?;
         add(
             updated_at,
             SyncPayload::Progress {
                 media_id,
                 position_seconds,
                 completed,
+                elsewhere: completed && !rewarded,
             },
         );
     }

@@ -75,11 +75,14 @@ fn run(
     now: u64,
 ) -> Result<(), &'static str> {
     const FAILED: &str = "backup_failed";
-    let newest = copies(directory).pop();
+    let newest = copies(directory)
+        .into_iter()
+        .rev()
+        .find(|copy| copy.created_at <= now);
     // A copy dated in the future (the clock went back) does not hold the next one.
     if newest
         .as_ref()
-        .is_some_and(|copy| copy.created_at <= now && now - copy.created_at < DAY_SECS)
+        .is_some_and(|copy| now - copy.created_at < DAY_SECS)
     {
         return Ok(());
     }
@@ -105,7 +108,9 @@ fn run(
     }
     let target = directory.join(format!("{PREFIX}{now}-{digest}{SUFFIX}"));
     source.backup_to(&target).map_err(|_| FAILED)?;
-    let kept = copies(directory);
+    // Future-dated copies are pruned first; the newest valid copies are kept.
+    let mut kept = copies(directory);
+    kept.sort_by_key(|copy| (copy.created_at <= now, copy.created_at, copy.path.clone()));
     for old in &kept[..kept.len().saturating_sub(KEEP)] {
         let _ = fs::remove_file(&old.path);
     }
@@ -258,6 +263,48 @@ mod tests {
         assert_eq!(kept.len(), KEEP);
         assert_eq!(kept.last().unwrap().created_at, START + 15 * DAY_SECS);
         assert!(manual.is_file(), "files of other tools are not ours");
+    }
+
+    #[test]
+    fn a_clock_rollback_does_not_trigger_hourly_copies_or_evict_the_valid_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("learnvault.sqlite");
+        let backups = dir.path().join("backups");
+        write_note(&database, 0);
+        run(&database, &backups, &[], START).unwrap();
+        assert_eq!(copies(&backups).len(), 1);
+
+        // The clock goes back one day: the existing copy is now dated in the future.
+        let rolled_back = START - DAY_SECS;
+        write_note(&database, 1);
+        run(&database, &backups, &[], rolled_back).unwrap();
+        assert_eq!(copies(&backups).len(), 2, "a valid copy is still written");
+        write_note(&database, 2);
+        run(&database, &backups, &[], rolled_back + 60).unwrap();
+        assert_eq!(
+            copies(&backups).len(),
+            2,
+            "the future-dated copy must not make the check run hourly"
+        );
+
+        // More copies than the limit: future-dated ones are pruned before the valid new copy.
+        let valid_at = START + DAY_SECS;
+        for step in 1..=8 {
+            let name = format!(
+                "{PREFIX}{}-{:016x}{SUFFIX}",
+                valid_at + step * DAY_SECS,
+                step as u128
+            );
+            fs::write(backups.join(name), b"future").unwrap();
+        }
+        write_note(&database, 3);
+        run(&database, &backups, &[], valid_at).unwrap();
+        let kept = copies(&backups);
+        assert_eq!(kept.len(), KEEP);
+        assert!(
+            kept.iter().any(|copy| copy.created_at == valid_at),
+            "the newest valid copy must survive pruning: {kept:?}"
+        );
     }
 
     #[test]

@@ -119,9 +119,9 @@ pub(crate) struct Indexer {
 #[derive(Debug, Default)]
 struct IndexerState {
     snapshot: Mutex<IndexingSnapshot>,
-    /// Course count and error of the previous run: a course that comes back or goes away changes
-    /// the catalog without changing a file.
-    previous: Mutex<(usize, Option<&'static str>)>,
+    /// Course count, error and unavailable course identities of the previous run: a course that
+    /// comes back or goes away changes the catalog without changing a file.
+    previous: Mutex<(usize, Option<&'static str>, Vec<String>)>,
     cancel: AtomicBool,
     wake: Arc<Notify>,
     failed: FailedProbes,
@@ -143,11 +143,12 @@ impl Indexer {
     }
 
     /// Closes a run: `finished_at`, and `changed_at` when the catalog is no longer the same.
-    async fn finish(&self, snapshot: &mut IndexingSnapshot) {
+    async fn finish(&self, snapshot: &mut IndexingSnapshot, mut unavailable: Vec<String>) {
         let now = unix_now();
         snapshot.finished_at = Some(now);
         let progress = &snapshot.progress;
-        let state = (snapshot.courses_total, snapshot.last_error);
+        unavailable.sort();
+        let state = (snapshot.courses_total, snapshot.last_error, unavailable);
         let mut previous = self.inner.previous.lock().await;
         if progress.added + progress.changed + progress.removed + progress.moved + progress.probed
             > 0
@@ -208,7 +209,7 @@ impl Indexer {
                 IndexingStatus::Done
             };
             snapshot.last_error = error;
-            self.finish(&mut snapshot).await;
+            self.finish(&mut snapshot, Vec::new()).await;
         }
     }
 
@@ -318,6 +319,7 @@ impl Indexer {
         let mut progress = IndexingProgress::default();
         let mut completed = 0usize;
         let mut error: Option<&'static str> = None;
+        let mut unavailable: Vec<String> = Vec::new();
         let mut pending = Vec::new();
 
         // Every course becomes playable first. Covers and durations start FFmpeg processes, so
@@ -328,6 +330,7 @@ impl Indexer {
             }
             let Some((root, outcome)) = scan_course(app, course.root.as_path()).await else {
                 error = Some("course_unavailable");
+                unavailable.push(course.id.clone());
                 continue;
             };
             progress.files_seen += outcome.files.len() as u64;
@@ -342,7 +345,10 @@ impl Indexer {
                         None => completed += 1,
                     }
                 }
-                None => error = Some("indexing_failed"),
+                None => {
+                    error = Some("indexing_failed");
+                    unavailable.push(course.id.clone());
+                }
             }
             self.publish(progress.clone(), completed).await;
         }
@@ -375,7 +381,7 @@ impl Indexer {
         };
         snapshot.last_error = if cancelled { None } else { error };
         snapshot.cancelable = false;
-        self.finish(&mut snapshot).await;
+        self.finish(&mut snapshot, unavailable).await;
     }
 
     /// Publishes progress without overwriting an already-finalized status.
@@ -1141,6 +1147,57 @@ mod tests {
         fs::rename(root.path().join("Curso"), root.path().join("Fora")).unwrap();
         assert_ne!(changed(Some(1)).await, Some(1), "the course went away");
         assert_eq!(changed(Some(1)).await, Some(1), "still away");
+    }
+
+    #[tokio::test]
+    async fn losing_a_second_course_moves_changed_at_while_the_error_code_stays_the_same() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(&root);
+        let second = tempfile::tempdir().unwrap();
+        let first_root = root.path().join("library/Curso A");
+        let second_root = second.path().join("library/Curso B");
+        fs::create_dir_all(&first_root).unwrap();
+        fs::create_dir_all(&second_root).unwrap();
+        for (id, path) in [
+            ("curso-a", first_root.as_path()),
+            ("curso-b", second_root.as_path()),
+        ] {
+            state.courses.write().unwrap().push(RegisteredCourse {
+                id: id.to_owned(),
+                title: id.to_owned(),
+                root: learnvault_core::CourseRoot::resolve(path).unwrap(),
+            });
+        }
+        let indexer = state.indexer.clone();
+        indexer.execute(&state).await;
+        assert_eq!(indexer.snapshot().await.last_error, None);
+
+        // An unreadable or absent parent makes the course unavailable instead of empty.
+        fs::remove_dir_all(root.path().join("library")).unwrap();
+        let changed_now = |snapshot: &IndexingSnapshot| snapshot.changed_at;
+        // The field has one-second resolution, so each run starts from a marked value.
+        indexer.inner.snapshot.lock().await.changed_at = Some(1);
+        indexer.execute(&state).await;
+        let after_first = indexer.snapshot().await;
+        assert_eq!(after_first.last_error, Some("course_unavailable"));
+        assert_ne!(
+            changed_now(&after_first),
+            Some(1),
+            "first unavailable course"
+        );
+
+        fs::remove_dir_all(second.path().join("library")).unwrap();
+        indexer.inner.snapshot.lock().await.changed_at = Some(1);
+        indexer.execute(&state).await;
+        assert_eq!(
+            indexer.snapshot().await.last_error,
+            Some("course_unavailable")
+        );
+        assert_ne!(
+            indexer.snapshot().await.changed_at,
+            Some(1),
+            "the second unavailable course changes the catalog too"
+        );
     }
 
     #[tokio::test]

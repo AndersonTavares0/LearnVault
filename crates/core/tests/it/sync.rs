@@ -4,8 +4,9 @@ use learnvault_core::{
     Database, ReviewRating, SyncOperation, SyncOperationInput, SyncPayload, acknowledge_operations,
     apply_operations, enqueue_operation, pending_count, pending_operations, pull_operations,
     push_operations, queue_bookmark_create, queue_bookmark_delete, queue_completed,
-    queue_flashcard_create, queue_flashcard_delete, queue_note_create, queue_note_delete,
-    queue_position, queue_review, reset_pull_cursor, set_completed, sync_state,
+    queue_completed_elsewhere, queue_flashcard_create, queue_flashcard_delete, queue_note_create,
+    queue_note_delete, queue_position, queue_review, reset_pull_cursor, reward_summary,
+    set_completed, study_progress, sync_state,
 };
 use learnvault_core::{
     MAX_SYNC_BATCH, OutboxTally, PushOperationResult, PushOperationStatus, RefusedOperations,
@@ -33,6 +34,7 @@ fn progress(media_id: &str, position_seconds: i64, completed: bool) -> SyncPaylo
         media_id: media_id.to_owned(),
         position_seconds,
         completed,
+        elsewhere: false,
     }
 }
 
@@ -1581,5 +1583,45 @@ fn reset_pull_cursor_rewinds_cursor_and_preserves_device_id() -> TestResult {
     let after_replay = sync_state(&db, OWNER)?;
     assert_eq!(after_replay.device_id, initial.device_id);
     assert_eq!(after_replay.pull_cursor, 3);
+    Ok(())
+}
+
+#[test]
+fn elsewhere_completion_syncs_without_rewarding_the_receiving_devices() -> TestResult {
+    let device = database();
+    let server = database();
+    queue_completed_elsewhere(&device, OWNER, "laptop", "m1", true)?;
+    // A later position write on the same lesson must not drop the elsewhere marker.
+    queue_position(&device, OWNER, "laptop", "m1", 12)?;
+    let pending = pending_operations(&device, OWNER, 100)?;
+    assert_eq!(pending.len(), 1, "progress operations coalesce");
+    push_operations(&server, OWNER, "laptop", &pending)?;
+    let batch = pull_operations(&server, OWNER, "reader", 0, 100)?;
+    let reader = database();
+    apply_operations(&reader, OWNER, &batch.items, batch.cursor)?;
+
+    for (name, db) in [("server", &server), ("reader", &reader)] {
+        let progress = study_progress(db, OWNER, "m1")?.expect("lesson stays completed");
+        assert!(progress.completed, "{name}");
+        assert_eq!(progress.position_seconds, 12, "{name}");
+        let summary = reward_summary(db, OWNER)?;
+        assert_eq!(summary.xp, 0, "{name}: no lesson XP or weekly goal XP");
+        assert_eq!(summary.completed_lessons, 1, "{name}");
+        assert_eq!(summary.study.current_streak, 0, "{name}");
+        assert_eq!(summary.study.week_active_days, 0, "{name}");
+        let days: i64 = db.connection().query_row(
+            "SELECT COUNT(*) FROM study_day WHERE owner_id = ?1",
+            [OWNER],
+            |row| row.get(0),
+        )?;
+        assert_eq!(days, 0, "{name}: no study day");
+        let undated: i64 = db.connection().query_row(
+            "SELECT COUNT(*) FROM lesson_completion_event
+              WHERE owner_id = ?1 AND media_id = 'm1' AND completed_at = 0",
+            [OWNER],
+            |row| row.get(0),
+        )?;
+        assert_eq!(undated, 1, "{name}: completion stays undated");
+    }
     Ok(())
 }
