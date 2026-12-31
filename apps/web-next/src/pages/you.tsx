@@ -1,4 +1,4 @@
-import { ChartNoAxesColumn, ChevronRight, LogOut, Moon, NotebookPen, Palette, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
+import { ChartNoAxesColumn, ChevronRight, DatabaseBackup, FolderInput, LogOut, Moon, NotebookPen, Palette, Settings, Sun, UserRound, UsersRound, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useSession } from '@/app/data';
@@ -66,6 +66,13 @@ export function YouPage() {
 				<Row icon={Settings} to="/settings">{tr('Settings', 'Configurações')}</Row>
 				{transportKind === 'http' && <Row icon={LogOut} onClick={requestSignOut}>{tr('Sign out', 'Sair')}</Row>}
 			</Group>
+			{user?.isAdmin && transportKind === 'http' && (
+				<Group title={tr('Server', 'Servidor')}>
+					<Row icon={UsersRound} to="/settings#users">{tr('Users', 'Usuários')}</Row>
+					<Row icon={FolderInput} to="/settings#sources">{tr('Remote sources', 'Fontes remotas')}</Row>
+					<Row icon={DatabaseBackup} to="/settings#backup">{tr('Backup', 'Backup')}</Row>
+				</Group>
+			)}
 			{dialog}
 		</div>
 	);

@@ -17,6 +17,11 @@ describe('parseLibraryView', () => {
 		for (const view of LIBRARY_VIEWS) expect(parseLibraryView(view)).toBe(view);
 	});
 
+	it('opens a removed view as the closest one kept', () => {
+		expect(parseLibraryView('compact')).toBe('list');
+		expect(parseLibraryView('shelf')).toBe('covers');
+	});
+
 	it('rejects unknown, empty and non-string values', () => {
 		expect(parseLibraryView('grid')).toBeNull();
 		expect(parseLibraryView('')).toBeNull();
@@ -34,13 +39,13 @@ describe('readLibraryView / persistLibraryView', () => {
 	});
 
 	it('reads a persisted view', () => {
-		expect(readLibraryView({ getItem: (key) => (key === LIBRARY_VIEW_STORAGE_KEY ? 'shelf' : null) })).toBe('shelf');
+		expect(readLibraryView({ getItem: (key) => (key === LIBRARY_VIEW_STORAGE_KEY ? 'list' : null) })).toBe('list');
 	});
 
 	it('persists and reports write failures without throwing', () => {
 		const writes: Array<[string, string]> = [];
-		expect(persistLibraryView({ setItem: (key, value) => { writes.push([key, value]); } }, 'compact')).toBe(true);
-		expect(writes).toEqual([[LIBRARY_VIEW_STORAGE_KEY, 'compact']]);
+		expect(persistLibraryView({ setItem: (key, value) => { writes.push([key, value]); } }, 'list')).toBe(true);
+		expect(writes).toEqual([[LIBRARY_VIEW_STORAGE_KEY, 'list']]);
 		expect(persistLibraryView(null, 'list')).toBe(false);
 		expect(persistLibraryView({ setItem: () => { throw new Error('quota'); } }, 'list')).toBe(false);
 	});

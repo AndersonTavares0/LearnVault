@@ -419,13 +419,13 @@ describe('Sign in', () => {
 		}
 	});
 
-	it('keeps all five tabs, four view modes, category and every sort option', async () => {
+	it('keeps all five tabs, both view modes, category and every sort option', async () => {
 		renderApp('/library', { catalog: { ...catalog, nodes: [{ ...catalog.nodes[0], sourceFolder: 'Code' }, { ...catalog.nodes[1], sourceFolder: 'Art' }] }, rewards });
 		await screen.findByRole('region', { name: 'Your library' });
 		const tabs = screen.getByRole('group', { name: 'Show' });
 		expect(within(tabs).getAllByRole('button').map((button) => button.textContent?.replace(/\d+$/, ''))).toEqual(['All', 'In progress', 'Not started', 'Completed', 'Favorites']);
 		const views = screen.getByRole('group', { name: 'View' });
-		expect(within(views).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Grid', 'List', 'Compact', 'Shelf']);
+		expect(within(views).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Grid', 'List']);
 		expect(screen.getByRole('combobox', { name: 'Category' })).toBeTruthy();
 		fireEvent.click(screen.getByRole('combobox', { name: 'Sort' }));
 		expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Recently studied', 'Title', 'Progress']);

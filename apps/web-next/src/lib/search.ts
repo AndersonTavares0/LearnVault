@@ -10,34 +10,33 @@ export function normalizeForSearch(value: string): string {
 	return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 }
 
-/**
- * Filters an already-loaded catalog tree by node title.
- *
- * - An empty or whitespace-only query returns the original nodes unchanged, so
- *   the default order is always the server-provided order.
- * - A node is kept when its own title matches or when any descendant matches;
- *   the ancestors of a match are preserved so the hierarchy stays navigable.
- * - A node whose own title matches keeps its full subtree, while a node kept
- *   only because a descendant matched is returned with its filtered children.
- * - Returns `[]` when nothing matches. Never mutates the input tree.
- *
- * This is a client-side filter over the data already returned by
- * `/api/catalog`; it is not server-side full-text search.
- */
-export function filterCatalog(nodes: CatalogNode[], query: string): CatalogNode[] {
-	const needle = normalizeForSearch(query.trim());
-	if (!needle) return nodes;
-	const filter = (list: CatalogNode[]): CatalogNode[] => {
-		const kept: CatalogNode[] = [];
-		for (const node of list) {
-			if (normalizeForSearch(node.title).includes(needle)) {
-				kept.push(node);
-				continue;
-			}
-			const children = filter(node.children);
-			if (children.length) kept.push({ ...node, children });
+/** What made a course match a library search. */
+export type CourseMatch = {
+	kind: 'course' | 'module' | 'lesson';
+	title: string;
+	/** The lesson to open: the one that matched, or the first one of the module that did. */
+	lessonPath: string | null;
+};
+
+const firstLesson = (node: CatalogNode): string | null => {
+	if (node.role === 'lesson') return node.path;
+	for (const child of node.children) {
+		const path = firstLesson(child);
+		if (path) return path;
+	}
+	return null;
+};
+
+/** The course title, or else the first module or lesson title that contains `needle` (already normalized). */
+export function matchCourse(course: CatalogNode, needle: string): CourseMatch | null {
+	if (normalizeForSearch(course.title).includes(needle)) return { kind: 'course', title: course.title, lessonPath: null };
+	const find = (nodes: CatalogNode[]): CourseMatch | null => {
+		for (const node of nodes) {
+			if (normalizeForSearch(node.title).includes(needle)) return { kind: node.role === 'lesson' ? 'lesson' : 'module', title: node.title, lessonPath: firstLesson(node) };
+			const inside = find(node.children);
+			if (inside) return inside;
 		}
-		return kept;
+		return null;
 	};
-	return filter(nodes);
+	return find(course.children);
 }

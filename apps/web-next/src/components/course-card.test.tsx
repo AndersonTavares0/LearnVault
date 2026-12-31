@@ -23,7 +23,7 @@ const entry = (patch: Partial<CourseEntry> = {}): CourseEntry => ({
 	...patch
 });
 
-function show(variant: 'grid' | 'list' | 'compact', patch?: Partial<CourseEntry>, canManage = false, active = false) {
+function show(variant: 'grid' | 'list', patch?: Partial<CourseEntry>, canManage = false, active = false) {
 	render(
 		<QueryClientProvider client={new QueryClient()}>
 			<MemoryRouter><ul><CourseCard entry={entry(patch)} profile="" variant={variant} canManage={canManage} active={active} /></ul></MemoryRouter>
@@ -32,7 +32,7 @@ function show(variant: 'grid' | 'list' | 'compact', patch?: Partial<CourseEntry>
 }
 
 describe('CourseCard variants', () => {
-	it.each(['grid', 'list', 'compact'] as const)('%s links the title to the course', (variant) => {
+	it.each(['grid', 'list'] as const)('%s links the title to the course', (variant) => {
 		show(variant);
 		expect(screen.getByRole('link', { name: 'Rust from Zero' }).getAttribute('href')).toContain('c1');
 	});
@@ -86,10 +86,16 @@ describe('CourseCard variants', () => {
 		expect(screen.queryByRole('button', { name: /favorites/ })).toBeNull();
 	});
 
-	it('compact is a single row with Resume and no progressbar role', () => {
-		show('compact');
-		expect(screen.getByText('Resume')).toBeTruthy();
-		expect(screen.queryByRole('progressbar')).toBeNull();
+	it.each(['grid', 'list'] as const)('%s names and opens the lesson or module a search matched', (variant) => {
+		show(variant, { match: { kind: 'lesson', title: 'Borrowing', lessonPath: 'rust/03' } });
+		expect(screen.getByText('Lesson:', { exact: false })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Borrowing' }).getAttribute('href')).toContain('rust%2F03');
+		cleanup();
+		show(variant, { match: { kind: 'module', title: 'Empty module', lessonPath: null } });
+		expect(screen.getByText('Module: Empty module')).toBeTruthy();
+		cleanup();
+		show(variant, { match: { kind: 'course', title: 'Rust from Zero', lessonPath: null } });
+		expect(screen.queryByText(/^(Lesson|Module):/)).toBeNull();
 	});
 
 	it('hides progress and labels zero-lesson courses distinctly', () => {
@@ -115,7 +121,7 @@ describe('CourseCard variants', () => {
 				{ title: 'Notes', path: 'docs/02', role: 'lesson' as const, files: [{ name: 'notes.pdf', path: 'docs/02/notes.pdf', size: 240 }], looseFiles: [], children: [] }
 			]
 		};
-		for (const variant of ['grid', 'list', 'compact'] as const) {
+		for (const variant of ['grid', 'list'] as const) {
 			show(variant, { course: readingCourse, total: 0, done: 0, status: 'not_started' });
 			expect(screen.getAllByText('2 lessons').length).toBeGreaterThan(0);
 			expect(screen.queryByText('No lessons found')).toBeNull();
@@ -147,7 +153,7 @@ describe('CourseCard variants', () => {
 		show('grid', { course: { ...entry().course, remote: true } }, true);
 		expect(screen.queryByRole('button', { name: 'Manage Rust from Zero' })).toBeNull();
 		cleanup();
-		show('compact', { course: { ...entry().course, remote: true } }, true);
+		show('list', { course: { ...entry().course, remote: true } }, true);
 		expect(screen.queryByRole('button', { name: 'Manage Rust from Zero' })).toBeNull();
 	});
 
@@ -180,7 +186,7 @@ describe('CourseCard variants', () => {
 		expect(favorite.compareDocumentPosition(manage)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
 
-	it.each(['grid', 'list', 'compact'] as const)('%s card shows a focus-visible ring when a child link receives keyboard focus', (variant) => {
+	it.each(['grid', 'list'] as const)('%s card shows a focus-visible ring when a child link receives keyboard focus', (variant) => {
 		show(variant);
 		// The grid card has no ring on the <li>: the title link draws its own focus ring.
 		const item = variant === 'grid' ? screen.getByRole('link', { name: 'Rust from Zero' }) : screen.getByRole('listitem');

@@ -15,7 +15,6 @@ const press = (name: string, option: string) => fireEvent.click(group(name).getB
 
 describe('AppearanceSettings', () => {
 	it.each([
-		['Surface palette', 'Cool stone', 'surface', 'stone'],
 		['Surface palette', 'Crisp contrast', 'surface', 'crisp'],
 		['Surface palette', 'Kindle sepia', 'surface', 'sepia'],
 		['Corners', 'Square', 'radius', 'square'],
@@ -95,29 +94,6 @@ describe('AppearanceSettings', () => {
 		expect(saved()[key]).toBe(true);
 	});
 
-	it('uses a custom colour only when it is a full #RRGGBB value', () => {
-		render(<AppearanceSettings />);
-		const swatch = screen.getByLabelText('Pick a color');
-		expect(swatch.className).toContain('ring-1');
-		expect(swatch.className).toContain('ring-border');
-		const field = screen.getByLabelText('Your own color');
-		const use = screen.getByRole('button', { name: 'Use this color' }) as HTMLButtonElement;
-		fireEvent.change(field, { target: { value: '#12' } });
-		expect(use.disabled).toBe(true);
-		fireEvent.change(field, { target: { value: '#27ae60' } });
-		expect(use.disabled).toBe(false);
-		fireEvent.click(use);
-		expect(saved().accent).toBe('#27AE60');
-		expect(screen.getByText('In use: #27AE60.')).toBeTruthy();
-	});
-
-	it('explains when a light custom colour is darkened for white text', () => {
-		render(<AppearanceSettings />);
-		press('Theme', 'Light');
-		fireEvent.change(screen.getByLabelText('Your own color'), { target: { value: '#FFEE00' } });
-		expect(screen.getByText(/too light for white text/)).toBeTruthy();
-	});
-
 	it('toggles reduced motion cleanly on the root element', () => {
 		render(<AppearanceSettings />);
 		const toggle = screen.getByRole('switch', { name: 'Reduce motion & animations' }) as HTMLInputElement;
@@ -127,14 +103,13 @@ describe('AppearanceSettings', () => {
 		expect(saved().reduceMotion).toBe(true);
 	});
 
-	it('resets every choice, the custom field and the saved value', () => {
+	it('resets every choice and the saved value', () => {
 		render(<AppearanceSettings />);
 		press('Density', 'Compact');
-		fireEvent.change(screen.getByLabelText('Your own color'), { target: { value: '#27AE60' } });
-		fireEvent.click(screen.getByRole('button', { name: 'Use this color' }));
+		press('Accent color', 'Plum');
 		fireEvent.click(screen.getByRole('button', { name: 'Reset to the default look' }));
 		expect(root.dataset.density).toBe(DEFAULT_APPEARANCE.density);
-		expect((screen.getByLabelText('Your own color') as HTMLInputElement).value).toBe(DEFAULT_APPEARANCE.accent);
+		expect(group('Accent color').getByRole('button', { name: 'Ink' }).getAttribute('aria-pressed')).toBe('true');
 		expect(localStorage.getItem('learnvault-appearance')).toBeNull();
 	});
 });

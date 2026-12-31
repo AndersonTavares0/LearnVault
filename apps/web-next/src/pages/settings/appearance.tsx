@@ -1,12 +1,10 @@
 import { Check } from 'lucide-react';
-import { useState } from 'react';
 import { Segmented, SettingsGroup, SettingsRow, SettingsSelect } from './rows';
 import { SwitchCard } from './switch-card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { useLocale } from '@/hooks/use-locale';
 import { useStore } from '@/hooks/use-store';
-import { ACCENT_PRESETS, appearanceStore, CARD_STYLES, darkAccent, DENSITIES, FONTS, HOME_LAYOUTS, PAGE_WIDTHS, RADII, readableAccent, resetAppearance, resolveTheme, REWARD_COLORS, SIDEBARS, SURFACE_SWATCHES, SURFACES, TEXT_SIZES, THEMES, updateAppearance, type Appearance } from '@/lib/appearance';
+import { ACCENT_PRESETS, appearanceStore, CARD_STYLES, DENSITIES, FONTS, HOME_LAYOUTS, PAGE_WIDTHS, RADII, resetAppearance, resolveTheme, REWARD_COLORS, SIDEBARS, SURFACE_SWATCHES, SURFACES, TEXT_SIZES, THEMES, updateAppearance, type Appearance } from '@/lib/appearance';
 import { LOCALE_LABELS, LOCALES, setLocale, tr } from '@/lib/i18n';
 import { persistLibraryView } from '@/lib/library-view';
 import { cn } from '@/lib/utils';
@@ -16,8 +14,6 @@ const accentNames = (): Record<(typeof ACCENT_PRESETS)[number]['id'], string> =>
 
 const surfaceNames = (): Record<(typeof SURFACES)[number], string> => ({
 	paper: tr('Reading room', 'Sala de leitura'),
-	warm: tr('Warm paper', 'Papel quente'),
-	stone: tr('Cool stone', 'Pedra neutra'),
 	crisp: tr('Crisp contrast', 'Alto contraste'),
 	sepia: tr('Kindle sepia', 'Sépia de leitura')
 });
@@ -40,12 +36,9 @@ function Swatch({ name, selected, color, edge, square = false, onClick }: { name
 export function AppearanceSettings() {
 	const locale = useLocale();
 	const value = useStore(appearanceStore);
-	const [custom, setCustom] = useState(value.accent);
 	const change = (patch: Partial<Appearance>) => updateAppearance(patch, safeStorage());
 	const dark = resolveTheme(value.theme) === 'dark';
-	const applied = dark ? darkAccent(custom) : readableAccent(custom);
-	const validCustom = /^#[0-9A-F]{6}$/.test(custom);
-	const accentName = ACCENT_PRESETS.find((preset) => preset.hex === value.accent);
+	const accent = ACCENT_PRESETS.find((preset) => preset.hex === value.accent) ?? ACCENT_PRESETS[0];
 	const themes = { light: tr('Light', 'Claro'), dark: tr('Dark', 'Escuro'), system: tr('Follow the system', 'Seguir o sistema') };
 	const surfaces = surfaceNames();
 	return (
@@ -71,17 +64,12 @@ export function AppearanceSettings() {
 						})}
 					</div>
 				</SettingsRow>
-				<SettingsRow label={tr('Accent color', 'Cor de destaque')} help={accentName ? accentNames()[accentName.id] : tr(`In use: ${value.accent}.`, `Em uso: ${value.accent}.`)} group>
+				<SettingsRow label={tr('Accent color', 'Cor de destaque')} help={accentNames()[accent.id]} group>
 					<div className="flex flex-wrap sm:justify-end">
 						{ACCENT_PRESETS.map((preset) => (
-							<Swatch key={preset.id} name={accentNames()[preset.id]} selected={value.accent === preset.hex} color={dark ? preset.dark : preset.hex} onClick={() => { change({ accent: preset.hex }); setCustom(preset.hex); }} />
+							<Swatch key={preset.id} name={accentNames()[preset.id]} selected={value.accent === preset.hex} color={dark ? preset.dark : preset.hex} onClick={() => change({ accent: preset.hex })} />
 						))}
 					</div>
-				</SettingsRow>
-				<SettingsRow label={tr('Your own color', 'Sua própria cor')} htmlFor="accent-custom" help={validCustom && applied !== custom ? (dark ? tr(`On the dark page this color shows as ${applied}, so text on it stays readable.`, `No tema escuro esta cor aparece como ${applied}, para o texto continuar legível.`) : tr(`This color is too light for white text, so it is used as ${applied}.`, `Esta cor é clara demais para texto branco, então será usada como ${applied}.`)) : undefined}>
-					<input aria-label={tr('Pick a color', 'Escolher uma cor')} type="color" value={custom} onChange={(event) => { const hex = event.target.value.toUpperCase(); setCustom(hex); change({ accent: hex }); }} className="size-11 cursor-pointer rounded-lg border border-input bg-card p-1 ring-1 ring-border" />
-					<Input id="accent-custom" value={custom} onChange={(event) => setCustom(event.target.value.toUpperCase())} spellCheck={false} maxLength={7} className="w-28 font-mono" />
-					<Button variant="outline" disabled={!validCustom} onClick={() => change({ accent: custom })}>{tr('Use this color', 'Usar esta cor')}</Button>
 				</SettingsRow>
 			</SettingsGroup>
 
@@ -139,7 +127,7 @@ export function AppearanceSettings() {
 				</div>
 			</details>
 
-			<Button variant="ghost" onClick={() => { const next = resetAppearance(safeStorage()); persistLibraryView(safeStorage(), 'covers'); setCustom(next.accent); }}>{tr('Reset to the default look', 'Voltar ao visual padrão')}</Button>
+			<Button variant="ghost" onClick={() => { resetAppearance(safeStorage()); persistLibraryView(safeStorage(), 'covers'); }}>{tr('Reset to the default look', 'Voltar ao visual padrão')}</Button>
 		</div>
 	);
 }

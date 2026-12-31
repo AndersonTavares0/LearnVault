@@ -32,6 +32,7 @@ describe('buildLibrary', () => {
 		expect(ids('course', 'completed', 'Dev')).toEqual(['go']);
 		expect(ids('course', 'favorites', 'Dev')).toEqual([]);
 		expect(ids(' ')).toEqual(['rust', 'go', 'art']);
+		expect(filterLibraryEntries(entries, 'rust', 'all', null)[0].match).toMatchObject({ kind: 'course' });
 	});
 
 	it('lists one resume card per course, newest first, skipping completed lessons', () => {
