@@ -33,8 +33,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use learnvault_core::{
-    Database, MAX_SYNC_BATCH, OutboxTally, PushOutcome, RefusedOperations, SYNC_PROTOCOL_VERSION,
-    SyncBatch, SyncMedia, SyncOperation, SyncOperationInput, SyncPayload, SyncState,
+    Database, MAX_SYNC_BATCH, OutboxTally, PushOutcome, RefusedOperations, RefusedReason,
+    SYNC_PROTOCOL_VERSION, SyncBatch, SyncMedia, SyncOperation, SyncOperationInput, SyncPayload,
+    SyncState,
 };
 use reqwest::Url;
 use reqwest::blocking::Client;
@@ -317,33 +318,37 @@ pub(crate) fn run_checked(
     let mut pushed = 0_usize;
     let mut push_cursor = 0_usize;
     loop {
-        let operations = {
+        let (send_batch, page_len) = {
             let db = database.lock().map_err(|_| SyncFailure::Local)?;
             if !current() {
                 return Err(SyncFailure::Cancelled);
             }
-            // Fetch pending operations in order; skip ones whose local media is not yet paired.
-            learnvault_core::pending_operations(
+            let operations = learnvault_core::pending_operations(
                 &db,
                 LOCAL_OWNER_ID,
                 push_cursor.saturating_add(MAX_SYNC_BATCH),
             )
-            .map_err(|_| SyncFailure::Local)?
-        };
-        if operations.len() <= push_cursor {
-            break;
-        }
-        let page = &operations[push_cursor..];
-        let mut send_batch = Vec::with_capacity(page.len().min(MAX_SYNC_BATCH));
-        let mut unmapped_count = 0_usize;
-        for operation in page.iter().take(MAX_SYNC_BATCH) {
-            if let Some(translated) = translate_operation_input(operation, &local_to_remote) {
-                send_batch.push(translated);
-            } else {
-                unmapped_count += 1;
+            .map_err(|_| SyncFailure::Local)?;
+            if operations.len() <= push_cursor {
+                break;
             }
-        }
-        push_cursor += page.len().min(MAX_SYNC_BATCH);
+            let page = &operations[push_cursor..];
+            let mut send_batch = Vec::with_capacity(page.len());
+            let mut refused = refused.lock().map_err(|_| SyncFailure::Local)?;
+            for operation in page {
+                if let Some(translated) = translate_operation_input(operation, &local_to_remote) {
+                    // A lost connection after a match must leave this operation waiting.
+                    if refused.get(&operation.op_id) == Some(&RefusedReason::Unmatched) {
+                        refused.remove(&operation.op_id);
+                    }
+                    send_batch.push(translated);
+                } else {
+                    refused.insert(operation.op_id.clone(), RefusedReason::Unmatched);
+                }
+            }
+            (send_batch, page.len())
+        };
+        push_cursor += page_len;
         if !send_batch.is_empty() {
             let outcome = push(
                 &client,
@@ -374,7 +379,7 @@ pub(crate) fn run_checked(
             }
             pushed += outcome.applied + outcome.duplicated;
         }
-        if page.len() < MAX_SYNC_BATCH && unmapped_count == 0 {
+        if page_len < MAX_SYNC_BATCH {
             break;
         }
     }
@@ -493,14 +498,13 @@ pub fn tally(database: &Database, refused: &RefusedOperations) -> Result<OutboxT
         .map_err(|_| IpcError::sync_unavailable())
 }
 
-/// Discards the refused operations; `false` when they no longer match the confirmed counts.
+/// Discards the refused operations; `false` when they are not the confirmed ones.
 pub fn discard_refused(
     database: &Database,
     refused: &mut RefusedOperations,
-    forbidden: i64,
-    rejected: i64,
+    token: u64,
 ) -> Result<bool, IpcError> {
-    learnvault_core::discard_refused(database, LOCAL_OWNER_ID, refused, forbidden, rejected)
+    learnvault_core::discard_refused(database, LOCAL_OWNER_ID, refused, token)
         .map_err(|_| IpcError::sync_unavailable())
 }
 

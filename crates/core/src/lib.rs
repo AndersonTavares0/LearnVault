@@ -140,16 +140,17 @@ pub use subtitles::{
 pub use sync::{
     DEFAULT_RETENTION_SECS, MAX_PULL_BATCH, MAX_SYNC_BATCH, MAX_SYNC_ID_CHARS,
     MAX_SYNC_POSITION_SECONDS, MediaPair, OutboxTally, PruneOutcome, PushOperationResult,
-    PushOperationStatus, PushOutcome, RefusedOperations, SERVER_DEVICE_ID, SYNC_PROTOCOL_VERSION,
-    SyncBatch, SyncMedia, SyncOperation, SyncOperationInput, SyncPayload, SyncState,
-    acknowledge_operations, apply_operations, browser_write, discard_refused, enqueue_operation,
-    journal_enabled, list_local_sync_media, list_sync_media_for_user, load_sync_media_pairs,
-    match_media, outbox_tally, pending_count, pending_operations, prune_sync, pull_operations,
-    pull_operations_for_user, push_operations, push_operations_for_user, queue_bookmark_create,
-    queue_bookmark_delete, queue_completed, queue_completed_elsewhere, queue_flashcard_create,
-    queue_flashcard_delete, queue_flashcard_update, queue_note_create, queue_note_delete,
-    queue_note_update, queue_position, queue_preference, queue_review, queue_review_undo,
-    record_push_results, reset_pull_cursor, store_sync_media_pairs, sync_state,
+    PushOperationStatus, PushOutcome, RefusedOperations, RefusedReason, SERVER_DEVICE_ID,
+    SYNC_PROTOCOL_VERSION, SyncBatch, SyncMedia, SyncOperation, SyncOperationInput, SyncPayload,
+    SyncState, acknowledge_operations, apply_operations, browser_write, discard_refused,
+    enqueue_operation, journal_enabled, list_local_sync_media, list_sync_media_for_user,
+    load_sync_media_pairs, match_media, outbox_tally, pending_count, pending_operations,
+    prune_sync, pull_operations, pull_operations_for_user, push_operations,
+    push_operations_for_user, queue_bookmark_create, queue_bookmark_delete, queue_completed,
+    queue_completed_elsewhere, queue_flashcard_create, queue_flashcard_delete,
+    queue_flashcard_update, queue_note_create, queue_note_delete, queue_note_update,
+    queue_position, queue_preference, queue_review, queue_review_undo, record_push_results,
+    reset_pull_cursor, store_sync_media_pairs, sync_state,
 };
 
 pub use transcript::{LessonTranscript, lesson_transcript};
