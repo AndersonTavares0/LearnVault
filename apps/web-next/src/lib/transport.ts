@@ -270,8 +270,12 @@ export type SyncState = {
 	serverUrl: string;
 	signedIn: boolean;
 	pending: number;
+	/** Changes to lessons the server does not list for this account; retried by every sync. */
+	refusedUnmatched: number;
 	refusedForbidden: number;
 	refusedRejected: number;
+	/** Identifies exactly these undelivered changes; a discard sends it back. */
+	refusedToken: string;
 	lastError: string | null;
 	lastResult: SyncResult | null;
 };
@@ -419,7 +423,7 @@ export interface Transport {
 	syncSignIn?(username: string, password: string): Promise<SyncState>;
 	syncSignOut?(): Promise<SyncState>;
 	syncNow?(): Promise<SyncResult>;
-	syncDiscardRefused?(forbidden: number, rejected: number): Promise<SyncState>;
+	syncDiscardRefused?(token: string): Promise<SyncState>;
 	userAvatarUrl(version?: number | null, userId?: string): string;
 	uploadUserAvatar(file: File | Blob): Promise<{ version: number }>;
 	deleteUserAvatar(): Promise<void>;
@@ -1069,8 +1073,10 @@ export function normalizeSyncState(raw: unknown): SyncState {
 		serverUrl: state.server_url,
 		signedIn: state.signed_in,
 		pending: syncCount(state.pending),
+		refusedUnmatched: syncCount(state.refused_unmatched),
 		refusedForbidden: syncCount(state.refused_forbidden),
 		refusedRejected: syncCount(state.refused_rejected),
+		refusedToken: typeof state.refused_token === 'string' ? state.refused_token : '',
 		lastError: typeof state.last_error === 'string' ? state.last_error : null,
 		lastResult: state.last_result == null ? null : normalizeSyncResult(state.last_result)
 	};
@@ -2156,7 +2162,7 @@ function desktopErrorMessage(code: string): string | null {
 		case 'sync_unavailable': return tr('Could not reach the sync server.', 'Não foi possível alcançar o servidor de sincronização.');
 		case 'invalid_course_title': return invalidCourseTitle();
 		case 'sync_in_progress': return tr('A sync is running. Try again when it finishes.', 'Há uma sincronização em andamento. Tente novamente quando ela terminar.');
-		case 'sync_refused_changed': return tr('The refused changes are different now. Check them and try again.', 'As alterações recusadas mudaram. Confira e tente novamente.');
+		case 'sync_refused_changed': return tr('The changes not sent are different now. Check them and try again.', 'As alterações não enviadas mudaram. Confira e tente novamente.');
 		default: return null;
 	}
 }
@@ -2442,7 +2448,7 @@ export class DesktopTransport implements Transport {
 	async syncConfigure(serverUrl: string) { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_configure', { serverUrl })); } catch (cause) { throw desktopError(cause, tr('Could not save the server address.', 'Não foi possível salvar o endereço do servidor.')); } }
 	async syncSignIn(username: string, password: string) { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_login', { username, password })); } catch (cause) { throw desktopError(cause, tr('Could not sign in to the sync server.', 'Não foi possível entrar no servidor de sincronização.')); } }
 	async syncSignOut() { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_logout')); } catch (cause) { throw desktopError(cause, tr('Could not sign out.', 'Não foi possível sair.')); } }
-	async syncDiscardRefused(forbidden: number, rejected: number) { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_discard_refused', { forbidden, rejected })); } catch (cause) { throw desktopError(cause, tr('Could not discard the refused changes.', 'Não foi possível descartar as alterações recusadas.')); } }
+	async syncDiscardRefused(token: string) { try { return normalizeSyncState(await invoke<unknown>('desktop_sync_discard_refused', { token })); } catch (cause) { throw desktopError(cause, tr('Could not discard the refused changes.', 'Não foi possível descartar as alterações recusadas.')); } }
 	async syncNow() { try { return normalizeSyncResult(await invoke<unknown>('desktop_sync_now')); } catch (cause) { throw desktopError(cause, tr('Could not sync.', 'Não foi possível sincronizar.')); } }
 	userAvatarUrl(_version?: number | null, _userId?: string) { return ''; }
 	uploadUserAvatar(_file: File | Blob): Promise<{ version: number }> { return Promise.resolve({ version: 1 }); }

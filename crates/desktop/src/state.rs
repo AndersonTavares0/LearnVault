@@ -635,8 +635,10 @@ impl DesktopState {
             server_url: settings.server_url,
             signed_in,
             pending: tally.pending,
+            refused_unmatched: tally.unmatched,
             refused_forbidden: tally.forbidden,
             refused_rejected: tally.rejected,
+            refused_token: tally.refused_token.to_string(),
             last_error: last_result.as_ref().and_then(|result| result.error.clone()),
             last_result,
         })
@@ -802,11 +804,7 @@ impl DesktopState {
     /// Discards the refused changes the user confirmed, keeping the pending ones.
     ///
     /// Holds the sync flight, so no run can be sending them meanwhile.
-    pub fn sync_discard_refused(
-        &self,
-        forbidden: i64,
-        rejected: i64,
-    ) -> Result<SyncStateDto, IpcError> {
+    pub fn sync_discard_refused(&self, token: &str) -> Result<SyncStateDto, IpcError> {
         {
             let _flight = self
                 .sync_flight
@@ -820,7 +818,11 @@ impl DesktopState {
                 .sync_refused
                 .lock()
                 .map_err(|_| IpcError::sync_unavailable())?;
-            if !sync::discard_refused(&database, &mut refused, forbidden, rejected)? {
+            let same = match token.parse() {
+                Ok(token) => sync::discard_refused(&database, &mut refused, token)?,
+                Err(_) => false,
+            };
+            if !same {
                 return Err(IpcError::sync_refused_changed());
             }
         }

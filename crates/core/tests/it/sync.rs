@@ -9,7 +9,7 @@ use learnvault_core::{
 };
 use learnvault_core::{
     MAX_SYNC_BATCH, OutboxTally, PushOperationResult, PushOperationStatus, RefusedOperations,
-    discard_refused, outbox_tally, record_push_results,
+    RefusedReason, discard_refused, outbox_tally, record_push_results,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -536,12 +536,17 @@ fn refused_results_stay_queued_apart_until_accepted() -> TestResult {
         &mut refused,
     )?;
     assert_eq!(removed, 1);
-    let tally = |pending, forbidden, rejected| OutboxTally {
-        pending,
-        forbidden,
-        rejected,
+    let counts = |refused: &RefusedOperations| {
+        outbox_tally(&db, OWNER, refused).map(|tally: OutboxTally| {
+            (
+                tally.pending,
+                tally.unmatched,
+                tally.forbidden,
+                tally.rejected,
+            )
+        })
     };
-    assert_eq!(outbox_tally(&db, OWNER, &refused)?, tally(1, 1, 1));
+    assert_eq!(counts(&refused)?, (1, 0, 1, 1));
 
     // Access comes back: the next answer accepts it and it leaves the refused list.
     record_push_results(
@@ -550,13 +555,20 @@ fn refused_results_stay_queued_apart_until_accepted() -> TestResult {
         &[result(&forbidden, PushOperationStatus::Duplicate)],
         &mut refused,
     )?;
-    assert_eq!(outbox_tally(&db, OWNER, &refused)?, tally(1, 0, 1));
+    let first = queue(5)?;
+    refused.insert(first.clone(), RefusedReason::Unmatched);
+    assert_eq!(counts(&refused)?, (1, 1, 0, 1));
 
-    // Counts other than the confirmed ones delete nothing.
-    assert!(!discard_refused(&db, OWNER, &mut refused, 1, 1)?);
-    assert_eq!(pending_count(&db, OWNER)?, 2);
+    // Another operation takes the place of a confirmed one: same counts, nothing is deleted.
+    let seen = outbox_tally(&db, OWNER, &refused)?.refused_token;
+    acknowledge_operations(&db, OWNER, &[first])?;
+    refused.insert(queue(6)?, RefusedReason::Unmatched);
+    assert_eq!(counts(&refused)?, (1, 1, 0, 1));
+    assert!(!discard_refused(&db, OWNER, &mut refused, seen)?);
+    assert_eq!(pending_count(&db, OWNER)?, 3);
 
-    assert!(discard_refused(&db, OWNER, &mut refused, 0, 1)?);
+    let seen = outbox_tally(&db, OWNER, &refused)?.refused_token;
+    assert!(discard_refused(&db, OWNER, &mut refused, seen)?);
     assert!(refused.is_empty());
     let left = pending_operations(&db, OWNER, 10)?;
     assert_eq!(left.len(), 1);
