@@ -1860,10 +1860,28 @@ fn apply_progress(
     // Completion recorded elsewhere must not reward the receiver. Capture the reward tables
     // before writing and remove only what the triggers add for this row.
     let reward_mark = if elsewhere {
+        let existing_day = if client_at > 0 {
+            conn.query_row(
+                "SELECT rowid, day, last_at FROM study_day
+                  WHERE owner_id = ?1 AND day = date(?2, 'unixepoch', 'localtime')",
+                params![owner_id, client_at],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                },
+            )
+            .optional()?
+        } else {
+            None
+        };
         Some((
             last("xp_event")?,
             last("study_day")?,
             last("lesson_completion_event")?,
+            existing_day,
         ))
     } else {
         None
@@ -1928,16 +1946,29 @@ fn clear_elsewhere_rewards(
     owner_id: &str,
     media_id: &str,
     completed: bool,
-    reward_mark: Option<(i64, i64, i64)>,
+    reward_mark: Option<(i64, i64, i64, Option<(i64, String, i64)>)>,
 ) -> Result<()> {
-    let Some((last_xp, last_day, last_event)) = reward_mark else {
+    let Some((last_xp, last_day, last_event, existing_day)) = reward_mark else {
         return Ok(());
     };
-    conn.execute("DELETE FROM xp_event WHERE rowid > ?1", [last_xp])?;
-    conn.execute("DELETE FROM study_day WHERE rowid > ?1", [last_day])?;
     conn.execute(
-        "UPDATE lesson_completion_event SET completed_at = 0 WHERE event_id > ?1",
-        [last_event],
+        "DELETE FROM xp_event WHERE rowid > ?1 AND owner_id = ?2",
+        params![last_xp, owner_id],
+    )?;
+    conn.execute(
+        "DELETE FROM study_day WHERE rowid > ?1 AND owner_id = ?2",
+        params![last_day, owner_id],
+    )?;
+    if let Some((rowid, day, last_at)) = existing_day {
+        conn.execute(
+            "UPDATE study_day SET last_at = ?1 WHERE rowid = ?2 AND owner_id = ?3 AND day = ?4",
+            params![last_at, rowid, owner_id, day],
+        )?;
+    }
+    conn.execute(
+        "UPDATE lesson_completion_event SET completed_at = 0
+          WHERE event_id > ?1 AND owner_id = ?2 AND media_id = ?3",
+        params![last_event, owner_id, media_id],
     )?;
     if !completed {
         conn.execute(

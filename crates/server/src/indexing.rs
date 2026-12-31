@@ -199,7 +199,11 @@ impl Indexer {
         }
     }
 
-    pub(crate) async fn finish_manual(&self, error: Option<&'static str>) {
+    pub(crate) async fn finish_manual(
+        &self,
+        error: Option<&'static str>,
+        unavailable: Vec<String>,
+    ) {
         let mut snapshot = self.inner.snapshot.lock().await;
         if snapshot.status == IndexingStatus::Running && !snapshot.cancelable {
             let error = snapshot.last_error.or(error);
@@ -209,7 +213,7 @@ impl Indexer {
                 IndexingStatus::Done
             };
             snapshot.last_error = error;
-            self.finish(&mut snapshot, Vec::new()).await;
+            self.finish(&mut snapshot, unavailable).await;
         }
     }
 
@@ -1268,10 +1272,44 @@ mod tests {
         indexer
             .publish_manual(IndexingProgress::default(), 1, Some("course_unavailable"))
             .await;
-        indexer.finish_manual(None).await;
+        indexer.finish_manual(None, Vec::new()).await;
         let snapshot = indexer.snapshot().await;
         assert_eq!(snapshot.status, IndexingStatus::Error);
         assert!(snapshot.finished_at.is_some());
         assert_eq!(snapshot.last_error, Some("course_unavailable"));
+    }
+
+    #[tokio::test]
+    async fn manual_rescan_fingerprint_distinguishes_unavailable_course_ids() {
+        let indexer = Indexer::default();
+        let finish = async |ids: &[&str]| {
+            {
+                let mut snapshot = indexer.inner.snapshot.lock().await;
+                *snapshot = IndexingSnapshot {
+                    status: IndexingStatus::Running,
+                    courses_total: 2,
+                    changed_at: Some(1),
+                    ..IndexingSnapshot::default()
+                };
+            }
+            indexer
+                .finish_manual(
+                    Some("indexing_failed"),
+                    ids.iter().map(|id| (*id).to_owned()).collect(),
+                )
+                .await;
+            indexer.snapshot().await.changed_at
+        };
+        assert_ne!(finish(&["curso-a"]).await, Some(1));
+        assert_eq!(
+            finish(&["curso-a"]).await,
+            Some(1),
+            "the same unavailable course does not move changed_at"
+        );
+        assert_ne!(
+            finish(&["curso-b"]).await,
+            Some(1),
+            "a different unavailable course moves changed_at"
+        );
     }
 }

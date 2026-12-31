@@ -5,8 +5,9 @@ use learnvault_core::{
     Database, Error, SERVER_DEVICE_ID, SyncOperationInput, SyncPayload, apply_operations,
     browser_write, create_flashcard, create_media_bookmark, create_study_note, journal_enabled,
     list_flashcards, list_media_bookmarks, list_study_notes, player_preference, prune_sync,
-    pull_operations, push_operations, queue_completed, queue_note_create, queue_note_update,
-    queue_position, record_position, set_completed, set_player_preference, study_progress,
+    pull_operations, push_operations, queue_completed, queue_completed_elsewhere,
+    queue_note_create, queue_note_update, queue_position, record_position, reward_summary,
+    set_completed, set_completed_elsewhere, set_player_preference, study_progress,
 };
 
 use learnvault_core::queue_preference;
@@ -181,6 +182,65 @@ fn two_hundred_autosaves_leave_one_progress_operation_and_completion_survives() 
         (*position_seconds, *completed),
         (400, true),
         "latest position, and the completion is kept"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_elsewhere_completion_in_the_journal_stays_elsewhere_after_a_later_position_write()
+-> TestResult {
+    let server = database();
+    let late = database();
+    register(&server, "desktop");
+    browser_write(
+        &server,
+        OWNER,
+        || set_completed_elsewhere(&server, OWNER, "m1", true),
+        |device| queue_completed_elsewhere(&server, OWNER, device, "m1", true),
+    )?;
+    // Drain the outbox into the journal; another device may still pull from cursor 0 later.
+    let drained = pull_operations(&server, OWNER, "desktop", 0, 500)?;
+    assert_eq!(drained.items.len(), 1);
+
+    browser_write(
+        &server,
+        OWNER,
+        || record_position(&server, OWNER, "m1", 30),
+        |device| queue_position(&server, OWNER, device, "m1", 30),
+    )?;
+    let batch = pull_operations(&server, OWNER, "late-device", 0, 500)?;
+    assert_eq!(
+        batch.items.len(),
+        1,
+        "the newer position replaces the journal row"
+    );
+    let SyncPayload::Progress {
+        position_seconds,
+        completed,
+        elsewhere,
+        ..
+    } = &batch.items[0].payload
+    else {
+        panic!("progress expected")
+    };
+    assert_eq!(
+        (*position_seconds, *completed, *elsewhere),
+        (30, true, true)
+    );
+
+    apply_operations(&late, OWNER, &batch.items, batch.cursor)?;
+    let progress = study_progress(&late, OWNER, "m1")?.unwrap();
+    assert!(progress.completed);
+    assert_eq!(progress.position_seconds, 30);
+    let summary = reward_summary(&late, OWNER)?;
+    assert_eq!(summary.xp, 0);
+    assert_eq!(summary.study.week_active_days, 0);
+    assert_eq!(
+        count(
+            &late,
+            "SELECT COUNT(*) FROM study_day WHERE owner_id = 'ana'"
+        ),
+        0
     );
     Ok(())
 }
