@@ -7,7 +7,7 @@ The repository is the canonical source for all reviewed project documentation. S
 | [`architecture/`](architecture/) | System boundaries, data flow, IPC contracts, and ADRs |
 | [`design/`](design/) | Design system, visual tokens, and brand identity |
 | [`governance/`](governance/) | Repository policies, ownership, code conventions, and CI gates |
-| [`operations/`](operations/) | Distribution, configuration, container adapters, Flatpak, rollback, and Go-to-Rust migration |
+| [`operations/`](operations/) | Distribution, desktop installation and updates, configuration, container adapters, Flatpak, rollback, and Go-to-Rust migration |
 | [`product/`](product/) | Product roadmap, requirements, and design philosophies |
 | [`releases/`](releases/) | Release process, published assets, changelog, and release notes template |
 | [`reference/`](reference/) | HTTP API reference |
