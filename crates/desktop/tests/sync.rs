@@ -196,6 +196,7 @@ fn pulled_operations_apply_locally_and_advance_the_cursor() -> TestResult {
                 media_id: "m1".to_owned(),
                 position_seconds: 120,
                 completed: true,
+                elsewhere: false,
             },
         }],
     )?;
@@ -275,6 +276,7 @@ fn applying_remote_operations_keeps_a_cursor_even_without_effect() -> TestResult
             media_id: "ghost".to_owned(),
             position_seconds: 5,
             completed: true,
+            elsewhere: false,
         },
     }];
     assert_eq!(ok(sync::apply(&db, &operations, 4))?, 1);
@@ -298,6 +300,7 @@ fn applying_a_legacy_operation_without_a_cursor_does_not_regress() -> TestResult
             media_id: "m1".to_owned(),
             position_seconds: 5,
             completed: false,
+            elsewhere: false,
         },
     };
     apply_operations(&db, "desktop-local", &[operation], 9)?;
@@ -682,6 +685,7 @@ fn refused_changes_are_counted_apart_and_only_they_are_discarded() -> TestResult
             media_id: "not-on-server".to_owned(),
             position_seconds: 5,
             completed: false,
+            elsewhere: false,
         },
         2,
     )?;
@@ -723,6 +727,7 @@ fn refused_changes_are_counted_apart_and_only_they_are_discarded() -> TestResult
             media_id: "local-m1".to_owned(),
             position_seconds: 7,
             completed: false,
+            elsewhere: false,
         },
         3,
     )?;
@@ -1267,6 +1272,7 @@ fn changing_the_server_address_rewinds_the_pull_cursor() -> TestResult {
             media_id: "missing".to_owned(),
             position_seconds: 5,
             completed: false,
+            elsewhere: false,
         },
     };
     assert_eq!(ok(state.sync_apply(&[operation], 7))?, 1);

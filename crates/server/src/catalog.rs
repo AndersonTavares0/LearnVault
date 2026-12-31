@@ -149,6 +149,9 @@ pub(crate) struct RescanResponse {
     /// Unregistered course folders discovered under `--library-root`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) discovered: Vec<crate::courses::DiscoveredCourse>,
+    /// Course identities that failed during this run, kept off the response.
+    #[serde(skip)]
+    pub(crate) unavailable_courses: Vec<String>,
 }
 
 const RESCAN_JOB_RETENTION: Duration = Duration::from_secs(5 * 60);
@@ -598,8 +601,12 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
                 Ok(summary) if summary.failed_courses > 0 => Some("indexing_failed"),
                 _ => None,
             };
+            let unavailable = result
+                .as_ref()
+                .ok()
+                .map(|summary| summary.unavailable_courses.clone());
             if !courses.is_empty() {
-                worker_state.indexer.finish_manual(error).await;
+                worker_state.indexer.finish_manual(error, unavailable).await;
             }
             drop(file_lock);
             drop(_local_lock);
@@ -664,7 +671,11 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
             Ok(summary) if summary.failed_courses > 0 => Some("indexing_failed"),
             _ => None,
         };
-        indexer.finish_manual(error).await;
+        let unavailable = result
+            .as_ref()
+            .ok()
+            .map(|summary| summary.unavailable_courses.clone());
+        indexer.finish_manual(error, unavailable).await;
         result
     });
     match worker.await.unwrap_or(Err(RescanFailure::Failed)) {
@@ -772,6 +783,7 @@ fn empty_rescan_response(discovered: Vec<crate::courses::DiscoveredCourse>) -> R
         preserved: 0,
         ambiguous_count: 0,
         discovered,
+        unavailable_courses: Vec::new(),
     }
 }
 
@@ -849,6 +861,7 @@ async fn run_rescan_courses(
         ..RescanSummary::default()
     };
     let mut failed_courses = 0usize;
+    let mut unavailable_courses = Vec::new();
     let mut progress = crate::indexing::IndexingProgress::default();
     let mut completed = 0usize;
     let mut last_error = None;
@@ -868,6 +881,7 @@ async fn run_rescan_courses(
 
         let Some((root, outcome)) = scanned else {
             failed_courses += 1;
+            unavailable_courses.push(course.id.clone());
             last_error = Some("course_unavailable");
             aggregate.complete = false;
             state
@@ -916,12 +930,14 @@ async fn run_rescan_courses(
                     None => completed += 1,
                 }
                 if course_scan_failed || !summary.complete {
+                    unavailable_courses.push(course.id.clone());
                     aggregate.complete = false;
                     last_error = Some("course_unavailable");
                 }
             }
             Err(_) => {
                 failed_courses += 1;
+                unavailable_courses.push(course.id.clone());
                 aggregate.complete = false;
                 last_error = Some(if course_scan_failed {
                     "course_unavailable"
@@ -949,6 +965,7 @@ async fn run_rescan_courses(
     let mut response = RescanResponse::from(aggregate);
     response.courses = courses.len();
     response.failed_courses = failed_courses;
+    response.unavailable_courses = unavailable_courses;
     Ok(response)
 }
 
@@ -1126,6 +1143,7 @@ impl From<RescanSummary> for RescanResponse {
             // Never serializes the keys: the response exposes only the count, like the desktop.
             ambiguous_count: summary.ambiguous.len(),
             discovered: Vec::new(),
+            unavailable_courses: Vec::new(),
         }
     }
 }

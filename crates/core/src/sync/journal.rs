@@ -48,6 +48,18 @@ fn completed_of(payload: &SyncPayload) -> bool {
     )
 }
 
+/// Whether a progress operation carries a completion that came from a lesson studied elsewhere.
+fn elsewhere_of(payload: &SyncPayload) -> bool {
+    matches!(
+        payload,
+        SyncPayload::Progress {
+            completed: true,
+            elsewhere: true,
+            ..
+        }
+    )
+}
+
 fn insert_row(
     conn: &Connection,
     owner_id: &str,
@@ -105,13 +117,20 @@ pub(super) fn insert_journal(
             .filter_map(|(seq, at, text)| decode(&text).ok().map(|decoded| (seq, at, decoded)))
             .collect();
         let own_flag = completed_of(&payload);
+        let own_elsewhere = elsewhere_of(&payload);
         if let Some((_, newest_at, newest)) = existing.iter().max_by_key(|row| row.1)
             && *newest_at > client_at
         {
             if own_flag && !completed_of(newest) {
                 let mut merged = newest.clone();
-                if let SyncPayload::Progress { completed, .. } = &mut merged {
+                if let SyncPayload::Progress {
+                    completed,
+                    elsewhere,
+                    ..
+                } = &mut merged
+                {
                     *completed = true;
+                    *elsewhere = own_elsewhere;
                 }
                 insert_row(
                     conn,
@@ -128,12 +147,21 @@ pub(super) fn insert_journal(
             }
             return Ok(());
         }
-        let merged_flag = own_flag || existing.iter().any(|row| completed_of(&row.2));
+        let seen_completed = existing.iter().any(|row| completed_of(&row.2));
+        let seen_elsewhere = existing.iter().any(|row| elsewhere_of(&row.2));
+        let merged_flag = own_flag || seen_completed;
+        let merged_elsewhere = merged_flag && (own_elsewhere || seen_elsewhere);
         superseded = existing.iter().map(|row| row.0).collect();
-        if let SyncPayload::Progress { completed, .. } = &mut payload {
+        if let SyncPayload::Progress {
+            completed,
+            elsewhere,
+            ..
+        } = &mut payload
+        {
             *completed = merged_flag;
+            *elsewhere = merged_elsewhere;
         }
-        if merged_flag != own_flag {
+        if merged_flag != own_flag || merged_elsewhere != own_elsewhere {
             device_id = SERVER_DEVICE_ID;
         }
     }
@@ -231,21 +259,30 @@ fn backfill(conn: &Connection, owner_id: &str) -> Result<()> {
     };
 
     let mut statement = conn.prepare("SELECT media_id, position_seconds, completed, updated_at FROM study_state WHERE owner_id = ?1")?;
-    for row in statement.query_map([owner_id], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, i64>(1)?,
-            row.get::<_, bool>(2)?,
-            row.get::<_, i64>(3)?,
-        ))
-    })? {
-        let (media_id, position_seconds, completed, updated_at) = row?;
+    let progress_rows: Vec<(String, i64, bool, i64)> = statement
+        .query_map([owner_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, bool>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    drop(statement);
+    for (media_id, position_seconds, completed, updated_at) in progress_rows {
+        let rewarded: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM xp_event WHERE owner_id = ?1 AND event_key = ?2)",
+            rusqlite::params![owner_id, format!("lesson:{media_id}")],
+            |row| row.get(0),
+        )?;
         add(
             updated_at,
             SyncPayload::Progress {
                 media_id,
                 position_seconds,
                 completed,
+                elsewhere: completed && !rewarded,
             },
         );
     }

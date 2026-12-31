@@ -119,9 +119,9 @@ pub(crate) struct Indexer {
 #[derive(Debug, Default)]
 struct IndexerState {
     snapshot: Mutex<IndexingSnapshot>,
-    /// Course count and error of the previous run: a course that comes back or goes away changes
-    /// the catalog without changing a file.
-    previous: Mutex<(usize, Option<&'static str>)>,
+    /// Course count, error and unavailable course identities of the previous run: a course that
+    /// comes back or goes away changes the catalog without changing a file.
+    previous: Mutex<(usize, Option<&'static str>, Vec<String>)>,
     cancel: AtomicBool,
     wake: Arc<Notify>,
     failed: FailedProbes,
@@ -143,19 +143,25 @@ impl Indexer {
     }
 
     /// Closes a run: `finished_at`, and `changed_at` when the catalog is no longer the same.
-    async fn finish(&self, snapshot: &mut IndexingSnapshot) {
+    /// `unavailable` is `None` for an aborted manual run whose fingerprint is incomplete.
+    async fn finish(&self, snapshot: &mut IndexingSnapshot, unavailable: Option<Vec<String>>) {
         let now = unix_now();
         snapshot.finished_at = Some(now);
         let progress = &snapshot.progress;
-        let state = (snapshot.courses_total, snapshot.last_error);
+        let changed_files =
+            progress.added + progress.changed + progress.removed + progress.moved + progress.probed
+                > 0;
         let mut previous = self.inner.previous.lock().await;
-        if progress.added + progress.changed + progress.removed + progress.moved + progress.probed
-            > 0
-            || *previous != state
-        {
+        if let Some(mut unavailable) = unavailable {
+            unavailable.sort();
+            let state = (snapshot.courses_total, snapshot.last_error, unavailable);
+            if changed_files || *previous != state {
+                snapshot.changed_at = Some(now);
+            }
+            *previous = state;
+        } else if changed_files {
             snapshot.changed_at = Some(now);
         }
-        *previous = state;
     }
 
     pub(crate) async fn start_manual(&self, courses_total: usize) {
@@ -198,7 +204,11 @@ impl Indexer {
         }
     }
 
-    pub(crate) async fn finish_manual(&self, error: Option<&'static str>) {
+    pub(crate) async fn finish_manual(
+        &self,
+        error: Option<&'static str>,
+        unavailable: Option<Vec<String>>,
+    ) {
         let mut snapshot = self.inner.snapshot.lock().await;
         if snapshot.status == IndexingStatus::Running && !snapshot.cancelable {
             let error = snapshot.last_error.or(error);
@@ -208,7 +218,7 @@ impl Indexer {
                 IndexingStatus::Done
             };
             snapshot.last_error = error;
-            self.finish(&mut snapshot).await;
+            self.finish(&mut snapshot, unavailable).await;
         }
     }
 
@@ -318,6 +328,7 @@ impl Indexer {
         let mut progress = IndexingProgress::default();
         let mut completed = 0usize;
         let mut error: Option<&'static str> = None;
+        let mut unavailable: Vec<String> = Vec::new();
         let mut pending = Vec::new();
 
         // Every course becomes playable first. Covers and durations start FFmpeg processes, so
@@ -328,6 +339,7 @@ impl Indexer {
             }
             let Some((root, outcome)) = scan_course(app, course.root.as_path()).await else {
                 error = Some("course_unavailable");
+                unavailable.push(course.id.clone());
                 continue;
             };
             progress.files_seen += outcome.files.len() as u64;
@@ -337,12 +349,19 @@ impl Indexer {
                     progress.changed += summary.changed as u64;
                     progress.removed += summary.marked_missing as u64;
                     progress.moved += summary.moved as u64;
+                    if !summary.complete {
+                        error = Some("course_unavailable");
+                        unavailable.push(course.id.clone());
+                    }
                     match root {
                         Some(root) => pending.push((&course.id, root)),
                         None => completed += 1,
                     }
                 }
-                None => error = Some("indexing_failed"),
+                None => {
+                    error = Some("indexing_failed");
+                    unavailable.push(course.id.clone());
+                }
             }
             self.publish(progress.clone(), completed).await;
         }
@@ -375,7 +394,7 @@ impl Indexer {
         };
         snapshot.last_error = if cancelled { None } else { error };
         snapshot.cancelable = false;
-        self.finish(&mut snapshot).await;
+        self.finish(&mut snapshot, Some(unavailable)).await;
     }
 
     /// Publishes progress without overwriting an already-finalized status.
@@ -1144,6 +1163,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn losing_a_second_course_moves_changed_at_while_the_error_code_stays_the_same() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(&root);
+        let second = tempfile::tempdir().unwrap();
+        let first_root = root.path().join("library/Curso A");
+        let second_root = second.path().join("library/Curso B");
+        fs::create_dir_all(&first_root).unwrap();
+        fs::create_dir_all(&second_root).unwrap();
+        for (id, path) in [
+            ("curso-a", first_root.as_path()),
+            ("curso-b", second_root.as_path()),
+        ] {
+            state.courses.write().unwrap().push(RegisteredCourse {
+                id: id.to_owned(),
+                title: id.to_owned(),
+                root: learnvault_core::CourseRoot::resolve(path).unwrap(),
+            });
+        }
+        let indexer = state.indexer.clone();
+        indexer.execute(&state).await;
+        assert_eq!(indexer.snapshot().await.last_error, None);
+
+        // An unreadable or absent parent makes the course unavailable instead of empty.
+        fs::remove_dir_all(root.path().join("library")).unwrap();
+        let changed_now = |snapshot: &IndexingSnapshot| snapshot.changed_at;
+        // The field has one-second resolution, so each run starts from a marked value.
+        indexer.inner.snapshot.lock().await.changed_at = Some(1);
+        indexer.execute(&state).await;
+        let after_first = indexer.snapshot().await;
+        assert_eq!(after_first.last_error, Some("course_unavailable"));
+        assert_ne!(
+            changed_now(&after_first),
+            Some(1),
+            "first unavailable course"
+        );
+
+        fs::remove_dir_all(second.path().join("library")).unwrap();
+        indexer.inner.snapshot.lock().await.changed_at = Some(1);
+        indexer.execute(&state).await;
+        assert_eq!(
+            indexer.snapshot().await.last_error,
+            Some("course_unavailable")
+        );
+        assert_ne!(
+            indexer.snapshot().await.changed_at,
+            Some(1),
+            "the second unavailable course changes the catalog too"
+        );
+    }
+
+    #[tokio::test]
     async fn a_manual_rescan_defers_the_job_instead_of_dropping_it() {
         let root = tempfile::tempdir().unwrap();
         let state = state(&root);
@@ -1211,10 +1281,49 @@ mod tests {
         indexer
             .publish_manual(IndexingProgress::default(), 1, Some("course_unavailable"))
             .await;
-        indexer.finish_manual(None).await;
+        indexer.finish_manual(None, Some(Vec::new())).await;
         let snapshot = indexer.snapshot().await;
         assert_eq!(snapshot.status, IndexingStatus::Error);
         assert!(snapshot.finished_at.is_some());
         assert_eq!(snapshot.last_error, Some("course_unavailable"));
+    }
+
+    #[tokio::test]
+    async fn manual_rescan_fingerprint_distinguishes_unavailable_course_ids() {
+        let indexer = Indexer::default();
+        let finish = async |ids: Option<&[&str]>| {
+            {
+                let mut snapshot = indexer.inner.snapshot.lock().await;
+                *snapshot = IndexingSnapshot {
+                    status: IndexingStatus::Running,
+                    courses_total: 2,
+                    changed_at: Some(1),
+                    ..IndexingSnapshot::default()
+                };
+            }
+            indexer
+                .finish_manual(
+                    Some("indexing_failed"),
+                    ids.map(|ids| ids.iter().map(|id| (*id).to_owned()).collect()),
+                )
+                .await;
+            indexer.snapshot().await.changed_at
+        };
+        assert_ne!(finish(Some(&["curso-a"])).await, Some(1));
+        assert_eq!(
+            finish(Some(&["curso-a"])).await,
+            Some(1),
+            "the same unavailable course does not move changed_at"
+        );
+        assert_ne!(
+            finish(Some(&["curso-b"])).await,
+            Some(1),
+            "a different unavailable course moves changed_at"
+        );
+        assert_eq!(
+            finish(None).await,
+            Some(1),
+            "an aborted manual run keeps the previous fingerprint"
+        );
     }
 }
