@@ -992,3 +992,37 @@ fn each_library_keeps_only_its_newest_scan() -> TestResult {
     assert_eq!(count(&db, "scan_inaccessible"), 2);
     Ok(())
 }
+
+#[test]
+fn a_scan_that_finds_nothing_new_writes_nothing() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("course");
+    std::fs::create_dir(&root)?;
+    std::fs::write(root.join("a.mp4"), b"video")?;
+    std::fs::write(
+        root.join("a.vtt"),
+        "WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n",
+    )?;
+    let file = dir.path().join("db.sqlite");
+    let mut db = Database::open(&file)?;
+    let observer = rusqlite::Connection::open(&file)?;
+    let version = || observer.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0));
+
+    let first = rescan(&mut db, LIB, &root)?;
+    let before = version()?;
+    let second = rescan(&mut db, LIB, &root)?;
+    assert_eq!(version()?, before, "nothing was committed");
+    assert_eq!(second.scan_id, first.scan_id);
+    assert_eq!((second.updated, second.inserted), (first.inserted, 0));
+
+    // Any difference is still recorded, including a file that goes away and comes back.
+    std::fs::remove_file(root.join("a.mp4"))?;
+    let gone = rescan(&mut db, LIB, &root)?;
+    assert_eq!(gone.marked_missing, 1);
+    assert_ne!(version()?, before);
+    std::fs::write(root.join("a.mp4"), b"video")?;
+    rescan(&mut db, LIB, &root)?;
+    let row = media_row(&db, "a.mp4").expect("the media row");
+    assert_eq!(row.3, "available");
+    Ok(())
+}

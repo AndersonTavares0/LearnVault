@@ -28,6 +28,8 @@ use std::{
 
 use sha2::{Digest, Sha256};
 
+use rusqlite::OptionalExtension;
+
 use crate::db::{Database, now_unix_seconds};
 use crate::error::{Error, Result};
 use crate::ids::new_media_id;
@@ -40,7 +42,8 @@ const SAMPLE_BYTES: u64 = 64 * 1024;
 /// Summary of what a scan changed in the catalog.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct RescanSummary {
-    /// Identifier of the record created in the `scan` table.
+    /// Record of this scan in the `scan` table: a new one, or the previous one when the scan
+    /// found nothing to change.
     pub scan_id: i64,
     /// Tells whether the scan covered the whole library.
     ///
@@ -105,6 +108,7 @@ pub fn apply_incremental_scan(
 /// Already-known media row, read in a single snapshot before the decisions.
 struct KnownMedia {
     media_id: String,
+    relative_path: String,
     size: i64,
     mtime: i64,
     availability: String,
@@ -132,6 +136,8 @@ fn apply(
     let covered = |key: &str| freeze_absences || is_covered_by_unverified(key, &unverified);
 
     let complete = outcome.inaccessible.is_empty();
+    let previous_scan = last_clean_scan(&tx, library_id)?;
+    let writes_before = total_changes(&tx)?;
     let scan_id = insert_scan(&tx, library_id, "completed", complete)?;
     // The history is a set of areas, not a list: repeating the same path must not
     // violate the primary key and undo the whole scan because of a duplicate.
@@ -180,6 +186,13 @@ fn apply(
         match known.get(*key) {
             Some(row) => {
                 let metadata_changed = row.size != size || row.mtime != file.mtime;
+                if !metadata_changed
+                    && row.availability == "available"
+                    && row.relative_path == file.relative_path
+                {
+                    summary.updated += 1;
+                    continue;
+                }
                 let mut content_hash = row.content_hash.clone();
                 let mut content_changed = false;
                 if metadata_changed {
@@ -288,9 +301,20 @@ fn apply(
     }
 
     tx.execute(
-        "UPDATE library SET available = 1 WHERE library_id = ?1",
+        "UPDATE library SET available = 1 WHERE library_id = ?1 AND available <> 1",
         rusqlite::params![library_id],
     )?;
+
+    // The periodic check visits every course and most never change. Repeating the previous
+    // record would cost one disk write per course, so it is rolled back instead. The two
+    // expected writes are the new scan record and the removal of the previous one.
+    if complete
+        && total_changes(&tx)? == writes_before + 2
+        && let Some(previous) = previous_scan
+    {
+        summary.scan_id = previous;
+        return Ok(summary);
+    }
 
     tx.commit()?;
     Ok(summary)
@@ -368,6 +392,27 @@ fn write_failed_scan(db: &mut Database, library_id: &str) -> rusqlite::Result<()
 ///
 /// Every reader looks only at the newest scan, and the periodic reconcile would otherwise add
 /// one row per course every few minutes for the life of the database.
+/// Rows written by this connection so far.
+fn total_changes(tx: &rusqlite::Transaction<'_>) -> rusqlite::Result<i64> {
+    tx.query_row("SELECT total_changes()", [], |row| row.get(0))
+}
+
+/// The library's last scan, when it finished and read everything.
+fn last_clean_scan(
+    tx: &rusqlite::Transaction<'_>,
+    library_id: &str,
+) -> rusqlite::Result<Option<i64>> {
+    let last = tx
+        .query_row(
+            "SELECT scan_id, status = 'completed' AND complete = 1 FROM scan
+              WHERE library_id = ?1 ORDER BY scan_id DESC LIMIT 1",
+            [library_id],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
+        )
+        .optional()?;
+    Ok(last.and_then(|(scan_id, clean)| clean.then_some(scan_id)))
+}
+
 fn insert_scan(
     tx: &rusqlite::Transaction<'_>,
     library_id: &str,
@@ -397,7 +442,8 @@ fn known_media(
     library_id: &str,
 ) -> rusqlite::Result<BTreeMap<String, KnownMedia>> {
     let mut statement = tx.prepare(
-        "SELECT relative_path_key, media_id, size, mtime, availability, content_hash
+        "SELECT relative_path_key, media_id, size, mtime, availability, content_hash,
+                relative_path
          FROM media WHERE library_id = ?1 ORDER BY relative_path_key",
     )?;
     let rows = statement.query_map(rusqlite::params![library_id], |row| {
@@ -409,6 +455,7 @@ fn known_media(
                 mtime: row.get(3)?,
                 availability: row.get(4)?,
                 content_hash: row.get(5)?,
+                relative_path: row.get(6)?,
             },
         ))
     })?;
