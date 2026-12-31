@@ -603,8 +603,8 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
             };
             let unavailable = result
                 .as_ref()
-                .map(|summary| summary.unavailable_courses.clone())
-                .unwrap_or_default();
+                .ok()
+                .map(|summary| summary.unavailable_courses.clone());
             if !courses.is_empty() {
                 worker_state.indexer.finish_manual(error, unavailable).await;
             }
@@ -671,10 +671,10 @@ pub(crate) async fn rescan(State(state): State<AppState>, headers: HeaderMap) ->
             Ok(summary) if summary.failed_courses > 0 => Some("indexing_failed"),
             _ => None,
         };
-        let unavailable = match &result {
-            Ok(summary) => summary.unavailable_courses.clone(),
-            Err(_) => Vec::new(),
-        };
+        let unavailable = result
+            .as_ref()
+            .ok()
+            .map(|summary| summary.unavailable_courses.clone());
         indexer.finish_manual(error, unavailable).await;
         result
     });

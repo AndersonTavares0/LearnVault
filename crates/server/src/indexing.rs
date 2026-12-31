@@ -143,20 +143,25 @@ impl Indexer {
     }
 
     /// Closes a run: `finished_at`, and `changed_at` when the catalog is no longer the same.
-    async fn finish(&self, snapshot: &mut IndexingSnapshot, mut unavailable: Vec<String>) {
+    /// `unavailable` is `None` for an aborted manual run whose fingerprint is incomplete.
+    async fn finish(&self, snapshot: &mut IndexingSnapshot, unavailable: Option<Vec<String>>) {
         let now = unix_now();
         snapshot.finished_at = Some(now);
         let progress = &snapshot.progress;
-        unavailable.sort();
-        let state = (snapshot.courses_total, snapshot.last_error, unavailable);
+        let changed_files =
+            progress.added + progress.changed + progress.removed + progress.moved + progress.probed
+                > 0;
         let mut previous = self.inner.previous.lock().await;
-        if progress.added + progress.changed + progress.removed + progress.moved + progress.probed
-            > 0
-            || *previous != state
-        {
+        if let Some(mut unavailable) = unavailable {
+            unavailable.sort();
+            let state = (snapshot.courses_total, snapshot.last_error, unavailable);
+            if changed_files || *previous != state {
+                snapshot.changed_at = Some(now);
+            }
+            *previous = state;
+        } else if changed_files {
             snapshot.changed_at = Some(now);
         }
-        *previous = state;
     }
 
     pub(crate) async fn start_manual(&self, courses_total: usize) {
@@ -202,7 +207,7 @@ impl Indexer {
     pub(crate) async fn finish_manual(
         &self,
         error: Option<&'static str>,
-        unavailable: Vec<String>,
+        unavailable: Option<Vec<String>>,
     ) {
         let mut snapshot = self.inner.snapshot.lock().await;
         if snapshot.status == IndexingStatus::Running && !snapshot.cancelable {
@@ -344,6 +349,10 @@ impl Indexer {
                     progress.changed += summary.changed as u64;
                     progress.removed += summary.marked_missing as u64;
                     progress.moved += summary.moved as u64;
+                    if !summary.complete {
+                        error = Some("course_unavailable");
+                        unavailable.push(course.id.clone());
+                    }
                     match root {
                         Some(root) => pending.push((&course.id, root)),
                         None => completed += 1,
@@ -385,7 +394,7 @@ impl Indexer {
         };
         snapshot.last_error = if cancelled { None } else { error };
         snapshot.cancelable = false;
-        self.finish(&mut snapshot, unavailable).await;
+        self.finish(&mut snapshot, Some(unavailable)).await;
     }
 
     /// Publishes progress without overwriting an already-finalized status.
@@ -1272,7 +1281,7 @@ mod tests {
         indexer
             .publish_manual(IndexingProgress::default(), 1, Some("course_unavailable"))
             .await;
-        indexer.finish_manual(None, Vec::new()).await;
+        indexer.finish_manual(None, Some(Vec::new())).await;
         let snapshot = indexer.snapshot().await;
         assert_eq!(snapshot.status, IndexingStatus::Error);
         assert!(snapshot.finished_at.is_some());
@@ -1282,7 +1291,7 @@ mod tests {
     #[tokio::test]
     async fn manual_rescan_fingerprint_distinguishes_unavailable_course_ids() {
         let indexer = Indexer::default();
-        let finish = async |ids: &[&str]| {
+        let finish = async |ids: Option<&[&str]>| {
             {
                 let mut snapshot = indexer.inner.snapshot.lock().await;
                 *snapshot = IndexingSnapshot {
@@ -1295,21 +1304,26 @@ mod tests {
             indexer
                 .finish_manual(
                     Some("indexing_failed"),
-                    ids.iter().map(|id| (*id).to_owned()).collect(),
+                    ids.map(|ids| ids.iter().map(|id| (*id).to_owned()).collect()),
                 )
                 .await;
             indexer.snapshot().await.changed_at
         };
-        assert_ne!(finish(&["curso-a"]).await, Some(1));
+        assert_ne!(finish(Some(&["curso-a"])).await, Some(1));
         assert_eq!(
-            finish(&["curso-a"]).await,
+            finish(Some(&["curso-a"])).await,
             Some(1),
             "the same unavailable course does not move changed_at"
         );
         assert_ne!(
-            finish(&["curso-b"]).await,
+            finish(Some(&["curso-b"])).await,
             Some(1),
             "a different unavailable course moves changed_at"
+        );
+        assert_eq!(
+            finish(None).await,
+            Some(1),
+            "an aborted manual run keeps the previous fingerprint"
         );
     }
 }
