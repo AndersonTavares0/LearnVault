@@ -132,12 +132,12 @@ For local HTTP testing, `--insecure-http` drops the Secure attribute from the se
 ### Option C: Windows desktop application
 
 1. Download `learnvault-windows-vX.Y.Z.exe` from [Releases](https://github.com/AndersonTavares0/LearnVault/releases).
-2. Run the installer. It installs per user into `%LOCALAPPDATA%\LearnVault` and needs no administrator privileges. The installer is not code-signed yet: if SmartScreen warns, choose **More info → Run anyway** after checking the file against `SHA256SUMS`.
+2. Follow the [desktop installation and update guide](docs/operations/desktop-installation.md), which explains the "unknown publisher" warning and how to verify the installer before running it.
 3. Pick your course folder in the native dialog and study offline.
 
 ### Option D: Linux desktop application
 
-Download `learnvault-linux-desktop-amd64.flatpak` or `learnvault-linux-desktop-arm64.flatpak` from the [Releases page](https://github.com/AndersonTavares0/LearnVault/releases), then run `flatpak install --user <file>`. The GNOME runtime comes from Flathub.
+Download `learnvault-linux-desktop-amd64.flatpak` or `learnvault-linux-desktop-arm64.flatpak` from the [Releases page](https://github.com/AndersonTavares0/LearnVault/releases), then follow the [desktop installation and update guide](docs/operations/desktop-installation.md). The GNOME runtime comes from Flathub.
 
 ### Courses on a NAS, Samba or Nextcloud
 
