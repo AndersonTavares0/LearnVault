@@ -13,7 +13,7 @@ use tokio::{
 };
 use tokio_stream::{Stream, wrappers::ReceiverStream};
 
-const CHUNK_SIZE: usize = 8 * 1024;
+const CHUNK_SIZE: usize = 64 * 1024;
 
 /// Whatever reservation the stream holds; dropping it gives the capacity back.
 type SharedPermit = Arc<Mutex<Option<Box<dyn Send>>>>;
