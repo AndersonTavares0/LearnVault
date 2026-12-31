@@ -1939,6 +1939,12 @@ fn apply_progress(
     Ok(())
 }
 
+/// Row identity and value snapshot of an existing `study_day` entry that a trigger may touch.
+type StudyDayRow = (i64, String, i64);
+/// Reward rows captured before an `elsewhere` write: last `xp_event` rowid, last `study_day`
+/// rowid, last `lesson_completion_event` rowid and the existing day row, when any.
+type ElsewhereRewardMark = (i64, i64, i64, Option<StudyDayRow>);
+
 /// Removes the rewards a completion trigger has just inserted for an `elsewhere` operation,
 /// keeping the lesson finished but undated so it still counts without XP, missions or a study day.
 fn clear_elsewhere_rewards(
@@ -1946,7 +1952,7 @@ fn clear_elsewhere_rewards(
     owner_id: &str,
     media_id: &str,
     completed: bool,
-    reward_mark: Option<(i64, i64, i64, Option<(i64, String, i64)>)>,
+    reward_mark: Option<ElsewhereRewardMark>,
 ) -> Result<()> {
     let Some((last_xp, last_day, last_event, existing_day)) = reward_mark else {
         return Ok(());
