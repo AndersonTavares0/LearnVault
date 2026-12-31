@@ -74,6 +74,7 @@ pub use journal::{
 pub use matching::{MediaPair, SyncMedia, match_media};
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -1599,20 +1600,36 @@ pub fn acknowledge_operations(db: &Database, owner_id: &str, op_ids: &[String]) 
     Ok(removed)
 }
 
-/// Operations the server refused when last asked, by `op_id`.
+/// Why the last sync left an operation in the outbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RefusedReason {
+    /// The server lists no lesson for its media, so it was not even sent.
+    Unmatched,
+    /// Refused for lack of access to the course; accepted if access returns.
+    Forbidden,
+    /// Refused as invalid, or because the `op_id` belongs to another account.
+    Rejected,
+}
+
+/// Operations the last sync could not deliver, by `op_id`.
 ///
 /// Kept in memory only: every sync retries them, so the next run rebuilds it.
-pub type RefusedOperations = BTreeMap<String, PushOperationStatus>;
+pub type RefusedOperations = BTreeMap<String, RefusedReason>;
 
-/// The outbox split into what is still waiting and what the server refused.
+/// The outbox split into what is still waiting and what the last sync could not deliver.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OutboxTally {
-    /// Operations not refused.
+    /// Operations the next sync is expected to deliver.
     pub pending: i64,
-    /// Refused for lack of access to the course; accepted if access returns.
+    /// See [`RefusedReason::Unmatched`].
+    pub unmatched: i64,
+    /// See [`RefusedReason::Forbidden`].
     pub forbidden: i64,
-    /// Refused as invalid, or because the `op_id` belongs to another account.
+    /// See [`RefusedReason::Rejected`].
     pub rejected: i64,
+    /// Fingerprint of the undelivered operations, valid while the process runs. The counts alone
+    /// can stay equal after one operation replaces another.
+    pub refused_token: u64,
 }
 
 /// Removes the accepted operations of a push from the outbox, remembers the refused ones
@@ -1629,8 +1646,11 @@ pub fn record_push_results(
             PushOperationStatus::Applied | PushOperationStatus::Duplicate => {
                 accepted.push(result.op_id.clone());
             }
-            PushOperationStatus::Forbidden | PushOperationStatus::Rejected => {
-                refused.insert(result.op_id.clone(), result.status);
+            PushOperationStatus::Forbidden => {
+                refused.insert(result.op_id.clone(), RefusedReason::Forbidden);
+            }
+            PushOperationStatus::Rejected => {
+                refused.insert(result.op_id.clone(), RefusedReason::Rejected);
             }
         }
     }
@@ -1650,31 +1670,37 @@ pub fn outbox_tally(
     validate_owner(owner_id)?;
     let mut statement = db
         .connection()
-        .prepare("SELECT op_id FROM sync_outbox WHERE owner_id = ?1")?;
+        .prepare("SELECT op_id FROM sync_outbox WHERE owner_id = ?1 ORDER BY op_id")?;
     let mut tally = OutboxTally::default();
+    let mut token = DefaultHasher::new();
     for op_id in statement.query_map([owner_id], |row| row.get::<_, String>(0))? {
-        match refused.get(&op_id?) {
-            Some(PushOperationStatus::Forbidden) => tally.forbidden += 1,
-            Some(PushOperationStatus::Rejected) => tally.rejected += 1,
-            _ => tally.pending += 1,
+        let op_id = op_id?;
+        let reason = refused.get(&op_id);
+        if reason.is_some() {
+            (&op_id, reason).hash(&mut token);
+        }
+        match reason {
+            Some(RefusedReason::Unmatched) => tally.unmatched += 1,
+            Some(RefusedReason::Forbidden) => tally.forbidden += 1,
+            Some(RefusedReason::Rejected) => tally.rejected += 1,
+            None => tally.pending += 1,
         }
     }
+    tally.refused_token = token.finish();
     Ok(tally)
 }
 
 /// Deletes the refused operations from the outbox; local study data is not touched.
 ///
-/// `forbidden` and `rejected` are the counts the user confirmed. Returns `false`, deleting
-/// nothing, when they no longer match.
+/// `token` is the [`OutboxTally::refused_token`] the user confirmed. Returns `false`, deleting
+/// nothing, when the operations are no longer the same.
 pub fn discard_refused(
     db: &Database,
     owner_id: &str,
     refused: &mut RefusedOperations,
-    forbidden: i64,
-    rejected: i64,
+    token: u64,
 ) -> Result<bool> {
-    let tally = outbox_tally(db, owner_id, refused)?;
-    if (tally.forbidden, tally.rejected) != (forbidden, rejected) {
+    if outbox_tally(db, owner_id, refused)?.refused_token != token {
         return Ok(false);
     }
     let op_ids: Vec<String> = refused.keys().cloned().collect();

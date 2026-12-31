@@ -486,10 +486,7 @@ fn protocol_2_syncs_two_databases_with_different_media_ids_end_to_end() -> TestR
 
     assert_eq!(summary.pushed, 2);
     assert_eq!(summary.pulled, 1);
-    assert_eq!(
-        summary.pending, 1,
-        "unmapped local-only op must stay queued"
-    );
+    assert_eq!(summary.pending, 0);
 
     let srv = server_arc.lock().unwrap();
     let srv_pos: i64 = srv.connection().query_row(
@@ -500,6 +497,11 @@ fn protocol_2_syncs_two_databases_with_different_media_ids_end_to_end() -> TestR
     assert_eq!(srv_pos, 120);
 
     let dsk = desktop_mutex.lock().unwrap();
+    assert_eq!(
+        ok(sync::pending_count(&dsk))?,
+        1,
+        "local-only op stays queued"
+    );
     let local_note_media: String = dsk.connection().query_row(
         "SELECT media_id FROM study_note WHERE note_id = 'srv-note-1'",
         [],
@@ -583,7 +585,8 @@ fn revoked_course_note_stays_queued_until_access_is_restored() -> TestResult {
     let while_revoked = sync::run(&desktop_mutex, &url, "learnvault_session=test")
         .map_err(|err| format!("revoked sync failed: {err:?}"))?;
     assert_eq!(while_revoked.pushed, 0);
-    assert_eq!(while_revoked.pending, 1);
+    // No lesson to match it with: still queued, but not counted as waiting.
+    assert_eq!(while_revoked.pending, 0);
     assert_eq!(ok(sync::pending_count(&desktop_mutex.lock().unwrap()))?, 1);
 
     let server_notes_while_revoked: i64 = server_arc.lock().unwrap().connection().query_row(
@@ -670,7 +673,7 @@ fn refused_changes_are_counted_apart_and_only_they_are_discarded() -> TestResult
     let synced = ok(state.sync_state())?;
     assert_eq!((synced.pending, synced.refused_rejected), (0, 1));
 
-    // Unpaired media: waiting, not refused.
+    // A lesson the server does not have: counted apart, but not refused by the server.
     learnvault_core::enqueue_operation(
         &local_db,
         "desktop-local",
@@ -690,15 +693,49 @@ fn refused_changes_are_counted_apart_and_only_they_are_discarded() -> TestResult
     started_rx
         .recv_timeout(std::time::Duration::from_secs(5))
         .map_err(|_| "pull did not start")?;
-    assert!(state.sync_discard_refused(0, 1).is_err());
+    assert!(
+        state
+            .sync_discard_refused(&ok(state.sync_state())?.refused_token)
+            .is_err()
+    );
     assert_eq!(ok(sync::pending_count(&local_db))?, 2);
     hold.store(false, std::sync::atomic::Ordering::SeqCst);
     release_tx.send(()).map_err(|_| "release pull")?;
     ok(sync_thread.join().map_err(|_| "sync thread panicked")?)?;
 
-    let discarded = ok(state.sync_discard_refused(0, 1))?;
+    assert!(state.sync_discard_refused(&synced.refused_token).is_err());
+    let state_after = ok(state.sync_state())?;
+    assert_eq!(
+        (
+            state_after.pending,
+            state_after.refused_unmatched,
+            state_after.refused_rejected
+        ),
+        (0, 1, 1)
+    );
+
+    // Queued after the last run: kept, because no run has tried it.
+    learnvault_core::enqueue_operation(
+        &local_db,
+        "desktop-local",
+        "desk",
+        &SyncPayload::Progress {
+            media_id: "local-m1".to_owned(),
+            position_seconds: 7,
+            completed: false,
+        },
+        3,
+    )?;
+    let discarded = ok(state.sync_discard_refused(&state_after.refused_token))?;
     stop.store(true, std::sync::atomic::Ordering::SeqCst);
-    assert_eq!((discarded.pending, discarded.refused_rejected), (1, 0));
+    assert_eq!(
+        (
+            discarded.pending,
+            discarded.refused_unmatched,
+            discarded.refused_rejected
+        ),
+        (1, 0, 0)
+    );
     assert_eq!(ok(sync::pending_count(&local_db))?, 1);
     Ok(())
 }

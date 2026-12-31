@@ -353,10 +353,14 @@ pub struct SyncStateDto {
     pub signed_in: bool,
     /// Operations still waiting in the local outbox, not counting the refused ones.
     pub pending: i64,
+    /// Operations whose media has no lesson on the server, retried until discarded.
+    pub refused_unmatched: i64,
     /// Operations refused for lack of course access, retried until discarded.
     pub refused_forbidden: i64,
     /// Operations refused as invalid or owned by another account.
     pub refused_rejected: i64,
+    /// Identifies exactly these undelivered operations; a discard sends it back.
+    pub refused_token: String,
     /// Stable failure code of the last automatic or manual run.
     pub last_error: Option<String>,
     /// Summary of the last run, when one already happened.

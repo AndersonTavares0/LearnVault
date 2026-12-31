@@ -1249,11 +1249,10 @@ pub async fn desktop_sync_logout(state: State<'_, DesktopState>) -> Result<SyncS
 #[tauri::command]
 pub async fn desktop_sync_discard_refused(
     state: State<'_, DesktopState>,
-    forbidden: i64,
-    rejected: i64,
+    token: String,
 ) -> Result<SyncStateDto, IpcError> {
     let state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || state.sync_discard_refused(forbidden, rejected))
+    tauri::async_runtime::spawn_blocking(move || state.sync_discard_refused(&token))
         .await
         .map_err(|_| IpcError::sync_unavailable())?
 }
