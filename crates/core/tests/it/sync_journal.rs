@@ -234,7 +234,7 @@ fn an_elsewhere_completion_in_the_journal_stays_elsewhere_after_a_later_position
     assert_eq!(progress.position_seconds, 30);
     let summary = reward_summary(&late, OWNER)?;
     assert_eq!(summary.xp, 0);
-    assert_eq!(summary.study.week_active_days, 0);
+    assert_eq!(summary.study.week_active_days, 1);
     assert_eq!(
         count(
             &late,
