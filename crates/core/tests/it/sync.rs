@@ -1587,11 +1587,28 @@ fn reset_pull_cursor_rewinds_cursor_and_preserves_device_id() -> TestResult {
 }
 
 #[test]
-fn elsewhere_completion_syncs_without_rewarding_the_receiving_devices() -> TestResult {
+fn elsewhere_completion_syncs_without_lesson_rewards_but_preserves_later_study() -> TestResult {
     let device = database();
     let server = database();
     queue_completed_elsewhere(&device, OWNER, "laptop", "m1", true)?;
-    // A later position write on the same lesson must not drop the elsewhere marker.
+    let completion = pending_operations(&device, OWNER, 100)?;
+    let bare_receiver = database();
+    push_operations(&bare_receiver, OWNER, "laptop", &completion)?;
+    let bare_summary = reward_summary(&bare_receiver, OWNER)?;
+    assert_eq!(bare_summary.xp, 0);
+    assert_eq!(bare_summary.completed_lessons, 1);
+    assert_eq!(bare_summary.study.week_active_days, 0);
+    let bare_days: i64 = bare_receiver.connection().query_row(
+        "SELECT COUNT(*) FROM study_day WHERE owner_id = ?1",
+        [OWNER],
+        |row| row.get(0),
+    )?;
+    assert_eq!(
+        bare_days, 0,
+        "a bare completion does not create an epoch day"
+    );
+
+    // A later position keeps the elsewhere completion but counts as actual study.
     queue_position(&device, OWNER, "laptop", "m1", 12)?;
     let pending = pending_operations(&device, OWNER, 100)?;
     assert_eq!(pending.len(), 1, "progress operations coalesce");
@@ -1607,14 +1624,14 @@ fn elsewhere_completion_syncs_without_rewarding_the_receiving_devices() -> TestR
         let summary = reward_summary(db, OWNER)?;
         assert_eq!(summary.xp, 0, "{name}: no lesson XP or weekly goal XP");
         assert_eq!(summary.completed_lessons, 1, "{name}");
-        assert_eq!(summary.study.current_streak, 0, "{name}");
-        assert_eq!(summary.study.week_active_days, 0, "{name}");
+        assert_eq!(summary.study.current_streak, 1, "{name}");
+        assert_eq!(summary.study.week_active_days, 1, "{name}");
         let days: i64 = db.connection().query_row(
             "SELECT COUNT(*) FROM study_day WHERE owner_id = ?1",
             [OWNER],
             |row| row.get(0),
         )?;
-        assert_eq!(days, 0, "{name}: no study day");
+        assert_eq!(days, 1, "{name}: later playback creates a study day");
         let undated: i64 = db.connection().query_row(
             "SELECT COUNT(*) FROM lesson_completion_event
               WHERE owner_id = ?1 AND media_id = 'm1' AND completed_at = 0",
