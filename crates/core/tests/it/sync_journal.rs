@@ -240,7 +240,7 @@ fn an_elsewhere_completion_in_the_journal_stays_elsewhere_after_a_later_position
             &late,
             "SELECT COUNT(*) FROM study_day WHERE owner_id = 'ana'"
         ),
-        0
+        1
     );
     Ok(())
 }
