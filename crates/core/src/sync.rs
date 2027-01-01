@@ -131,8 +131,8 @@ pub enum SyncPayload {
         position_seconds: i64,
         /// Lesson completion flag.
         completed: bool,
-        /// Completion recorded for a lesson studied elsewhere: keeping it must not award XP,
-        /// missions or a study day on the receiving device.
+        /// Completion recorded elsewhere, so it earns no lesson XP or completion mission.
+        /// An undated operation also earns no study day.
         #[serde(default, skip_serializing_if = "is_false")]
         elsewhere: bool,
     },
@@ -1857,32 +1857,15 @@ fn apply_progress(
             |row| row.get(0),
         )?)
     };
-    // Completion recorded elsewhere must not reward the receiver. Capture the reward tables
-    // before writing and remove only what the triggers add for this row.
+    // An elsewhere completion has no completion rewards. Its timestamp can still describe
+    // real playback, including when the journal coalesces a later position into this operation.
     let reward_mark = if elsewhere {
-        let existing_day = if client_at > 0 {
-            conn.query_row(
-                "SELECT rowid, day, last_at FROM study_day
-                  WHERE owner_id = ?1 AND day = date(?2, 'unixepoch', 'localtime')",
-                params![owner_id, client_at],
-                |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, i64>(2)?,
-                    ))
-                },
-            )
-            .optional()?
+        let day = if client_at == 0 {
+            Some(last("study_day")?)
         } else {
             None
         };
-        Some((
-            last("xp_event")?,
-            last("study_day")?,
-            last("lesson_completion_event")?,
-            existing_day,
-        ))
+        Some((last("xp_event")?, last("lesson_completion_event")?, day))
     } else {
         None
     };
@@ -1939,14 +1922,11 @@ fn apply_progress(
     Ok(())
 }
 
-/// Row identity and value snapshot of an existing `study_day` entry that a trigger may touch.
-type StudyDayRow = (i64, String, i64);
-/// Reward rows captured before an `elsewhere` write: last `xp_event` rowid, last `study_day`
-/// rowid, last `lesson_completion_event` rowid and the existing day row, when any.
-type ElsewhereRewardMark = (i64, i64, i64, Option<StudyDayRow>);
+/// Last XP event and completion event row ids, plus the last study day for undated writes.
+type ElsewhereRewardMark = (i64, i64, Option<i64>);
 
-/// Removes the rewards a completion trigger has just inserted for an `elsewhere` operation,
-/// keeping the lesson finished but undated so it still counts without XP, missions or a study day.
+/// Keeps an elsewhere completion undated and removes its rewards.
+/// A dated position still contributes to the study day and weekly goal.
 fn clear_elsewhere_rewards(
     conn: &Connection,
     owner_id: &str,
@@ -1954,21 +1934,18 @@ fn clear_elsewhere_rewards(
     completed: bool,
     reward_mark: Option<ElsewhereRewardMark>,
 ) -> Result<()> {
-    let Some((last_xp, last_day, last_event, existing_day)) = reward_mark else {
+    let Some((last_xp, last_event, last_day)) = reward_mark else {
         return Ok(());
     };
     conn.execute(
-        "DELETE FROM xp_event WHERE rowid > ?1 AND owner_id = ?2",
-        params![last_xp, owner_id],
+        "DELETE FROM xp_event
+          WHERE rowid > ?1 AND owner_id = ?2 AND (source = 'lesson' OR ?3)",
+        params![last_xp, owner_id, last_day.is_some()],
     )?;
-    conn.execute(
-        "DELETE FROM study_day WHERE rowid > ?1 AND owner_id = ?2",
-        params![last_day, owner_id],
-    )?;
-    if let Some((rowid, day, last_at)) = existing_day {
+    if let Some(last_day) = last_day {
         conn.execute(
-            "UPDATE study_day SET last_at = ?1 WHERE rowid = ?2 AND owner_id = ?3 AND day = ?4",
-            params![last_at, rowid, owner_id, day],
+            "DELETE FROM study_day WHERE rowid > ?1 AND owner_id = ?2",
+            params![last_day, owner_id],
         )?;
     }
     conn.execute(
