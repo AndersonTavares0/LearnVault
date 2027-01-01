@@ -318,6 +318,19 @@ describe('lesson page', () => {
 		expect(screen.getByRole('heading', { level: 1, name: 'One' })).toBeTruthy();
 	});
 
+	it('clears the end panel when a different course opens the same lesson path', async () => {
+		vi.spyOn(transport, 'setCompleted').mockImplementation(async (id, completed) => progress(id, completed));
+		const other = { ...catalog.nodes[0], title: 'Other course', courseId: 'other', path: 'other',
+			children: [lesson('Another lesson', [media('another.mp4')]), lesson('Two', [media('other-two.mp4')])] };
+		other.children[0].path = 'c/One';
+		const { router } = renderApp('/course/c/c%2FOne', { catalog: { ...catalog, nodes: [...catalog.nodes, other] } });
+		fireEvent.ended(await screen.findByLabelText('Lesson player: One'));
+		expect(screen.getByText('Up next')).toBeTruthy();
+		await act(() => router.navigate('/course/other/c%2FOne'));
+		expect(await screen.findByLabelText('Lesson player: Another lesson')).toBeTruthy();
+		expect(screen.queryByText('Up next')).toBeNull();
+	});
+
 	it('stops counting down when the learner starts writing', async () => {
 		vi.spyOn(transport, 'setCompleted').mockImplementation(async (id, completed) => progress(id, completed));
 		const { router } = renderApp('/course/c/c%2FOne', { catalog });

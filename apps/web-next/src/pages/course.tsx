@@ -84,7 +84,7 @@ export function CourseRoute() {
 	const course = findCourse(catalog.data ?? null, courseId);
 	if (catalog.isError && !course) return <QueryFailure page message={tr('Could not load the course.', 'Não foi possível carregar o curso.')} retry={() => void catalog.refetch()} />;
 	if (!course) return <NotFound />;
-	if (lessonPath) return <pages.lesson course={course} courseId={courseId} lessonPath={lessonPath} />;
+	if (lessonPath) return <pages.lesson key={courseId} course={course} courseId={courseId} lessonPath={lessonPath} />;
 	return <CourseOverview course={course} courseId={courseId} />;
 }
 
